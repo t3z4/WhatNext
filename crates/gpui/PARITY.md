@@ -28473,7 +28473,8 @@ profile, hours, detail, editor and message pages,
 Channels directory, create, info, admin, followers
 and report, Communities create, Status privacy and
 picker) keep their single-child panel scroll with no
-landing reveal; virtual rows that register no per-row
+landing reveal, the batch 49 non-list lane below
+superseding that bound; virtual rows that register no per-row
 stops (gallery, calls, drawer members) still have no
 Tab landing to reveal at any count (superseded by
 the batch 48 virtual row stops lane above, which
@@ -28483,3 +28484,75 @@ same ring after leaving the panel queues no reveal
 until the ring moves or leaves the children while
 the panel stands. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 49 non-list lane
+
+Tab landing now scrolls the ringed piece into view
+on the non-list standing pages, closing the bound
+the batch 48 short list lane left standing: the
+Business tools, profile, hours, product and order
+detail, catalog item, quick reply and label editor
+and away and greeting message pages, the Channels
+directory, create, info, admin, followers and
+report pages, the Communities create page, and the
+Status privacy page and contact picker on both its
+panel and composer surfaces. Every section, row,
+field and control chunk stands as a direct child of
+the panel scroll and builds once inside its own
+collection, its stops replaying into the standing
+collection in painted order through the one
+registry rule, so the first piece registering a
+stop id keeps its place and names the landing; the
+reveal queues the least scroll that shows that
+piece once per landing, an unchanged landing
+queues nothing, so a hand scroll is never fought,
+and a ring outside the pieces clears the landing,
+so tabbing back reveals again, the short lists'
+latch carried to the standing pages. A page whose
+body stood as one inset column with a gap between
+its pieces (the Business editors, the Communities
+create form) carries the inset and the pad or gap
+above each piece, with the column's trailing pad
+as its own spacer piece, so the pieces stand at
+the offsets the one column painted. The Channels
+create spacer stands as a piece of the scroll
+body, pinning the submit to its foot in place of
+the full-height column. The Channels standing
+scroll now keys on the page, and on the open
+channel for the pages that drill inside one, so
+another page or channel opens at the top with no
+landing latched while the followed list keeps its
+position across a selection change. The Status
+privacy and picker scrolls stand in panel state
+on tracked handles apart from the feed scroll, so
+drilling in and back keeps the feed position;
+both rest at the top while the feed stands, so
+the next open starts fresh, and the picker keys
+on its mode and origin. The Status header, search,
+chips and footer build in painted order ahead of
+and behind the scroll pieces, so their stops keep
+their places. No copy, layout or stop changes
+beyond the piece construction above: paint, ids,
+labels, actions and painted order stand as
+before, and the i18n pins stand at 3211 and 8166
+with no i18n file touched. One repair rides
+along: the Communities sheet stop drain stood
+without its closing brace at the lane base, so
+the file did not parse; the brace stands restored
+and nothing else in that function changed.
+Bounds: the Business lists create page keeps its
+single-child panel scroll with no landing reveal,
+its create pill pinned to the foot of its
+full-height column; the channel view and the
+sheets keep their own scrolls with no landing
+reveal, the privacy sheet painting the same
+control pieces in its element scroll; a panel
+that is not painting clears no landing, so
+returning to the same ring after leaving the
+panel queues no reveal until the ring moves or
+leaves the pieces while the panel stands; the
+latch names a piece by index, so a query change
+that swaps the row under the same index queues
+no reveal until the landing moves. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.

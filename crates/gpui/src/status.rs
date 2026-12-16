@@ -1877,6 +1877,15 @@ pub struct StatusState {
     /// kept across frames like the feed scroll above it,
     /// so a Tab landing on a short feed row reveals it.
     pub standing_scroll: crate::r#virtual::StandingScroll,
+    /// Privacy page scroll, kept apart from the feed
+    /// scroll so drilling in and back keeps the feed
+    /// position, and a Tab landing on a privacy
+    /// control reveals it below the fold.
+    pub privacy_scroll: crate::r#virtual::StandingScroll,
+    /// Picker scroll, apart from both above it, so a
+    /// Tab landing on a picker row reveals it below
+    /// the fold.
+    pub picker_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl StatusState {
@@ -2624,9 +2633,8 @@ pub fn collect_focus_stops<R>(
     focused_stop: Option<&str>,
     render: impl FnOnce() -> R,
 ) -> (R, Vec<FocusStop>) {
-    let previous = FOCUS_COLLECT.with(|slot| {
-        slot.replace(Some((focused_stop.map(str::to_owned), Vec::new())))
-    });
+    let previous = FOCUS_COLLECT
+        .with(|slot| slot.replace(Some((focused_stop.map(str::to_owned), Vec::new()))));
     let painted = render();
     let stops = FOCUS_COLLECT.with(|slot| {
         let collected = slot.replace(previous);
@@ -2649,11 +2657,7 @@ fn register_focus_stop(id: &str, label: &str, action: StatusAction) -> bool {
         };
         if !id.trim().is_empty() && !stops.iter().any(|stop| stop.id == id) {
             let label = if label.trim().is_empty() { id } else { label };
-            stops.push(FocusStop {
-                id: id.to_owned(),
-                label: label.to_owned(),
-                action,
-            });
+            stops.push(FocusStop { id: id.to_owned(), label: label.to_owned(), action });
         }
         focused.as_deref() == Some(id)
     })
@@ -2716,6 +2720,37 @@ fn standing_child<R>(build: impl FnOnce() -> R) -> (R, bool) {
         register_focus_stop(&stop.id, &stop.label, stop.action);
     }
     (painted, ring)
+}
+
+/// Append one standing child, naming the first child
+/// the Tab ring stands on: a later child registering
+/// the same stop id keeps the first child's place,
+/// the registry's first registration rule.
+fn push_standing_child(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    child: AnyElement,
+    ring: bool,
+) {
+    if ring && focused_child.is_none() {
+        *focused_child = Some(children.len());
+    }
+    children.push(child);
+}
+
+/// Build one piece of a non-list standing page as a
+/// direct child of the panel scroll and append it, so
+/// a Tab landing on a stop inside it reveals that
+/// piece below the fold, the short list rule carried
+/// to the standing pages whose body stood as one
+/// child with no landing to reveal.
+fn push_standing_piece(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    build: impl FnOnce() -> AnyElement,
+) {
+    let (child, ring) = standing_child(build);
+    push_standing_child(children, focused_child, child, ring);
 }
 
 /// One flattened feed item as the harvest cache key
@@ -2842,10 +2877,9 @@ fn feed_harvest_matches(
             _ => false,
         })
         && key.items.iter().zip(items.iter()).all(|(cached, item)| match (cached, item) {
-            (
-                FeedHarvestItem::Row { author_id, name, .. },
-                FeedItem::Row { row, .. },
-            ) => author_id == &row.author_id && name == &row.name,
+            (FeedHarvestItem::Row { author_id, name, .. }, FeedItem::Row { row, .. }) => {
+                author_id == &row.author_id && name == &row.name
+            }
             _ => true,
         })
 }
@@ -2926,9 +2960,7 @@ fn harvest_feed_stops(
 fn photo_same(a: &Option<ImageSource>, b: &Option<ImageSource>) -> bool {
     match (a, b) {
         (None, None) => true,
-        (Some(ImageSource::Image(x)), Some(ImageSource::Image(y))) => {
-            std::sync::Arc::ptr_eq(x, y)
-        }
+        (Some(ImageSource::Image(x)), Some(ImageSource::Image(y))) => std::sync::Arc::ptr_eq(x, y),
         _ => false,
     }
 }
@@ -3052,10 +3084,8 @@ fn feed_items_cached(
         None => {
             let items: std::rc::Rc<[FeedItem]> = build().into();
             FEED_ITEMS.with(|slot| {
-                *slot.borrow_mut() = Some((
-                    feed_items_key(locale, muted_expanded, feed, rows),
-                    items.clone(),
-                ));
+                *slot.borrow_mut() =
+                    Some((feed_items_key(locale, muted_expanded, feed, rows), items.clone()));
             });
             items
         }
@@ -3093,9 +3123,7 @@ fn icon_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .when(focused, |button| {
-            button.border_2().border_color(theme.colors.focus_ring.gpui())
-        })
+        .when(focused, |button| button.border_2().border_color(theme.colors.focus_ring.gpui()))
         .child(icons::element(icon, icons::SIZE_MENU, color, selected))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
@@ -3129,9 +3157,7 @@ fn stage_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(TOOL_HOVER_WASH.gpui()))
-        .when(focused, |button| {
-            button.border_2().border_color(Color::opaque(0xff_ffff).gpui())
-        })
+        .when(focused, |button| button.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
         .child(icons::element(icon, icons::SIZE_CONTROL, color, selected))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
@@ -3500,8 +3526,11 @@ fn search_pill<T: 'static>(
         }));
     if !empty {
         let clear_label = s("search.clear", locale).to_owned();
-        let clear_focused =
-            register_focus_stop("status-search-clear", &clear_label, StatusAction::ClearSearch(field));
+        let clear_focused = register_focus_stop(
+            "status-search-clear",
+            &clear_label,
+            StatusAction::ClearSearch(field),
+        );
         let clear_node = a11y::button(clear_label);
         pill = pill.child(
             clear_node
@@ -3563,6 +3592,15 @@ pub fn render<T: 'static>(
     if props.state.page == Page::Privacy {
         root = root.child(privacy_page(props, cx, on_action));
         return root;
+    }
+    // The privacy page and picker stand closed over
+    // the feed: their scrolls rest at the top with no
+    // landing latched, so the next open starts fresh
+    // instead of at the last visit's offset. A picker
+    // standing over the composer keeps its scroll.
+    props.state.privacy_scroll.reset_top();
+    if props.state.picker.is_none() {
+        props.state.picker_scroll.reset_top();
     }
     root = root.child(panel_header(props, cx, on_action));
     // Past the virtualization line the feed owns its
@@ -3736,9 +3774,7 @@ fn panel_header<T: 'static>(
                 .justify_center()
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_search.gpui()))
-                .when(plus_focused, |disc| {
-                    disc.border_2().border_color(colors.focus_ring.gpui())
-                })
+                .when(plus_focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
                 .child(icons::element(Icon::Plus, icons::SIZE_MENU, colors.text_primary, false))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, StatusAction::ToggleCreateMenu, cx);
@@ -3779,9 +3815,7 @@ fn my_status_row<T: 'static>(
         .flex_none()
         .rounded_full()
         .cursor_pointer()
-        .when(badge_focused, |badge| {
-            badge.border_2().border_color(colors.focus_ring.gpui())
-        })
+        .when(badge_focused, |badge| badge.border_2().border_color(colors.focus_ring.gpui()))
         .child(if has_mine {
             ringed_avatar_kind(
                 theme,
@@ -3862,9 +3896,7 @@ fn feed_body<T: 'static>(
     if rows.is_empty() {
         let (state, ring) = standing_child(|| match props.load {
             FeedLoad::Syncing => loading_rows(theme).into_any_element(),
-            FeedLoad::Failed(error) => {
-                failed_state(props, error, cx, on_action).into_any_element()
-            }
+            FeedLoad::Failed(error) => failed_state(props, error, cx, on_action).into_any_element(),
             FeedLoad::Ready => empty_state(theme, props.locale).into_any_element(),
         });
         return (vec![state], ring.then_some(0));
@@ -3973,13 +4005,10 @@ fn feed_list<T: 'static>(
     // The items cache reuses the standing flattening
     // while every leg it reads stands, so a repaint
     // clones no row.
-    let items: std::rc::Rc<[FeedItem]> = feed_items_cached(
-        props.locale,
-        props.state.muted_expanded,
-        props.feed,
-        &rows,
-        || feed_items(props, &rows),
-    );
+    let items: std::rc::Rc<[FeedItem]> =
+        feed_items_cached(props.locale, props.state.muted_expanded, props.feed, &rows, || {
+            feed_items(props, &rows)
+        });
     // One feed identity, so reopening the panel keeps
     // its scroll; the revision remeasures a same-length
     // section swap (Recent to Viewed, Hidden toggled).
@@ -4343,12 +4372,12 @@ fn privacy_page<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
-    div()
-        .flex_1()
-        .flex()
-        .flex_col()
-        .child(
-            div()
+    if props.state.picker.is_none() {
+        props.state.picker_scroll.reset_top();
+    }
+    // The header builds first, so its back stop
+    // keeps its painted place ahead of the controls.
+    let header = div()
                 .h(px(theme.layout.header))
                 .px(px(theme.spacing.s2))
                 .flex()
@@ -4373,35 +4402,52 @@ fn privacy_page<T: 'static>(
                         .text_size(px(theme.type_scale.heading))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(s("updates.status_privacy", props.locale).to_owned()),
-                ),
-        )
-        .child(
-            div()
-                .id("status-privacy-scroll")
-                .flex_1()
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .pb(px(theme.spacing.s4))
-                .child(
+        );
+    // The caption, every control and the footnote
+    // stand direct in the page scroll, so a Tab
+    // landing reveals the control it rings below
+    // the fold, the short list rule.
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
                     div()
                         .px(px(theme.spacing.s4))
                         .pb(px(theme.spacing.s2))
                         .text_size(px(theme.type_scale.body2))
                         .line_height(px(theme.type_scale.leading_body2))
                         .text_color(colors.text_secondary.gpui())
-                        .child(s("privacy.status_privacy_caption", props.locale).to_owned()),
-                )
-                .children(privacy_controls(props, false, cx, on_action))
-                .child(
+            .child(s("privacy.status_privacy_caption", props.locale).to_owned())
+            .into_any_element()
+    });
+    let (controls, controls_focused) = privacy_controls(props, false, cx, on_action);
+    if let Some(index) = controls_focused {
+        focused_child = Some(children.len().saturating_add(index));
+    }
+    children.extend(controls);
+    push_standing_piece(&mut children, &mut focused_child, || {
                     div()
                         .px(px(theme.spacing.s4))
                         .pt(px(theme.spacing.s3))
                         .text_size(px(theme.type_scale.body2))
                         .line_height(px(theme.type_scale.leading_body2))
                         .text_color(colors.text_secondary.gpui())
-                        .child(s("privacy.status_privacy_footnote", props.locale).to_owned()),
-                ),
+            .child(s("privacy.status_privacy_footnote", props.locale).to_owned())
+            .into_any_element()
+    });
+    props.state.privacy_scroll.reset_for("status-privacy");
+    if focus_collection_active() {
+        props.state.privacy_scroll.reveal_focused_child(focused_child);
+    }
+    div().flex_1().flex().flex_col().child(header).child(
+        div()
+            .id("status-privacy-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .track_scroll(props.state.privacy_scroll.handle())
+            .flex()
+            .flex_col()
+            .pb(px(theme.spacing.s4))
+            .children(children),
         )
 }
 
@@ -4417,14 +4463,16 @@ fn privacy_controls<T: 'static>(
     sheet: bool,
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
-) -> Vec<AnyElement> {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     if props.audience.is_none() {
         let line = s("updates.privacy_unavailable", props.locale).to_owned();
         let node = a11y::status(line.clone());
-        return vec![node
-            .apply(
+        let mut children = Vec::new();
+        let mut focused_child = None;
+        push_standing_piece(&mut children, &mut focused_child, || {
+            node.apply(
                 div()
                     .id("status-privacy-unavailable")
                     .px(px(theme.spacing.s4))
@@ -4434,10 +4482,16 @@ fn privacy_controls<T: 'static>(
                     .text_color(colors.text_secondary.gpui())
                     .child(line),
             )
-            .into_any_element()];
+            .into_any_element()
+        });
+        return (children, focused_child);
     }
-    let mut controls = audience_rows(props, cx, on_action);
-    controls.push(
+    // Every control stands as its own piece, so the
+    // panel page reveals the piece a Tab landing
+    // rings; the composer sheet paints the same
+    // pieces in its own scroll.
+    let (mut children, mut focused_child) = audience_rows(props, cx, on_action);
+    push_standing_piece(&mut children, &mut focused_child, || {
         div()
             .px(px(theme.spacing.s4))
             .pt(px(if sheet { theme.spacing.s3 } else { theme.spacing.s4 }))
@@ -4445,15 +4499,21 @@ fn privacy_controls<T: 'static>(
             .text_size(px(theme.type_scale.body2))
             .text_color(colors.text_secondary.gpui())
             .child(s("privacy.status_cross_post_caption", props.locale).to_owned())
-            .into_any_element(),
-    );
+            .into_any_element()
+    });
     if sheet {
-        controls.push(instagram_row(props, cx, on_action).into_any_element());
+        push_standing_piece(&mut children, &mut focused_child, || {
+            instagram_row(props, cx, on_action).into_any_element()
+        });
     } else {
-        controls.push(cross_post_row(props, true, cx, on_action).into_any_element());
-        controls.push(cross_post_row(props, false, cx, on_action).into_any_element());
+        push_standing_piece(&mut children, &mut focused_child, || {
+            cross_post_row(props, true, cx, on_action).into_any_element()
+        });
+        push_standing_piece(&mut children, &mut focused_child, || {
+            cross_post_row(props, false, cx, on_action).into_any_element()
+        });
     }
-    controls
+    (children, focused_child)
 }
 
 /// The four audience rows, shared by the panel page and
@@ -4464,15 +4524,16 @@ fn audience_rows<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
-) -> Vec<AnyElement> {
-    AudienceMode::ALL
-        .into_iter()
-        .enumerate()
-        .map(|(index, mode)| {
+) -> (Vec<AnyElement>, Option<usize>) {
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    for (index, mode) in AudienceMode::ALL.into_iter().enumerate() {
+        push_standing_piece(&mut children, &mut focused_child, || {
             audience_row(props, mode, index + 1, AudienceMode::ALL.len(), cx, on_action)
                 .into_any_element()
-        })
-        .collect()
+        });
+    }
+    (children, focused_child)
 }
 
 /// One audience row, the native anatomy: 64pt row, 40pt
@@ -4698,12 +4759,12 @@ fn picker_page<T: 'static>(
         return div();
     };
     let title = s(picker.mode.label_key(), props.locale).to_owned();
-    div()
-        .flex_1()
-        .flex()
-        .flex_col()
-        .child(
-            div()
+    // Header, search and chips build in painted
+    // order ahead of the rows, so their stops keep
+    // their places; the rows stand direct in the
+    // picker scroll, so a Tab landing reveals the
+    // row it rings below the fold.
+    let header = div()
                 .h(px(theme.layout.header))
                 .px(px(theme.spacing.s2))
                 .flex()
@@ -4739,9 +4800,8 @@ fn picker_page<T: 'static>(
                     StatusAction::PickerConfirm { mode: picker.mode, list: picker.draft.clone() },
                     cx,
                     on_action,
-                )),
-        )
-        .child(search_pill(
+        ));
+    let search = search_pill(
             theme,
             props.locale,
             "status-picker-search",
@@ -4750,19 +4810,33 @@ fn picker_page<T: 'static>(
             Field::PickerSearch,
             cx,
             on_action,
-        ))
-        .child(picker_chips(props, cx, on_action))
+    );
+    let chips = picker_chips(props, cx, on_action);
+    let (rows, focused_child) = picker_rows(props, cx, on_action);
+    let footer = picker_footer(props, cx, on_action);
+    props.state.picker_scroll.reset_for((picker.mode, picker.origin == PickerOrigin::Panel));
+    if focus_collection_active() {
+        props.state.picker_scroll.reveal_focused_child(focused_child);
+    }
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .child(header)
+        .child(search)
+        .child(chips)
         .child(
             div()
                 .id("status-picker-scroll")
                 .flex_1()
                 .overflow_y_scroll()
+                .track_scroll(props.state.picker_scroll.handle())
                 .flex()
                 .flex_col()
                 .py(px(theme.spacing.s2))
-                .children(picker_rows(props, cx, on_action)),
+                .children(rows),
         )
-        .child(picker_footer(props, cx, on_action))
+        .child(footer)
 }
 
 /// A masked stand-in label for a draft pick the roster no
@@ -4871,14 +4945,14 @@ fn picker_rows<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
-) -> Vec<AnyElement> {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let Some(picker) = &props.state.picker else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
     if props.contacts.is_empty() {
-        return vec![div()
+        let rows = vec![div()
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s6))
             .flex()
@@ -4899,6 +4973,7 @@ fn picker_rows<T: 'static>(
                     .child(s("updates.privacy_none_caption", props.locale).to_owned()),
             )
             .into_any_element()];
+        return (rows, None);
     }
     let query = picker.query.trim().to_lowercase();
     let matches: Vec<&StatusContact> = props
@@ -4907,19 +4982,23 @@ fn picker_rows<T: 'static>(
         .filter(|contact| contains_lowercased(&contact.name, &query))
         .collect();
     if matches.is_empty() {
-        return vec![div()
+        let rows = vec![div()
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s4))
             .text_size(px(theme.type_scale.body2))
             .text_color(colors.text_secondary.gpui())
             .child(s("search.no_results", props.locale).to_owned())
             .into_any_element()];
+        return (rows, None);
     }
     let total = matches.len();
-    matches
-        .into_iter()
-        .enumerate()
-        .map(|(index, contact)| {
+    // Every row stands direct in the picker scroll,
+    // so a Tab landing reveals the row it rings
+    // below the fold, the short list rule.
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    for (index, contact) in matches.into_iter().enumerate() {
+        push_standing_piece(&mut children, &mut focused_child, || {
             let checked = picker.contains(&contact.id);
             let node = a11y::checkbox(
                 contact.name.clone(),
@@ -4956,8 +5035,9 @@ fn picker_rows<T: 'static>(
                     on_action(this, StatusAction::PickerToggle { id: id.clone() }, cx);
                 }));
             node.apply(row).into_any_element()
-        })
-        .collect()
+        });
+    }
+    (children, focused_child)
 }
 
 /// The picker checkbox: accent square and white check
@@ -6198,9 +6278,7 @@ fn viewer_footer<T: 'static>(
                 .items_center()
                 .gap(px(theme.spacing.s2))
                 .cursor_pointer()
-                .when(focused, |row| {
-                    row.border_2().border_color(Color::opaque(0xff_ffff).gpui())
-                })
+                .when(focused, |row| row.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
                 .child(icons::element(Icon::Eye, icons::SIZE_ROW, STAGE_INK, false))
                 .child(div().text_size(px(13.0)).child(header))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -6227,9 +6305,7 @@ fn viewer_footer<T: 'static>(
         .flex()
         .items_center()
         .cursor_pointer()
-        .when(reply_focused, |pill| {
-            pill.border_2().border_color(Color::opaque(0xff_ffff).gpui())
-        })
+        .when(reply_focused, |pill| pill.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
         .child(
             div()
                 .flex_1()
@@ -6266,9 +6342,7 @@ fn viewer_footer<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(TOOL_HOVER_WASH.gpui()))
-        .when(heart_focused, |heart| {
-            heart.border_2().border_color(Color::opaque(0xff_ffff).gpui())
-        })
+        .when(heart_focused, |heart| heart.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
         .child(icons::element(
             Icon::Heart,
             icons::SIZE_CONTROL,
@@ -6702,9 +6776,7 @@ fn composer_text_field<T: 'static>(
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .when(focused, |field| {
-            field.border_2().border_color(Color::opaque(0xff_ffff).gpui())
-        })
+        .when(focused, |field| field.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
         .child(
             div()
                 .flex()
@@ -6849,9 +6921,7 @@ fn composer_caption<T: 'static>(
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .when(focused, |pill| {
-            pill.border_2().border_color(Color::opaque(0xff_ffff).gpui())
-        })
+        .when(focused, |pill| pill.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
         .child(
             div()
                 .overflow_hidden()
@@ -6976,9 +7046,7 @@ fn composer_bottom_bar<T: 'static>(
         .flex()
         .items_center()
         .justify_center()
-        .when(send_focused, |fab| {
-            fab.border_2().border_color(Color::opaque(0xff_ffff).gpui())
-        })
+        .when(send_focused, |fab| fab.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
         .child(icons::element(Icon::Send, icons::SIZE_CONTROL, STAGE_INK, false));
     if ready {
         fab = fab.cursor_pointer().on_click(cx.listener(move |this, _event, _window, cx| {
@@ -7206,7 +7274,7 @@ fn privacy_sheet<T: 'static>(
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
-                .children(privacy_controls(props, true, cx, on_action))
+                .children(privacy_controls(props, true, cx, on_action).0)
                 .child(
                     div()
                         .px(px(theme.spacing.s4))
@@ -7299,17 +7367,12 @@ fn composer_picker<T: 'static>(
     let Some(picker) = &props.state.picker else {
         return div();
     };
-    div()
-        .absolute()
-        .top(px(0.0))
-        .left(px(0.0))
-        .size_full()
-        .bg(colors.bg_panel.gpui())
-        .text_color(colors.text_primary.gpui())
-        .flex()
-        .flex_col()
-        .child(
-            div()
+    // Header, search and chips build in painted
+    // order ahead of the rows, so their stops keep
+    // their places; the rows stand direct in the
+    // picker scroll, so a Tab landing reveals the
+    // row it rings below the fold.
+    let header = div()
                 .h(px(theme.layout.header))
                 .px(px(theme.spacing.s2))
                 .flex()
@@ -7334,9 +7397,8 @@ fn composer_picker<T: 'static>(
                         .text_size(px(19.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(s(picker.mode.label_key(), props.locale).to_owned()),
-                ),
-        )
-        .child(search_pill(
+        );
+    let search = search_pill(
             theme,
             props.locale,
             "status-composer-picker-search",
@@ -7345,19 +7407,38 @@ fn composer_picker<T: 'static>(
             Field::PickerSearch,
             cx,
             on_action,
-        ))
-        .child(picker_chips(props, cx, on_action))
+    );
+    let chips = picker_chips(props, cx, on_action);
+    let (rows, focused_child) = picker_rows(props, cx, on_action);
+    let footer = picker_footer(props, cx, on_action);
+    props.state.picker_scroll.reset_for((picker.mode, picker.origin == PickerOrigin::Panel));
+    if focus_collection_active() {
+        props.state.picker_scroll.reveal_focused_child(focused_child);
+    }
+    div()
+        .absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .size_full()
+        .bg(colors.bg_panel.gpui())
+        .text_color(colors.text_primary.gpui())
+        .flex()
+        .flex_col()
+        .child(header)
+        .child(search)
+        .child(chips)
         .child(
             div()
                 .id("status-composer-picker-scroll")
                 .flex_1()
                 .overflow_y_scroll()
+                .track_scroll(props.state.picker_scroll.handle())
                 .flex()
                 .flex_col()
                 .py(px(theme.spacing.s2))
-                .children(picker_rows(props, cx, on_action)),
+                .children(rows),
         )
-        .child(picker_footer(props, cx, on_action))
+        .child(footer)
 }
 
 // ----------------------------------------------------------------
@@ -8552,10 +8633,14 @@ mod batch12_status_stage_tests {
                 standing_child(|| {
                     [
                         register_focus_stop(
-                            "status-standing-second", "Second", StatusAction::ToggleMutedSection
+                            "status-standing-second",
+                            "Second",
+                            StatusAction::ToggleMutedSection,
                         ),
                         register_focus_stop(
-                            "status-standing-first", "Again", StatusAction::ToggleMutedSection
+                            "status-standing-first",
+                            "Again",
+                            StatusAction::ToggleMutedSection,
                         ),
                     ]
                 }),
@@ -8566,6 +8651,40 @@ mod batch12_status_stage_tests {
         let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
         assert_eq!(ids, ["status-standing-first", "status-standing-second"]);
         assert_eq!(stops[0].label, "First");
+    }
+
+
+    #[test]
+    fn standing_piece_names_the_first_ringed_piece() {
+        // A non-list page piece builds in its own
+        // collection and appends direct in the panel
+        // scroll: the first piece holding the ring
+        // names the landing reveal, a later piece
+        // registering the same stop keeps the first
+        // piece's place, and the stops replay in
+        // painted order once each.
+        let (focused, stops) = collect_focus_stops(Some("status-piece-second"), || {
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("status-piece-first", "First", StatusAction::BackToFeed);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("status-piece-second", "Second", StatusAction::PickerBack);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("status-piece-second", "Again", StatusAction::BackToFeed);
+                div().into_any_element()
+            });
+            assert_eq!(children.len(), 3);
+            focused_child
+        });
+        assert_eq!(focused, Some(1));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["status-piece-first", "status-piece-second"]);
+        assert_eq!(stops[1].label, "Second");
     }
 
     #[test]

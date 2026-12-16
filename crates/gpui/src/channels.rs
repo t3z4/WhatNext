@@ -2338,9 +2338,8 @@ pub fn collect_focus_stops<R>(
     focused_stop: Option<&str>,
     render: impl FnOnce() -> R,
 ) -> (R, Vec<FocusStop>) {
-    let previous = FOCUS_COLLECT.with(|slot| {
-        slot.replace(Some((focused_stop.map(str::to_owned), Vec::new())))
-    });
+    let previous = FOCUS_COLLECT
+        .with(|slot| slot.replace(Some((focused_stop.map(str::to_owned), Vec::new()))));
     let painted = render();
     let stops = FOCUS_COLLECT.with(|slot| {
         let collected = slot.replace(previous);
@@ -2363,11 +2362,7 @@ fn register_focus_stop(id: &str, label: &str, action: ChannelsAction) -> bool {
         };
         if !id.trim().is_empty() && !stops.iter().any(|stop| stop.id == id) {
             let label = if label.trim().is_empty() { id } else { label };
-            stops.push(FocusStop {
-                id: id.to_owned(),
-                label: label.to_owned(),
-                action,
-            });
+            stops.push(FocusStop { id: id.to_owned(), label: label.to_owned(), action });
         }
         focused.as_deref() == Some(id)
     })
@@ -2477,13 +2472,7 @@ fn followed_harvest_key(locale: Locale, rows: &[ChannelEntry]) -> FollowedHarves
         rows: rows
             .iter()
             .map(|entry| {
-                (
-                    entry.id.clone(),
-                    entry.name.clone(),
-                    entry.followers,
-                    entry.unread,
-                    entry.muted,
-                )
+                (entry.id.clone(), entry.name.clone(), entry.followers, entry.unread, entry.muted)
             })
             .collect(),
     }
@@ -2563,11 +2552,8 @@ fn harvest_followed_stops(
             }
             let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
             FOLLOWED_HARVEST.with(|slot| {
-                *slot.borrow_mut() = Some((
-                    followed_harvest_key(locale, snapshot),
-                    snapshot.clone(),
-                    stops.clone(),
-                ));
+                *slot.borrow_mut() =
+                    Some((followed_harvest_key(locale, snapshot), snapshot.clone(), stops.clone()));
             });
             stops
         }
@@ -2586,9 +2572,7 @@ fn harvest_followed_stops(
 fn photo_same(a: &Option<ImageSource>, b: &Option<ImageSource>) -> bool {
     match (a, b) {
         (None, None) => true,
-        (Some(ImageSource::Image(x)), Some(ImageSource::Image(y))) => {
-            std::sync::Arc::ptr_eq(x, y)
-        }
+        (Some(ImageSource::Image(x)), Some(ImageSource::Image(y))) => std::sync::Arc::ptr_eq(x, y),
         _ => false,
     }
 }
@@ -2685,9 +2669,7 @@ fn followed_snapshot(rows: &[&ChannelEntry]) -> std::rc::Rc<[ChannelEntry]> {
     let cached = FOLLOWED_SNAPSHOT.with(|slot| {
         let slot = slot.borrow();
         match &*slot {
-            Some((key, snapshot)) if followed_snapshot_matches(key, rows) => {
-                Some(snapshot.clone())
-            }
+            Some((key, snapshot)) if followed_snapshot_matches(key, rows) => Some(snapshot.clone()),
             _ => None,
         }
     });
@@ -2735,9 +2717,7 @@ fn icon_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .when(focused, |button| {
-            button.border_2().border_color(theme.colors.focus_ring.gpui())
-        })
+        .when(focused, |button| button.border_2().border_color(theme.colors.focus_ring.gpui()))
         .child(icons::element(icon, icons::SIZE_MENU, color, false))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
@@ -2931,7 +2911,12 @@ fn verified_badge(theme: Theme) -> AnyElement {
 /// one line. The name never wraps: a long channel name
 /// ellipsizes on this one line, the native row, with the
 /// badge past the name ink.
-fn name_line(theme: Theme, entry: &ChannelEntry, size: f32, weight: FontWeight) -> Div {
+fn name_line(
+    theme: Theme,
+    entry: &ChannelEntry,
+    size: f32,
+    weight: FontWeight,
+) -> (Vec<AnyElement>, Option<usize>) {
     // A stray name size rests finite instead of
     // painting the row text without bound.
     let size = if size.is_finite() { size.clamp(0.0, 1_024.0) } else { 0.0 };
@@ -3585,12 +3570,7 @@ pub fn channel_row_label(entry: &ChannelEntry, locale: Locale) -> String {
     let mut label = format!("{}, {}", entry.name, followers_text(entry.followers, locale));
     if entry.unread > 0 {
         label.push_str(", ");
-        label.push_str(&sf(
-            "channels.row_unread",
-            locale,
-            "count",
-            &entry.unread.to_string(),
-        ));
+        label.push_str(&sf("channels.row_unread", locale, "count", &entry.unread.to_string()));
     }
     if entry.muted {
         label.push_str(", ");
@@ -3667,45 +3647,45 @@ pub fn render<T: 'static>(
     // The followed body hands back its standing
     // children and the child the Tab ring stands on
     // below the virtualization line, or its one
-    // virtual body past it; every other page stands as
-    // one child with no landing to reveal.
+    // virtual body past it; the non-list pages hand
+    // back their pieces direct in the panel scroll
+    // the same way, so a Tab landing reveals the
+    // piece it rings.
     let (body, focused_child, virtualized): (Vec<AnyElement>, Option<usize>, bool) =
         match props.state.page {
             ChannelsPage::Followed => followed_body(props, cx, on_action),
-            ChannelsPage::Directory => {
-                (vec![directory_body(props, cx, on_action).into_any_element()], None, false)
-            }
-            ChannelsPage::Create => {
-                (vec![create_body(props, cx, on_action).into_any_element()], None, false)
-            }
+            ChannelsPage::Directory => standing_page(directory_body(props, cx, on_action)),
+            ChannelsPage::Create => standing_page(create_body(props, cx, on_action)),
             ChannelsPage::Channel => unreachable!("channel view returns above"),
-            ChannelsPage::Info => {
-                (vec![info_body(props, cx, on_action).into_any_element()], None, false)
-            }
-            ChannelsPage::AdminSettings => (
-                vec![admin_settings_body(props, cx, on_action).into_any_element()],
-                None,
-                false,
-            ),
-            ChannelsPage::Followers => {
-                (vec![followers_body(props, cx, on_action).into_any_element()], None, false)
-            }
-            ChannelsPage::Report => {
-                (vec![report_body(props, cx, on_action).into_any_element()], None, false)
-            }
+            ChannelsPage::Info => standing_page(info_body(props, cx, on_action)),
+            ChannelsPage::AdminSettings => standing_page(admin_settings_body(props, cx, on_action)),
+            ChannelsPage::Followers => standing_page(followers_body(props, cx, on_action)),
+            ChannelsPage::Report => standing_page(report_body(props, cx, on_action)),
         };
     // Past the virtualization line the followed body owns
     // its scroller (the uniform row list), so the panel
     // scroller would only nest; below it every page keeps
-    // the standing whole-body scroll, the followed
-    // children standing direct in it so a Tab landing
-    // reveals the child it rings.
-    props.state.standing_scroll.reset_for("channels-followed");
+    // the standing whole-body scroll, its children
+    // standing direct in it so a Tab landing reveals
+    // the child it rings. The scroll keys on the page,
+    // and on the open channel for the pages that drill
+    // inside one, so another page or channel opens at
+    // the top with no landing latched, while the
+    // followed list keeps its position across a
+    // selection change.
+    props.state.standing_scroll.reset_for((
+        props.state.page,
+        match props.state.page {
+            ChannelsPage::Followed | ChannelsPage::Directory | ChannelsPage::Create => "",
+            _ => props.open_channel.map_or("", |entry| entry.id.as_str()),
+        },
+    ));
     if focus_collection_active() {
-        props
-            .state
-            .standing_scroll
-            .reveal_focused_child(if virtualized { None } else { focused_child });
+        props.state.standing_scroll.reveal_focused_child(if virtualized {
+            None
+        } else {
+            focused_child
+        });
     }
     let panel = div()
         .w(px(WIDTH))
@@ -3889,6 +3869,29 @@ fn push_standing_child(
         *focused_child = Some(children.len());
     }
     children.push(child);
+}
+
+/// Build one piece of a non-list standing page as a
+/// direct child of the panel scroll and append it, so
+/// a Tab landing on a stop inside it reveals that
+/// piece below the fold, the short list rule carried
+/// to the standing pages whose body stood as one
+/// child with no landing to reveal.
+fn push_standing_piece(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    build: impl FnOnce() -> AnyElement,
+) {
+    let (child, ring) = standing_child(build);
+    push_standing_child(children, focused_child, child, ring);
+}
+
+/// One non-list standing page's pieces in the render
+/// dispatch shape: the pieces and the piece the Tab
+/// ring stands on, never virtualized, so the panel
+/// scroll reveals the landing piece.
+fn standing_page(page: (Vec<AnyElement>, Option<usize>)) -> (Vec<AnyElement>, Option<usize>, bool) {
+    (page.0, page.1, false)
 }
 
 /// The Channels panel body: the search pill directly
@@ -4320,10 +4323,9 @@ fn directory_body<T: 'static>(
         directory_body_state(props.directory_load, props.directory.len(), rows.len(), searching);
     if surface == DirectoryBody::Unavailable {
         let colors = theme.colors;
-        return div()
-            .flex()
-            .flex_col()
-            .child(
+        let mut children = Vec::new();
+        let mut focused_child = None;
+        push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .mx(px(theme.spacing.s4))
                     .my(px(theme.spacing.s3))
@@ -4334,9 +4336,15 @@ fn directory_body<T: 'static>(
                     .text_size(px(theme.type_scale.body2))
                     .line_height(px(theme.type_scale.leading_body2))
                     .text_color(colors.notice_system_text.gpui())
-                    .child(s("channels.find_unavailable", locale).to_owned()),
-            )
-            .child(div().flex().justify_center().pt(px(theme.spacing.s3)).child(pill_button(
+                .child(s("channels.find_unavailable", locale).to_owned())
+                .into_any_element()
+        });
+        push_standing_piece(&mut children, &mut focused_child, || {
+            div()
+                .flex()
+                .justify_center()
+                .pt(px(theme.spacing.s3))
+                .child(pill_button(
                 theme,
                 "channels-directory-close",
                 s("common.close", locale).to_owned(),
@@ -4345,9 +4353,15 @@ fn directory_body<T: 'static>(
                 ChannelsAction::Back,
                 cx,
                 on_action,
-            )));
+                ))
+                .into_any_element()
+        });
+        return (children, focused_child);
     }
-    let mut body = div().flex().flex_col().child(search_field(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        search_field(
         theme,
         locale,
         "channels-directory-search",
@@ -4358,8 +4372,11 @@ fn directory_body<T: 'static>(
         state.focused,
         cx,
         on_action,
-    ));
+        )
+        .into_any_element()
+    });
     if !props.directory_categories.is_empty() {
+        push_standing_piece(&mut children, &mut focused_child, || {
         let total = props.directory_categories.len() + 1;
         let mut chips: Vec<AnyElement> = vec![category_chip(
             theme,
@@ -4387,35 +4404,44 @@ fn directory_body<T: 'static>(
                 .into_any_element(),
             );
         }
-        body = body.child(
+
             div()
                 .px(px(theme.spacing.s4))
                 .pt(px(theme.spacing.s3))
                 .flex()
                 .gap(px(theme.spacing.s2))
-                .children(chips),
-        );
+                .children(chips)
+                .into_any_element()
+        });
     }
     match surface {
         DirectoryBody::Loading => {
-            return body.child(loading_rows(theme, 6));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                loading_rows(theme, 6).into_any_element()
+            });
+            return (children, focused_child);
         }
         DirectoryBody::Failed => {
-            return body.child(failed_state(
+            push_standing_piece(&mut children, &mut focused_child, || {
+                failed_state(
                 theme,
                 locale,
                 s("channels.find", locale).to_owned(),
                 ChannelsAction::RetryDirectory,
                 cx,
                 on_action,
-            ));
+                )
+                .into_any_element()
+            });
+            return (children, focused_child);
         }
         // Unavailable returned above; Empty and Rows paint
         // below.
         DirectoryBody::Unavailable | DirectoryBody::Empty { .. } | DirectoryBody::Rows => {}
     }
     if rows.is_empty() {
-        body = body.child(empty_state(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            empty_state(
             theme,
             Icon::Channel,
             if searching {
@@ -4424,17 +4450,16 @@ fn directory_body<T: 'static>(
                 s("channels.find_empty", locale).to_owned()
             },
             s("channels.find_empty_caption", locale).to_owned(),
-        ));
+            )
+            .into_any_element()
+        });
     } else {
         let total = rows.len();
-        let painted: Vec<AnyElement> = rows
-            .iter()
-            .enumerate()
-            .map(|(index, entry)| {
+        for (index, entry) in rows.iter().enumerate() {
+            push_standing_piece(&mut children, &mut focused_child, || {
                 directory_row(props, entry, index + 1, total, cx, on_action).into_any_element()
-            })
-            .collect();
-        body = body.children(painted);
+            });
+        }
     }
     match directory_footer_state(
         props.directory_load,
@@ -4442,17 +4467,18 @@ fn directory_body<T: 'static>(
         props.directory_has_more,
     ) {
         DirectoryFooter::Retry => {
-            body = body.child(partial_failed_row(
-                theme,
-                locale,
-                ChannelsAction::RetryDirectory,
-                cx,
-                on_action,
-            ));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                partial_failed_row(theme, locale, ChannelsAction::RetryDirectory, cx, on_action)
+                    .into_any_element()
+            });
         }
         DirectoryFooter::LoadMore => {
-            body = body.child(div().flex().justify_center().pt(px(theme.spacing.s4)).child(
-                pill_button(
+            push_standing_piece(&mut children, &mut focused_child, || {
+                div()
+                    .flex()
+                    .justify_center()
+                    .pt(px(theme.spacing.s4))
+                    .child(pill_button(
                     theme,
                     "channels-directory-more",
                     s("channels.find_caption", locale).to_owned(),
@@ -4461,12 +4487,13 @@ fn directory_body<T: 'static>(
                     ChannelsAction::LoadMoreDirectory,
                     cx,
                     on_action,
-                ),
-            ));
+                    ))
+                    .into_any_element()
+            });
         }
         DirectoryFooter::None => {}
     }
-    body
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -4558,13 +4585,31 @@ fn create_body<T: 'static>(
     props: &ChannelsProps<'_>,
     cx: &mut Context<T>,
     on_action: ChannelsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
     let state = props.state;
     let draft = &state.create;
     let name_empty = draft.name.trim().is_empty();
+
+    // Every piece stands direct in the panel scroll,
+    // so a Tab landing reveals the piece it rings;
+    // the flexible spacer piece pins the create
+    // action to the foot of the scroll body, the
+    // full-height column construction carried to
+    // the pieces.
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .pt(px(theme.spacing.s6))
+            .flex()
+            .justify_center()
+            .child(create_photo_disc(props, cx, on_action))
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
     let name_node = a11y::text_input(
         s("channels.name_placeholder", locale),
         draft.name.clone(),
@@ -4607,46 +4652,6 @@ fn create_body<T: 'static>(
             on_action(this, ChannelsAction::FocusField(Field::CreateName), cx);
         }))
     };
-    let desc_empty = draft.description.trim().is_empty();
-    let desc_node = a11y::multiline_input(
-        s("channels.desc_label", locale),
-        draft.description.clone(),
-        s("channels.desc_hint", locale),
-    )
-    .with_disabled(draft.pending);
-    let desc_focused = !draft.pending
-        && register_focus_stop(
-            "channels-create-description",
-            s("channels.desc_label", locale),
-            ChannelsAction::FocusField(Field::CreateDescription),
-        );
-    let desc_field = div()
-        .id("channels-create-description")
-        .min_h(px(96.0))
-        .flex()
-        .when(!draft.pending, |field| field.cursor_pointer())
-        .when(desc_focused, |field| field.border_2().border_color(colors.focus_ring.gpui()))
-        .child(
-            div()
-                .flex_1()
-                .text_size(px(theme.type_scale.body2))
-                .line_height(px(theme.type_scale.leading_body2))
-                .text_color(
-                    if desc_empty { colors.text_secondary } else { colors.text_primary }.gpui(),
-                )
-                .child(if desc_empty {
-                    s("channels.desc_hint", locale).to_owned()
-                } else {
-                    draft.description.clone()
-                }),
-        );
-    let desc_field = if draft.pending {
-        desc_field
-    } else {
-        desc_field.on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, ChannelsAction::FocusField(Field::CreateDescription), cx);
-        }))
-    };
     // The emoji door rests with the draft while a create
     // is in flight, announced disabled like the fields.
     let emoji_button: AnyElement = if draft.pending {
@@ -4661,7 +4666,12 @@ fn create_body<T: 'static>(
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(icons::element(Icon::Smile, icons::SIZE_MENU, colors.text_faint, false)),
+                        .child(icons::element(
+                            Icon::Smile,
+                            icons::SIZE_MENU,
+                            colors.text_faint,
+                            false,
+                        )),
             )
             .into_any_element()
     } else {
@@ -4677,18 +4687,6 @@ fn create_body<T: 'static>(
         )
         .into_any_element()
     };
-    div()
-        .flex()
-        .flex_col()
-        .h_full()
-        .child(
-            div()
-                .pt(px(theme.spacing.s6))
-                .flex()
-                .justify_center()
-                .child(create_photo_disc(props, cx, on_action)),
-        )
-        .child(
             div()
                 .mx(px(theme.spacing.s4))
                 .pt(px(theme.spacing.s6))
@@ -4709,9 +4707,50 @@ fn create_body<T: 'static>(
                         colors.border
                     }
                     .gpui()),
-                ),
         )
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        let desc_empty = draft.description.trim().is_empty();
+        let desc_node = a11y::multiline_input(
+            s("channels.desc_label", locale),
+            draft.description.clone(),
+            s("channels.desc_hint", locale),
+        )
+        .with_disabled(draft.pending);
+        let desc_focused = !draft.pending
+            && register_focus_stop(
+                "channels-create-description",
+                s("channels.desc_label", locale),
+                ChannelsAction::FocusField(Field::CreateDescription),
+            );
+        let desc_field = div()
+            .id("channels-create-description")
+            .min_h(px(96.0))
+            .flex()
+            .when(!draft.pending, |field| field.cursor_pointer())
+            .when(desc_focused, |field| field.border_2().border_color(colors.focus_ring.gpui()))
         .child(
+                div()
+                    .flex_1()
+                    .text_size(px(theme.type_scale.body2))
+                    .line_height(px(theme.type_scale.leading_body2))
+                    .text_color(
+                        if desc_empty { colors.text_secondary } else { colors.text_primary }.gpui(),
+                    )
+                    .child(if desc_empty {
+                        s("channels.desc_hint", locale).to_owned()
+                    } else {
+                        draft.description.clone()
+                    }),
+            );
+        let desc_field = if draft.pending {
+            desc_field
+        } else {
+            desc_field.on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, ChannelsAction::FocusField(Field::CreateDescription), cx);
+            }))
+        };
             div()
                 .mx(px(theme.spacing.s4))
                 .mt(px(theme.spacing.s4))
@@ -4737,15 +4776,19 @@ fn create_body<T: 'static>(
                         .text_color(colors.text_secondary.gpui())
                         .child(s("channels.desc_label", locale).to_owned()),
                 )
-                .child(desc_node.apply(desc_field)),
-        )
-        .child(error_line(theme, locale, draft.error.clone()))
-        // The create action pins to the panel foot, the
-        // egui construction and the business list create
-        // pattern: a flexible spacer over the full-height
-        // body, the action centred in the foot strip.
-        .child(div().flex_1())
-        .child(div().flex().justify_center().pt(px(theme.spacing.s6)).child(pill_button(
+            .child(desc_node.apply(desc_field))
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        error_line(theme, locale, draft.error.clone()).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || div().flex_1().into_any_element());
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .flex()
+            .justify_center()
+            .pt(px(theme.spacing.s6))
+            .child(pill_button(
             theme,
             "channels-create-submit",
             s("channels.create_action", locale).to_owned(),
@@ -4754,7 +4797,10 @@ fn create_body<T: 'static>(
             ChannelsAction::CreateSubmit,
             cx,
             on_action,
-        )))
+            ))
+            .into_any_element()
+    });
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -5596,19 +5642,27 @@ fn info_body<T: 'static>(
     props: &ChannelsProps<'_>,
     cx: &mut Context<T>,
     on_action: ChannelsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
     let Some(entry) = props.open_channel else {
-        return div().flex().flex_col().child(empty_state(
+        let mut children = Vec::new();
+        let mut focused_child = None;
+        push_standing_piece(&mut children, &mut focused_child, || {
+            empty_state(
             theme,
             Icon::Channel,
             s("channels.empty_title", locale).to_owned(),
             s("channels.empty_caption", locale).to_owned(),
-        ));
+            )
+            .into_any_element()
+        });
+        return (children, focused_child);
     };
-    let mut body = div().flex().flex_col().child(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
         div()
             .pt(px(theme.spacing.s4))
             .flex()
@@ -5628,24 +5682,28 @@ fn info_body<T: 'static>(
                     .text_size(px(theme.type_scale.body2))
                     .text_color(colors.text_secondary.gpui())
                     .child(followers_text(entry.followers, locale)),
-            ),
-    );
+            )
+            .into_any_element()
+    });
     if !entry.description.trim().is_empty() {
-        body = body.child(prose(theme, entry.description.clone()));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            prose(theme, entry.description.clone()).into_any_element()
+        });
     }
     if let Some(note_key) = entry.role.note_key() {
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s1))
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.accent.gpui())
-                .child(s(note_key, locale).to_owned()),
-        );
+                .child(s(note_key, locale).to_owned())
+                .into_any_element()
+        });
     }
-    body = body
-        .child(divider(theme))
-        .child(toggle_row(
+    push_standing_piece(&mut children, &mut focused_child, || divider(theme).into_any_element());
+    push_standing_piece(&mut children, &mut focused_child, || {
+        toggle_row(
             theme,
             "channels-info-mute",
             Some(if entry.muted { Icon::BellOff } else { Icon::Bell }),
@@ -5655,8 +5713,11 @@ fn info_body<T: 'static>(
             ChannelsAction::SetMuted { id: entry.id.clone(), muted: !entry.muted },
             cx,
             on_action,
-        ))
-        .child(nav_row(
+        )
+        .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        nav_row(
             theme,
             "channels-info-media",
             Icon::Image,
@@ -5666,9 +5727,12 @@ fn info_body<T: 'static>(
             ChannelsAction::OpenMedia,
             cx,
             on_action,
-        ));
+        )
+        .into_any_element()
+    });
     if let Some(url) = entry.invite_url() {
-        body = body.child(nav_row(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            nav_row(
             theme,
             "channels-info-invite",
             Icon::Link,
@@ -5678,10 +5742,12 @@ fn info_body<T: 'static>(
             ChannelsAction::CopyInvite(url),
             cx,
             on_action,
-        ));
+            )
+            .into_any_element()
+        });
     }
     if let Some(created) = &entry.created_label {
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .min_h(px(ROW_MIN_H))
                 .px(px(theme.spacing.s4))
@@ -5713,11 +5779,13 @@ fn info_body<T: 'static>(
                                 .text_color(colors.text_secondary.gpui())
                                 .child(created.clone()),
                         ),
-                ),
-        );
+                )
+                .into_any_element()
+        });
     }
     if let Some(admins) = props.admin_count {
-        body = body.child(nav_row(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            nav_row(
             theme,
             "channels-info-admins",
             Icon::Shield,
@@ -5727,31 +5795,34 @@ fn info_body<T: 'static>(
             ChannelsAction::OpenPage(ChannelsPage::Followers),
             cx,
             on_action,
-        ));
+            )
+            .into_any_element()
+        });
     }
     match props.info_load {
         LoadState::Loading if props.followers.is_empty() && props.admins.is_empty() => {
-            body = body.child(loading_rows(theme, 3));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                loading_rows(theme, 3).into_any_element()
+            });
         }
         LoadState::Failed(_) if props.followers.is_empty() && props.admins.is_empty() => {
-            body = body.child(partial_failed_row(
-                theme,
-                locale,
-                ChannelsAction::RetryInfo,
-                cx,
-                on_action,
-            ));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                partial_failed_row(theme, locale, ChannelsAction::RetryInfo, cx, on_action)
+                    .into_any_element()
+            });
         }
         _ => {
             let sample = follower_sample(theme, props.followers);
             if !sample.is_empty() {
-                body = body
-                    .child(section_label(
-                        theme,
-                        s("channels.info_followers_sample", locale).to_owned(),
-                    ))
-                    .children(sample)
-                    .child(nav_row(
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    section_label(theme, s("channels.info_followers_sample", locale).to_owned())
+                        .into_any_element()
+                });
+                for child in sample {
+                    push_standing_child(&mut children, &mut focused_child, child, false);
+                }
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    nav_row(
                         theme,
                         "channels-info-followers",
                         Icon::Group,
@@ -5761,12 +5832,18 @@ fn info_body<T: 'static>(
                         ChannelsAction::OpenPage(ChannelsPage::Followers),
                         cx,
                         on_action,
-                    ));
+                    )
+                    .into_any_element()
+                });
             }
         }
     }
     if entry.role.can_admin() {
-        body = body.child(divider(theme)).child(nav_row(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            divider(theme).into_any_element()
+        });
+        push_standing_piece(&mut children, &mut focused_child, || {
+            nav_row(
             theme,
             "channels-info-admin-settings",
             Icon::Settings,
@@ -5776,22 +5853,32 @@ fn info_body<T: 'static>(
             ChannelsAction::OpenPage(ChannelsPage::AdminSettings),
             cx,
             on_action,
-        ));
+            )
+            .into_any_element()
+        });
     }
-    body = body.child(divider(theme)).child(nav_row(
+    push_standing_piece(&mut children, &mut focused_child, || divider(theme).into_any_element());
+    push_standing_piece(&mut children, &mut focused_child, || {
+        nav_row(
         theme,
         "channels-info-favorite",
         Icon::Heart,
-        s(if entry.favorite { "profile.remove_favorite" } else { "profile.add_favorite" }, locale)
+            s(
+                if entry.favorite { "profile.remove_favorite" } else { "profile.add_favorite" },
+                locale,
+            )
             .to_owned(),
         None,
         false,
         ChannelsAction::ToggleFavorite,
         cx,
         on_action,
-    ));
+        )
+        .into_any_element()
+    });
     if entry.role.can_unfollow() {
-        body = body.child(nav_row(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            nav_row(
             theme,
             "channels-info-unfollow",
             Icon::RemoveCircleOutline,
@@ -5801,11 +5888,13 @@ fn info_body<T: 'static>(
             ChannelsAction::UnfollowRequest { id: entry.id.clone(), name: entry.name.clone() },
             cx,
             on_action,
-        ));
+            )
+            .into_any_element()
+        });
     }
     if !entry.role.is_owner() {
-        body = body
-            .child(nav_row(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            nav_row(
                 theme,
                 "channels-info-report",
                 Icon::BugReport,
@@ -5815,8 +5904,11 @@ fn info_body<T: 'static>(
                 ChannelsAction::OpenPage(ChannelsPage::Report),
                 cx,
                 on_action,
-            ))
-            .child(nav_row(
+            )
+            .into_any_element()
+        });
+        push_standing_piece(&mut children, &mut focused_child, || {
+            nav_row(
                 theme,
                 "channels-info-block",
                 Icon::Cancel,
@@ -5838,9 +5930,11 @@ fn info_body<T: 'static>(
                 },
                 cx,
                 on_action,
-            ));
+            )
+            .into_any_element()
+        });
     }
-    body
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -5861,27 +5955,28 @@ fn admin_settings_body<T: 'static>(
     props: &ChannelsProps<'_>,
     cx: &mut Context<T>,
     on_action: ChannelsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
     let state = props.state;
     let Some(entry) = props.open_channel.filter(|entry| entry.role.can_admin()) else {
-        return div().flex().flex_col().child(empty_state(
+        let mut children = Vec::new();
+        let mut focused_child = None;
+        push_standing_piece(&mut children, &mut focused_child, || {
+            empty_state(
             theme,
             Icon::Shield,
             s("channels.edit_title", locale).to_owned(),
             s("channels.bar_follower", locale).to_owned(),
-        ));
+            )
+            .into_any_element()
+        });
+        return (children, focused_child);
     };
-    let mut body = div()
-        .flex()
-        .flex_col()
-        // The identity row the report page paints, so the
-        // picture change and removal below stand on the
-        // photo they act on; the egui dock carries this
-        // identity above its admin section.
-        .child(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s3))
@@ -5909,10 +6004,12 @@ fn admin_settings_body<T: 'static>(
                                 .text_color(colors.text_secondary.gpui())
                                 .child(followers_text(entry.followers, locale)),
                         ),
-                ),
         )
-        .child(divider(theme))
-        .child(toggle_row(
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || divider(theme).into_any_element());
+    push_standing_piece(&mut children, &mut focused_child, || {
+        toggle_row(
             theme,
             "channels-admin-follower-mute",
             Some(if entry.follower_muted { Icon::BellOff } else { Icon::Bell }),
@@ -5922,10 +6019,15 @@ fn admin_settings_body<T: 'static>(
             ChannelsAction::SetFollowerMuted(!entry.follower_muted),
             cx,
             on_action,
-        ))
-        .child(divider(theme))
-        .child(section_label(theme, s("channels.edit_title", locale).to_owned()))
-        .child(form_field(
+        )
+        .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || divider(theme).into_any_element());
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_label(theme, s("channels.edit_title", locale).to_owned()).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        form_field(
             theme,
             "channels-edit-name",
             s("channels.name_placeholder", locale).to_owned(),
@@ -5935,8 +6037,13 @@ fn admin_settings_body<T: 'static>(
             state.focused,
             cx,
             on_action,
-        ))
-        .child(div().pt(px(theme.spacing.s3)).child(form_field(
+        )
+        .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .pt(px(theme.spacing.s3))
+            .child(form_field(
             theme,
             "channels-edit-description",
             s("channels.desc_label", locale).to_owned(),
@@ -5946,9 +6053,13 @@ fn admin_settings_body<T: 'static>(
             state.focused,
             cx,
             on_action,
-        )))
-        .child(error_line(theme, locale, state.edit.error.clone()))
-        .child(
+            ))
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        error_line(theme, locale, state.edit.error.clone()).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .px(px(theme.spacing.s4))
                 .pt(px(theme.spacing.s3))
@@ -5984,12 +6095,16 @@ fn admin_settings_body<T: 'static>(
                     ChannelsAction::RemovePictureRequest(entry.name.clone()),
                     cx,
                     on_action,
-                )),
-        );
+            ))
+            .into_any_element()
+    });
     if entry.role.is_owner() {
-        body = body
-            .child(divider(theme))
-            .child(section_label(theme, s("channels.admin_title", locale).to_owned()));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            divider(theme).into_any_element()
+        });
+        push_standing_piece(&mut children, &mut focused_child, || {
+            section_label(theme, s("channels.admin_title", locale).to_owned()).into_any_element()
+        });
         if !props.admins.is_empty() {
             let total = props.admins.len();
             let painted: Vec<AnyElement> = props
@@ -6000,10 +6115,14 @@ fn admin_settings_body<T: 'static>(
                     person_row(theme, person, index + 1, total).into_any_element()
                 })
                 .collect();
-            body = body.children(painted);
+            for child in painted {
+                push_standing_child(&mut children, &mut focused_child, child, false);
         }
-        body = body
-            .child(div().pt(px(theme.spacing.s3)).child(form_field(
+        }
+        push_standing_piece(&mut children, &mut focused_child, || {
+            div()
+                .pt(px(theme.spacing.s3))
+                .child(form_field(
                 theme,
                 "channels-admin-target",
                 s("channels.admin_title", locale).to_owned(),
@@ -6013,9 +6132,13 @@ fn admin_settings_body<T: 'static>(
                 state.focused,
                 cx,
                 on_action,
-            )))
-            .child(error_line(theme, locale, state.admin_error.clone()))
-            .child(
+                ))
+                .into_any_element()
+        });
+        push_standing_piece(&mut children, &mut focused_child, || {
+            error_line(theme, locale, state.admin_error.clone()).into_any_element()
+        });
+        push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .px(px(theme.spacing.s4))
                     .pt(px(theme.spacing.s3))
@@ -6041,10 +6164,11 @@ fn admin_settings_body<T: 'static>(
                         ChannelsAction::TransferRequest,
                         cx,
                         on_action,
-                    )),
-            );
+                ))
+                .into_any_element()
+        });
     }
-    body
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -6060,15 +6184,19 @@ fn followers_body<T: 'static>(
     props: &ChannelsProps<'_>,
     cx: &mut Context<T>,
     on_action: ChannelsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let locale = props.locale;
     let state = props.state;
-    let mut body = div().flex().flex_col();
+    let mut children = Vec::new();
+    let mut focused_child = None;
     if let Some(entry) = props.open_channel {
-        body = body.child(prose(theme, followers_text(entry.followers, locale)));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            prose(theme, followers_text(entry.followers, locale)).into_any_element()
+        });
     }
-    body = body.child(search_field(
+    push_standing_piece(&mut children, &mut focused_child, || {
+        search_field(
         theme,
         locale,
         "channels-followers-search",
@@ -6079,20 +6207,29 @@ fn followers_body<T: 'static>(
         state.focused,
         cx,
         on_action,
-    ));
+        )
+        .into_any_element()
+    });
     match props.info_load {
         LoadState::Loading if props.followers.is_empty() && props.admins.is_empty() => {
-            return body.child(loading_rows(theme, 6));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                loading_rows(theme, 6).into_any_element()
+            });
+            return (children, focused_child);
         }
         LoadState::Failed(_) if props.followers.is_empty() && props.admins.is_empty() => {
-            return body.child(failed_state(
+            push_standing_piece(&mut children, &mut focused_child, || {
+                failed_state(
                 theme,
                 locale,
                 s("channels.info_followers_sample", locale).to_owned(),
                 ChannelsAction::RetryFollowers,
                 cx,
                 on_action,
-            ));
+                )
+                .into_any_element()
+            });
+            return (children, focused_child);
         }
         _ => {}
     }
@@ -6109,16 +6246,21 @@ fn followers_body<T: 'static>(
                     person_row(theme, person, index + 1, total).into_any_element()
                 })
                 .collect();
-            body = body
-                .child(section_label(theme, s("channels.info_admins", locale).to_owned()))
-                .children(painted);
+            push_standing_piece(&mut children, &mut focused_child, || {
+                section_label(theme, s("channels.info_admins", locale).to_owned())
+                    .into_any_element()
+            });
+            for child in painted {
+                push_standing_child(&mut children, &mut focused_child, child, false);
+            }
         }
     }
     let followers: Vec<Person> =
         props.followers.iter().filter(|person| matches(person)).cloned().collect();
     let sample = follower_sample(theme, &followers);
     if sample.is_empty() {
-        body = body.child(empty_state(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            empty_state(
             theme,
             Icon::Group,
             if query.is_empty() {
@@ -6127,10 +6269,12 @@ fn followers_body<T: 'static>(
                 s("search.no_results", locale).to_owned()
             },
             s("channels.empty_caption", locale).to_owned(),
-        ));
+            )
+            .into_any_element()
+        });
     } else {
-        body = body
-            .child(section_label(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            section_label(
                 theme,
                 s(
                     if props.followers_is_sample {
@@ -6141,19 +6285,20 @@ fn followers_body<T: 'static>(
                     locale,
                 )
                 .to_owned(),
-            ))
-            .children(sample);
+            )
+            .into_any_element()
+        });
+        for child in sample {
+            push_standing_child(&mut children, &mut focused_child, child, false);
+        }
     }
     if matches!(props.info_load, LoadState::PartialFailed(_)) {
-        body = body.child(partial_failed_row(
-            theme,
-            locale,
-            ChannelsAction::RetryFollowers,
-            cx,
-            on_action,
-        ));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            partial_failed_row(theme, locale, ChannelsAction::RetryFollowers, cx, on_action)
+                .into_any_element()
+        });
     }
-    body
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -6170,14 +6315,15 @@ fn report_body<T: 'static>(
     props: &ChannelsProps<'_>,
     cx: &mut Context<T>,
     on_action: ChannelsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
     let state = props.state;
-    let mut body = div().flex().flex_col();
+    let mut children = Vec::new();
+    let mut focused_child = None;
     if let Some(entry) = props.open_channel {
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s3))
@@ -6205,13 +6351,15 @@ fn report_body<T: 'static>(
                                 .text_color(colors.text_secondary.gpui())
                                 .child(followers_text(entry.followers, locale)),
                         ),
-                ),
-        );
+                )
+                .into_any_element()
+        });
     }
-    body = body.child(prose(theme, s("channels.report_body", locale).to_owned()));
+    push_standing_piece(&mut children, &mut focused_child, || {
+        prose(theme, s("channels.report_body", locale).to_owned()).into_any_element()
+    });
     if !props.report_available {
-        return body
-            .child(
+        push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .mx(px(theme.spacing.s4))
                     .my(px(theme.spacing.s3))
@@ -6222,9 +6370,15 @@ fn report_body<T: 'static>(
                     .text_size(px(theme.type_scale.body2))
                     .line_height(px(theme.type_scale.leading_body2))
                     .text_color(colors.notice_system_text.gpui())
-                    .child(s("channels.report_unavailable", locale).to_owned()),
-            )
-            .child(div().flex().justify_center().pt(px(theme.spacing.s3)).child(pill_button(
+                .child(s("channels.report_unavailable", locale).to_owned())
+                .into_any_element()
+        });
+        push_standing_piece(&mut children, &mut focused_child, || {
+            div()
+                .flex()
+                .justify_center()
+                .pt(px(theme.spacing.s3))
+                .child(pill_button(
                 theme,
                 "channels-report-close",
                 s("common.close", locale).to_owned(),
@@ -6233,12 +6387,13 @@ fn report_body<T: 'static>(
                 ChannelsAction::Back,
                 cx,
                 on_action,
-            )));
+                ))
+                .into_any_element()
+        });
+        return (children, focused_child);
     }
-    let reasons: Vec<AnyElement> = ReportReason::ALL
-        .iter()
-        .enumerate()
-        .map(|(index, reason)| {
+    for (index, reason) in ReportReason::ALL.iter().enumerate() {
+        push_standing_piece(&mut children, &mut focused_child, || {
             radio_row(
                 theme,
                 format!("channels-report-reason-{index}"),
@@ -6251,12 +6406,11 @@ fn report_body<T: 'static>(
                 on_action,
             )
             .into_any_element()
-        })
-        .collect();
-    body = body
-        .children(reasons)
-        .child(divider(theme))
-        .child(form_field(
+        });
+    }
+    push_standing_piece(&mut children, &mut focused_child, || divider(theme).into_any_element());
+    push_standing_piece(&mut children, &mut focused_child, || {
+        form_field(
             theme,
             "channels-report-details",
             s("channels.report_details_hint", locale).to_owned(),
@@ -6266,8 +6420,13 @@ fn report_body<T: 'static>(
             state.focused,
             cx,
             on_action,
-        ))
-        .child(div().pt(px(theme.spacing.s2)).child(toggle_row(
+        )
+        .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .pt(px(theme.spacing.s2))
+            .child(toggle_row(
             theme,
             "channels-report-block",
             Some(Icon::Cancel),
@@ -6277,9 +6436,18 @@ fn report_body<T: 'static>(
             ChannelsAction::ReportToggleBlock,
             cx,
             on_action,
-        )))
-        .child(error_line(theme, locale, state.report.error.clone()))
-        .child(div().flex().justify_center().pt(px(theme.spacing.s5)).child(pill_button(
+            ))
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        error_line(theme, locale, state.report.error.clone()).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .flex()
+            .justify_center()
+            .pt(px(theme.spacing.s5))
+            .child(pill_button(
             theme,
             "channels-report-submit",
             s("menu.report", locale).to_owned(),
@@ -6288,8 +6456,10 @@ fn report_body<T: 'static>(
             ChannelsAction::ReportSubmit,
             cx,
             on_action,
-        )));
-    body
+            ))
+            .into_any_element()
+    });
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -7099,8 +7269,8 @@ mod tests {
     #[test]
     fn create_submit_pins_to_the_foot_and_admin_pills_wrap() {
         // The create action pins to the panel foot over
-        // a full-height body and a flexible spacer, the
-        // egui construction; the admin page paints the
+        // a flexible spacer piece among the standing
+        // pieces, the egui construction; the admin page paints the
         // channel identity its picture actions stand on
         // and wraps both action pill rows inside the
         // panel width.
@@ -7110,8 +7280,11 @@ mod tests {
             .nth(1)
             .and_then(|rest| rest.split("// Channel view").next())
             .expect("the create body stands in this file");
-        assert!(create.contains(".h_full()"), "the create body stands full height");
-        assert!(create.contains(".child(div().flex_1())"), "a spacer pins the submit");
+        assert!(
+            create.contains("push_standing_piece"),
+            "the create pieces stand direct in the panel scroll"
+        );
+        assert!(create.contains("div().flex_1()"), "a spacer piece pins the submit");
         assert!(create.contains("draft.pending"), "the draft rests while pending");
         let admin = source
             .split("fn admin_settings_body<")
@@ -7803,10 +7976,14 @@ mod batch12_guest_notice_tests {
                 standing_child(|| {
                     [
                         register_focus_stop(
-                            "channels-standing-second", "Second", ChannelsAction::CloseSheet
+                            "channels-standing-second",
+                            "Second",
+                            ChannelsAction::CloseSheet,
                         ),
                         register_focus_stop(
-                            "channels-standing-first", "Again", ChannelsAction::CloseSheet
+                            "channels-standing-first",
+                            "Again",
+                            ChannelsAction::CloseSheet,
                         ),
                     ]
                 }),
@@ -7817,6 +7994,40 @@ mod batch12_guest_notice_tests {
         let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
         assert_eq!(ids, ["channels-standing-first", "channels-standing-second"]);
         assert_eq!(stops[0].label, "First");
+    }
+
+
+    #[test]
+    fn standing_piece_names_the_first_ringed_piece() {
+        // A non-list page piece builds in its own
+        // collection and appends direct in the panel
+        // scroll: the first piece holding the ring
+        // names the landing reveal, a later piece
+        // registering the same stop keeps the first
+        // piece's place, and the stops replay in
+        // painted order once each.
+        let (focused, stops) = collect_focus_stops(Some("channels-piece-second"), || {
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("channels-piece-first", "First", ChannelsAction::Back);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("channels-piece-second", "Second", ChannelsAction::CreateSubmit);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("channels-piece-second", "Again", ChannelsAction::Back);
+                div().into_any_element()
+            });
+            assert_eq!(children.len(), 3);
+            focused_child
+        });
+        assert_eq!(focused, Some(1));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["channels-piece-first", "channels-piece-second"]);
+        assert_eq!(stops[1].label, "Second");
     }
 
     #[test]
