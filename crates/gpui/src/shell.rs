@@ -37899,7 +37899,15 @@ fn resolve_selection_focus(focus_stop: Option<&str>, registry: &FocusRegistry) -
     // nothing. Every landing stands in the registry
     // by construction, so the ring shares that entry
     // allocation whole instead of copying its id, and
-    // it is the one refcount the resolve clones.
+    // it is the one refcount the resolve clones. A
+    // dialog settling the trap whole answers as soon
+    // as its landing stands: a ring inside the
+    // dialog keeps, and a ring found outside it
+    // lands on the close, or behind a close outside
+    // the dialog on the conversation, standing in
+    // the dialog, without reading the reachable
+    // entries behind that answer; behind a settled
+    // dialog only its first stop still tracks.
     let mut dialog = false;
     let mut account = false;
     let mut menu = false;
@@ -37945,12 +37953,31 @@ fn resolve_selection_focus(focus_stop: Option<&str>, registry: &FocusRegistry) -
         } else if conversation_stop.is_none() && entry.id == "conversation" {
             keep(&mut conversation_stop);
         }
-        keep(&mut first);
+        if dialog {
+            let in_dialog = |slot: Option<((FocusGroup, i32, usize), &FocusEntry)>| {
+                slot.filter(|(_, standing)| standing.group == FocusGroup::Dialog)
+            };
+            if in_dialog(ring).is_some() {
+                return SelectionFocus::Keep;
+            }
+            if ring.is_some() {
+                if let Some((_, landing)) = in_dialog(close) {
+                    return SelectionFocus::Move(landing.id.clone());
+                }
+                if close.is_some() {
+                    if let Some((_, landing)) = in_dialog(conversation_stop) {
+                        return SelectionFocus::Move(landing.id.clone());
+                    }
+                }
+            }
+        } else {
+            keep(&mut first);
+        }
         let seat = (entry.order, index);
         let trapped = match entry.group {
             FocusGroup::Dialog => Some(&mut first_dialog),
-            FocusGroup::AccountSwitcher => Some(&mut first_account),
-            FocusGroup::Menu => Some(&mut first_menu),
+            FocusGroup::AccountSwitcher if !dialog => Some(&mut first_account),
+            FocusGroup::Menu if !dialog => Some(&mut first_menu),
             _ => None,
         };
         if let Some(slot) = trapped {
@@ -38400,7 +38427,11 @@ fn panel_focus_stop(destination: Destination) -> &'static str {
 /// a fresh copy of the literal on the landing, and
 /// registration replaces by id, so each named home
 /// stands at most once and a settled candidate
-/// compares no further entry.
+/// compares no further entry. No ring standing
+/// reads no reachable entry at all, both rings
+/// live answer the moment the second stands, and
+/// behind a settled dialog only its own stops
+/// still track as homes.
 fn dead_ring_homes(
     ring: Option<&str>,
     focus_return: Option<&str>,
@@ -38439,6 +38470,11 @@ fn dead_ring_homes(
     let mut menu = false;
     let mut ring_live = ring.is_none();
     let mut return_live = focus_return.is_none();
+    if ring_live && return_live {
+        // No ring stands, so no home is owed and no
+        // reachable entry reads at all.
+        return (None, None);
+    }
     for (index, entry) in registry.entries().iter().enumerate() {
         if !entry.is_reachable() {
             continue;
@@ -38451,6 +38487,11 @@ fn dead_ring_homes(
         }
         if !ring_live && ring.is_some_and(|dead| entry.id == dead) {
             ring_live = true;
+            if ring == focus_return {
+                // Both rings name the one stop, so the
+                // one liveness read settles both.
+                return_live = true;
+            }
         }
         if !return_live && focus_return.is_some_and(|dead| entry.id == dead) {
             return_live = true;
@@ -38461,25 +38502,32 @@ fn dead_ring_homes(
             // settle nothing.
             return (None, None);
         }
-        for (slot, name) in named.iter_mut().zip(names) {
-            if slot.is_none() && name.is_some_and(|name| entry.id == name) {
-                *slot = Some(entry);
+        // Behind a settled dialog only a dialog stop
+        // can stand as a home, so the named, settings
+        // and first candidates outside it settle
+        // nothing and track no further entry.
+        if !dialog || entry.group == FocusGroup::Dialog {
+            for (slot, name) in named.iter_mut().zip(names) {
+                if slot.is_none() && name.is_some_and(|name| entry.id == name) {
+                    *slot = Some(entry);
+                }
             }
         }
         let key = (entry.group, entry.order, index);
-        if entry.group == FocusGroup::Settings
+        if !dialog
+            && entry.group == FocusGroup::Settings
             && settings.is_none_or(|(standing, _)| key < standing)
         {
             settings = Some((key, entry));
         }
-        if first.is_none_or(|(standing, _)| key < standing) {
+        if !dialog && first.is_none_or(|(standing, _)| key < standing) {
             first = Some((key, entry));
         }
         let seat = (entry.order, index);
         let trapped = match entry.group {
             FocusGroup::Dialog => Some(&mut first_dialog),
-            FocusGroup::AccountSwitcher => Some(&mut first_account),
-            FocusGroup::Menu => Some(&mut first_menu),
+            FocusGroup::AccountSwitcher if !dialog => Some(&mut first_account),
+            FocusGroup::Menu if !dialog => Some(&mut first_menu),
             _ => None,
         };
         if let Some(slot) = trapped {
@@ -49947,6 +49995,56 @@ mod tests {
             ),
             (None, None),
             "two live rings owe no home"
+        );
+        assert_eq!(
+            dead_ring_homes(None, None, &registry, Destination::Chats),
+            (None, None),
+            "no ring standing owes no home"
+        );
+        assert_eq!(
+            dead_ring_homes(
+                Some("conversation"),
+                Some("conversation"),
+                &registry,
+                Destination::Chats,
+            ),
+            (None, None),
+            "both rings on the one live stop owe no home"
+        );
+        // A dialog settling the trap answers on its
+        // landing whole: a ring inside it keeps, and
+        // a ring outside it lands on the close
+        // standing in the dialog ahead of the
+        // conversation there, whatever registers
+        // behind that answer.
+        let mut registry = FocusRegistry::new();
+        for (id, group, order) in [
+            (conversation::FOCUS_SELECTION_DELETE, FocusGroup::Dialog, 5),
+            ("dialog-row", FocusGroup::Dialog, 0),
+        ] {
+            registry
+                .register(FocusEntry::new(id, id, group, order))
+                .expect("dialog stop");
+        }
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &registry),
+            SelectionFocus::Keep,
+            "a ring inside the dialog keeps its seat"
+        );
+        let mut registry = FocusRegistry::new();
+        for (id, group, order) in [
+            (conversation::FOCUS_SELECTION_DELETE, FocusGroup::Conversation, 5),
+            (conversation::FOCUS_SELECTION_CLOSE, FocusGroup::Dialog, 5),
+            ("conversation", FocusGroup::Dialog, 0),
+        ] {
+            registry
+                .register(FocusEntry::new(id, id, group, order))
+                .expect("standing stop");
+        }
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &registry),
+            SelectionFocus::Move(conversation::FOCUS_SELECTION_CLOSE.into()),
+            "the close in the dialog lands ahead of the conversation there"
         );
     }
 
