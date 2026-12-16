@@ -28483,3 +28483,75 @@ same ring after leaving the panel queues no reveal
 until the ring moves or leaves the children while
 the panel stands. Still UNVERIFIED: no build, test,
 clippy, check or capture ran.
+
+## Batch 49 gallery menu trap lane
+
+The gallery item menu rows and the viewer controls
+now register focus stops and trap Tab on their own
+layer, closing the batch 48 bound that left the menu
+rows stop-free and the viewer on its whole-viewer
+dialog trap alone. The item menu collects apart from
+the panel and parks for the shell, whose menu group
+traps Tab and Shift+Tab on the rows in painted
+order, Up and Down cycle them, Home and End land on
+the first and last row, and a ring on the opener cell
+or row enters at either end; Enter and Space
+dispatch the row pick, a click rings the row used,
+opening captures the opener and ends the gallery
+search edit behind the trap, and Escape, the close
+action, a pick and a tab switch hand the ring back
+to that opener before any outcome captures its own
+return. The viewer collects apart the same way: the
+whole-viewer stop stands first, where opening lands
+and Enter and Space keep toggling play, then the
+header actions, zoom controls and thumbnail strip
+cells in painted order in the dialog group, the
+strip cells naming their whole-strip index so the
+ring stays on the item it jumped to; Enter and Space
+dispatch the ringed control instead of toggling
+play, a click rings the control used, hiding the
+chrome parks a control ring on the whole-viewer
+stop, and Escape returns to the opener like the
+close button. The overflow sheet collects apart from
+the viewer controls and traps Tab, Shift+Tab and the
+trap arrows on its own rows while it stands, Escape
+peels it before the viewer and hands the ring back
+to the overflow button, and opening it lands the
+ring on its first row through the dead-ring rule.
+The virtual gallery harvest now caches its stops the
+business harvest way, one entry for the standing
+grid or row list: the key stands whole over every
+leg a cell or row stop reads (id, kind, selecting
+and locale, the sender on cells, the Links tab gate,
+payload, document name and link pair on rows),
+cheap legs and string lengths answer before any
+string content, the owned key builds only on a miss
+past the virtualization line inside a collection,
+and a hit replays the stops with no label derived
+again beside the window paint. No copy or layout
+changes beyond the focus rings on menu rows,
+overflow rows and strip cells, and the i18n pins
+stand at 3211 and 8166. Bounds: the viewer stage
+arrows, play disc, transport and stage chrome toggle
+register no stop, keeping Left and Right, the
+whole-viewer Enter and Space and the stage click as
+their keyboard and pointer doors; strip cells
+outside the painted window register no stop, so Tab
+reaches only the window the strip paints while the
+arrows step the whole strip; the gallery tabs still
+register no stop, so Tab reaches the cells without
+that door; the calls and drawer virtual harvests
+still derive every label each collected frame, only
+the gallery harvest caching here, and its replay
+still registers and clones each stop through the one
+registry rule, the key walk standing on a hit
+because the caller rebuilds the items each frame
+with no snapshot identity to answer for them; a
+composer-held Tab beside the panel stands outside
+the trap, opening the menu or viewer taking shell
+focus instead; the single focus return slot bounds
+nested menu, viewer and picker return chains; a
+click on a control whose action another stop in the
+standing layer shares moves the ring to the first
+stop with that action. Still UNVERIFIED: no build,
+test, clippy, check or capture ran.
