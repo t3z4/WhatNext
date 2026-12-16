@@ -1179,12 +1179,12 @@ fn member_a11y(locale: Locale, name: &str, subtitle: &str, admin: bool) -> A11y 
     a11y::button(member_label(locale, name, subtitle, admin))
 }
 
-/// One drawer member control the shell registry
-/// tabs to: a member row, or one of its trailing
-/// admin and remove controls, in painted order.
-/// The drawer chrome around the members registers
-/// no stop yet, so these stand behind the whole
-/// drawer stop alone.
+/// One drawer control the shell registry tabs
+/// to: the header control, an entry row, the
+/// member search toggle and field, a member row
+/// with its tag chip and trailing admin and
+/// remove controls, or the See all tail, in
+/// painted order behind the whole drawer stop.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FocusStop {
     /// Stable control id, the element id it paints with.
@@ -1200,8 +1200,8 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Paint `render` while collecting the member focus
-/// stops its rows register, in painted order, with
+/// Paint `render` while collecting the drawer focus
+/// stops its controls register, in painted order, with
 /// `focused_stop` naming the shell's standing ring
 /// so the focused row paints its ring. Outside a
 /// collection registration is a no-op and no ring
@@ -1221,7 +1221,7 @@ pub fn collect_focus_stops<R>(
     (painted, stops)
 }
 
-/// Register one member control as a focus stop and
+/// Register one drawer control as a focus stop and
 /// answer whether the shell ring stands on it. A
 /// second registration under one id keeps the first,
 /// the settings registry rule.
@@ -1312,6 +1312,124 @@ fn register_member_control_stops(locale: Locale, own_admin: bool, member: &Membe
     );
 }
 
+/// Register the drawer header control as a focus
+/// stop, ahead of every body stop in painted
+/// order: Close on the root, Back on a sub-page,
+/// the label and action its tap carries whole.
+fn register_header_stop(label: &str, action: InfoAction) -> bool {
+    register_focus_stop("info-dock-header-control", label, action)
+}
+
+/// Register one entry row as a focus stop and
+/// answer whether the ring stands on it. The id
+/// is the element id's flat spelling, repeated
+/// rows carrying their index suffix, the label
+/// the row's painted label and the action the
+/// tap action whole. The standing paint and the
+/// virtual root harvest register through here,
+/// so an entry stop reads the same at any count.
+fn register_row_stop(spec: &RowSpec) -> bool {
+    let id = match spec.id_index {
+        Some(index) => format!("{}-{index}", spec.id),
+        None => spec.id.to_owned(),
+    };
+    register_focus_stop(&id, &spec.label, spec.action.clone())
+}
+
+/// Register the member search toggle as a focus
+/// stop, ahead of the search field and the Add
+/// member row in painted order. The id is the
+/// toggle element id's flat spelling, the member
+/// controls' rule.
+fn register_member_search_toggle_stop(label: &str) -> bool {
+    register_focus_stop(
+        "info-member-search-toggle-0",
+        label,
+        InfoAction::ToggleMemberSearch,
+    )
+}
+
+/// Register the member search field as a focus
+/// stop, the toggle's door whole: Enter asks for
+/// the field's focus, the tap action.
+fn register_member_search_field_stop(label: &str) -> bool {
+    register_focus_stop(
+        "info-member-search",
+        label,
+        InfoAction::FocusGroupField(GroupField::MemberSearch),
+    )
+}
+
+/// Register the See all tail as a focus stop,
+/// behind the member rows it expands past. The
+/// label is the painted count wording whole.
+fn register_see_all_stop(label: &str) -> bool {
+    register_focus_stop("info-members-see-all", label, InfoAction::SeeAllMembers)
+}
+
+/// The self row tag chip's label, the chip paint
+/// and the virtual harvest reading the one
+/// derivation.
+fn member_tag_label(locale: Locale) -> &'static str {
+    i18n::t("profile.add_member_tag", locale)
+}
+
+/// Register the self row's member-tag chip as a
+/// focus stop, behind its row stop and ahead of
+/// any trailing control. Only the self row with
+/// no label set paints the chip, the row rule,
+/// so any other member registers nothing and
+/// answers no ring.
+fn register_member_tag_stop(label: &str, member: &MemberOwned) -> bool {
+    if !member.is_self || !member.subtitle.is_empty() {
+        return false;
+    }
+    register_focus_stop(
+        &format!("info-member-tag-{}", member.index),
+        label,
+        InfoAction::OpenMemberLabelEditor,
+    )
+}
+
+/// Harvest one flattened root item's focus stops
+/// in painted order and answer whether the ring
+/// stands on any of them, so a Tab landing
+/// reveals that item. Entry rows, the member
+/// search toggle and field, member rows with
+/// their chip and trailing controls, and the
+/// See all tail register; the identity hero,
+/// labels, prose, separators, the empty members
+/// state and the member label editor paint no
+/// stop. Registration is data only, no element
+/// builds off-screen.
+fn register_root_item_stops(locale: Locale, chrome: &RootChrome, item: &RootItem) -> bool {
+    match item {
+        RootItem::Row(spec) => register_row_stop(spec),
+        RootItem::MembersHeader(_) => {
+            chrome.has_group && register_member_search_toggle_stop(&chrome.member_search_label)
+        }
+        RootItem::MemberSearch => register_member_search_field_stop(&chrome.member_search_label),
+        RootItem::Member(member) => {
+            let row_focused = register_member_row_stop(locale, member);
+            let chip_focused = register_member_tag_stop(member_tag_label(locale), member);
+            register_member_control_stops(locale, chrome.own_admin, member);
+            row_focused
+                || chip_focused
+                || collecting_focused_stop().is_some_and(|stop| {
+                    stop == format!("info-member-admin-{}", member.index)
+                        || stop == format!("info-member-remove-{}", member.index)
+                })
+        }
+        RootItem::SeeAll(_, label) => register_see_all_stop(label),
+        RootItem::Identity
+        | RootItem::Label(_)
+        | RootItem::Prose(_)
+        | RootItem::Separator
+        | RootItem::EmptyMembers
+        | RootItem::MemberLabelEditor => false,
+    }
+}
+
 /// Accessible node for a starred entry: sender and date,
 /// then the snippet, the two painted lines as one name.
 fn starred_a11y(sender: &str, meta: &str, snippet: &str) -> A11y {
@@ -1352,6 +1470,10 @@ pub fn render<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Div {
     let theme = props.theme;
+    // The header builds before the body so its
+    // stop registers in painted order, ahead of
+    // every entry and member stop under it.
+    let header = header(props, cx, on_action);
     let (body, virtualized): (AnyElement, bool) = match props.subpage {
         InfoSubpage::Root => root_body(props, cx, on_action),
         InfoSubpage::Media(tab) => {
@@ -1396,7 +1518,7 @@ pub fn render<T: 'static>(
         .bg(theme.colors.bg_panel.gpui())
         .text_color(theme.colors.text_primary.gpui())
         .child(div().w(px(1.0)).h_full().bg(theme.colors.border.gpui()))
-        .child(div().flex_1().h_full().flex().flex_col().child(header(props, cx, on_action)).child(
+        .child(div().flex_1().h_full().flex().flex_col().child(header).child(
             if virtualized {
                 // The flattened root list owns the scroll;
                 // no outer scroller nests around it.
@@ -1439,6 +1561,7 @@ fn header<T: 'static>(
         None => (Icon::X, InfoAction::Close, tr(props, "common.close")),
         Some(_) => (Icon::ArrowBack, InfoAction::Back, tr(props, "common.back")),
     };
+    let focused = register_header_stop(label, action.clone());
     div()
         .h(px(theme.layout.header))
         .px(px(theme.layout.drawer_inset_x))
@@ -1456,6 +1579,9 @@ fn header<T: 'static>(
                 .cursor_pointer()
                 .role(gpui::Role::Button)
                 .aria_label(label)
+                .when(focused, |disc| {
+                    disc.border_2().border_color(theme.colors.focus_ring.gpui())
+                })
                 .hover(|style| style.bg(theme.colors.bg_search.gpui()))
                 .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_primary))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -1535,6 +1661,7 @@ struct RootChrome {
     own_admin: bool,
     member_search_open: bool,
     member_search: String,
+    member_search_label: String,
     member_label_draft: String,
     own_label: Option<String>,
     member_label_pending: bool,
@@ -1566,7 +1693,7 @@ enum RootItem {
     MemberSearch,
     EmptyMembers,
     Member(MemberOwned),
-    SeeAll(usize),
+    SeeAll(usize, String),
     MemberLabelEditor,
 }
 
@@ -1672,7 +1799,12 @@ fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
         }));
     }
     if let Some(more) = props.group.and_then(|group| group.see_all_more) {
-        items.push(RootItem::SeeAll(more));
+        let label = i18n::tf(
+            "profile.see_all_more",
+            props.locale,
+            &[("count", &more.to_string())],
+        );
+        items.push(RootItem::SeeAll(more, label));
     }
     if props.group.is_some_and(|group| group.member_label_open) {
         items.push(RootItem::MemberLabelEditor);
@@ -1788,7 +1920,7 @@ fn root_item_paint<T: 'static>(
                     theme,
                     ("info-member-search-toggle", 0),
                     Icon::Search,
-                    i18n::t("profile.search_members", locale).to_owned(),
+                    chrome.member_search_label.clone(),
                     chrome.member_search_open,
                     InfoAction::ToggleMemberSearch,
                     weak,
@@ -1814,18 +1946,21 @@ fn root_item_paint<T: 'static>(
         RootItem::Member(member) => {
             member_row_weak(theme, locale, chrome.own_admin, member, weak, on_action)
         }
-        RootItem::SeeAll(more) => {
-            let label = i18n::tf("profile.see_all_more", locale, &[("count", &more.to_string())]);
+        RootItem::SeeAll(_, label) => {
+            let focused = register_see_all_stop(label);
             let node = a11y::button(label.clone());
             node.apply(
                 div()
                     .id("info-members-see-all")
                     .px(px(theme.layout.drawer_inset_x))
                     .py(px(theme.spacing.s2))
+                    .when(focused, |tail| {
+                        tail.border_2().border_color(theme.colors.focus_ring.gpui())
+                    })
                     .cursor_pointer()
                     .text_color(theme.colors.accent.gpui())
                     .text_size(px(theme.type_scale.caption))
-                    .child(label)
+                    .child(label.clone())
                     .on_click(crate::r#virtual::dispatch(
                         weak,
                         on_action,
@@ -1868,6 +2003,7 @@ fn root_body<T: 'static>(
             own_admin: props.group.is_some_and(|group| group.own_admin),
             member_search_open: props.group.is_some_and(|group| group.member_search_open),
             member_search: props.group.map_or(String::new(), |g| g.member_search.to_owned()),
+            member_search_label: i18n::t("profile.search_members", locale).to_owned(),
             member_label_draft: props
                 .group
                 .map_or(String::new(), |g| g.member_label_draft.to_owned()),
@@ -1877,28 +2013,19 @@ fn root_body<T: 'static>(
         });
         let root = root_items(props);
         // The list closure runs after the shell
-        // collection closes, so harvest every member
-        // row and trailing control stop here in
-        // flattened order, off-screen members
-        // included, tagging each with its root item
-        // so a Tab landing reveals that item. The
-        // drawer chrome items register nothing.
-        // Registration is data only, no row element
-        // builds off-screen.
+        // collection closes, so harvest every root
+        // item's stops here in flattened order,
+        // entry rows, member search, off-screen
+        // members and the See all tail included,
+        // tagging each with its root item so a Tab
+        // landing reveals that item. Registration
+        // is data only, no row element builds
+        // off-screen.
         let mut focused_item = None;
         if focus_collection_active() {
             for (item_index, item) in root.iter().enumerate() {
-                if let RootItem::Member(member) = item {
-                    let row_focused = register_member_row_stop(locale, member);
-                    register_member_control_stops(locale, chrome.own_admin, member);
-                    if row_focused
-                        || collecting_focused_stop().is_some_and(|stop| {
-                            stop == format!("info-member-admin-{}", member.index)
-                                || stop == format!("info-member-remove-{}", member.index)
-                        })
-                    {
-                        focused_item = Some(item_index);
-                    }
+                if register_root_item_stops(locale, &chrome, item) {
+                    focused_item = Some(item_index);
                 }
             }
         }
@@ -1948,8 +2075,8 @@ fn root_body<T: 'static>(
         );
         let painted =
             crate::r#virtual::paint_items(scroll, items, weak, true, props.chat.id.0, revision);
-        // Tab landing on a member reveals its root
-        // item, once per landing, after paint_items
+        // Tab landing on a root item reveals it,
+        // once per landing, after paint_items
         // syncs the scroll so the reveal answers for
         // the items about to paint.
         if focus_collection_active() {
@@ -3052,6 +3179,7 @@ fn members_section<T: 'static>(
         // The native "See all (N more)": a real action
         // that expands the full list in place.
         let label = i18n::tf("profile.see_all_more", props.locale, &[("count", &more.to_string())]);
+        let focused = register_see_all_stop(&label);
         let node = a11y::button(label.clone());
         block = block.child(
             node.apply(
@@ -3059,6 +3187,9 @@ fn members_section<T: 'static>(
                     .id("info-members-see-all")
                     .px(px(theme.layout.drawer_inset_x))
                     .py(px(theme.spacing.s2))
+                    .when(focused, |tail| {
+                        tail.border_2().border_color(theme.colors.focus_ring.gpui())
+                    })
                     .cursor_pointer()
                     .text_color(theme.colors.accent.gpui())
                     .text_size(px(theme.type_scale.caption))
@@ -3114,6 +3245,8 @@ fn search_field_weak<T: 'static>(
     on_action: InfoHandler<T>,
 ) -> Div {
     let focused = focused_field == Some(field);
+    let ring_focused =
+        register_focus_stop(id, placeholder, InfoAction::FocusGroupField(field));
     let empty = value.is_empty();
     let node = a11y::search_input(placeholder, value, placeholder);
     div().px(px(theme.layout.drawer_inset_x)).pb(px(theme.spacing.s2)).child(
@@ -3131,6 +3264,9 @@ fn search_field_weak<T: 'static>(
                 .border_color(
                     if focused { theme.colors.accent } else { theme.colors.bg_search }.gpui(),
                 )
+                .when(ring_focused, |field_el| {
+                    field_el.border_2().border_color(theme.colors.focus_ring.gpui())
+                })
                 .cursor_pointer()
                 .child(
                     div()
@@ -3358,7 +3494,9 @@ fn member_row_weak<T: 'static>(
             // The native member-tag action while no
             // label is set; its tap opens the editor
             // under the list, never the row's open.
-            let chip_node = a11y::button(i18n::t("profile.add_member_tag", locale));
+            let chip_label = member_tag_label(locale);
+            let chip_focused = register_member_tag_stop(chip_label, member);
+            let chip_node = a11y::button(chip_label);
             row_el.child(
                 chip_node.apply(
                     div()
@@ -3366,6 +3504,9 @@ fn member_row_weak<T: 'static>(
                         .px(px(theme.spacing.s2))
                         .py(px(theme.spacing.half))
                         .rounded(px(theme.radius.tiny))
+                        .when(chip_focused, |chip| {
+                            chip.border_2().border_color(theme.colors.focus_ring.gpui())
+                        })
                         .bg(theme.colors.chip_active.gpui())
                         .text_color(theme.colors.accent.gpui())
                         .text_size(px(theme.type_scale.caption))
@@ -4185,14 +4326,13 @@ fn member_control_weak<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: InfoHandler<T>,
 ) -> AnyElement {
-    // The member trailing controls register their
-    // stop under the element id's flat spelling, the
-    // harvest twin's id whole. The search toggle is
-    // drawer chrome and registers nothing, at any
-    // count, so the virtual harvest and the standing
-    // paint name the same stops.
-    let focused = id.0 != "info-member-search-toggle"
-        && register_focus_stop(&format!("{}-{}", id.0, id.1), &label, action.clone());
+    // The member controls register their stop
+    // under the element id's flat spelling, the
+    // harvest twin's id whole: the trailing admin
+    // and remove discs and the member search
+    // toggle alike, so the virtual harvest and
+    // the standing paint name the same stops.
+    let focused = register_focus_stop(&format!("{}-{}", id.0, id.1), &label, action.clone());
     div()
         .id(id)
         .size(px(theme.layout.hit_target_min))
@@ -5047,6 +5187,7 @@ fn row_weak<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: InfoHandler<T>,
 ) -> AnyElement {
+    let focused = register_row_stop(&spec);
     let node = row_a11y(spec.label.clone(), &spec.trailing);
     let ink = if spec.danger {
         theme.colors.danger
@@ -5092,6 +5233,9 @@ fn row_weak<T: 'static>(
         .gap(px(theme.spacing.s4))
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .when(focused, |row_el| {
+            row_el.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .child(seat)
         .child(
             div()
@@ -5678,6 +5822,97 @@ mod tests {
         });
         assert!(stops.is_empty());
         assert!(!register_member_row_stop(Locale::En, &member), "no collection");
+    }
+
+    #[test]
+    fn drawer_chrome_stops_register_in_painted_order() {
+        let media = RowSpec::nav(
+            "info-media",
+            Icon::Image,
+            "Media, links and docs",
+            InfoSubpage::Media(MediaTab::Media),
+        );
+        let add = RowSpec::accent_nav(
+            "info-add-member",
+            Icon::GroupAdd,
+            "Add member",
+            InfoSubpage::AddParticipants,
+        );
+        let mut sibling = RowSpec::action(
+            "info-community-sibling",
+            Icon::Group,
+            "Sibling",
+            InfoAction::ToggleFavorite,
+        );
+        sibling.id_index = Some(9);
+        let own = MemberOwned {
+            index: 3,
+            name: "You".to_owned(),
+            subtitle: String::new(),
+            admin: false,
+            is_self: true,
+        };
+        let (rings, stops) = collect_focus_stops(Some("info-member-tag-3"), || {
+            [
+                register_header_stop("Close", InfoAction::Close),
+                register_row_stop(&media),
+                register_member_search_toggle_stop("Search members"),
+                register_member_search_field_stop("Search members"),
+                register_row_stop(&add),
+                register_member_row_stop(Locale::En, &own),
+                register_member_tag_stop("Add member tag", &own),
+                register_see_all_stop("See all (12 more)"),
+                register_row_stop(&sibling),
+            ]
+        });
+        assert_eq!(
+            rings,
+            [false, false, false, false, false, false, true, false, false]
+        );
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "info-dock-header-control",
+                "info-media",
+                "info-member-search-toggle-0",
+                "info-member-search",
+                "info-add-member",
+                "info-member-3",
+                "info-member-tag-3",
+                "info-members-see-all",
+                "info-community-sibling-9",
+            ]
+        );
+        assert_eq!(stops[0].action, InfoAction::Close);
+        assert_eq!(
+            stops[1].action,
+            InfoAction::OpenSubpage(InfoSubpage::Media(MediaTab::Media))
+        );
+        assert_eq!(stops[2].action, InfoAction::ToggleMemberSearch);
+        assert_eq!(
+            stops[3].action,
+            InfoAction::FocusGroupField(GroupField::MemberSearch)
+        );
+        assert_eq!(
+            stops[4].action,
+            InfoAction::OpenSubpage(InfoSubpage::AddParticipants)
+        );
+        assert_eq!(stops[6].action, InfoAction::OpenMemberLabelEditor);
+        assert_eq!(stops[7].action, InfoAction::SeeAllMembers);
+        assert!(stops[7].label.contains("12"), "{}", stops[7].label);
+        // The tag chip stands only on the self row
+        // with no label set.
+        let (_, stops) = collect_focus_stops(None, || {
+            let mut labelled = own.clone();
+            labelled.subtitle = "Captain".to_owned();
+            assert!(!register_member_tag_stop("Add member tag", &labelled));
+            let mut other = own.clone();
+            other.is_self = false;
+            assert!(!register_member_tag_stop("Add member tag", &other));
+        });
+        assert!(stops.is_empty());
+        assert!(!register_header_stop("Close", InfoAction::Close), "no collection");
     }
 
     #[test]

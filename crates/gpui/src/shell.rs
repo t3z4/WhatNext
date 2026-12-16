@@ -3610,11 +3610,13 @@ pub struct Shell {
     /// stops while the panel paints, virtual grid
     /// cells and document or link rows included.
     gallery_focus_stops: Vec<media::FocusStop>,
-    /// Drawer member controls the last drawer render
+    /// Drawer controls the last drawer render
     /// painted, in order: the registry's drawer stops
-    /// behind the whole drawer stop, virtual member
-    /// rows and their trailing controls included. The
-    /// drawer chrome registers no stop yet.
+    /// behind the whole drawer stop, the header and
+    /// entry rows, the member search toggle and
+    /// field, virtual member rows with their tag
+    /// chip and trailing controls, and the See all
+    /// tail included.
     drawer_focus_stops: Vec<info_dock::FocusStop>,
     /// Business panel controls the last business render
     /// painted, in order.
@@ -27619,10 +27621,11 @@ impl Shell {
             return;
         }
 
-        // A drawer member button stop dispatches Enter
+        // A drawer button stop dispatches Enter
         // and Space the same way while the drawer
         // paints beside the panel, ahead of any
-        // standing field edit. A deferred layer over
+        // standing field edit, whose own field stop
+        // keeps the press. A deferred layer over
         // the drawer holds the press instead.
         if top_layer.is_none()
             && matches!(key, "enter" | "space")
@@ -32667,12 +32670,15 @@ impl Shell {
         }
     }
 
-    /// Fires the standing drawer member stop's
+    /// Fires the standing drawer stop's
     /// action, the same action its click fires, while
     /// the drawer paints. The drawer stands beside
     /// whatever panel destination stands, so its
     /// activation answers apart from the surface
-    /// panel rule. Returns whether a stop claimed
+    /// panel rule. A field stop claims nothing
+    /// while a field edit stands, so Enter still
+    /// submits and Space still types there, the
+    /// surface rule. Returns whether a stop claimed
     /// the key.
     fn activate_drawer_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.drawer_painted() {
@@ -32683,6 +32689,11 @@ impl Shell {
         else {
             return false;
         };
+        if self.text_target != TextTarget::None
+            && matches!(found.action, InfoAction::FocusGroupField(_))
+        {
+            return false;
+        }
         let action = found.action.clone();
         self.on_info_action(action, cx);
         true
@@ -33423,12 +33434,13 @@ impl Shell {
                 _ => {}
             }
         }
-        // The drawer member controls tab behind the
-        // whole drawer stop in painted order while the
-        // drawer paints, virtual member rows included.
-        // Only while it paints, so a stale collection
-        // from a closed drawer registers nothing; the
-        // drawer chrome registers no stop yet.
+        // The drawer controls tab behind the whole
+        // drawer stop in painted order while the
+        // drawer paints, header, entry rows, member
+        // search, virtual member rows and the See
+        // all tail included. Only while it paints,
+        // so a stale collection from a closed
+        // drawer registers nothing.
         if self.drawer_painted() {
             for (index, stop) in self.drawer_focus_stops.iter().enumerate() {
                 let _ = registry.register(FocusEntry::new(
