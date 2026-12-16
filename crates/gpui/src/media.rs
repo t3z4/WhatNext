@@ -7147,17 +7147,31 @@ fn viewer_stage<T: 'static>(
             // painted order, named by the word it
             // paints, its click claiming the ring
             // instead of toggling the chrome behind it.
+            // The 2 pt ring seat is reserved from the
+            // first paint: the badge is an absolute
+            // overlay with no padding to take the width
+            // out of, so it comes out of the offsets
+            // instead and the rest colour stands
+            // transparent, the word holding its 10 pt
+            // and 8 pt seat and the badge never growing
+            // or moving when the ring lands.
             let (badge_focused, badge_label) = register_viewer_gif_badge_stop(props.locale);
             stage = stage.child(
                 a11y::status(badge_label).apply(
                     div()
                         .id("media-viewer-gif-badge")
                         .absolute()
-                        .left(px(10.0))
-                        .bottom(px(8.0))
-                        .when(badge_focused, |badge| {
-                            badge.border_2().border_color(theme.colors.focus_ring.gpui())
-                        })
+                        .left(px(10.0 - 2.0))
+                        .bottom(px(8.0 - 2.0))
+                        .border_2()
+                        .border_color(
+                            if badge_focused {
+                                theme.colors.focus_ring
+                            } else {
+                                Color::TRANSPARENT
+                            }
+                            .gpui(),
+                        )
                         .text_size(px(theme.type_scale.caption))
                         .text_color(ON_SCRIM.gpui())
                         .cursor_pointer()
@@ -11708,16 +11722,24 @@ mod modal_focus_tests {
     }
 
     #[test]
-    fn caption_and_note_ring_seats_stand_reserved() {
-        // The caption and note seats carry their 2 pt
-        // ring border from the first paint, the width
-        // taken out of the padding (the failure line,
-        // with no vertical padding, out of its foot
-        // offset too) and the rest colour transparent,
-        // so no seat grows and no words move when the
-        // ring lands. A conditional border on any of
-        // them is the layout shift returning.
+    fn caption_note_and_gif_badge_ring_seats_stand_reserved() {
+        // The caption, note and GIF badge seats carry
+        // their 2 pt ring border from the first paint,
+        // the width taken out of the padding (the
+        // failure line, with no vertical padding, out
+        // of its foot offset too; the badge, an
+        // absolute overlay with no padding at all, out
+        // of its offsets) and the rest colour
+        // transparent, so no seat grows and no words
+        // move when the ring lands. A conditional
+        // border on any of them is the layout shift
+        // returning.
         let media = include_str!(concat!("media", ".rs"));
+        let badge = media
+            .split(".id(\"media-viewer-gif-badge\")")
+            .nth(1)
+            .and_then(|rest| rest.split(".on_click").next())
+            .expect("the GIF badge stands in this file");
         let caption = media
             .split(".id(\"media-viewer-caption\")")
             .nth(1)
@@ -11741,6 +11763,7 @@ mod modal_focus_tests {
             .and_then(|rest| rest.split("#[cfg(test)]").next())
             .expect("the note line stands in the stage file");
         for (seat, conditional) in [
+            (badge, ".when(badge_focused"),
             (caption, ".when(caption_focused"),
             (band, ".when(caption_focused"),
             (failure, ".when(note_focused"),
@@ -11750,6 +11773,8 @@ mod modal_focus_tests {
             assert!(seat.contains("Color::TRANSPARENT"), "the rest colour paints nothing");
             assert!(!seat.contains(conditional), "no conditional border beside the seat");
         }
+        assert!(badge.contains("10.0 - 2.0"), "the badge seat comes out of its left offset");
+        assert!(badge.contains("8.0 - 2.0"), "the badge seat comes out of its foot offset");
         assert!(caption.contains("theme.spacing.s6 - 2.0"));
         assert!(caption.contains("theme.spacing.s2 - 2.0"));
         assert!(band.contains("theme.spacing.s4 - 2.0"));
