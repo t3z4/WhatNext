@@ -32561,3 +32561,151 @@ and the ordered find still walks the
 settlement walk to its match. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 69 settings scratch share lane
+
+The settings wide spelling scratch stands
+capped and empty between labels instead of
+retained at its widest width holding its last
+joined words, a replace reseats its one index
+in the standing cache entry behind it so a hit
+under the fresh stamp leaves a nowhere behind
+it probing alone, and a duplicate naming other
+words and a paint collecting nothing join
+straight into the wording allocation itself.
+
+Past the 512 byte stack spelling the wide
+label, dial template, indexed spelling and
+joined wording land in the standing per-thread
+scratch and copy once into the one exact
+registry or wording allocation, and the
+scratch clears behind that copy and drops its
+buffer whole where the spelling grew it past
+1024 bytes, standing capped at 1024 bytes
+retained and empty beside every later label
+instead of retained at its widest width per
+thread for its whole life holding its last
+joined words: a wide spelling at a width
+already joined under the cap pays that one
+exact allocation alone, and a spelling past
+the cap joins exact whole behind the drop.
+The standing stops stand in the version
+stamped registry, and a build, a clear and a
+same-length replace each maintain the cache
+entry standing for the buffer behind the fresh
+stamp, a replace reseating the one index it
+names where the standing seats name no
+duplicate, retiring the seat its predecessor
+held alone and seating the replaced-in id
+under its one hash, a stale seat naming it or
+standing first on its probe reused whole and
+a duplicate the replace lands sharing the seat
+the stop it names already holds. The entry
+therefore stands stamped with the fresh
+sequence before any read names it, so a hit
+naming another literal first leaves that stamp
+standing whole, a literal standing nowhere
+behind that hit answers none off the index
+probe alone with no whole validation by
+pointer, and the replaced-in literal answers
+its standing allocation direct. A duplicate
+naming other words and a paint collecting
+nothing join their parts on the stack at or
+under 512 bytes and in the capped scratch
+past it and copy once into the one wording
+allocation itself, no intermediate exact
+joined string allocating ahead of that copy
+and standing as the wording allocation
+behind it, while a duplicate naming the
+admitted words still shares the standing
+wording by refcount, joining nothing.
+
+Tests lock the wide label, dial template and
+indexed spelling past 512 bytes reading back
+exact whole with the scratch empty behind
+them, a narrower wide spelling joining in the
+standing scratch at its standing capacity, a
+spelling past the 1024 byte cap joining exact
+whole with the scratch capped and empty
+behind it and the next wide spelling joining
+exact behind the drop, a duplicate naming
+other wide words and a paint collecting
+nothing joining their huge parts whole into
+the wording with the scratch capped and empty
+behind it, a replace reseating and restamping
+the entry before any read, a hit naming
+another literal first leaving that stamp
+whole and a nowhere behind it answering none
+with the replaced-in literal answering its
+standing allocation direct, and a duplicate
+the replace lands sharing its seat with the
+stop behind that duplicate and the duplicate
+left standing answering whole behind a
+further replace. No copy, layout or stop
+changes, and the i18n pins stand at 3214 and
+8173 with no i18n file touched and the dotted
+key literals in the diff standing at net zero.
+
+Bounds: the first wide spelling a thread
+joins, and one wider than the scratch
+retained, still grows the standing scratch,
+retained capped at 1024 bytes and empty
+between labels, a spelling past the cap
+joining exact and dropping its buffer so the
+next wide spelling allocates its scratch
+again and a repeated spelling past the cap
+paying that scratch allocation and drop
+beside the one exact registry or wording
+allocation and copying its parts into the
+scratch and the scratch into that copy,
+growth under the cap still reserving past the
+spelling joining and a buffer grown past the
+cap there dropping the same way; the scratch
+borrow stands held across the join and that
+copy, so no build may re-enter the leg while
+one stands, which the part and template fills
+never do, and a panic growing, filling or
+copying it leaves it cleared, part joined or
+whole for the next build to clear whole; a
+replace pays its one hash, probe and reseat,
+compacting the stale seats whole where its
+insert stands empty past the load line and
+growing the table only where the live seats
+outgrow it, a replace behind standing
+duplicates, fresh seats or a seat list naming
+another length refreshing the index whole
+over the stops standing now, a build over a
+buffer an entry stands for refreshing that
+entry whole at construction and a clear
+clearing its seats whole, and a sequence
+changed behind a cache standing borrowed
+leaving its entry under the earlier stamp, so
+a hit under that stamp still adopts nothing
+and a nowhere behind it still pays the one
+whole validation by pointer once before the
+entry takes the standing stamp; the retired
+and stale seats still stand in the table for
+the ids probing past them to reuse, compacted
+whole where they would grow it, the version
+counter stands per thread and wraps only
+after its whole range, a stamp reused behind
+that wrap standing apart from nothing the
+entry seated under it, each stop and literal
+still hashes its id once, byte by byte over
+its spelling, and a probe still walks the
+collisions and stale seats ahead of its slot
+to the first empty slot on a miss, the
+per-surface cache standing four surfaces at
+most with the oldest leaving whole past it,
+and a stop standing nowhere still interns
+its pair once that frame, the ring allocation
+sharing where a literal landing named it; a
+duplicate naming other words and a paint
+collecting nothing still join their own parts
+whole on every call and share no wording with
+the admitted stop, paying the one wording
+allocation and its copy from the stack or
+scratch, and the shared wording still
+converts once where a stamped stop interns or
+its words move. Still UNVERIFIED: no build,
+test, clippy, check or capture ran.
