@@ -31650,3 +31650,117 @@ stands alive in it; and the locale words still
 build once where a locale first stands. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 66 selection settlement keep lane
+
+The selection counts cache behind no paint, the
+label name and the empty link resolve once
+across the phases, the all-archived read
+settles off the standing counts, the settlement
+keeps standing through a mutation that moves
+no reachable stop, and the trap, ordered,
+first, last, liveness and standing-id reads
+answer off it, closing the bounds the batch 65
+selection count cache lane left. The frame legs
+stand once per generation in the list state:
+the counts, the Archived count, the
+all-archived tally over the eligible picks and
+the standing label name resolve in the one
+pass by whichever phase asks first, the paint
+or, behind no paint, the registry, stamped
+with the generation, locale, filter, search
+emptiness, label filter id and the selection
+instance, pick revision and count they answer
+for, so a later phase or direct rebuild of the
+same generation takes them whole with no counts
+pass, no label roster scan and no all-archived
+scan, and the Archived destination with no
+selection reads no counts at all for stops it
+never registers. The selection bar and the
+registry archive label read the standing tally
+whole, the bar painting in the Archived
+destination off the same legs. The empty link
+resolves once beside them: the paint names its
+rows whole and stamps the painted answer, rows
+standing or not, so the registry registers it
+whole with no visible run and no label scan
+behind the paint, and behind no paint the first
+registry read pays the one visible pass and
+stamps it for its generation, the cause reading
+whether a label stands from the standing legs
+and never its name. A counted label wider than
+the stack spelling still joins through a
+string, while one part standing whole, a wide
+label chip name included, interns direct into
+the one registry allocation. The settlement
+keeps standing through every mutation behind
+its first settle, settling only the seat it
+moved: a label-only replace, an unreachable
+stop landing and a flip that moves no reachable
+stop touch no walk at all, a reachable stop
+landing or leaving, the toast and debug stops
+registering behind the resolve among them,
+inserts or removes its one seat in the scoped
+and unscoped walks by binary search with its
+trap count and settings head settled beside
+it, a trap landing or leaving rescopes from
+the unscoped walk standing, and a compacting
+removal remaps the standing seats and drops
+the leaving stops from its maps instead of
+rebuilding the index whole. The trap answers
+from the standing counts, ordered and its ids
+read the scoped walk in place, the ordered
+find walks it to its match, first and last
+read its head and tail, liveness answers from
+the reachable map and a standing id from the
+standing map, each by lookup or walk instead
+of a pass over the borrowed entries. Tests
+lock the frame legs resolving behind no paint
+with the tally settling off a pick revision,
+the stamp standing its generation and resolving
+fresh behind the next, and the painted empty
+link registering whole behind it; and the
+settlement walk allocation standing through a
+label replace, an unreachable landing and a
+held flip, with a toast landing, reach flips,
+a trap landing and leaving and a compacting
+removal answering the trap, ordered, first,
+last, liveness and standing-id reads whole.
+No copy, layout or stop changes, and the i18n
+pins stand at 3214 and 8173 with no i18n file
+touched and the dotted key literals in the
+diff standing at net zero. Bounds: the first
+phase of a generation still pays the one counts
+pass over the standing roster where a chip row
+or a selection bar paints or registers, a pick
+move settling the tally in that pass again, and
+a roster or label rename move behind the same
+generation and legs answers the standing legs
+until the next generation or a leg move
+resolves fresh; the labels still rebuild once
+where the counts, locale or label chip name
+move, the one standing entry evicting the
+last, and the standing labels still clone whole
+while they stand; the empty kind still clones
+its search query or label name for the painted
+copy, a registry behind no paint still pays the
+one visible pass on its first read of a
+generation, and the keyboard activation still
+resolves the link fresh on the key press; a
+counted label wider than 192 bytes still joins
+through a string in the registry on the frame
+it first stands or its words move; the first
+settle over a registry still builds the
+settlement index in one pass with the walk
+sorted once and a map seat per reachable and
+standing stop, a reachable seat landing or
+leaving still memmoves the walk seats behind
+its place, a trap move still rescopes in one
+pass over the unscoped walk, a compacting
+removal still remaps in one pass over the
+standing seats and maps, the ordered buffer
+still builds for the ordered ids the tests and
+debug dumps read, and the ordered find still
+walks the settlement walk to its match.
+Still UNVERIFIED: no build, test, clippy, check
+or capture ran.

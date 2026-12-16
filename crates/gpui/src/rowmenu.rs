@@ -616,10 +616,52 @@ impl PendingBusy {
 /// standing selection, cleared on enter and leave so a
 /// delete armed in an earlier selection can never fire
 /// unconfirmed on the next one.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Eq)]
 pub struct ChatSelection {
     picked: HashSet<ChatId>,
     delete_armed: bool,
+    /// Which selection this is, minted fresh where
+    /// a mode stands up and where one clones, so a
+    /// standing tally keyed by instance and
+    /// revision never answers for another mode
+    /// that picked its way to the same revision.
+    instance: u64,
+    /// The pick revision, bumped where the picked
+    /// set moves, so a standing tally over the
+    /// picks answers while the revision stands
+    /// instead of reading the set again.
+    revision: u64,
+}
+
+/// The next selection instance to mint.
+static SELECTION_INSTANCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+impl Default for ChatSelection {
+    fn default() -> Self {
+        Self {
+            picked: HashSet::new(),
+            delete_armed: false,
+            instance: SELECTION_INSTANCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            revision: 0,
+        }
+    }
+}
+
+impl Clone for ChatSelection {
+    fn clone(&self) -> Self {
+        Self {
+            picked: self.picked.clone(),
+            delete_armed: self.delete_armed,
+            instance: SELECTION_INSTANCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            revision: self.revision,
+        }
+    }
+}
+
+impl PartialEq for ChatSelection {
+    fn eq(&self, other: &Self) -> bool {
+        self.picked == other.picked && self.delete_armed == other.delete_armed
+    }
 }
 
 impl ChatSelection {
@@ -631,6 +673,7 @@ impl ChatSelection {
 
     /// Toggle one chat in or out of the selection.
     pub fn toggle(&mut self, id: ChatId) {
+        self.revision = self.revision.wrapping_add(1);
         if !self.picked.remove(&id) {
             self.picked.insert(id);
         }
@@ -652,6 +695,20 @@ impl ChatSelection {
     #[must_use]
     pub fn count(&self) -> usize {
         self.picked.len()
+    }
+
+    /// The pick revision standing, bumped where
+    /// the picked set moves.
+    #[must_use]
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Which selection this is, for a standing
+    /// tally keyed beside the revision.
+    #[must_use]
+    pub fn instance(&self) -> u64 {
+        self.instance
     }
 
     /// Whether the delete button stands armed for its
@@ -678,7 +735,11 @@ impl ChatSelection {
         if self.picked.is_empty() {
             self.delete_armed = false;
         }
-        self.picked.len() != before
+        let moved = self.picked.len() != before;
+        if moved {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        moved
     }
 
     /// The picked chats in roster order, so bulk commands
@@ -717,11 +778,16 @@ pub struct BulkPlan {
 /// label says unarchive then.
 #[must_use]
 pub fn selection_all_archived(selection: &ChatSelection, roster: &[Chat]) -> bool {
-    let picked: Vec<&Chat> = roster
-        .iter()
-        .filter(|chat| selection.contains(chat.id) && !chat.is_channel() && !chat.locked)
-        .collect();
-    !picked.is_empty() && picked.iter().all(|chat| chat.archived)
+    let mut picked = 0usize;
+    for chat in roster {
+        if selection.contains(chat.id) && !chat.is_channel() && !chat.locked {
+            if !chat.archived {
+                return false;
+            }
+            picked += 1;
+        }
+    }
+    picked > 0
 }
 
 /// The bar's archive label key for the standing selection.
