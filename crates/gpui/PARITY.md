@@ -29253,3 +29253,56 @@ takes playback back from the viewer freeze the
 transport gesture rule already kept. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 53 strip reveal latch lane
+
+The viewer thumbnail strip reveal now latches per
+Tab landing, closing the batch 52 strip bound that
+derived the reveal window from the standing ring
+each paint with no latch. The latch stands in the
+viewer state, fresh with every open, clones sharing
+the one latch and equality ignoring it, the scroll
+handles' contract, and names the landing by the
+ringed cell's strip index and item id beside the
+current item the reveal answered against. While
+the ring and the current item hold, a repaint
+keeps the reveal window whole, the ringed cell
+painted at the edge it entered from; the current
+item moving under the held ring, the arrows or a
+jump stepping the stage while the ring stands on
+its cell, spends the landing, and the window
+follows the bordered current thumb again instead
+of revealing the ringed cell past the move, the
+current thumb back on the strip while its stage
+stands. A spent landing never resurrects under
+the same ring, the current item returning to the
+seat the reveal answered against included, and a
+jump onto the ringed cell itself lands the
+current item inside its own window, the bordered
+and ringed thumb painted together. The ring
+moving to another cell, another item swapping
+under the ringed index, or the ring leaving the
+strip or naming no standing cell on the next
+strip paint names or clears to a fresh landing,
+so tabbing back reveals again, and a screenshot
+paint outside a collection reveals no landing and
+leaves the latch whole, the standing paint exact.
+No copy, layout or stop changes beyond the window
+the latch stands, and the i18n pins stand at 3215
+and 8174 with no i18n file touched. Bounds: the
+latch names the cell by index and item id, not
+its label, so a sender or kind leg moving under
+a spent ring resurrects nothing; a resize under
+a standing reveal recomputes the least shift at
+the new capacity with the ringed cell painted,
+while a resize under a spent landing follows the
+current thumb at the new capacity and resurrects
+nothing, the ring re-landing by Tab; a reorder
+moving the current item's seat under a standing
+reveal recomputes the window against the same
+current item, the reveal standing; the ringed
+cell a spent landing leaves off-window keeps its
+registered stop, Enter still jumping to it and
+Tab or Shift+Tab naming the neighbouring landing
+the reveal answers for. Still UNVERIFIED: no
+build, test, clippy, check or capture ran.
