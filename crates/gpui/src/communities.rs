@@ -1650,7 +1650,9 @@ pub struct FocusStop {
 }
 
 thread_local! {
-    static FOCUS_COLLECT: std::cell::RefCell<Option<(Option<String>, Vec<FocusStop>)>> =
+    static FOCUS_COLLECT: std::cell::RefCell<
+        Option<(Option<String>, Vec<FocusStop>, crate::primitives::FocusIdIndex)>,
+    > =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -1665,12 +1667,17 @@ pub fn collect_focus_stops<R>(
     focused_stop: Option<&str>,
     render: impl FnOnce() -> R,
 ) -> (R, Vec<FocusStop>) {
-    let previous = FOCUS_COLLECT
-        .with(|slot| slot.replace(Some((focused_stop.map(str::to_owned), Vec::new()))));
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((
+            focused_stop.map(str::to_owned),
+            Vec::new(),
+            crate::primitives::FocusIdIndex::new(),
+        )))
+    });
     let painted = render();
     let stops = FOCUS_COLLECT.with(|slot| {
         let collected = slot.replace(previous);
-        collected.map(|(_, stops)| stops).unwrap_or_default()
+        collected.map(|(_, stops, _)| stops).unwrap_or_default()
     });
     (painted, stops)
 }
@@ -1684,10 +1691,10 @@ pub fn collect_focus_stops<R>(
 fn register_focus_stop(id: &str, label: &str, action: CommunitiesAction) -> bool {
     FOCUS_COLLECT.with(|slot| {
         let mut slot = slot.borrow_mut();
-        let Some((focused, stops)) = slot.as_mut() else {
+        let Some((focused, stops, index)) = slot.as_mut() else {
             return false;
         };
-        if !id.trim().is_empty() && !stops.iter().any(|stop| stop.id == id) {
+        if index.admits(id, stops.len(), stops.iter().map(|stop| stop.id.as_str())) {
             let label = if label.trim().is_empty() { id } else { label };
             stops.push(FocusStop { id: id.to_owned(), label: label.to_owned(), action });
         }
@@ -1711,7 +1718,11 @@ fn focus_collection_active() -> bool {
 /// [`collect_closure_ring`]). `None` outside a
 /// collection or with no ring standing.
 fn collecting_focused_stop() -> Option<String> {
-    FOCUS_COLLECT.with(|slot| slot.borrow().as_ref().and_then(|(focused, _)| focused.clone()))
+    FOCUS_COLLECT.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .and_then(|(focused, _, _)| focused.clone())
+    })
 }
 
 /// Build one virtualized row inside a ring-only

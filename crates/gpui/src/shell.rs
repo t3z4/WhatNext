@@ -18918,9 +18918,8 @@ impl Shell {
     // -- calls --------------------------------------------------------------
 
     fn calls_data(&self) -> (Vec<calls::Contact>, Vec<calls::HistoryEntry>) {
-        let contacts = self
-            .model()
-            .chats()
+        let chats = self.model().chats();
+        let contacts = chats
             .iter()
             .map(|chat| calls::Contact {
                 id: chat.id.0.to_string(),
@@ -18938,12 +18937,31 @@ impl Shell {
                 avatar: chat_photo_source(chat),
             })
             .collect();
-        let history = self
-            .backend
-            .calls()
+        // Each call's peer chat resolves through one
+        // name index past a short log over a short
+        // roster: the per-call roster scan stood
+        // calls-times-chats in front of the Recent
+        // harvest, before its cache could replay
+        // anything. The first chat under a repeated
+        // name stands, the scan's first match whole.
+        let calls = self.backend.calls();
+        let peer_index: Option<HashMap<&str, _>> =
+            if calls.len() > 8 && chats.len() > 32 {
+                let mut index = HashMap::with_capacity(chats.len());
+                for chat in chats {
+                    index.entry(chat.name.as_str()).or_insert(chat);
+                }
+                Some(index)
+            } else {
+                None
+            };
+        let history = calls
             .iter()
             .filter_map(|call| {
-                let peer_chat = self.model().chats().iter().find(|chat| chat.name == call.peer);
+                let peer_chat = match &peer_index {
+                    Some(index) => index.get(call.peer.as_str()).copied(),
+                    None => chats.iter().find(|chat| chat.name == call.peer),
+                };
                 let peer_id = peer_chat
                     .map(|chat| chat.id.0.to_string())
                     .unwrap_or_else(|| call.peer.clone());
