@@ -3542,7 +3542,12 @@ fn feed_row_parts<T: 'static>(
     let colors = theme.colors;
     let subtitle = age_label(now_unix, row.latest, tz_offset_minutes, locale);
     let label = if row.unviewed > 0 {
-        format!("{}, {}, {} unviewed", row.name, subtitle, row.unviewed)
+        format!(
+            "{}, {}, {}",
+            row.name,
+            subtitle,
+            sf("updates.unviewed_count", locale, "count", &row.unviewed.to_string())
+        )
     } else {
         format!("{}, {}", row.name, subtitle)
     };
@@ -4900,7 +4905,9 @@ fn progress_segments(
     // the progress bar without bound.
     let seg_w = if seg_w.is_finite() { seg_w.clamp(0.0, 16_384.0) } else { 0.0 };
     let seg_gap = if seg_gap.is_finite() { seg_gap.clamp(0.0, 16_384.0) } else { 0.0 };
-    let label = format!("{} of {}", index + 1, run_len.max(1));
+    let label = s("updates.viewer_position", props.locale)
+        .replace("{position}", &(index + 1).to_string())
+        .replace("{total}", &run_len.max(1).to_string());
     let node = a11y::progress(
         label,
         Some(a11y::NumericValue {
