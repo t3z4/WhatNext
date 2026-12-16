@@ -1608,7 +1608,9 @@ pub enum StatusAction {
     /// activation claims its stop and changes
     /// nothing; the stop exists so Tab can land on
     /// and read the caption without stepping the
-    /// run behind it.
+    /// run behind it. Over a failed stage the band
+    /// is part of the retry tap instead and this
+    /// claim never fires there.
     ViewerCaption,
     /// Viewer header kebab.
     ToggleViewerMenu,
@@ -1679,7 +1681,8 @@ pub enum StatusAction {
         /// Whether the heart already stands.
         active: bool,
     },
-    /// A failed photo's stage tap: fetch it again.
+    /// A failed item's stage tap, the caption band
+    /// over its foot included: fetch it again.
     RetryMedia {
         /// Shown item id.
         id: String,
@@ -2788,6 +2791,19 @@ fn register_viewer_audio_note_stop(id: &str, note: &str) -> bool {
     register_focus_stop(id, note, StatusAction::ViewerAudioNote)
 }
 
+/// What a caption band click fires: the claim while
+/// the stage stands, and the retry whole while the
+/// fetch failed, the band standing over the retry
+/// zone at the stage foot so its click is a stage
+/// tap there, never a claim eating the retry the
+/// failure line promises.
+fn caption_band_action(retry_id: Option<&str>) -> StatusAction {
+    match retry_id {
+        Some(id) => StatusAction::RetryMedia { id: id.to_owned() },
+        None => StatusAction::ViewerCaption,
+    }
+}
+
 /// Register the caption band over the stage foot as
 /// a viewer focus stop and answer whether the ring
 /// stands on it: the band's painted id, the caption
@@ -2797,7 +2813,17 @@ fn register_viewer_audio_note_stop(id: &str, note: &str) -> bool {
 /// them, the note line's rule. Painted order is the
 /// caller's: over the tap zones it stands above,
 /// ahead of the disc and transport painted over it.
-fn register_viewer_caption_stop(caption: &str) -> bool {
+/// Over a failed stage no caption stop registers:
+/// the retry zone behind the band is the one Tab
+/// door there, named by the retry its click and
+/// the band's click both fire, so a ring standing
+/// on the caption as the fetch fails hands to that
+/// successor instead of parking on words whose
+/// activation would claim instead of retrying.
+fn register_viewer_caption_stop(caption: &str, retry_id: Option<&str>) -> bool {
+    if retry_id.is_some() {
+        return false;
+    }
     register_focus_stop("status-viewer-caption", caption.trim(), StatusAction::ViewerCaption)
 }
 
@@ -5873,7 +5899,9 @@ pub fn render_overlay<T: 'static>(
 /// poster play disc, the transport and the note line
 /// beside it register focus stops after the zones in
 /// painted order, so Tab walks every door the stage
-/// paints.
+/// paints; over a failed stage the retry zone is that
+/// door whole, the caption band over its foot retrying
+/// with it and registering no stop of its own.
 pub fn render_viewer<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
@@ -6234,15 +6262,27 @@ fn viewer_stage<T: 'static>(
         // the run the zones behind it step, and its
         // stop registers after the zones in painted
         // order, ahead of the disc and transport
-        // painted over it. The caption rides above
-        // the transport bar while a player stands,
-        // never under it.
+        // painted over it. Over a failed stage the
+        // zone behind it is the retry tap whole, so
+        // the band's click retries the shown item
+        // instead of claiming, and no caption stop
+        // registers beside the retry door. The
+        // caption rides above the transport bar
+        // while a player stands, never under it.
         let bottom = if playback.is_some_and(|playback| playback.failed.is_none()) {
             crate::video_stage::TRANSPORT_H
         } else {
             0.0
         };
-        stage = stage.child(caption_band(props, item.kind.caption(), bottom, cx, on_action));
+        let retry_id = failed.then_some(item.id.as_str());
+        stage = stage.child(caption_band(
+            props,
+            item.kind.caption(),
+            bottom,
+            retry_id,
+            cx,
+            on_action,
+        ));
     }
     // The poster play disc stands over the tap zones
     // at the stage centre while no transport stands:
@@ -6502,11 +6542,17 @@ fn stage_label(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
 /// across the stage foot, readable over a bright photo.
 /// The band is a focus stop named by the caption itself,
 /// its click claiming the ring instead of stepping the
-/// run behind it, the note line's rule.
+/// run behind it, the note line's rule. Over a failed
+/// stage (`retry_id` naming the shown item) the band
+/// paints its words and status node as before, but
+/// registers no stop and its click retries the item,
+/// the retry zone behind it answering for the foot it
+/// covers.
 fn caption_band<T: 'static>(
     props: &StatusProps<'_>,
     caption: &str,
     bottom: f32,
+    retry_id: Option<&str>,
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
 ) -> Stateful<Div> {
@@ -6514,7 +6560,8 @@ fn caption_band<T: 'static>(
     // placing the caption without bound.
     let bottom = if bottom.is_finite() { bottom.clamp(0.0, 16_384.0) } else { 0.0 };
     let theme = props.theme;
-    let caption_focused = register_viewer_caption_stop(caption);
+    let caption_focused = register_viewer_caption_stop(caption, retry_id);
+    let action = caption_band_action(retry_id);
     let node = a11y::status(caption.trim().to_owned());
     let band = div()
         .id("status-viewer-caption")
@@ -6542,7 +6589,7 @@ fn caption_band<T: 'static>(
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             cx.stop_propagation();
-            on_action(this, StatusAction::ViewerCaption, cx);
+            on_action(this, action.clone(), cx);
         }));
     node.apply(band)
 }
@@ -8469,7 +8516,7 @@ mod tests {
         // settling in place without stepping the run.
         let (rings, stops) = collect_focus_stops(Some("video-audio-note"), || {
             (
-                register_viewer_caption_stop("  harbour lights  "),
+                register_viewer_caption_stop("  harbour lights  ", None),
                 register_viewer_play_disc_stop(Locale::Id, false),
                 register_viewer_audio_note_stop("video-audio-note", "No audio output"),
                 register_viewer_audio_note_stop(
@@ -8504,6 +8551,24 @@ mod tests {
         assert_eq!(stops[3].action, StatusAction::ViewerAudioNote);
         assert!(state.apply(&StatusAction::ViewerAudioNote, Locale::En));
         assert!(state.apply(&StatusAction::ViewerCaption, Locale::En));
+        // Over a failed stage the band's click is
+        // the retry tap whole, the shown item named,
+        // and no caption stop registers beside the
+        // retry door: a ring standing on the caption
+        // answers nothing there and hands to its
+        // successor, and the retry hands back to the
+        // caller instead of settling as a claim.
+        assert_eq!(caption_band_action(None), StatusAction::ViewerCaption);
+        assert_eq!(
+            caption_band_action(Some("7")),
+            StatusAction::RetryMedia { id: "7".to_owned() }
+        );
+        let (ring, stops) = collect_focus_stops(Some("status-viewer-caption"), || {
+            register_viewer_caption_stop("harbour lights", Some("7"))
+        });
+        assert!(!ring, "no caption ring stands over a failed stage");
+        assert!(stops.is_empty(), "the retry door stands alone there");
+        assert!(!state.apply(&caption_band_action(Some("7")), Locale::En));
         // Parked across a playing player's decode,
         // the disc names the pause its toggle fires.
         let (ring, stops) = collect_focus_stops(Some("status-viewer-play-disc"), || {
