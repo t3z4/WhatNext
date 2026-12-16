@@ -144,6 +144,7 @@ use gpui::{
 use crate::a11y::{self, TriState};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
+use crate::primitives::contains_lowercased;
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -4626,7 +4627,7 @@ fn picker_rows<T: 'static>(
     let matches: Vec<&StatusContact> = props
         .contacts
         .iter()
-        .filter(|contact| query.is_empty() || contact.name.to_lowercase().contains(&query))
+        .filter(|contact| contains_lowercased(&contact.name, &query))
         .collect();
     if matches.is_empty() {
         return vec![div()
@@ -4893,7 +4894,7 @@ pub fn render_portrait<T: 'static>(
         .filter(|row| row.section() == FeedSection::Recent)
         .chain(rows.iter().filter(|row| row.section() == FeedSection::Viewed))
         .chain(rows.iter().filter(|row| row.section() == FeedSection::Muted))
-        .filter(|row| query.is_empty() || row.name.to_lowercase().contains(&query))
+        .filter(|row| contains_lowercased(&row.name, &query))
         .collect();
     let mut cards = div()
         .id("status-portrait-cards")

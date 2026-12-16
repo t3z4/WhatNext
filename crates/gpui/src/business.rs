@@ -67,6 +67,7 @@ use gpui::{
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::ChatId;
+use crate::primitives::{contains_lowercased, eq_lowercased};
 use crate::theme::{Color, Theme};
 
 /// One catalog string in `locale` as a static slice,
@@ -518,8 +519,8 @@ impl CatalogData {
 /// trimmed and lowercased, the caller's normalization.
 fn matches_catalog_query(product: &Product, query: &str) -> bool {
     query.is_empty()
-        || product.name.as_deref().is_some_and(|name| name.to_lowercase().contains(query))
-        || product.description.as_deref().is_some_and(|text| text.to_lowercase().contains(query))
+        || product.name.as_deref().is_some_and(|name| contains_lowercased(name, query))
+        || product.description.as_deref().is_some_and(|text| contains_lowercased(text, query))
 }
 
 // ----------------------------------------------------------------
@@ -1435,7 +1436,7 @@ impl LabelDraft {
         }
         let folded = name.to_lowercase();
         let taken = standing.iter().any(|label| {
-            Some(&label.id) != self.id.as_ref() && label.name.trim().to_lowercase() == folded
+            Some(&label.id) != self.id.as_ref() && eq_lowercased(label.name.trim(), &folded)
         });
         taken.then_some("labels.name_in_use")
     }
@@ -5536,7 +5537,7 @@ fn orders_body<T: 'static>(
     }
     let mut rows = 0usize;
     for (index, order) in props.orders.iter().enumerate() {
-        if !query.is_empty() && !order.peer_name.to_lowercase().contains(&query) {
+        if !query.is_empty() && !contains_lowercased(&order.peer_name, &query) {
             continue;
         }
         rows = rows.saturating_add(1);
@@ -7627,7 +7628,7 @@ fn lists_create_body<T: 'static>(
         let visible: Vec<&ListsRosterRow> = props
             .lists_roster
             .iter()
-            .filter(|row| needle.is_empty() || row.name.to_lowercase().contains(&needle))
+            .filter(|row| contains_lowercased(&row.name, &needle))
             .collect();
         if visible.is_empty() {
             return body.child(empty_state(

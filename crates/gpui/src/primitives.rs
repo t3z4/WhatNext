@@ -43,6 +43,53 @@ use crate::a11y::{self, A11y, Axis, NumericValue};
 use crate::icons::{self, Icon};
 use crate::theme::{Color, Theme};
 
+/// Whether `haystack` contains `needle`, where `needle`
+/// stands already lowercased by the caller: exactly
+/// `haystack.to_lowercase().contains(needle)`, without
+/// allocating the folded haystack when both sides are
+/// ASCII (the common roster and catalog row). A
+/// non-ASCII side keeps the allocating fold, so Unicode
+/// casing answers stay identical.
+#[must_use]
+pub(crate) fn contains_lowercased(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if haystack.is_ascii() && needle.is_ascii() {
+        haystack
+            .as_bytes()
+            .windows(needle.len())
+            .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
+    } else {
+        haystack.to_lowercase().contains(needle)
+    }
+}
+
+/// Whether `haystack` starts with `needle`, where
+/// `needle` stands already lowercased: the
+/// [`contains_lowercased`] rule at the head of the row.
+#[must_use]
+pub(crate) fn starts_lowercased(haystack: &str, needle: &str) -> bool {
+    if haystack.is_ascii() && needle.is_ascii() {
+        haystack.len() >= needle.len()
+            && haystack.as_bytes()[..needle.len()].eq_ignore_ascii_case(needle.as_bytes())
+    } else {
+        haystack.to_lowercase().starts_with(needle)
+    }
+}
+
+/// Whether `haystack` equals `needle`, where `needle`
+/// stands already lowercased: the
+/// [`contains_lowercased`] rule over the whole row.
+#[must_use]
+pub(crate) fn eq_lowercased(haystack: &str, needle: &str) -> bool {
+    if haystack.is_ascii() && needle.is_ascii() {
+        haystack.eq_ignore_ascii_case(needle)
+    } else {
+        haystack.to_lowercase() == needle
+    }
+}
+
 // ----------------------------------------------------------------
 // Shared keyboard vocabulary
 // ----------------------------------------------------------------
@@ -291,29 +338,38 @@ impl MenuState {
     /// Move the highlight by `delta` pickable rows, wrapping at
     /// both ends, skipping separators and disabled rows.
     pub fn move_highlight(&mut self, items: &[MenuItem], delta: i32) {
-        let pickable: Vec<usize> = items
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| item.pickable())
-            .map(|(index, _)| index)
-            .collect();
-        if pickable.is_empty() {
+        // Count and walk the pickable rows in place:
+        // collecting their indices allocated on every
+        // arrow press for a list the caller already owns.
+        let count = items.iter().filter(|item| item.pickable()).count();
+        if count == 0 {
             self.highlighted = None;
             return;
         }
-        let current = self.highlighted.and_then(|index| pickable.iter().position(|&i| i == index));
+        let current = self.highlighted.and_then(|index| {
+            items
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| item.pickable())
+                .position(|(at, _)| at == index)
+        });
         let next = match current {
             Some(position) => {
                 // Wide math: an extreme delta beside a
                 // standing position overflowed i32
                 // before the wrap could land.
-                let len = pickable.len() as i64;
+                let len = count as i64;
                 ((position as i64 + i64::from(delta)).rem_euclid(len)) as usize
             }
-            None if delta < 0 => pickable.len() - 1,
+            None if delta < 0 => count - 1,
             None => 0,
         };
-        self.highlighted = Some(pickable[next]);
+        self.highlighted = items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| item.pickable())
+            .map(|(index, _)| index)
+            .nth(next);
     }
 
     /// Typeahead: highlight the next pickable row whose label
@@ -622,9 +678,29 @@ impl ComboboxState {
         options
             .iter()
             .enumerate()
-            .filter(|(_, option)| query.is_empty() || option.to_lowercase().contains(&query))
+            .filter(|(_, option)| contains_lowercased(option, &query))
             .map(|(index, _)| index)
             .collect()
+    }
+
+    /// How many options match, without collecting the
+    /// filtered indices the arrow keys only count.
+    fn filtered_count(&self, options: &[String]) -> usize {
+        let query = self.query.to_lowercase();
+        options.iter().filter(|option| contains_lowercased(option, &query)).count()
+    }
+
+    /// The caller index of the `at`th matching option,
+    /// without collecting the filtered indices a pick
+    /// reads one entry from.
+    fn filtered_nth(&self, options: &[String], at: usize) -> Option<usize> {
+        let query = self.query.to_lowercase();
+        options
+            .iter()
+            .enumerate()
+            .filter(|(_, option)| contains_lowercased(option, &query))
+            .map(|(index, _)| index)
+            .nth(at)
     }
 
     /// Replace the query: the list opens and the highlight
@@ -638,7 +714,7 @@ impl ComboboxState {
     /// Move the highlight by `delta`, clamped to the filtered
     /// list: it rests on the first/last match, never wraps.
     pub fn move_highlight(&mut self, options: &[String], delta: i32) {
-        let len = self.filtered(options).len();
+        let len = self.filtered_count(options);
         if len == 0 {
             self.highlighted = 0;
             return;
@@ -652,7 +728,7 @@ impl ComboboxState {
     /// Pick the highlighted option: records the selection,
     /// closes, clears the query, returns the caller's index.
     pub fn pick_highlighted(&mut self, options: &[String]) -> Option<usize> {
-        let index = *self.filtered(options).get(self.highlighted)?;
+        let index = self.filtered_nth(options, self.highlighted)?;
         self.selected = Some(index);
         self.open = false;
         self.query.clear();
@@ -2194,12 +2270,24 @@ pub fn spinner(color: Color, size: f32, now_ms: u64, animated: bool) -> AnyEleme
     // A stray seat rests finite beside the guarded
     // arc instead of sizing the canvas without bound.
     let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
-    let points = spinner_arc(size, spinner_angle(now_ms, animated));
+    // The arc stands in a fixed array on the repaint
+    // path: the same 25 points `spinner_arc` collects,
+    // without a heap vector per repaint. A zero size
+    // paints no points, the guarded arc's empty answer;
+    // the angle from the clock is always finite.
+    let start = spinner_angle(now_ms, animated);
+    let center = size / 2.0;
+    let radius = (size / 2.0 - 1.5).max(1.0);
+    let points: [(f32, f32); 25] = std::array::from_fn(|step| {
+        let angle = start + (step as f32 / 24.0) * std::f32::consts::TAU * 0.75;
+        (center + radius * angle.cos(), center + radius * angle.sin())
+    });
+    let point_count = if size > 0.0 { points.len() } else { 0 };
     canvas(
         |_bounds, _window, _cx| {},
         move |bounds, _state, window, _cx| {
             let mut builder = PathBuilder::stroke(px(2.0));
-            for (index, (x, y)) in points.iter().enumerate() {
+            for (index, (x, y)) in points[..point_count].iter().enumerate() {
                 let at = point(bounds.origin.x + px(*x), bounds.origin.y + px(*y));
                 if index == 0 {
                     builder.move_to(at);
@@ -2439,6 +2527,24 @@ mod tests {
         assert_eq!(dialog.handle_key(NavKey::Escape), DialogOutcome::Cancelled);
         assert_eq!(DialogState::content_width(1440.0), 352.0);
         assert_eq!(DialogState::content_width(320.0), 240.0);
+    }
+
+    #[test]
+    fn lowercased_matchers_keep_the_allocating_fold_answers() {
+        assert!(contains_lowercased("Family Group", "group"));
+        assert!(contains_lowercased("Family Group", ""));
+        assert!(!contains_lowercased("Family Group", "groups"));
+        assert!(starts_lowercased("Family Group", "family"));
+        assert!(!starts_lowercased("Family Group", "group"));
+        assert!(eq_lowercased("BR", "br"));
+        assert!(!eq_lowercased("BR", "bra"));
+        // Non-ASCII sides keep the Unicode fold: the
+        // dotted capital and the final sigma answer as
+        // the allocating expression answered.
+        assert!(contains_lowercased("\u{130}stanbul", "i\u{307}"));
+        assert!(contains_lowercased("\u{39f}\u{3a3}", "\u{3bf}\u{3c2}"));
+        assert!(eq_lowercased("\u{130}", "i\u{307}"));
+        assert!(!contains_lowercased("Family", "\u{e9}"));
     }
 
     #[test]

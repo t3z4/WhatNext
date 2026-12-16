@@ -885,7 +885,28 @@ pub fn match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
 /// Byte ranges of every non-overlapping match of one query
 /// word in `text`, case-folded per character.
 fn phrase_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
-    let needle: Vec<char> = query.trim().chars().flat_map(char::to_lowercase).collect();
+    let trimmed = query.trim();
+    if text.is_ascii() && trimmed.is_ascii() {
+        // ASCII folds one byte to one byte, so the
+        // folded-char walk below answers these byte
+        // windows exactly, without collecting the folded
+        // haystack for every highlighted row.
+        if trimmed.is_empty() {
+            return Vec::new();
+        }
+        let mut ranges = Vec::new();
+        let mut at = 0;
+        while at + trimmed.len() <= text.len() {
+            if text.as_bytes()[at..at + trimmed.len()].eq_ignore_ascii_case(trimmed.as_bytes()) {
+                ranges.push(at..at + trimmed.len());
+                at += trimmed.len();
+            } else {
+                at += 1;
+            }
+        }
+        return ranges;
+    }
+    let needle: Vec<char> = trimmed.chars().flat_map(char::to_lowercase).collect();
     if needle.is_empty() {
         return Vec::new();
     }
