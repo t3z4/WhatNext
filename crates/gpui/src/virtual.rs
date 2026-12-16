@@ -32,6 +32,66 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+thread_local! {
+    /// The shell paint generation, advanced once per
+    /// shell render: a reveal latch stamped with the
+    /// generation it last painted in answers whether
+    /// its panel stood in the paint between, so a
+    /// panel that stopped painting and returns under
+    /// the same ring reveals again instead of keeping
+    /// the landing it latched before it left.
+    static PAINT_GENERATION: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Advance the shell paint generation, once per shell
+/// render, before the tree builds: every reveal latch
+/// painted this frame stamps the new generation, and
+/// a latch whose stamp falls more than one generation
+/// behind missed a paint while its panel stood away.
+pub fn next_paint_generation() {
+    PAINT_GENERATION.with(|generation| generation.set(generation.get().saturating_add(1)));
+}
+
+fn paint_generation() -> u64 {
+    PAINT_GENERATION.with(Cell::get)
+}
+
+/// One latched Tab landing: the child or item index
+/// revealed, the identity of the stop the ring stood
+/// on inside it (its id, name and action, hashed by
+/// the caller), and the paint generation it last
+/// painted in. The identity names the piece, so a
+/// piece swapped under the same index (a search
+/// query reordering the rows, a post landing above
+/// the ring) or another stop inside the same piece
+/// (a reaction pill, a confirm button, a dialpad
+/// key) queues its reveal again, and the generation
+/// names the paint, so returning to a panel that
+/// stopped painting queues it too.
+type RevealLatch = Option<(usize, u64, u64)>;
+
+/// Whether a landing queues its reveal against the
+/// standing latch, stamping the latch with this
+/// paint either way: the same index, identity and a
+/// continuous paint (this generation or the one
+/// before it) queues nothing, so a hand scroll is
+/// never fought; anything else queues once.
+fn latch_queues(latch: &Rc<Cell<RevealLatch>>, index: usize, identity: u64) -> bool {
+    let generation = paint_generation();
+    let queues = match latch.get() {
+        Some((standing, name, painted))
+            if standing == index
+                && name == identity
+                && (painted == generation || painted.saturating_add(1) == generation) =>
+        {
+            false
+        }
+        _ => true,
+    };
+    latch.set(Some((index, identity, generation)));
+    queues
+}
+
 /// The scroll handle one secondary panel list keeps across
 /// frames for GPUI's `uniform_list`, the chat list's pattern
 /// carried to the fixed-height secondary lists (channels,
@@ -53,7 +113,7 @@ pub struct ListScroll {
     /// once, an unchanged landing queues nothing, so a
     /// hand scroll is never fought, and leaving the
     /// rows clears it, so tabbing back reveals again.
-    focus_revealed: Rc<Cell<Option<usize>>>,
+    focus_revealed: Rc<Cell<RevealLatch>>,
     /// Identity of the list last painted (scope, tab,
     /// query), so a different list opens at the top
     /// instead of inheriting this one's scroll position.
@@ -93,14 +153,27 @@ impl ListScroll {
     /// nothing and clears the same way. Returns whether
     /// the reveal queued.
     pub fn reveal_focused(&self, focused: Option<usize>, rows: usize) -> bool {
+        self.reveal_focused_named(focused, rows, 0)
+    }
+
+    /// [`Self::reveal_focused`] naming the landing by
+    /// the ringed stop's identity beside its index, so
+    /// a row swapped under the same index and a panel
+    /// returning after it stopped painting each queue
+    /// the reveal again, the [`RevealLatch`] rule.
+    pub fn reveal_focused_named(
+        &self,
+        focused: Option<usize>,
+        rows: usize,
+        identity: u64,
+    ) -> bool {
         let Some(index) = focused.filter(|index| *index < rows) else {
             self.focus_revealed.set(None);
             return false;
         };
-        if self.focus_revealed.get() == Some(index) {
+        if !latch_queues(&self.focus_revealed, index, identity) {
             return false;
         }
-        self.focus_revealed.set(Some(index));
         self.handle.scroll_to_item(index, gpui::ScrollStrategy::Nearest);
         true
     }
@@ -156,7 +229,7 @@ pub struct StandingScroll {
     /// The Tab landing child last revealed, the
     /// [`ListScroll::reveal_focused`] latch for a plain
     /// scroll body whose rows are direct children.
-    focus_revealed: Rc<Cell<Option<usize>>>,
+    focus_revealed: Rc<Cell<RevealLatch>>,
 }
 
 impl StandingScroll {
@@ -208,14 +281,24 @@ impl StandingScroll {
     /// clears the landing. Returns whether the reveal
     /// queued.
     pub fn reveal_focused_child(&self, focused: Option<usize>) -> bool {
+        self.reveal_focused_child_named(focused, 0)
+    }
+
+    /// [`Self::reveal_focused_child`] naming the
+    /// landing by the ringed stop's identity beside
+    /// its child index, so a piece swapped under the
+    /// same index, another stop inside the same piece
+    /// and a panel returning after it stopped
+    /// painting each queue the reveal again, the
+    /// [`RevealLatch`] rule.
+    pub fn reveal_focused_child_named(&self, focused: Option<usize>, identity: u64) -> bool {
         let Some(index) = focused else {
             self.focus_revealed.set(None);
             return false;
         };
-        if self.focus_revealed.get() == Some(index) {
+        if !latch_queues(&self.focus_revealed, index, identity) {
             return false;
         }
-        self.focus_revealed.set(Some(index));
         self.handle.scroll_to_item(index);
         true
     }
@@ -329,7 +412,7 @@ pub struct VariableScroll {
     /// The Tab landing item last revealed, the
     /// [`ListScroll::reveal_focused`] latch for the
     /// variable height lists.
-    focus_revealed: Rc<Cell<Option<usize>>>,
+    focus_revealed: Rc<Cell<RevealLatch>>,
 }
 
 impl Default for VariableScroll {
@@ -439,14 +522,23 @@ impl VariableScroll {
     /// so the reveal answers for the items about to
     /// paint. Returns whether the reveal queued.
     pub fn reveal_focused(&self, focused: Option<usize>) -> bool {
+        self.reveal_focused_named(focused, 0)
+    }
+
+    /// [`Self::reveal_focused`] naming the landing by
+    /// the ringed stop's identity beside its item
+    /// index, so an item swapped under the same index
+    /// and a panel returning after it stopped
+    /// painting each queue the reveal again, the
+    /// [`RevealLatch`] rule.
+    pub fn reveal_focused_named(&self, focused: Option<usize>, identity: u64) -> bool {
         let Some(index) = focused.filter(|index| *index < self.count.get()) else {
             self.focus_revealed.set(None);
             return false;
         };
-        if self.focus_revealed.get() == Some(index) {
+        if !latch_queues(&self.focus_revealed, index, identity) {
             return false;
         }
-        self.focus_revealed.set(Some(index));
         self.state.scroll_to_reveal_item(index);
         true
     }
@@ -1508,6 +1600,70 @@ mod tests {
         standing.reset_top();
         assert!(standing.reveal_focused_child(Some(9)));
         assert_eq!(f32::from(standing.handle().offset().y), 0.0);
+    }
+
+    #[test]
+    fn focused_landing_names_the_piece_and_the_paint() {
+        // The latch names the ringed stop beside its
+        // index: a piece swapped under the same index
+        // (a query reordering the rows, a post landing
+        // above the ring) and another stop inside the
+        // same piece (a reaction pill, a confirm
+        // button, a dialpad key) each queue the reveal
+        // again, while the same stop standing through
+        // continuous paints queues nothing. A paint
+        // the panel missed queues it too, so returning
+        // under the same ring reveals again.
+        let standing = StandingScroll::new();
+        assert!(standing.reveal_focused_child_named(Some(9), 41));
+        assert!(
+            !standing.reveal_focused_child_named(Some(9), 41),
+            "same piece, same paint"
+        );
+        next_paint_generation();
+        assert!(
+            !standing.reveal_focused_child_named(Some(9), 41),
+            "same piece, continuous paint"
+        );
+        assert!(
+            standing.reveal_focused_child_named(Some(9), 42),
+            "another stop in the same piece"
+        );
+        assert!(
+            !standing.reveal_focused_child_named(Some(9), 42),
+            "that stop standing"
+        );
+        assert!(
+            standing.reveal_focused_child_named(Some(9), 41),
+            "the piece swapped back under the index"
+        );
+        next_paint_generation();
+        next_paint_generation();
+        assert!(
+            standing.reveal_focused_child_named(Some(9), 41),
+            "the panel missed a paint and returned"
+        );
+        assert!(
+            !standing.reveal_focused_child_named(Some(9), 41),
+            "standing again after the return"
+        );
+
+        let uniform = ListScroll::new();
+        assert!(uniform.reveal_focused_named(Some(3), 100, 7));
+        assert!(!uniform.reveal_focused_named(Some(3), 100, 7));
+        assert!(
+            uniform.reveal_focused_named(Some(3), 100, 8),
+            "the row swapped under the index"
+        );
+
+        let variable = VariableScroll::new();
+        variable.sync_keyed(100, "posts", 1);
+        assert!(variable.reveal_focused_named(Some(3), 7));
+        assert!(!variable.reveal_focused_named(Some(3), 7));
+        assert!(
+            variable.reveal_focused_named(Some(3), 8),
+            "the post swapped under the index"
+        );
     }
 
     #[test]

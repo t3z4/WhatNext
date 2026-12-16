@@ -1488,6 +1488,37 @@ fn collecting_focused_stop() -> Option<String> {
     })
 }
 
+/// The identity of the stop the shell ring stands
+/// on in the standing collection, hashed whole over
+/// its id, its name and its action, so the reveal
+/// latch names the entry by the stop inside it: an
+/// entry swapped under the same index and another
+/// stop inside the same entry each queue their
+/// reveal again. Zero while no ring stands in the
+/// collection or its stop has not registered yet,
+/// the index alone naming the landing then.
+fn collecting_focused_name() -> u64 {
+    FOCUS_COLLECT.with(|slot| {
+        let slot = slot.borrow();
+        let Some((focused, _, stops)) = slot.as_ref() else {
+            return 0;
+        };
+        let Some(focused) = focused.as_deref() else {
+            return 0;
+        };
+        stops
+            .iter()
+            .find(|stop| stop.entry.id == focused)
+            .map_or(0, |stop| {
+                crate::r#virtual::key_hash(&(
+                    stop.entry.id.as_str(),
+                    stop.entry.label.as_str(),
+                    format!("{:?}", stop.action),
+                ))
+            })
+    })
+}
+
 /// The bug entry index a focus stop id names: the
 /// severity and dismiss stops carry it whole, the row
 /// actions carry it times eight plus their slot.
@@ -4431,7 +4462,8 @@ pub fn bug_center<T: 'static>(
             }
         }
         if focus_collection_active() {
-            view.scroll.reveal_focused_child(focused_child);
+            view.scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
         }
         panel = panel.child(list);
     }

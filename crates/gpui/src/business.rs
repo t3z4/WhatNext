@@ -2861,6 +2861,40 @@ fn collecting_focused_stop() -> Option<String> {
     FOCUS_COLLECT.with(|slot| slot.borrow().as_ref().and_then(|(focused, _)| focused.clone()))
 }
 
+/// The identity of the stop the shell ring stands
+/// on in the standing collection, hashed whole over
+/// its id, its name and its action, so the reveal
+/// latch names the piece by the stop inside it: a
+/// piece swapped under the same index (a query
+/// reordering the rows, a post landing above the
+/// ring) and another stop inside the same piece (a
+/// reaction pill, a confirm button, a dialpad key)
+/// each queue their reveal again. Zero while no
+/// ring stands in the collection or its stop has
+/// not registered yet, the index alone naming the
+/// landing then.
+fn collecting_focused_name() -> u64 {
+    FOCUS_COLLECT.with(|slot| {
+        let slot = slot.borrow();
+        let Some((focused, stops)) = slot.as_ref() else {
+            return 0;
+        };
+        let Some(focused) = focused.as_deref() else {
+            return 0;
+        };
+        stops
+            .iter()
+            .find(|stop| stop.id == focused)
+            .map_or(0, |stop| {
+                crate::r#virtual::key_hash(&(
+                    stop.id.as_str(),
+                    stop.label.as_str(),
+                    format!("{:?}", stop.action),
+                ))
+            })
+    })
+}
+
 /// Build one virtualized row inside a ring-only
 /// collection naming the captured shell ring, so the
 /// focused row paints its ring in the window paint.
@@ -4262,11 +4296,10 @@ pub fn render<T: 'static>(
         // piece reveals it once, the virtual list's
         // rule; a virtualized page and a ring outside
         // the children clear the landing instead.
-        props.state.standing_scroll.reveal_focused_child(if virtualized {
-            None
-        } else {
-            focused_child
-        });
+        props.state.standing_scroll.reveal_focused_child_named(
+            if virtualized { None } else { focused_child },
+            collecting_focused_name(),
+        );
     }
     div()
         .w(px(WIDTH))
@@ -4399,7 +4432,7 @@ fn finish<T: 'static>(
         // item, so the ring never stands outside the
         // window, and the latch keeps a hand scroll
         // from being fought.
-        scroll.reveal_focused(focused_item);
+        scroll.reveal_focused_named(focused_item, collecting_focused_name());
     }
     (vec![painted], None, true)
 }
@@ -10518,6 +10551,41 @@ mod batch11_product_image_tests {
         assert!(!collect_closure_ring(None, || {
             register_focus_stop("business-product-41", "Row 41", BusinessAction::Back)
         }));
+    }
+
+    #[test]
+    fn focused_name_names_the_ringed_stop_whole() {
+        // The reveal identity hashes the ringed stop's
+        // id, name and action whole: the same index id
+        // carrying another row (a query reordering the
+        // picker) names another landing, and no ring
+        // or an unregistered ring names none.
+        let name = |label: &str, action: BusinessAction| {
+            collect_focus_stops(Some("business-lists-pick-3"), || {
+                register_focus_stop("business-lists-pick-3", label, action);
+                collecting_focused_name()
+            })
+            .0
+        };
+        let first = name("Ada", BusinessAction::Back);
+        assert_ne!(first, 0);
+        assert_eq!(first, name("Ada", BusinessAction::Back), "the same stop");
+        assert_ne!(first, name("Bima", BusinessAction::Back), "another row");
+        assert_eq!(
+            collect_focus_stops(None, || {
+                register_focus_stop("business-lists-pick-3", "Ada", BusinessAction::Back);
+                collecting_focused_name()
+            })
+            .0,
+            0,
+            "no ring"
+        );
+        assert_eq!(
+            collect_focus_stops(Some("business-lists-pick-9"), || collecting_focused_name()).0,
+            0,
+            "the ringed stop has not registered"
+        );
+        assert_eq!(collecting_focused_name(), 0, "outside a collection");
     }
 
     #[test]

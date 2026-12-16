@@ -1259,6 +1259,40 @@ fn collecting_focused_stop() -> Option<String> {
     FOCUS_COLLECT.with(|slot| slot.borrow().as_ref().and_then(|(focused, _)| focused.clone()))
 }
 
+/// The identity of the stop the shell ring stands
+/// on in the standing collection, hashed whole over
+/// its id, its name and its action, so the reveal
+/// latch names the piece by the stop inside it: a
+/// piece swapped under the same index (a query
+/// reordering the rows, a post landing above the
+/// ring) and another stop inside the same piece (a
+/// reaction pill, a confirm button, a dialpad key)
+/// each queue their reveal again. Zero while no
+/// ring stands in the collection or its stop has
+/// not registered yet, the index alone naming the
+/// landing then.
+fn collecting_focused_name() -> u64 {
+    FOCUS_COLLECT.with(|slot| {
+        let slot = slot.borrow();
+        let Some((focused, stops)) = slot.as_ref() else {
+            return 0;
+        };
+        let Some(focused) = focused.as_deref() else {
+            return 0;
+        };
+        stops
+            .iter()
+            .find(|stop| stop.id == focused)
+            .map_or(0, |stop| {
+                crate::r#virtual::key_hash(&(
+                    stop.id.as_str(),
+                    stop.label.as_str(),
+                    format!("{:?}", stop.action),
+                ))
+            })
+    })
+}
+
 /// Build one virtualized root item inside a
 /// ring-only collection naming the captured shell
 /// ring, so the focused member row paints its ring
@@ -2691,7 +2725,7 @@ fn root_body<T: 'static>(
         // syncs the scroll so the reveal answers for
         // the items about to paint.
         if focus_collection_active() {
-            scroll.reveal_focused(focused_item);
+            scroll.reveal_focused_named(focused_item, collecting_focused_name());
         }
         return (painted, true);
     }
