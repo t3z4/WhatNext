@@ -4678,7 +4678,7 @@ mod capture_tests {
         };
         let single = vec![item(3, StagedKind::Photo)];
         let painted = tray_painted_focus_stops(single.clone(), false);
-        assert_eq!(painted, staged_focus_stops(&single, Locale::En, false));
+        assert_eq!(&painted[..], &staged_focus_stops(&single, Locale::En, false)[..]);
         assert_eq!(
             painted.iter().map(|stop| &*stop.id).collect::<Vec<_>>(),
             [
@@ -4696,14 +4696,14 @@ mod capture_tests {
 
         let album = vec![item(3, StagedKind::Photo), item(4, StagedKind::Gif)];
         let painted = tray_painted_focus_stops(album.clone(), false);
-        assert_eq!(painted, staged_focus_stops(&album, Locale::En, false));
+        assert_eq!(&painted[..], &staged_focus_stops(&album, Locale::En, false)[..]);
         assert!(
             !painted.iter().any(|stop| stop.id == "media-staged-view-once"),
             "an album paints no view-once stop"
         );
 
         let painted = tray_painted_focus_stops(single.clone(), true);
-        assert_eq!(painted, staged_focus_stops(&single, Locale::En, true));
+        assert_eq!(&painted[..], &staged_focus_stops(&single, Locale::En, true)[..]);
         assert!(
             !painted.iter().any(|stop| stop.id == "media-staged-send"),
             "disabled Sending paints no stop"

@@ -722,25 +722,27 @@ fn caption_edit_after_landing(
 /// rail. A ring on a standing stop, or anywhere outside
 /// the tray, does not move and keeps its interned
 /// allocation whole; a re-parked ring shares the
-/// standing tray stop's allocation it lands on.
+/// standing tray stop's allocation it lands on, and
+/// an emptied tray shares the standing composer
+/// allocation the caller read from the registry,
+/// the fresh literal standing only where no frame
+/// has registered the composer yet.
 fn tray_ring_after_stop_change(
     ring: Option<Rc<str>>,
-    items: &[media::StagedItem],
-    locale: Locale,
-    sending: bool,
+    stops: &[media::StagedFocusStop],
+    composer: Option<Rc<str>>,
 ) -> Option<Rc<str>> {
     let stop = ring?;
     if !stop.starts_with("staged-") && !stop.starts_with("media-staged-") {
         return Some(stop);
     }
-    let stops = media::staged_focus_stops(items, locale, sending);
     if stops.iter().any(|standing| standing.id == stop) {
         return Some(stop);
     }
     stops
         .first()
         .map(|standing| standing.id.clone())
-        .or_else(|| Some("composer".into()))
+        .or_else(|| Some(composer.unwrap_or_else(|| "composer".into())))
 }
 
 /// How one staged send settled: how many files went
@@ -775,8 +777,10 @@ fn settle_staged_send(
     // the toggle was offered on, the egui send gate: an
     // album that grew after the toggle was armed, and a
     // flag on any other kind, send plain.
-    let items: Vec<media::StagedItem> = entries.iter().map(|entry| entry.item.clone()).collect();
-    let view_once = media::staged_view_once_sent(&items);
+    let view_once = media::view_once_offered_for(
+        entries.len(),
+        entries.first().map(|entry| entry.item.kind),
+    ) && entries[0].item.view_once;
     let mut outcome = StagedSendOutcome {
         sent: 0,
         failed: Vec::new(),
@@ -20535,12 +20539,16 @@ impl Shell {
                 self.end_caption_edit();
                 // The pressed tile takes the ring, so the
                 // editor's focus return lands back on it.
-                self.focus_stop = Some(format!("staged-edit-{id}").into());
+                self.focus_stop = Some(
+                    self.staged_stop_id(MediaAction::EditStaged(id), "staged-edit-", id),
+                );
                 self.open_photo_editor(id, cx);
             }
             MediaAction::ToggleStagedHd(id) => {
                 self.end_caption_edit();
-                self.focus_stop = Some(format!("staged-hd-{id}").into());
+                self.focus_stop = Some(
+                    self.staged_stop_id(MediaAction::ToggleStagedHd(id), "staged-hd-", id),
+                );
                 if let Some(entry) = self.staged.iter_mut().find(|entry| entry.item.id == id) {
                     if media::staged_photo_editable(&entry.item) {
                         entry.item.hd = !entry.item.hd;
@@ -20551,9 +20559,9 @@ impl Shell {
             MediaAction::MoveStaged(id, delta) => {
                 self.end_caption_edit();
                 if !self.staged_sending {
-                    let items: Vec<media::StagedItem> =
-                        self.staged.iter().map(|entry| entry.item.clone()).collect();
-                    if let Some(at) = items.iter().position(|item| item.id == id) {
+                    if let Some(at) =
+                        self.staged.iter().position(|entry| entry.item.id == id)
+                    {
                         if let Some(to) =
                             at.checked_add_signed(delta).filter(|to| *to < self.staged.len())
                         {
@@ -20565,9 +20573,10 @@ impl Shell {
             }
             MediaAction::ToggleStagedViewOnce => {
                 self.end_caption_edit();
-                let items: Vec<media::StagedItem> =
-                    self.staged.iter().map(|entry| entry.item.clone()).collect();
-                if media::view_once_offered(&items) {
+                if media::view_once_offered_for(
+                    self.staged.len(),
+                    self.staged.first().map(|entry| entry.item.kind),
+                ) {
                     // The pressed toggle takes the ring,
                     // so the next Tab walks from it.
                     self.focus_stop = Some("media-staged-view-once".into());
@@ -20587,13 +20596,15 @@ impl Shell {
                     if self.focus_stop.as_deref().is_some_and(|stop| {
                         stop.starts_with("staged-") || stop.starts_with("media-staged-")
                     }) {
+                        let home = if self.open_chat.is_some() {
+                            "composer"
+                        } else {
+                            chat_list::FOCUS_LIST
+                        };
                         self.focus_stop = Some(
-                            if self.open_chat.is_some() {
-                                "composer"
-                            } else {
-                                chat_list::FOCUS_LIST
-                            }
-                            .into(),
+                            self.focus_registry
+                                .standing_id(home)
+                                .unwrap_or_else(|| home.into()),
                         );
                     }
                     self.end_caption_edit();
@@ -21659,14 +21670,39 @@ impl Shell {
     }
 
     fn repark_dead_tray_ring(&mut self) {
-        let items: Vec<media::StagedItem> =
-            self.staged.iter().map(|entry| entry.item.clone()).collect();
-        self.focus_stop = tray_ring_after_stop_change(
-            self.focus_stop.clone(),
-            &items,
+        // The stops read the entries' keys in place and
+        // the emptied tray parks on the standing
+        // composer allocation, so the re-park clones no
+        // staged item and allocates no literal home a
+        // frame already registered.
+        let stops = media::staged_focus_stops_by(
+            || self.staged.iter().map(|entry| (entry.item.id, entry.item.kind)),
+            self.staged.len(),
             self.locale,
             self.staged_sending,
         );
+        let composer = self.focus_registry.standing_id("composer");
+        self.focus_stop = tray_ring_after_stop_change(self.focus_stop.clone(), &stops, composer);
+    }
+
+    /// The standing tray stop id for `action`, shared
+    /// from the interned stop list: an edit or HD
+    /// click parks its ring on that allocation instead
+    /// of formatting a fresh copy of the tile id. The
+    /// formatted form stands only where the stop does
+    /// not (a click naming a tile that just left), so
+    /// the ring still names the tile it pressed.
+    fn staged_stop_id(&self, action: MediaAction, prefix: &str, id: u64) -> Rc<str> {
+        media::staged_focus_stops_by(
+            || self.staged.iter().map(|entry| (entry.item.id, entry.item.kind)),
+            self.staged.len(),
+            self.locale,
+            self.staged_sending,
+        )
+        .iter()
+        .find(|stop| stop.action == action)
+        .map(|stop| stop.id.clone())
+        .unwrap_or_else(|| format!("{prefix}{id}").into())
     }
 
     /// Stage picked, dropped or pasted files above the
@@ -28227,13 +28263,15 @@ impl Shell {
             && self.text_target == TextTarget::None
             && !self.staged_sending
         {
-            let items: Vec<media::StagedItem> =
-                self.staged.iter().map(|entry| entry.item.clone()).collect();
             let delta = if key == "left" { -1 } else { 1 };
-            if let Some((id, _)) = self
-                .focus_stop
-                .as_deref()
-                .and_then(|stop| media::staged_reorder_target(&items, stop, delta))
+            if let Some((id, _)) = self.focus_stop.as_deref().and_then(|stop| {
+                media::staged_reorder_target_by(
+                    self.staged.iter().map(|entry| entry.item.id),
+                    self.staged.len(),
+                    stop,
+                    delta,
+                )
+            })
             {
                 self.on_media_action(MediaAction::MoveStaged(id, delta), cx);
                 cx.stop_propagation();
@@ -33469,10 +33507,13 @@ impl Shell {
     /// a tray stop claimed the key.
     fn activate_staged_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(stop) = self.focus_stop.clone() else { return false };
-        let items: Vec<media::StagedItem> =
-            self.staged.iter().map(|entry| entry.item.clone()).collect();
-        let Some(action) =
-            media::staged_stop_action(&items, self.locale, self.staged_sending, &*stop)
+        let Some(action) = media::staged_stop_action_by(
+            || self.staged.iter().map(|entry| (entry.item.id, entry.item.kind)),
+            self.staged.len(),
+            self.locale,
+            self.staged_sending,
+            &*stop,
+        )
         else {
             return false;
         };
@@ -33780,12 +33821,25 @@ impl Shell {
             ConversationAccessoryControls::default()
         };
         if tray_painted && !self.staged.is_empty() {
-            let items: Vec<media::StagedItem> =
-                self.staged.iter().map(|entry| entry.item.clone()).collect();
-            let stops = media::staged_focus_stops(&items, self.locale, self.staged_sending);
+            // The registry walk reads the entries' keys
+            // in place and shares the standing stop
+            // buffer: no staged item clones into a list
+            // and no stop buffer rebuilds per frame, the
+            // entry taking each interned pair by refcount.
+            let stops = media::staged_focus_stops_by(
+                || self.staged.iter().map(|entry| (entry.item.id, entry.item.kind)),
+                self.staged.len(),
+                self.locale,
+                self.staged_sending,
+            );
             let count = stops.len() as i32 + accessory_controls.composer_count();
-            entries.extend(stops.into_iter().enumerate().map(|(index, stop)| {
-                FocusEntry::new(stop.id, stop.label, FocusGroup::Composer, index as i32 - count)
+            entries.extend(stops.iter().enumerate().map(|(index, stop)| {
+                FocusEntry::new(
+                    stop.id.clone(),
+                    stop.label.clone(),
+                    FocusGroup::Composer,
+                    index as i32 - count,
+                )
             }));
         }
         // The gallery viewer is a body layer over the
@@ -39194,11 +39248,11 @@ mod tests {
         registry
             .register(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0))
             .expect("composer registers");
-        for (index, stop) in stops.into_iter().enumerate() {
+        for (index, stop) in stops.iter().enumerate() {
             registry
                 .register(FocusEntry::new(
-                    stop.id,
-                    stop.label,
+                    stop.id.clone(),
+                    stop.label.clone(),
                     FocusGroup::Composer,
                     index as i32 - count,
                 ))
@@ -39336,69 +39390,65 @@ mod tests {
             staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png")).item,
             staged_entry(5, "b.png", media::StagedKind::Photo, PathBuf::from("b.png")).item,
         ];
+        let stops = media::staged_focus_stops(&album, Locale::En, false);
+        let sending = media::staged_focus_stops(&album, Locale::En, true);
+        let empty = media::staged_focus_stops(&[], Locale::En, false);
         assert_eq!(
-            tray_ring_after_stop_change(
-                Some("media-staged-view-once".into()),
-                &album,
-                Locale::En,
-                false,
-            )
-            .as_deref(),
+            tray_ring_after_stop_change(Some("media-staged-view-once".into()), &stops, None)
+                .as_deref(),
             Some("staged-edit-3"),
             "the dead view-once ring lands on the first tray stop"
         );
         assert_eq!(
-            tray_ring_after_stop_change(
-                Some("media-staged-caption".into()),
-                &album,
-                Locale::En,
-                true,
-            )
-            .as_deref(),
+            tray_ring_after_stop_change(Some("media-staged-caption".into()), &sending, None)
+                .as_deref(),
             Some("media-staged-caption"),
             "a standing stop keeps its ring while a send stands"
         );
         assert_eq!(
-            tray_ring_after_stop_change(Some("media-staged-send".into()), &album, Locale::En, true)
+            tray_ring_after_stop_change(Some("media-staged-send".into()), &sending, None)
                 .as_deref(),
             Some("staged-edit-3"),
             "disabled Sending leaves no ring on a dead stop"
         );
         assert_eq!(
-            tray_ring_after_stop_change(Some("rail-chats".into()), &album, Locale::En, false)
-                .as_deref(),
+            tray_ring_after_stop_change(Some("rail-chats".into()), &stops, None).as_deref(),
             Some("rail-chats"),
             "a ring outside the tray does not move"
         );
         assert_eq!(
-            tray_ring_after_stop_change(
-                Some("media-staged-view-once".into()),
-                &[],
-                Locale::En,
-                false,
-            )
-            .as_deref(),
+            tray_ring_after_stop_change(Some("media-staged-view-once".into()), &empty, None)
+                .as_deref(),
             Some("composer"),
             "an emptied tray parks the ring on the composer"
         );
-        assert_eq!(tray_ring_after_stop_change(None, &album, Locale::En, false), None);
+        assert_eq!(tray_ring_after_stop_change(None, &stops, None), None);
         // The re-park shares allocations: a standing
-        // ring keeps its own interned id whole, and a
-        // dead ring lands sharing the tray stop's.
+        // ring keeps its own interned id whole, a dead
+        // ring lands sharing the tray stop's, and an
+        // emptied tray shares the standing composer
+        // allocation the registry holds.
         let standing: Rc<str> = "media-staged-caption".into();
-        let kept =
-            tray_ring_after_stop_change(Some(standing.clone()), &album, Locale::En, false)
-                .expect("standing ring");
+        let kept = tray_ring_after_stop_change(Some(standing.clone()), &stops, None)
+            .expect("standing ring");
         assert!(Rc::ptr_eq(&standing, &kept));
-        let parked = tray_ring_after_stop_change(
-            Some("media-staged-view-once".into()),
-            &album,
-            Locale::En,
-            false,
-        )
-        .expect("re-parked ring");
-        let stops = media::staged_focus_stops(&album, Locale::En, false);
+        let parked =
+            tray_ring_after_stop_change(Some("media-staged-view-once".into()), &stops, None)
+                .expect("re-parked ring");
         assert!(Rc::ptr_eq(&parked, &stops[0].id));
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0))
+            .expect("composer registers");
+        let composer = registry.standing_id("composer").expect("standing composer");
+        let home = tray_ring_after_stop_change(
+            Some("media-staged-view-once".into()),
+            &empty,
+            Some(composer.clone()),
+        )
+        .expect("emptied tray home");
+        assert!(Rc::ptr_eq(&home, &composer));
+        assert_eq!(registry.standing_id("no-such-stop"), None);
     }
 
     /// Run `run` against a real shell in a headless
@@ -40369,11 +40419,11 @@ mod tests {
             registry
                 .register(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0))
                 .expect("composer registers");
-            for (index, stop) in stops.into_iter().enumerate() {
+            for (index, stop) in stops.iter().enumerate() {
                 registry
                     .register(FocusEntry::new(
-                        stop.id,
-                        stop.label,
+                        stop.id.clone(),
+                        stop.label.clone(),
                         FocusGroup::Composer,
                         index as i32 - count,
                     ))

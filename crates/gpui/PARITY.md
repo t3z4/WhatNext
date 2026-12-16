@@ -30007,3 +30007,47 @@ no standing stop naming it yet, still allocates
 its interned id once on that landing. Still
 UNVERIFIED: no build, test, clippy, check or
 capture ran.
+
+## Batch 58 staged tray buffer share lane
+
+The staged tray stops share their buffer whole and
+the shell reads the staged entries in place,
+closing the bounds the batch 57 staged tray intern
+lane left. A replay of the standing tray clones the
+one stop-list refcount instead of a fresh Vec of
+stops per call, and the registry walk, the re-park
+and the activation resolve read each entry's
+staging id and kind through a keys factory instead
+of cloning every staged item, name, thumbnail and
+size label included, into a list the stops never
+read; the move, view-once, reorder and send-settle
+reads take the same in-place form. A tile element
+id is the standing stop's interned id resolved by
+the action the control fires, so a repaint formats
+no tile id and registers no stop by a fresh string,
+and an edit or HD click parks its ring on that
+same allocation. An emptied tray parks its ring on
+the standing composer allocation the registry
+holds, the send-empty home sharing the composer or
+chat-list allocation the same way. Tests lock the
+shared buffer across a replay and the keys-only
+form, and the shared composer home across an
+emptied tray. No copy, layout or stop changes, and
+the i18n pins stand at 3215 and 8174 with no i18n
+file touched. Bounds: the one-entry cache still
+rebuilds once when the tray shape moves or another
+shape evicts it, a miss collecting its key list and
+building the one buffer; the tray paint still
+clones the staged items into the props list the
+render reads, and each tile still clones its name
+and size label into the paint; the element id still
+materialises from the borrowed stop id inside gpui
+per paint, only the format is gone, and the
+formatted tile id stands as the fallback where no
+stop answers the action; an emptied tray with no
+frame registering the composer yet still parks on
+a fresh literal, and tray-adjacent literal ring
+homes outside the emptied path still allocate once
+on the click or exit that names them, never per
+repaint. Still UNVERIFIED: no build, test, clippy,
+check or capture ran.

@@ -1287,6 +1287,18 @@ impl FocusRegistry {
             .find(|group| self.entries.iter().any(|e| e.group == *group && e.is_reachable()))
     }
 
+    /// The standing entry's interned id for `id`, when
+    /// the registry holds one, reachable or not: a
+    /// caller naming a home the last frame registered
+    /// (the emptied tray parking on the composer)
+    /// shares that allocation instead of allocating a
+    /// fresh copy of the literal. The walk reads the
+    /// entries in place and builds no ordered list.
+    #[must_use]
+    pub fn standing_id(&self, id: &str) -> Option<std::rc::Rc<str>> {
+        self.entries.iter().find(|e| e.id == id).map(|e| e.id.clone())
+    }
+
     /// Whether a reachable stop stands registered under
     /// this id, trap or no trap: a captured focus return
     /// naming a stop behind a modal viewer is live even
