@@ -30346,3 +30346,68 @@ borrowed keys against the standing stops until
 the moved leg and again to build, neither walk
 collecting a list. Still UNVERIFIED: no build,
 test, clippy, check or capture ran.
+
+## Batch 61 settings label direct lane
+
+An admitted settings stop whose formatted label
+stands at or under 192 bytes no longer formats
+its label string before the registry copy, the
+language menu rows no longer collect their
+elements for the paint, and the gradient editor
+Escape landing shares the standing row stop,
+closing the bounds the batch 60 indexed id
+direct lane left.
+
+The colon labels, the phone copy, the audience
+edit, the linked device log out and the person
+action among them, join their parts on the stack
+behind the same dedup guard and copy once into
+the interned registry allocation whole, so an
+admitted stop pays that one allocation and no
+formatted string ahead of it for the registry to
+copy and drop, while a duplicate and a paint
+collecting nothing still build no label at all.
+The app lock digit label reads its template
+whole and joins the one digit the same way,
+formatting no string and copying no digit string
+ahead of the registry copy. A label wider than
+192 bytes, a long device or person name among
+them, joins through a string whole and copies it
+into the registry allocation, as the base
+formatted it, and a digit template naming its
+digit more than once, which no catalog entry
+does, replaces whole the same way.
+
+The language choices stand as the stack array
+the paint already names, and their row elements
+stand as the iterator the menu children read
+whole, so an open menu collects no element list
+between the choices and their rows, the segment
+rail rule. The gradient editor Escape close
+names its row through the standing settings
+stops, the About stops answering first as on
+every other literal landing, so the ring shares
+that row stop's interned allocation by refcount
+where the registry already holds it instead of
+allocating a fresh copy of the literal on the
+landing, the other gradient close rule.
+
+Tests lock the joined colon label, the digit
+label in both locales and the wide name fallback
+reading back exact. No copy, layout or stop
+changes, and the i18n pins stand at 3215 and
+8174 with no i18n file touched and the dotted
+key literals in the diff standing at net zero.
+
+Bounds: the strings the paint itself reads still
+build for the paint, the accessible button
+wording beside each joined label among them, and
+an admitted stop still copies its id and label
+once into the registry allocations each frame; a
+label wider than 192 bytes and a digit template
+naming its digit more than once still build
+their string before that copy; a literal landing
+ahead of its stop's first paint, no standing stop
+naming it yet, still allocates its interned id
+once on that landing. Still UNVERIFIED: no
+build, test, clippy, check or capture ran.

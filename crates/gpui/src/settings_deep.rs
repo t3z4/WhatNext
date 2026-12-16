@@ -292,6 +292,57 @@ fn indexed_id(prefix: &str, index: usize) -> std::rc::Rc<str> {
         .into()
 }
 
+/// A formatted registry label joined from its
+/// parts straight into its interned allocation:
+/// the wording stands on the stack at or under
+/// 192 bytes and copies once into the registry
+/// copy, so an admitted stop pays that one heap
+/// allocation and no formatted string ahead of
+/// it for the registry to copy and drop. A label
+/// wider than the stack spelling, a long device
+/// or person name among them, joins through a
+/// string whole, as the base formatted it.
+fn joined_label(parts: &[&str]) -> std::rc::Rc<str> {
+    let total = parts.iter().fold(0usize, |sum, part| sum.saturating_add(part.len()));
+    if total > 192 {
+        return parts.concat().into();
+    }
+    let mut spelling = [0u8; 192];
+    let mut at = 0;
+    for part in parts {
+        spelling[at..at + part.len()].copy_from_slice(part.as_bytes());
+        at += part.len();
+    }
+    std::str::from_utf8(&spelling[..total])
+        .expect("label parts stand utf8")
+        .into()
+}
+
+/// The app lock digit label, its template read
+/// whole and the one digit joined into the
+/// registry allocation behind the dedup guard,
+/// so an admitted dial stop formats no string
+/// and copies no digit string ahead of that
+/// copy. A template naming the digit more than
+/// once, which no catalog entry does, replaces
+/// whole as the formatted read did, and a
+/// template naming it never stands as itself.
+fn digit_label(locale: Locale, digit: u8) -> std::rc::Rc<str> {
+    let template = i18n::t("app_lock.digit", locale);
+    if digit > 9 {
+        return template.replace("{digit}", &digit.to_string()).into();
+    }
+    let digit_byte = [b'0' + digit];
+    let digit_text = std::str::from_utf8(&digit_byte).expect("a dial digit stands utf8");
+    match template.split_once("{digit}") {
+        Some((before, after)) if !after.contains("{digit}") => {
+            joined_label(&[before, digit_text, after])
+        }
+        Some(_) => template.replace("{digit}", digit_text).into(),
+        None => template.into(),
+    }
+}
+
 /// Register one indexed stop, building its id
 /// only once the dedup guard admits the pair, so a
 /// paint collecting nothing and a duplicate pay no
@@ -4690,7 +4741,7 @@ fn profile_readout_row<T: 'static>(
     if let Some(action) = action {
         register_button_stop(
             "settings-profile-phone",
-            || format!("{}: {value}", label("common.copy", "Copy", props.locale)).into(),
+            || joined_label(&[label("common.copy", "Copy", props.locale), ": ", &value]),
             action,
         );
     }
@@ -5645,7 +5696,7 @@ fn status_audience_row<T: 'static>(
         register_indexed_button_stop(
             "settings-audience-edit",
             index,
-            || format!("{edit_word}: {title}").into(),
+            || joined_label(&[edit_word, ": ", title]),
             action,
         );
         let edit_focused = stop_focused_indexed(props, "settings-audience-edit", index);
@@ -6225,7 +6276,7 @@ fn linked_device_row<T: 'static>(
     let log_out = label("account.log_out", "Log out", props.locale);
     register_indexed_focus_stop("settings-linked-device", index, |id| SettingsFocusStop {
         id,
-        label: format!("{}: {log_out}", device.name).into(),
+        label: joined_label(&[device.name, ": ", log_out]),
         action,
         segment: None,
     });
@@ -7960,61 +8011,61 @@ fn language_dropdown<T: 'static>(
         .gap(px(theme.spacing.s2))
         .child(field);
     if state.language_menu_open {
-        let rows: Vec<AnyElement> = choices
-            .iter()
-            .enumerate()
-            .map(|(index, (choice, text))| {
-                let choice = *choice;
-                let text = *text;
-                let selected = choice == state.language;
-                register_language_menu_row(id, index, choice, text);
-                let focused = stop_focused_indexed(props, id, index);
-                a11y::menu_item(text, focused)
-                    .with_selected(selected)
-                    .apply(div().id((id, index)))
-                    .min_h(px(40.0))
-                    .mx(px(theme.spacing.half))
-                    .px(px(theme.spacing.s3))
-                    .rounded(px(theme.radius.micro))
-                    .when(focused, |row| row.bg(colors.bg_search.gpui()))
-                    .flex()
-                    .items_center()
-                    .gap(px(theme.spacing.s2))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(colors.bg_search.gpui()))
-                    .child(
-                        div().w(px(20.0)).flex_none().flex().items_center().justify_center().when(
-                            selected,
-                            |seat| {
-                                seat.child(icons::element_resting(
-                                    Icon::Check,
-                                    icons::SIZE_MENU,
-                                    colors.text_primary,
-                                ))
-                            },
-                        ),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .overflow_hidden()
-                            .truncate()
-                            .text_size(px(theme.type_scale.body))
-                            .child(text),
-                    )
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
+        // The language row elements stand as the
+        // iterator the menu children read whole, so
+        // the paint collects no element list to
+        // hand back, the segment rail's rule.
+        let rows = choices.iter().enumerate().map(|(index, (choice, text))| {
+            let choice = *choice;
+            let text = *text;
+            let selected = choice == state.language;
+            register_language_menu_row(id, index, choice, text);
+            let focused = stop_focused_indexed(props, id, index);
+            a11y::menu_item(text, focused)
+                .with_selected(selected)
+                .apply(div().id((id, index)))
+                .min_h(px(40.0))
+                .mx(px(theme.spacing.half))
+                .px(px(theme.spacing.s3))
+                .rounded(px(theme.radius.micro))
+                .when(focused, |row| row.bg(colors.bg_search.gpui()))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.bg_search.gpui()))
+                .child(
+                    div().w(px(20.0)).flex_none().flex().items_center().justify_center().when(
+                        selected,
+                        |seat| {
+                            seat.child(icons::element_resting(
+                                Icon::Check,
+                                icons::SIZE_MENU,
+                                colors.text_primary,
+                            ))
+                        },
+                    ),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body))
+                        .child(text),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, SettingsAction::SetLanguage(choice), cx);
+                }))
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                    if row_key_activates(event.keystroke.key.as_str()) {
+                        cx.stop_propagation();
                         on_action(this, SettingsAction::SetLanguage(choice), cx);
-                    }))
-                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
-                        if row_key_activates(event.keystroke.key.as_str()) {
-                            cx.stop_propagation();
-                            on_action(this, SettingsAction::SetLanguage(choice), cx);
-                        }
-                    }))
-                    .into_any_element()
-            })
-            .collect();
+                    }
+                }))
+                .into_any_element()
+        });
         column = column.child(
             a11y::menu(title)
                 .apply(surface(theme).id(format!("{id}-menu")))
@@ -8657,10 +8708,7 @@ fn app_lock_body<T: 'static>(
             register_indexed_button_stop(
                 "settings-app-lock-digit",
                 usize::from(digit),
-                || {
-                    i18n::tf("app_lock.digit", props.locale, &[("digit", &digit.to_string())])
-                        .into()
-                },
+                || digit_label(props.locale, digit),
                 SettingsAction::PinDigit(digit),
             );
         }
@@ -9242,7 +9290,7 @@ fn person_row<T: 'static>(
     let theme = props.theme;
     register_indexed_focus_stop(id.0, id.1, |key| SettingsFocusStop {
         id: key,
-        label: format!("{}: {}", person.name, action_label).into(),
+        label: joined_label(&[person.name, ": ", action_label]),
         action,
         segment: None,
     });
@@ -10225,6 +10273,19 @@ mod tests {
         assert_eq!(&*indexed_id("row", 10), "row-10");
         let wide = "p".repeat(96);
         assert_eq!(&*indexed_id(&wide, 7), format!("{wide}-7"));
+        // The formatted label joins its parts whole
+        // into the one registry allocation, the
+        // colon pair and the dial digit alike, and
+        // a name past the stack spelling still
+        // lands exact through the joined fallback.
+        assert_eq!(&*joined_label(&["Copy", ": ", "+62 812"]), "Copy: +62 812");
+        assert_eq!(&*digit_label(Locale::En, 7), "Digit 7");
+        assert_eq!(&*digit_label(Locale::Id, 0), "Angka 0");
+        let wide_name = "n".repeat(200);
+        assert_eq!(
+            &*joined_label(&[&wide_name, ": ", "Unblock"]),
+            format!("{wide_name}: Unblock")
+        );
         let group = SettingsFocusStop {
             id: "group".into(),
             label: "Group".into(),
