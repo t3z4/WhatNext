@@ -668,6 +668,17 @@ pub struct ChatSelection {
     /// picks answers while the revision stands
     /// instead of reading the set again.
     revision: u64,
+    /// The one pick the standing revision
+    /// moved, its id and whether it stands
+    /// picked behind the move, while the
+    /// revision came from that one toggle: a
+    /// tally standing under the revision
+    /// before it settles by that one chat
+    /// instead of scanning the roster whole.
+    /// A retain narrowing many picks at once
+    /// clears it, and the tally behind that
+    /// revision scans whole again.
+    last_toggle: Option<(u64, ChatId, bool)>,
 }
 
 /// The next selection instance to mint.
@@ -680,6 +691,7 @@ impl Default for ChatSelection {
             delete_armed: false,
             instance: SELECTION_INSTANCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             revision: 0,
+            last_toggle: None,
         }
     }
 }
@@ -691,6 +703,7 @@ impl Clone for ChatSelection {
             delete_armed: self.delete_armed,
             instance: SELECTION_INSTANCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             revision: self.revision,
+            last_toggle: self.last_toggle,
         }
     }
 }
@@ -711,9 +724,13 @@ impl ChatSelection {
     /// Toggle one chat in or out of the selection.
     pub fn toggle(&mut self, id: ChatId) {
         self.revision = self.revision.wrapping_add(1);
-        if !self.picked.remove(&id) {
+        let picked = if self.picked.remove(&id) {
+            false
+        } else {
             self.picked.insert(id);
-        }
+            true
+        };
+        self.last_toggle = Some((self.revision, id, picked));
         if self.picked.is_empty() {
             // An emptied selection disarms delete: re-picking
             // is a new decision and earns its own
@@ -748,6 +765,14 @@ impl ChatSelection {
         self.instance
     }
 
+    /// The one pick the standing revision
+    /// moved, while that revision came from
+    /// one toggle alone.
+    #[must_use]
+    pub(crate) fn last_toggle(&self) -> Option<(u64, ChatId, bool)> {
+        self.last_toggle
+    }
+
     /// Whether the delete button stands armed for its
     /// confirming second click.
     #[must_use]
@@ -775,6 +800,7 @@ impl ChatSelection {
         let moved = self.picked.len() != before;
         if moved {
             self.revision = self.revision.wrapping_add(1);
+            self.last_toggle = None;
         }
         moved
     }
@@ -825,6 +851,29 @@ pub fn selection_all_archived(selection: &ChatSelection, roster: &[Chat]) -> boo
         }
     }
     picked > 0
+}
+
+/// The selection tally whole over the
+/// roster: the eligible picked rows and the
+/// archived among them, the
+/// [`selection_all_archived`] gate counted
+/// instead of answered early, so a tally
+/// standing under one revision settles by
+/// the one pick the next revision toggled
+/// instead of scanning the roster again.
+#[must_use]
+pub fn selection_archived_tally(selection: &ChatSelection, roster: &[Chat]) -> (usize, usize) {
+    let mut picked = 0usize;
+    let mut archived = 0usize;
+    for chat in roster {
+        if selection.contains(chat.id) && !chat.is_channel() && !chat.locked {
+            picked += 1;
+            if chat.archived {
+                archived += 1;
+            }
+        }
+    }
+    (picked, archived)
 }
 
 /// The bar's archive label key for the standing selection.
@@ -1050,10 +1099,16 @@ mod tests {
         selection.toggle(ChatId(7));
         selection.toggle(ChatId(9));
         assert_eq!(selection.count(), 2);
+        assert_eq!(
+            selection.last_toggle(),
+            Some((selection.revision(), ChatId(9), true)),
+            "the standing revision names its one pick"
+        );
         selection.arm_delete();
         assert!(selection.delete_armed());
         assert!(selection.retain_visible(&[ChatId(9), ChatId(11)]));
         assert_eq!(selection.count(), 1);
+        assert_eq!(selection.last_toggle(), None, "a retain names no one pick");
         assert!(selection.delete_armed());
         selection.toggle(ChatId(9));
         assert_eq!(selection.count(), 0);
@@ -1090,6 +1145,8 @@ mod tests {
         let mut archived_only = ChatSelection::new();
         archived_only.toggle(ChatId(6));
         assert!(selection_all_archived(&archived_only, &roster));
+        assert_eq!(selection_archived_tally(&selection, &roster), (2, 1));
+        assert_eq!(selection_archived_tally(&archived_only, &roster), (1, 1));
         assert_eq!(archive_label_key(true), "chats.unarchive_selected");
         assert!(!bulk_plan(BulkAction::Archive, &archived_only, &roster).archive_target);
         let mute = bulk_plan(BulkAction::Mute, &selection, &roster);
