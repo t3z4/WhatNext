@@ -14010,7 +14010,7 @@ impl Shell {
 
     /// [`settings_literal_ring`] over the standing
     /// settings and About stops this shell holds.
-    fn settings_ring_id(&self, literal: &str) -> Rc<str> {
+    fn settings_ring_id(&self, literal: &'static str) -> Rc<str> {
         settings_literal_ring(&self.settings_focus_stops, &self.about_focus_stops, literal)
     }
 
@@ -35737,26 +35737,44 @@ fn settings_stop_for_action(
         .map(|stop| stop.id.clone())
 }
 
+thread_local! {
+    /// The settings literal stop ids, interned once
+    /// per thread: a landing ahead of its stop's
+    /// first paint, no standing stop naming it yet,
+    /// shares the one allocation its literal stands
+    /// under instead of allocating a fresh copy on
+    /// every landing, and that first paint shares
+    /// the same allocation through the collector.
+    /// The set stands bounded by the literal stops
+    /// the shell names.
+    static SETTINGS_LITERAL_IDS: std::cell::RefCell<HashMap<&'static str, Rc<str>>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
 /// The ring id for a settings landing or field
 /// close naming its stop by literal: the standing
 /// painted stop's interned allocation shared by
 /// refcount where the registry already holds that
 /// stop, the About dialog's stops answering first
-/// as on a click, and one fresh copy of the
-/// literal only where no standing stop names it
+/// as on a click, and the literal's one interned
+/// allocation where no standing stop names it
 /// yet, a landing ahead of its first paint, whose
 /// allocation that first paint then shares through
 /// the collector instead of interning a second.
 fn settings_literal_ring(
     stops: &[settings_deep::SettingsFocusStop],
     about_stops: &[settings_deep::SettingsFocusStop],
-    literal: &str,
+    literal: &'static str,
 ) -> Rc<str> {
-    about_stops
-        .iter()
-        .chain(stops.iter())
-        .find(|stop| stop.id == literal)
-        .map_or_else(|| literal.into(), |stop| stop.id.clone())
+    if let Some(stop) = about_stops.iter().chain(stops.iter()).find(|stop| stop.id == literal) {
+        return stop.id.clone();
+    }
+    SETTINGS_LITERAL_IDS.with(|ids| {
+        ids.borrow_mut()
+            .entry(literal)
+            .or_insert_with(|| literal.into())
+            .clone()
+    })
 }
 
 /// Where focus lands when an About picker pick closes
@@ -47676,20 +47694,20 @@ mod tests {
     #[test]
     fn settings_stops_walk_the_registry_and_arrows_move_segments() {
         let stops = vec![
-            settings_deep::SettingsFocusStop {
-                id: "settings-chats-theme".into(),
-                label: "Theme".into(),
-                action: SettingsAction::OpenThemeDialog,
-                segment: None,
-            },
-            settings_deep::SettingsFocusStop {
-                id: "settings-download-audio".into(),
-                label: "Voice messages".into(),
-                action: SettingsAction::SetAutoDownload {
+            settings_deep::SettingsFocusStop::new(
+                "settings-chats-theme".into(),
+                "Theme".into(),
+                SettingsAction::OpenThemeDialog,
+                None,
+            ),
+            settings_deep::SettingsFocusStop::new(
+                "settings-download-audio".into(),
+                "Voice messages".into(),
+                SettingsAction::SetAutoDownload {
                     kind: settings_deep::MediaKind::Audio,
                     choice: settings_deep::AutoDownload::Wifi,
                 },
-                segment: Some(settings_deep::SegmentFocus::new(
+                Some(settings_deep::SegmentFocus::new(
                     &[
                         SettingsAction::SetAutoDownload {
                             kind: settings_deep::MediaKind::Audio,
@@ -47706,13 +47724,13 @@ mod tests {
                     ],
                     1,
                 )),
-            },
-            settings_deep::SettingsFocusStop {
-                id: "settings-blocked-0".into(),
-                label: "Promo: Unblock".into(),
-                action: SettingsAction::UnblockContact(0),
-                segment: None,
-            },
+            ),
+            settings_deep::SettingsFocusStop::new(
+                "settings-blocked-0".into(),
+                "Promo: Unblock".into(),
+                SettingsAction::UnblockContact(0),
+                None,
+            ),
         ];
         let entries = settings_focus_entries(&stops);
         // The registry entries share the stops' interned
@@ -47817,7 +47835,7 @@ mod tests {
         // stop dispatches nothing.
         let stop = |id: &str, action: SettingsAction| {
             let id: Rc<str> = id.into();
-            settings_deep::SettingsFocusStop { id: id.clone(), label: id, action, segment: None }
+            settings_deep::SettingsFocusStop::new(id.clone(), id, action, None)
         };
         let stops = [
             stop("settings-gradient-hex-field", SettingsAction::EditGradientStop { from: true }),
@@ -47952,7 +47970,7 @@ mod tests {
         // stop instead of stranding on the left page.
         let stop = |id: &str, action: SettingsAction| {
             let id: Rc<str> = id.into();
-            settings_deep::SettingsFocusStop { id: id.clone(), label: id, action, segment: None }
+            settings_deep::SettingsFocusStop::new(id.clone(), id, action, None)
         };
         let root_stops = vec![
             stop("settings-deep-search", SettingsAction::EditSettingsSearch),
@@ -48014,7 +48032,7 @@ mod tests {
         // PARITY records.
         let stop = |id: &str, action: SettingsAction| {
             let id: Rc<str> = id.into();
-            settings_deep::SettingsFocusStop { id: id.clone(), label: id, action, segment: None }
+            settings_deep::SettingsFocusStop::new(id.clone(), id, action, None)
         };
         let base = |destination| {
             focus_entries(
@@ -48183,7 +48201,7 @@ mod tests {
         // the same stops resolves nothing.
         let stop = |id: &str, action: SettingsAction| {
             let id: Rc<str> = id.into();
-            settings_deep::SettingsFocusStop { id: id.clone(), label: id, action, segment: None }
+            settings_deep::SettingsFocusStop::new(id.clone(), id, action, None)
         };
         let base = || {
             focus_entries(
@@ -48338,7 +48356,7 @@ mod tests {
         // reach the panel only past the conversation.
         let stop = |id: &str, action: SettingsAction| {
             let id: Rc<str> = id.into();
-            settings_deep::SettingsFocusStop { id: id.clone(), label: id, action, segment: None }
+            settings_deep::SettingsFocusStop::new(id.clone(), id, action, None)
         };
         let stops = vec![
             stop("settings-deep-back", SettingsAction::Back),
@@ -48459,6 +48477,17 @@ mod tests {
         );
         let unpainted = settings_literal_ring(&page, &about, "settings-deep-search");
         assert_eq!(&*unpainted, "settings-deep-search");
+        // A landing ahead of the first paint shares
+        // the literal's one interned allocation on
+        // every landing, not a fresh copy each time,
+        // and a different literal stands apart.
+        let landed_again = settings_literal_ring(&[], &[], "settings-deep-search");
+        assert!(
+            Rc::ptr_eq(&unpainted, &landed_again),
+            "the unpainted landing shares its literal allocation"
+        );
+        let other = settings_literal_ring(&[], &[], "settings-deep-back");
+        assert!(!Rc::ptr_eq(&unpainted, &other));
         // Picker and editor closes return the ring to
         // the control that opened them, stop and typing
         // together where typing stands.
@@ -48479,7 +48508,7 @@ mod tests {
     fn setup_prompt_traps_the_walk_and_dispatches_its_stops() {
         let stop = |id: &str, action: SettingsAction| {
             let id: Rc<str> = id.into();
-            settings_deep::SettingsFocusStop { id: id.clone(), label: id, action, segment: None }
+            settings_deep::SettingsFocusStop::new(id.clone(), id, action, None)
         };
         let stops = vec![
             stop("settings-deep-back", SettingsAction::Back),
@@ -48589,18 +48618,18 @@ mod tests {
         // page stepped away from) resolves to the
         // page's first registered stop.
         let stops = vec![
-            settings_deep::SettingsFocusStop {
-                id: "settings-deep-back".into(),
-                label: "Back".into(),
-                action: SettingsAction::Back,
-                segment: None,
-            },
-            settings_deep::SettingsFocusStop {
-                id: "settings-chats-theme".into(),
-                label: "Theme".into(),
-                action: SettingsAction::OpenThemeDialog,
-                segment: None,
-            },
+            settings_deep::SettingsFocusStop::new(
+                "settings-deep-back".into(),
+                "Back".into(),
+                SettingsAction::Back,
+                None,
+            ),
+            settings_deep::SettingsFocusStop::new(
+                "settings-chats-theme".into(),
+                "Theme".into(),
+                SettingsAction::OpenThemeDialog,
+                None,
+            ),
         ];
         let base = focus_entries(
             Destination::Surface(Surface::Settings),

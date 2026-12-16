@@ -71,7 +71,7 @@
 
 use gpui::{
     canvas, div, img, point, prelude::*, px, AnyElement, Context, Div, FontWeight, KeyDownEvent,
-    ObjectFit, PathBuilder, Role, Stateful, StyledImage,
+    ObjectFit, PathBuilder, Role, SharedString, Stateful, StyledImage,
 };
 
 use crate::a11y;
@@ -122,7 +122,7 @@ pub fn label(key: &'static str, fallback: &'static str, locale: Locale) -> &'sta
 /// registry walks these in painted order; Enter and
 /// Space dispatch `action`, and a segment group's
 /// arrow keys dispatch the neighbouring segment.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SettingsFocusStop {
     /// Stable stop id, the element's own id key,
     /// interned so the shell registry registers the
@@ -132,6 +132,13 @@ pub struct SettingsFocusStop {
     /// Accessible name for the registry, interned
     /// the same way.
     pub label: std::rc::Rc<str>,
+    /// The accessible button wording the paint
+    /// stamps, the label in the shared form gpui
+    /// owns, built once where the stop interns or
+    /// its words move so a replay clones it by
+    /// refcount instead of building its string from
+    /// the joined label the registry holds.
+    pub word: SharedString,
     /// What Enter and Space dispatch.
     pub action: SettingsAction,
     /// Segment group facts, when this stop is one.
@@ -182,6 +189,21 @@ impl SegmentFocus {
 }
 
 impl SettingsFocusStop {
+    /// One stop whole: the interned id and label
+    /// the registry shares, and the shared paint
+    /// wording of the label, built once here where
+    /// the stop interns so no paint converts the
+    /// joined label again while the stop stands.
+    #[must_use]
+    pub fn new(
+        id: std::rc::Rc<str>,
+        label: std::rc::Rc<str>,
+        action: SettingsAction,
+        segment: Option<SegmentFocus>,
+    ) -> Self {
+        Self { word: SharedString::from(&*label), id, label, action, segment }
+    }
+
     /// The action an arrow key dispatches from this
     /// stop, wrapping at both ends; `None` for a plain
     /// row or a non-arrow key.
@@ -209,17 +231,91 @@ impl SettingsFocusStop {
 /// messages bar rule. The next frame they stand in
 /// the registry and share again. The dedup guard
 /// answers from a hash index over the fresh ids
-/// instead of scanning them once per stop, and the
-/// ring a literal landing already allocated rides
-/// in beside the standing stops, so the stop that
-/// landing names shares that allocation on its
-/// first paint instead of interning a second copy.
+/// instead of scanning them once per stop, a hash
+/// hit comparing only the fresh stops standing
+/// under that hash, and the ring a literal landing
+/// already allocated rides in beside the standing
+/// stops, so the stop that landing names shares
+/// that allocation on its first paint instead of
+/// interning a second copy. The fresh buffer and
+/// the index buffer stand in a spare between
+/// collections, the standing buffer the last
+/// collection emptied answering as the next fresh
+/// buffer, so neither builds for the paint once
+/// a page has painted.
 struct FocusCollect {
     fresh: Vec<SettingsFocusStop>,
     standing: Vec<SettingsFocusStop>,
     scan: usize,
-    seen: std::collections::HashSet<u64>,
+    seen: DedupIndex,
     ring: Option<std::rc::Rc<str>>,
+}
+
+/// The dedup index over the fresh stop ids: each
+/// id hash heads the chain of fresh stops admitted
+/// under it, newest first, through the parallel
+/// chain seats, so a hash hit walks that chain
+/// alone and never the fresh stops whole, a
+/// duplicate and a collision between two different
+/// ids told apart by the whole ids exactly as the
+/// plain walk did. The buffers clear and stand in
+/// the spare between collections, their capacity
+/// shared across collections instead of building
+/// for each one.
+#[derive(Default)]
+struct DedupIndex {
+    heads: std::collections::HashMap<u64, usize>,
+    chain: Vec<Option<usize>>,
+}
+
+impl DedupIndex {
+    /// Empty the index, keeping both buffers'
+    /// capacity for the next collection.
+    fn clear(&mut self) {
+        self.heads.clear();
+        self.chain.clear();
+    }
+
+    /// Size both buffers for `stops` admissions,
+    /// growing only where the standing capacity
+    /// falls short.
+    fn reserve(&mut self, stops: usize) {
+        self.heads.reserve(stops.saturating_sub(self.heads.len()));
+        self.chain.reserve(stops.saturating_sub(self.chain.len()));
+    }
+
+    /// Whether a fresh stop already stands under
+    /// `id`, read off the chain its hash heads
+    /// alone: no hash stands nowhere, and a hit
+    /// compares only the stops that hash admitted.
+    fn contains(&self, hash: u64, id: &str, fresh: &[SettingsFocusStop]) -> bool {
+        let mut seat = self.heads.get(&hash).copied();
+        while let Some(index) = seat {
+            let Some(stop) = fresh.get(index) else {
+                return false;
+            };
+            if &*stop.id == id {
+                return true;
+            }
+            seat = self.chain.get(index).copied().flatten();
+        }
+        false
+    }
+
+    /// Record the fresh stop at `index` under its
+    /// hash, heading that hash's chain ahead of
+    /// every stop the hash admitted before it.
+    fn record(&mut self, hash: u64, index: usize) {
+        while self.chain.len() < index {
+            self.chain.push(None);
+        }
+        let head = self.heads.insert(hash, index);
+        if self.chain.len() == index {
+            self.chain.push(head);
+        } else {
+            self.chain[index] = head;
+        }
+    }
 }
 
 thread_local! {
@@ -228,6 +324,14 @@ thread_local! {
     /// is single-threaded per window; the collector
     /// stands only for the one render call.
     static FOCUS_STOPS: std::cell::RefCell<Option<FocusCollect>> =
+        const { std::cell::RefCell::new(None) };
+    /// The emptied standing buffer and the cleared
+    /// dedup index the last collection left behind,
+    /// shared by the next collection as its fresh
+    /// buffer and index instead of building either
+    /// for the paint, the settings panel and the
+    /// About dialog alike.
+    static FOCUS_SPARE: std::cell::RefCell<Option<(Vec<SettingsFocusStop>, DedupIndex)>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -247,19 +351,30 @@ pub fn collect_focus_stops<R>(
     render: impl FnOnce() -> R,
 ) -> (R, Vec<SettingsFocusStop>) {
     FOCUS_STOPS.with(|cell| {
-        let seen = std::collections::HashSet::with_capacity(standing.len());
-        *cell.borrow_mut() = Some(FocusCollect {
-            fresh: Vec::new(),
-            standing,
-            scan: 0,
-            seen,
-            ring: ring.cloned(),
-        });
+        let (mut fresh, mut seen) =
+            FOCUS_SPARE.with(|spare| spare.borrow_mut().take()).unwrap_or_default();
+        fresh.clear();
+        fresh.reserve(standing.len().saturating_sub(fresh.len()));
+        seen.clear();
+        seen.reserve(standing.len());
+        *cell.borrow_mut() =
+            Some(FocusCollect { fresh, standing, scan: 0, seen, ring: ring.cloned() });
     });
     let rendered = render();
-    let stops = FOCUS_STOPS
-        .with(|cell| cell.borrow_mut().take().map(|collect| collect.fresh))
-        .unwrap_or_default();
+    let stops = FOCUS_STOPS.with(|cell| {
+        cell.borrow_mut().take().map_or_else(Vec::new, |mut collect| {
+            collect.standing.clear();
+            collect.seen.clear();
+            let spare = (std::mem::take(&mut collect.standing), std::mem::take(&mut collect.seen));
+            FOCUS_SPARE.with(|cell| {
+                let mut cell = cell.borrow_mut();
+                if cell.is_none() {
+                    *cell = Some(spare);
+                }
+            });
+            collect.fresh
+        })
+    });
     (rendered, stops)
 }
 
@@ -435,17 +550,18 @@ fn stop_id_hash(id: &str) -> u64 {
 }
 
 /// Register one stop under `id`, answering the
-/// label the registry holds for it where the stop
-/// stands admitted: a paint collecting nothing and
-/// a duplicate build no label, segment list or
-/// interned pair the registry would only drop,
-/// and an admitted stop shares its standing
-/// interned id, and label while the words stand,
-/// instead of copying the pair afresh. The dedup
-/// guard answers from the hash index over the
-/// fresh ids, recording an admitted id as it
-/// admits it, so no stop scans the fresh stops
-/// again; only a hash hit walks them whole, so a
+/// shared wording the registry holds for it where
+/// the stop stands admitted: a paint collecting
+/// nothing and a duplicate build no label, segment
+/// list or interned pair the registry would only
+/// drop, and an admitted stop shares its standing
+/// interned id, and label and wording while the
+/// words stand, instead of copying the pair
+/// afresh. The dedup guard answers from the hash
+/// index over the fresh ids, recording an admitted
+/// stop under its hash as it stands, so no stop
+/// scans the fresh stops again and a hash hit
+/// walks only the chain that hash heads, so a
 /// collision between two different ids still
 /// admits the second exactly as the plain walk
 /// did, the index never deciding equality alone.
@@ -463,17 +579,15 @@ fn register_stop<'a>(
     label: impl FnOnce() -> StopLabel<'a>,
     action: SettingsAction,
     segment: impl FnOnce() -> Option<SegmentFocus>,
-) -> Option<std::rc::Rc<str>> {
+) -> Option<SharedString> {
     let hash = stop_id_hash(id);
     let admitted = FOCUS_STOPS.with(|cell| {
         let mut cell = cell.borrow_mut();
         let collect = cell.as_mut()?;
-        if collect.seen.contains(&hash)
-            && collect.fresh.iter().any(|standing| &*standing.id == id)
-        {
+        let FocusCollect { seen, fresh, .. } = collect;
+        if seen.contains(hash, id, fresh) {
             return None;
         }
-        collect.seen.insert(hash);
         Some(())
     });
     admitted?;
@@ -486,30 +600,43 @@ fn register_stop<'a>(
             let entry = &collect.standing[collect.scan];
             collect.scan += 1;
             if &*entry.id == id {
-                shared = Some((entry.id.clone(), entry.label.clone()));
+                shared = Some((entry.id.clone(), entry.label.clone(), entry.word.clone()));
                 break;
             }
         }
         Some(match shared {
-            Some((id, standing_label)) if label.matches(&standing_label) => (id, standing_label),
-            Some((id, _)) => (id, label.build()),
-            None => (
-                collect
-                    .ring
-                    .as_ref()
-                    .filter(|ring| &***ring == id)
-                    .cloned()
-                    .unwrap_or_else(|| id.into()),
-                label.build(),
-            ),
+            Some((id, standing_label, word)) if label.matches(&standing_label) => {
+                (id, standing_label, word)
+            }
+            Some((id, _, _)) => {
+                let label = label.build();
+                let word = SharedString::from(&*label);
+                (id, label, word)
+            }
+            None => {
+                let label = label.build();
+                let word = SharedString::from(&*label);
+                (
+                    collect
+                        .ring
+                        .as_ref()
+                        .filter(|ring| &***ring == id)
+                        .cloned()
+                        .unwrap_or_else(|| id.into()),
+                    label,
+                    word,
+                )
+            }
         })
     });
-    let (id, label) = pair?;
+    let (id, label, word) = pair?;
     let segment = segment();
-    let held = label.clone();
+    let held = word.clone();
     FOCUS_STOPS.with(|cell| {
         if let Some(collect) = cell.borrow_mut().as_mut() {
-            collect.fresh.push(SettingsFocusStop { id, label, action, segment });
+            let index = collect.fresh.len();
+            collect.seen.record(hash, index);
+            collect.fresh.push(SettingsFocusStop { id, label, word, action, segment });
         }
     });
     Some(held)
@@ -533,16 +660,16 @@ fn register_button_stop(id: &str, label: impl FnOnce() -> &str, action: Settings
 /// paint stamps beside the stop: the colon wording
 /// compares against the standing label part by
 /// part and joins only where the words moved or
-/// the stop stands new, and the wording reads from
-/// that joined label the registry already holds
-/// instead of joining the parts a second time for
-/// the paint, a duplicate and a paint collecting
-/// nothing joining their own parts whole as the
-/// formatted wording did.
-fn register_joined_button_stop(id: &str, parts: &[&str], action: SettingsAction) -> String {
+/// the stop stands new, and the wording shares the
+/// joined label the registry already holds, cloned
+/// by refcount for the paint instead of building
+/// its string from that label, a duplicate and a
+/// paint collecting nothing joining their own
+/// parts whole as the formatted wording did.
+fn register_joined_button_stop(id: &str, parts: &[&str], action: SettingsAction) -> SharedString {
     match register_stop(id, || StopLabel::Parts(parts), action, || None) {
-        Some(label) => label.to_string(),
-        None => parts.concat(),
+        Some(word) => word,
+        None => parts.concat().into(),
     }
 }
 
@@ -564,17 +691,18 @@ fn register_indexed_button_stop(
 /// The joined indexed twin: a person, device or
 /// audience row whose label joins its name to its
 /// action word, answering the accessible button
-/// wording from that joined label the same way.
+/// wording shared from that joined label the same
+/// way.
 fn register_indexed_joined_button_stop(
     prefix: &str,
     index: usize,
     parts: &[&str],
     action: SettingsAction,
-) -> String {
+) -> SharedString {
     with_indexed_id(prefix, index, |id| {
         match register_stop(id, || StopLabel::Parts(parts), action, || None) {
-            Some(label) => label.to_string(),
-            None => parts.concat(),
+            Some(word) => word,
+            None => parts.concat().into(),
         }
     })
 }
@@ -4969,7 +5097,7 @@ fn profile_readout_row<T: 'static>(
         "settings-profile-username"
     });
     let row = if let Some(copy_label) = copy_label {
-        a11y::button(copy_label).apply(base)
+        base.role(Role::Button).aria_label(copy_label)
     } else {
         base
     };
@@ -5936,7 +6064,7 @@ fn status_audience_row<T: 'static>(
                     on_action(this, action, cx);
                 }
             }));
-        text = text.child(a11y::button(edit_label).apply(edit));
+        text = text.child(edit.role(Role::Button).aria_label(edit_label));
     }
     let node = row_a11y(&title, &subtitle, &Trailing::Radio(selected));
     node.apply(
@@ -6493,40 +6621,39 @@ fn linked_device_row<T: 'static>(
         action,
     );
     let focused = stop_focused_indexed(props, "settings-linked-device", index);
-    let mut node = a11y::button(node_label);
-    if !device.subtitle.is_empty() {
-        node = node.with_description(device.subtitle.to_owned());
-    }
-    node.apply(
-        div()
-            .id(("settings-linked-device", index))
-            .min_h(px(ROW_MIN_H))
-            .px(px(theme.spacing.s4))
-            .py(px(theme.spacing.s1_5))
-            .flex()
-            .items_center()
-            .gap(px(theme.spacing.s3))
-            .cursor_pointer()
-            .when(focused, |el| {
-                el.bg(theme.colors.bg_search.gpui())
-                    .border_1()
-                    .border_color(theme.colors.focus_ring.gpui())
-            })
-            .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-            .child(icon_seat(theme, Icon::Link.into()))
-            .child(text_block(theme, device.name.to_string(), device.subtitle.to_string()))
-            .child(row_button(theme, log_out, false)),
-    )
-    .on_click(cx.listener(move |this, _event, _window, cx| {
-        on_action(this, action, cx);
-    }))
-    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
-        if row_key_activates(event.keystroke.key.as_str()) {
-            cx.stop_propagation();
+    div()
+        .id(("settings-linked-device", index))
+        .role(Role::Button)
+        .aria_label(node_label)
+        .when(!device.subtitle.is_empty(), |row| {
+            row.aria_description(device.subtitle.to_owned())
+        })
+        .min_h(px(ROW_MIN_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s1_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .when(focused, |el| {
+            el.bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(theme.colors.focus_ring.gpui())
+        })
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(icon_seat(theme, Icon::Link.into()))
+        .child(text_block(theme, device.name.to_string(), device.subtitle.to_string()))
+        .child(row_button(theme, log_out, false))
+        .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action, cx);
-        }
-    }))
-    .into_any_element()
+        }))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+            if row_key_activates(event.keystroke.key.as_str()) {
+                cx.stop_propagation();
+                on_action(this, action, cx);
+            }
+        }))
+        .into_any_element()
 }
 
 fn timer_body<T: 'static>(
@@ -9497,51 +9624,50 @@ fn person_row<T: 'static>(
         action,
     );
     let focused = stop_focused_indexed(props, id.0, id.1);
-    let mut node = a11y::button(node_label);
-    if !person.subtitle.is_empty() {
-        node = node.with_description(person.subtitle.to_owned());
-    }
-    node.apply(
-        div()
-            .id(id)
-            .min_h(px(ROW_MIN_H))
-            .px(px(theme.spacing.s4))
-            .py(px(theme.spacing.s1_5))
-            .flex()
-            .items_center()
-            .gap(px(theme.spacing.s3))
-            .cursor_pointer()
-            .when(focused, |el| {
-                el.bg(theme.colors.bg_search.gpui())
-                    .border_1()
-                    .border_color(theme.colors.focus_ring.gpui())
-            })
-            .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-            .child(crate::avatar::element(
-                theme,
-                person.name,
-                crate::avatar::AvatarKind::Person,
-                None,
-                40.0,
-            ))
-            .child(text_block(theme, person.name.to_string(), person.subtitle.to_string()))
-            .child(
-                div()
-                    .text_color(theme.colors.accent.gpui())
-                    .text_size(px(theme.type_scale.body2))
-                    .child(action_label),
-            ),
-    )
-    .on_click(cx.listener(move |this, _event, _window, cx| {
-        on_action(this, action, cx);
-    }))
-    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
-        if row_key_activates(event.keystroke.key.as_str()) {
-            cx.stop_propagation();
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(node_label)
+        .when(!person.subtitle.is_empty(), |row| {
+            row.aria_description(person.subtitle.to_owned())
+        })
+        .min_h(px(ROW_MIN_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s1_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .when(focused, |el| {
+            el.bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(theme.colors.focus_ring.gpui())
+        })
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(crate::avatar::element(
+            theme,
+            person.name,
+            crate::avatar::AvatarKind::Person,
+            None,
+            40.0,
+        ))
+        .child(text_block(theme, person.name.to_string(), person.subtitle.to_string()))
+        .child(
+            div()
+                .text_color(theme.colors.accent.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(action_label),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action, cx);
-        }
-    }))
-    .into_any_element()
+        }))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+            if row_key_activates(event.keystroke.key.as_str()) {
+                cx.stop_propagation();
+                on_action(this, action, cx);
+            }
+        }))
+        .into_any_element()
 }
 
 /// A choice group, the egui segmented track whole: the
@@ -10558,8 +10684,9 @@ mod tests {
             )
         });
         assert_eq!(indexed.len(), 81, "the index admits each id once");
-        assert_eq!(wording, "Ana: Block");
-        assert_eq!(&*indexed[80].label, wording);
+        assert_eq!(&*wording, "Ana: Block");
+        assert_eq!(&*indexed[80].label, &*wording);
+        assert_eq!(&*indexed[80].word, &*wording);
         let (duplicate, _) = collect_focus_stops(indexed, None, || {
             register_joined_button_stop(
                 "person-row",
@@ -10572,9 +10699,9 @@ mod tests {
                 SettingsAction::Back,
             )
         });
-        assert_eq!(duplicate, "Ana: Unblock", "a duplicate joins its own parts");
+        assert_eq!(&*duplicate, "Ana: Unblock", "a duplicate joins its own parts");
         assert_eq!(
-            register_joined_button_stop(
+            &*register_joined_button_stop(
                 "person-row",
                 &["Ana", ": ", "Block"],
                 SettingsAction::Back
@@ -10597,11 +10724,78 @@ mod tests {
             "the first paint shares the landing allocation"
         );
         assert_eq!(&*landed_ring[0].id, "settings-deep-back");
-        let group = SettingsFocusStop {
-            id: "group".into(),
-            label: "Group".into(),
-            action: SettingsAction::Back,
-            segment: Some(SegmentFocus::new(
+        // A hash hit walks only the chain that hash
+        // heads: two different ids standing under
+        // one hash both answer whole, a third id
+        // under that hash stands nowhere, and an id
+        // under another hash is not the stop the
+        // first hash admitted.
+        let chain_stops = vec![
+            SettingsFocusStop::new("alpha".into(), "Alpha".into(), SettingsAction::Back, None),
+            SettingsFocusStop::new("beta".into(), "Beta".into(), SettingsAction::Back, None),
+            SettingsFocusStop::new("gamma".into(), "Gamma".into(), SettingsAction::Back, None),
+        ];
+        let mut chain_index = DedupIndex::default();
+        chain_index.record(7, 0);
+        chain_index.record(7, 1);
+        chain_index.record(9, 2);
+        assert!(chain_index.contains(7, "alpha", &chain_stops));
+        assert!(chain_index.contains(7, "beta", &chain_stops));
+        assert!(!chain_index.contains(7, "gamma", &chain_stops));
+        assert!(!chain_index.contains(9, "alpha", &chain_stops));
+        assert!(chain_index.contains(9, "gamma", &chain_stops));
+        assert!(!chain_index.contains(11, "alpha", &chain_stops));
+        // The fresh buffer and the index buffer stand
+        // shared across collections, and the joined
+        // wording shares the standing label's shared
+        // form by refcount on a replay: the buffer a
+        // collection returns answers as the fresh
+        // buffer two collections on, the spare index
+        // keeps the capacity the long run sized, and
+        // a long joined name's wording pointer stands
+        // whole across the replay.
+        let long_name = "Ana Maria ".repeat(8);
+        let paint_long = || {
+            for index in 0..40 {
+                register_indexed_button_stop("seat", index, || "Seat", SettingsAction::Back);
+            }
+            register_joined_button_stop(
+                "person-long",
+                &[long_name.as_str(), ": ", "Block"],
+                SettingsAction::Back,
+            )
+        };
+        let (first_wording, buffer_first) = collect_focus_stops(Vec::new(), None, paint_long);
+        assert_eq!(buffer_first.len(), 41);
+        assert!(std::ptr::eq(first_wording.as_ptr(), buffer_first[40].word.as_ptr()));
+        let buffer_ptr = buffer_first.as_ptr();
+        let (replay_wording, buffer_replay) = collect_focus_stops(buffer_first, None, paint_long);
+        assert!(
+            std::ptr::eq(first_wording.as_ptr(), replay_wording.as_ptr()),
+            "the replay shares the joined wording by refcount"
+        );
+        let ((), buffer_again) = collect_focus_stops(buffer_replay, None, || {
+            let _ = paint_long();
+        });
+        assert_eq!(buffer_again.len(), 41);
+        assert!(
+            std::ptr::eq(buffer_ptr, buffer_again.as_ptr()),
+            "the fresh buffer stands shared across collections"
+        );
+        let spare_capacity = FOCUS_SPARE.with(|spare| {
+            spare
+                .borrow()
+                .as_ref()
+                .map(|(buffer, index)| (buffer.capacity(), index.heads.capacity()))
+        });
+        let (spare_buffer, spare_index) = spare_capacity.expect("the spare stands");
+        assert!(spare_buffer >= 41, "the spare fresh buffer keeps its capacity");
+        assert!(spare_index >= 41, "the spare index buffer keeps its capacity");
+        let group = SettingsFocusStop::new(
+            "group".into(),
+            "Group".into(),
+            SettingsAction::Back,
+            Some(SegmentFocus::new(
                 &[
                     SettingsAction::Back,
                     SettingsAction::ClearSearch,
@@ -10609,7 +10803,7 @@ mod tests {
                 ],
                 2,
             )),
-        };
+        );
         assert_eq!(
             group.segment.as_ref().expect("group").actions(),
             [
