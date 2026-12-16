@@ -2349,6 +2349,17 @@ pub struct CallsState {
     /// a Tab landing on a sheet row or control
     /// reveals it and another sheet opens at the top.
     pub sheet_scroll: crate::r#virtual::StandingScroll,
+    /// Standing panel scroll below the virtualization
+    /// line, keyed by the standing page, its subject,
+    /// filter and search, so a Tab landing on a
+    /// standing row or control reveals it and another
+    /// page opens at the top.
+    pub standing_scroll: crate::r#virtual::StandingScroll,
+    /// Stage sections scroll, keyed by the standing
+    /// call, so a Tab landing on a waiting-room
+    /// control reveals it and another call opens at
+    /// the top.
+    pub stage_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl CallsState {
@@ -3571,10 +3582,29 @@ fn pill_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
+    pill_button_named(theme, id, label.clone(), label, enabled, primary, action, cx, on_action)
+}
+
+/// [`pill_button`] whose stop and accessible name
+/// carry more than the painted word, the waiting
+/// room's Admit and Deny naming who they act on
+/// while the pill paints the short native word.
+#[allow(clippy::too_many_arguments)]
+fn pill_button_named<T: 'static>(
+    theme: Theme,
+    id: impl Into<String>,
+    label: String,
+    stop_label: String,
+    enabled: bool,
+    primary: bool,
+    action: CallsAction,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
     let colors = theme.colors;
     let id = id.into();
-    let focused = enabled && register_focus_stop(&id, &label, action.clone());
-    let node = a11y::button(label.clone()).with_disabled(!enabled);
+    let focused = enabled && register_focus_stop(&id, &stop_label, action.clone());
+    let node = a11y::button(stop_label).with_disabled(!enabled);
     let button = div()
         .id(id)
         .min_h(px(40.0))
@@ -4125,12 +4155,15 @@ pub fn render<T: 'static>(
     // stops register in painted order, header doors
     // and chips ahead of the rows under them.
     let header = panel_header(props, cx, on_action);
-    let body: AnyElement = match &props.state.page {
-        CallsPage::List => list_body(props, cx, on_action).into_any_element(),
-        CallsPage::FavoritesAll => favorites_page(props, cx, on_action).into_any_element(),
-        CallsPage::HistoryDetail { peer_id } => {
-            history_detail(props, peer_id, cx, on_action).into_any_element()
-        }
+    // The standing body stands as direct pieces in
+    // the panel scroll, each naming its landing, so
+    // a Tab ring on a standing row or control below
+    // the fold reveals its piece; a virtualized body
+    // stands as one list piece.
+    let (body, focused_child): (Vec<AnyElement>, Option<usize>) = match &props.state.page {
+        CallsPage::List => list_body(props, cx, on_action),
+        CallsPage::FavoritesAll => favorites_page(props, cx, on_action),
+        CallsPage::HistoryDetail { peer_id } => history_detail(props, peer_id, cx, on_action),
     };
     // Past the virtualization line the list and favorites
     // bodies own their scroller (the uniform row list);
@@ -4146,6 +4179,31 @@ pub fn render<T: 'static>(
         ),
         CallsPage::HistoryDetail { .. } => false,
     };
+    // Record the standing identity at any count, so
+    // a page that virtualized still breaks the
+    // standing key: coming back below the line to
+    // another page, subject, filter or search opens
+    // at the top, never stale.
+    props.state.standing_scroll.reset_for((
+        match &props.state.page {
+            CallsPage::List => "calls-list",
+            CallsPage::FavoritesAll => "calls-favorites",
+            CallsPage::HistoryDetail { .. } => "calls-detail",
+        },
+        match &props.state.page {
+            CallsPage::HistoryDetail { peer_id } => peer_id.as_str(),
+            _ => "",
+        },
+        props.state.filter,
+        props.state.search.as_str(),
+    ));
+    if !virtualized && focus_collection_active() {
+        // Reveal the piece the ring stands on, once
+        // per landing; a ring on the header clears
+        // the landing, so tabbing back into the body
+        // reveals again.
+        props.state.standing_scroll.reveal_focused_child(focused_child);
+    }
     let mut panel = div()
         .relative()
         .w(px(WIDTH))
@@ -4156,17 +4214,18 @@ pub fn render<T: 'static>(
         .text_color(theme.colors.text_primary.gpui())
         .child(header);
     panel = if virtualized {
-        panel.child(body)
+        panel.children(body)
     } else {
         panel.child(
             div()
                 .id("calls-scroll")
                 .flex_1()
                 .overflow_y_scroll()
+                .track_scroll(props.state.standing_scroll.handle())
                 .flex()
                 .flex_col()
                 .pb(px(theme.spacing.s6))
-                .child(body),
+                .children(body),
         )
     };
     if props.e2ee_footer && !props.portrait {
@@ -4392,7 +4451,7 @@ fn list_body<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let locale = props.locale;
     let state = props.state;
@@ -4402,22 +4461,37 @@ fn list_body<T: 'static>(
         favorite_contacts(props.contacts, &state.search)
     };
     let rows = visible_rows(props.history, props.contacts, state.filter, &state.search);
-    let mut body = div().flex().flex_col();
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
     if favorites_section_visible(props.portrait, favorites.len(), rows.len()) {
-        body = body.child(favorites_section(props, &favorites, cx, on_action));
+        favorites_section(props, &favorites, cx, on_action, &mut children, &mut focused_child);
     }
     if props.history.is_empty() {
-        return match props.history_load {
-            LoadState::Loading => body.child(loading_rows(theme, 6)),
-            LoadState::Failed(message) => body.child(failed_state(props, message, cx, on_action)),
-            LoadState::Ready => body.child(empty_state(props, cx, on_action)),
-        };
+        match props.history_load {
+            LoadState::Loading => {
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    loading_rows(theme, 6).into_any_element()
+                });
+            }
+            LoadState::Failed(message) => {
+                failed_state(props, message, cx, on_action, &mut children, &mut focused_child);
+            }
+            LoadState::Ready => {
+                empty_state(props, cx, on_action, &mut children, &mut focused_child);
+            }
+        }
+        return (children, focused_child);
     }
     if rows.is_empty() {
-        return body.child(no_match_state(props));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            no_match_state(props).into_any_element()
+        });
+        return (children, focused_child);
     }
-    body =
-        body.child(section_header(theme, locale, s("calls.recent", locale), false, cx, on_action));
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_header(theme, locale, s("calls.recent", locale), false, cx, on_action)
+            .into_any_element()
+    });
     let total = rows.len();
     if crate::r#virtual::virtualizes(total) {
         // Resolve each row's contact seat once, for
@@ -4492,7 +4566,10 @@ fn list_body<T: 'static>(
             .collect::<Vec<_>>()
             .into();
         let (now_unix, tz) = (props.now_unix, props.tz_offset_minutes);
-        return body.flex_1().min_h(px(0.0)).child(
+        // The favorites and Recent header pieces
+        // stand pinned above the list piece, the
+        // standing column's shape whole.
+        children.push(
             div().flex_1().min_h(px(0.0)).child(
                 uniform_list(
                     "calls-recent-rows",
@@ -4521,53 +4598,59 @@ fn list_body<T: 'static>(
                 )
                 .track_scroll(state.history_scroll.handle())
                 .size_full(),
-            ),
+            )
+            .into_any_element(),
         );
+        return (children, focused_child);
     }
     // The short list resolves its seats for the
     // whole run the virtual list's way, so a short
     // Recent over a long roster pays no per-row scan
-    // in front of its direct paint either.
+    // in front of its direct paint either, each row
+    // still standing as its own piece.
     let resolved = resolve_contacts(props.contacts, &rows);
-    body.children(rows.into_iter().zip(resolved).enumerate().map(|(i, (row, contact))| {
-        history_row(
-            theme,
-            locale,
-            props.now_unix,
-            props.tz_offset_minutes,
-            &row,
-            contact,
-            i + 1,
-            total,
-            cx,
-            on_action,
-        )
-    }))
+    for (i, (row, contact)) in rows.into_iter().zip(resolved).enumerate() {
+        push_standing_piece(&mut children, &mut focused_child, || {
+            history_row(
+                theme,
+                locale,
+                props.now_unix,
+                props.tz_offset_minutes,
+                &row,
+                contact,
+                i + 1,
+                total,
+                cx,
+                on_action,
+            )
+            .into_any_element()
+        });
+    }
+    (children, focused_child)
 }
 
-/// Favorites section: header with See all, three rows.
+/// Favorites section as standing pieces: header with
+/// See all, then three rows, each naming its landing.
 fn favorites_section<T: 'static>(
     props: &CallsProps<'_>,
     favorites: &[&Contact],
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+) {
     let theme = props.theme;
     let total = favorites.len().min(FAVORITES_COLLAPSED);
-    div()
-        .flex()
-        .flex_col()
-        .child(section_header(
-            theme,
-            props.locale,
-            s("calls.favorites", props.locale),
-            true,
-            cx,
-            on_action,
-        ))
-        .children(favorites.iter().take(FAVORITES_COLLAPSED).enumerate().map(|(i, contact)| {
+    push_standing_piece(children, focused_child, || {
+        section_header(theme, props.locale, s("calls.favorites", props.locale), true, cx, on_action)
+            .into_any_element()
+    });
+    for (i, contact) in favorites.iter().take(FAVORITES_COLLAPSED).enumerate() {
+        push_standing_piece(children, focused_child, || {
             favorite_row(theme, props.locale, contact, i + 1, total, cx, on_action)
-        }))
+                .into_any_element()
+        });
+    }
 }
 
 /// The full Favorites page: every favorite row, same
@@ -4576,10 +4659,15 @@ fn favorites_page<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let favorites = favorite_contacts(props.contacts, &props.state.search);
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
     if favorites.is_empty() {
-        return no_match_state(props);
+        push_standing_piece(&mut children, &mut focused_child, || {
+            no_match_state(props).into_any_element()
+        });
+        return (children, focused_child);
     }
     let total = favorites.len();
     let (theme, locale) = (props.theme, props.locale);
@@ -4613,7 +4701,7 @@ fn favorites_page<T: 'static>(
         }
         let focused_stop = collecting_focused_stop();
         let snapshot: Rc<[Contact]> = favorites.into_iter().cloned().collect::<Vec<_>>().into();
-        return div().flex_1().min_h(px(0.0)).flex().flex_col().child(
+        children.push(
             div().flex_1().min_h(px(0.0)).child(
                 uniform_list(
                     "calls-favorites-rows",
@@ -4638,15 +4726,17 @@ fn favorites_page<T: 'static>(
                 )
                 .track_scroll(props.state.favorites_scroll.handle())
                 .size_full(),
-            ),
+            )
+            .into_any_element(),
         );
+        return (children, focused_child);
     }
-    div().flex().flex_col().children(
-        favorites
-            .into_iter()
-            .enumerate()
-            .map(|(i, contact)| favorite_row(theme, locale, contact, i + 1, total, cx, on_action)),
-    )
+    for (i, contact) in favorites.into_iter().enumerate() {
+        push_standing_piece(&mut children, &mut focused_child, || {
+            favorite_row(theme, locale, contact, i + 1, total, cx, on_action).into_any_element()
+        });
+    }
+    (children, focused_child)
 }
 
 /// The name a favorite row paints: the contact name, or
@@ -4988,89 +5078,123 @@ fn empty_state<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
     let tile = tile_edge(props.width);
-    div()
-        .px(px(theme.spacing.s6))
-        .pt(px(theme.spacing.s6))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .child(
-            div()
-                .size(px(72.0))
-                .rounded_full()
-                .bg(colors.bg_tile.gpui())
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icons::element(Icon::Phone, icons::SIZE_DISPLAY, colors.accent, false)),
-        )
-        .child(
-            div()
-                .max_w_full()
-                .text_center()
-                .text_size(px(theme.type_scale.heading))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(colors.text_primary.gpui())
-                .child(s("calls.empty", locale).to_owned()),
-        )
-        .child(
-            div()
-                .max_w_full()
-                .text_center()
-                .text_size(px(theme.type_scale.body2))
-                .line_height(px(theme.type_scale.leading_body2))
-                .text_color(colors.text_secondary.gpui())
-                .child(s("calls.empty_hint", locale).to_owned()),
-        )
-        .child(
-            div()
-                .pt(px(theme.spacing.s4))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(theme.spacing.s5))
-                .child(
-                    div()
-                        .flex()
-                        .gap(px((tile * 0.75).max(16.0)))
-                        .child(action_tile(
-                            props,
-                            "calls-tile-start",
-                            Icon::VideoCall,
-                            s("empty.calls_start", locale),
-                            tile,
-                            CallsAction::OpenNewCallPicker,
-                            cx,
-                            on_action,
-                        ))
-                        .child(action_tile(
-                            props,
-                            "calls-tile-link",
-                            Icon::Link,
-                            s("empty.calls_link", locale),
-                            tile,
-                            CallsAction::OpenLinkCreate,
-                            cx,
-                            on_action,
-                        )),
-                )
-                .child(action_tile(
-                    props,
-                    "calls-tile-dial",
-                    Icon::Dialpad,
-                    s("empty.calls_dial", locale),
-                    tile,
-                    CallsAction::OpenDialpad,
-                    cx,
-                    on_action,
-                )),
-        )
+    // The centred column stands as pieces at the
+    // same offsets, spacers carrying its gaps, so a
+    // Tab landing on a tile reveals its row.
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .pt(px(theme.spacing.s6))
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .size(px(72.0))
+                    .rounded_full()
+                    .bg(colors.bg_tile.gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icons::element(
+                        Icon::Phone,
+                        icons::SIZE_DISPLAY,
+                        colors.accent,
+                        false,
+                    )),
+            )
+            .into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .max_w_full()
+            .text_center()
+            .text_size(px(theme.type_scale.heading))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colors.text_primary.gpui())
+            .child(s("calls.empty", locale).to_owned())
+            .into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .max_w_full()
+            .text_center()
+            .text_size(px(theme.type_scale.body2))
+            .line_height(px(theme.type_scale.leading_body2))
+            .text_color(colors.text_secondary.gpui())
+            .child(s("calls.empty_hint", locale).to_owned())
+            .into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .pt(px(theme.spacing.s4))
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .flex()
+                    .gap(px((tile * 0.75).max(16.0)))
+                    .child(action_tile(
+                        props,
+                        "calls-tile-start",
+                        Icon::VideoCall,
+                        s("empty.calls_start", locale),
+                        tile,
+                        CallsAction::OpenNewCallPicker,
+                        cx,
+                        on_action,
+                    ))
+                    .child(action_tile(
+                        props,
+                        "calls-tile-link",
+                        Icon::Link,
+                        s("empty.calls_link", locale),
+                        tile,
+                        CallsAction::OpenLinkCreate,
+                        cx,
+                        on_action,
+                    )),
+            )
+            .into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s5)).into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .flex()
+            .justify_center()
+            .child(action_tile(
+                props,
+                "calls-tile-dial",
+                Icon::Dialpad,
+                s("empty.calls_dial", locale),
+                tile,
+                CallsAction::OpenDialpad,
+                cx,
+                on_action,
+            ))
+            .into_any_element()
+    });
 }
 
 /// One empty-state action tile: glyph disc over its label.
@@ -5181,36 +5305,54 @@ fn failed_state<T: 'static>(
     message: &str,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+) {
     let theme = props.theme;
     let colors = theme.colors;
-    div()
-        .px(px(theme.spacing.s6))
-        .pt(px(theme.spacing.s6))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .child(icons::element(Icon::Info, icons::SIZE_DISPLAY, colors.danger, false))
-        .child(
-            div()
-                .max_w_full()
-                .text_center()
-                .text_size(px(theme.type_scale.body2))
-                .line_height(px(theme.type_scale.leading_body2))
-                .text_color(colors.text_secondary.gpui())
-                .child(message.to_owned()),
-        )
-        .child(pill_button(
-            theme,
-            "calls-retry-history",
-            s("notice.retry", props.locale).to_owned(),
-            true,
-            false,
-            CallsAction::RetryHistory,
-            cx,
-            on_action,
-        ))
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .pt(px(theme.spacing.s6))
+            .flex()
+            .justify_center()
+            .child(icons::element(Icon::Info, icons::SIZE_DISPLAY, colors.danger, false))
+            .into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .max_w_full()
+            .text_center()
+            .text_size(px(theme.type_scale.body2))
+            .line_height(px(theme.type_scale.leading_body2))
+            .text_color(colors.text_secondary.gpui())
+            .child(message.to_owned())
+            .into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .flex()
+            .justify_center()
+            .child(pill_button(
+                theme,
+                "calls-retry-history",
+                s("notice.retry", props.locale).to_owned(),
+                true,
+                false,
+                CallsAction::RetryHistory,
+                cx,
+                on_action,
+            ))
+            .into_any_element()
+    });
 }
 
 /// One peer's history detail: identity block, voice /
@@ -5230,7 +5372,7 @@ fn history_detail<T: 'static>(
     peer_id: &str,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
@@ -5249,11 +5391,10 @@ fn history_detail<T: 'static>(
     let peer_kind = peer_avatar_kind(
         contact.is_some_and(|contact| contact.group) || entries.iter().any(|entry| entry.group),
     );
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .child(
-            div()
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
                 .px(px(theme.spacing.s6))
                 .pt(px(theme.spacing.s5))
                 .pb(px(theme.spacing.s4))
@@ -5290,27 +5431,36 @@ fn history_detail<T: 'static>(
                             .text_color(colors.text_secondary.gpui())
                             .child(address),
                     )
-                }),
-        )
-        .child(detail_actions(props, peer_id, &name, cx, on_action));
+                })
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        detail_actions(props, peer_id, &name, cx, on_action).into_any_element()
+    });
     if entries.is_empty() {
-        return body.child(detail_empty_state(props));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            detail_empty_state(props).into_any_element()
+        });
+        return (children, focused_child);
     }
-    body =
-        body.child(section_header(theme, locale, s("calls.recent", locale), false, cx, on_action));
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_header(theme, locale, s("calls.recent", locale), false, cx, on_action)
+            .into_any_element()
+    });
     let total = entries.len();
-    body = body.children(
-        entries
-            .into_iter()
-            .enumerate()
-            .map(|(i, entry)| detail_entry_row(props, entry, i + 1, total, cx, on_action)),
-    );
-    body.child(
+    for (i, entry) in entries.into_iter().enumerate() {
+        push_standing_piece(&mut children, &mut focused_child, || {
+            detail_entry_row(props, entry, i + 1, total, cx, on_action).into_any_element()
+        });
+    }
+    push_standing_piece(&mut children, &mut focused_child, || {
         div()
             .px(px(theme.spacing.s4))
             .pt(px(theme.spacing.s5))
-            .child(detail_clear_row(props, cx, on_action)),
-    )
+            .child(detail_clear_row(props, cx, on_action))
+            .into_any_element()
+    });
+    (children, focused_child)
 }
 
 /// The delete-history door at the detail foot: the trash
@@ -5326,9 +5476,12 @@ fn detail_clear_row<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let label = s("calls.clear_history_action", props.locale).to_owned();
+    let focused =
+        register_focus_stop("calls-clear-peer-history", &label, CallsAction::AskClearPeerHistory);
     let node = a11y::button(label.clone());
     let row = div()
         .id("calls-clear-peer-history")
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .min_h(px(48.0))
         .px(px(theme.spacing.s3))
         .flex()
@@ -5454,9 +5607,14 @@ fn detail_action<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
-    let node = a11y::button(format!("{label}, {name}"));
+    let stop_label = format!("{label}, {name}");
+    let focused = register_focus_stop(id, &stop_label, action.clone());
+    let node = a11y::button(stop_label);
     let element = div()
         .id(id)
+        .when(focused, |element| {
+            element.border_2().border_color(colors.focus_ring.gpui())
+        })
         .flex_1()
         .min_w(px(0.0))
         .flex()
@@ -5527,11 +5685,20 @@ fn detail_entry_row<T: 'static>(
         relative_day(entry.started_at, props.now_unix, props.tz_offset_minutes, locale),
         time_label(entry.started_at, props.tz_offset_minutes)
     );
-    let node = a11y::list_item(format!("{title}, {when}"), false, position, total);
+    let stop_label = format!("{title}, {when}");
+    let focused = register_focus_stop(
+        &format!("calls-detail-entry-{position}"),
+        &stop_label,
+        CallsAction::StartCall { peer_id: entry.peer_id.clone(), kind: entry.kind },
+    );
+    let node = a11y::list_item(stop_label, false, position, total);
     let peer_id = entry.peer_id.clone();
     let kind = entry.kind;
     let element = div()
         .id(("calls-detail-entry", position))
+        .when(focused, |element| {
+            element.border_2().border_color(colors.focus_ring.gpui())
+        })
         .min_h(px(56.0))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2))
@@ -6978,8 +7145,12 @@ pub fn render_overlay<T: 'static>(
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Option<Div> {
-    let call = props.state.active.as_ref()?;
+    let Some(call) = props.state.active.as_ref() else {
+        props.state.stage_scroll.reset_top();
+        return None;
+    };
     if call.phase == CallPhase::Ended {
+        props.state.stage_scroll.reset_top();
         return None;
     }
     let theme = props.theme;
@@ -7378,8 +7549,14 @@ fn participant_tile<T: 'static>(
         marks = marks.child(div().text_size(px(theme.type_scale.body)).child(reaction.clone()));
     }
     let participant_id = participant.id.clone();
+    let focused = register_focus_stop(
+        &format!("calls-tile-{position}"),
+        &participant.name,
+        CallsAction::PinStageParticipant(participant_id.clone()),
+    );
     let tile = div()
         .id(("calls-tile", position))
+        .when(focused, |tile| tile.border_2().border_color(colors.focus_ring.gpui()))
         .relative()
         .flex_1()
         .rounded(px(theme.radius.panel))
@@ -7447,41 +7624,70 @@ fn stage_sections<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> gpui::Stateful<Div> {
     let theme = props.theme;
-    let mut sections = div()
-        .id("calls-stage-sections")
-        .w_full()
-        .max_w(px(STAGE_MAX_WIDTH))
-        .px(px(theme.spacing.s6))
-        .overflow_y_scroll()
-        .flex()
-        .flex_col();
+    // Roster and waiting pieces stand direct in the
+    // tracked sections scroll, keyed by the standing
+    // call, so a Tab landing on a waiting control
+    // reveals its row and another call opens at the
+    // top; a ring on the tiles, reactions or discs
+    // clears the landing.
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
     if call.shape.group
         && !call.participants.is_empty()
         && !matches!(call.phase, CallPhase::Incoming | CallPhase::Ended)
         && !call.stage_on()
     {
-        sections = sections.child(roster(props, call));
+        roster(props, call, &mut children, &mut focused_child);
     }
     if call.phase != CallPhase::Ended {
         if let Some(waiting) = &call.waiting {
             if waiting.is_admin {
-                sections = sections.child(waiting_room(props, call, waiting, cx, on_action));
+                waiting_room(
+                    props,
+                    call,
+                    waiting,
+                    cx,
+                    on_action,
+                    &mut children,
+                    &mut focused_child,
+                );
             }
         }
     }
-    sections
+    props.state.stage_scroll.reset_for(&call.call_id);
+    if focus_collection_active() {
+        props.state.stage_scroll.reveal_focused_child(focused_child);
+    }
+    div()
+        .id("calls-stage-sections")
+        .w_full()
+        .max_w(px(STAGE_MAX_WIDTH))
+        .px(px(theme.spacing.s6))
+        .overflow_y_scroll()
+        .track_scroll(props.state.stage_scroll.handle())
+        .flex()
+        .flex_col()
+        .children(children)
 }
 
 /// The roster: one row per participant up to
 /// [`ROSTER_SHOWN`], then the more line. Avatar, name,
 /// connection word while not connected, and the live
 /// marks at the right.
-fn roster(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
+fn roster(
+    props: &CallsProps<'_>,
+    call: &ActiveCall,
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+) {
     let theme = props.theme;
     let colors = theme.colors;
     let shown = call.participants.len().min(ROSTER_SHOWN);
-    let mut list = div().pt(px(theme.spacing.s4)).flex().flex_col().children(
-        call.participants.iter().take(shown).enumerate().map(|(i, participant)| {
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s4)).into_any_element()
+    });
+    for (i, participant) in call.participants.iter().take(shown).enumerate() {
+        push_standing_piece(children, focused_child, || {
             let mut marks = div().flex().items_center().gap(px(theme.spacing.s2));
             if participant.sharing {
                 marks = marks.child(icons::element(
@@ -7544,10 +7750,11 @@ fn roster(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
                         }),
                 )
                 .child(marks)
-        }),
-    );
+                .into_any_element()
+        });
+    }
     if call.participants.len() > shown {
-        list = list.child(
+        push_standing_piece(children, focused_child, || {
             div()
                 .pt(px(theme.spacing.s1))
                 .text_size(px(theme.type_scale.caption))
@@ -7556,10 +7763,10 @@ fn roster(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
                     "+{} {}",
                     call.participants.len() - shown,
                     s("call.more_people", props.locale)
-                )),
-        );
+                ))
+                .into_any_element()
+        });
     }
-    list
 }
 
 /// The waiting room, host side: heading, one row per
@@ -7571,23 +7778,29 @@ fn waiting_room<T: 'static>(
     waiting: &WaitingRoom,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
-    let mut section = div().pt(px(theme.spacing.s4)).flex().flex_col();
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s4)).into_any_element()
+    });
     if !waiting.users.is_empty() {
-        section = section.child(
+        push_standing_piece(children, focused_child, || {
             div()
                 .pb(px(theme.spacing.s2))
                 .text_size(px(15.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.text_primary.gpui())
-                .child(s("call.waiting_room", locale).to_owned()),
-        );
-        section = section.children(waiting.users.iter().enumerate().map(|(i, user)| {
-            let pending = call.waiting_pending(&user.id);
-            div()
+                .child(s("call.waiting_room", locale).to_owned())
+                .into_any_element()
+        });
+        for (i, user) in waiting.users.iter().enumerate() {
+            push_standing_piece(children, focused_child, || {
+                let pending = call.waiting_pending(&user.id);
+                div()
                 .id(("calls-waiting", i))
                 .min_h(px(44.0))
                 .flex()
@@ -7603,38 +7816,45 @@ fn waiting_room<T: 'static>(
                         .text_color(colors.text_primary.gpui())
                         .child(user.name.clone()),
                 )
-                .child(pill_button(
+                .child(pill_button_named(
                     theme,
                     format!("calls-waiting-deny-{i}"),
                     s("call.deny", locale).to_owned(),
+                    format!("{}, {}", s("call.deny", locale), user.name),
                     !pending,
                     false,
                     CallsAction::DenyWaiting(user.id.clone()),
                     cx,
                     on_action,
                 ))
-                .child(pill_button(
+                .child(pill_button_named(
                     theme,
                     format!("calls-waiting-admit-{i}"),
                     s("call.admit", locale).to_owned(),
+                    format!("{}, {}", s("call.admit", locale), user.name),
                     !pending,
                     true,
                     CallsAction::AdmitWaiting(user.id.clone()),
                     cx,
                     on_action,
                 ))
-        }));
+                .into_any_element()
+            });
+        }
     }
-    section.child(toggle_row(
-        theme,
-        "calls-waiting-approval",
-        s("call.require_approval", locale).to_owned(),
-        None,
-        waiting.approval_required,
-        CallsAction::ToggleApproval(!waiting.approval_required),
-        cx,
-        on_action,
-    ))
+    push_standing_piece(children, focused_child, || {
+        toggle_row(
+            theme,
+            "calls-waiting-approval",
+            s("call.require_approval", locale).to_owned(),
+            None,
+            waiting.approval_required,
+            CallsAction::ToggleApproval(!waiting.approval_required),
+            cx,
+            on_action,
+        )
+        .into_any_element()
+    });
 }
 
 /// The reaction row, Active only: six painted 36pt discs
@@ -7656,6 +7876,12 @@ fn stage_reactions<T: 'static>(
     let pending = call.action_pending;
     div().pt(px(theme.spacing.s4)).flex().items_center().justify_center().children(
         REACTIONS.into_iter().enumerate().map(|(i, emoji)| {
+            let focused = !pending
+                && register_focus_stop(
+                    &format!("calls-reaction-{i}"),
+                    emoji,
+                    CallsAction::SendReaction(emoji.to_owned()),
+                );
             let mine = call.my_reaction.as_deref() == Some(emoji);
             let node = a11y::toggle_button(emoji.to_owned(), mine).with_disabled(pending);
             // The painted disc dims toward the stage ground
@@ -7683,6 +7909,9 @@ fn stage_reactions<T: 'static>(
             }
             let mut seat = div()
                 .id(("calls-reaction", i))
+                .when(focused, |seat| {
+                    seat.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .group(REACTION_GROUPS[i])
                 .size(px(REACTION_SEAT))
                 .flex_none()
@@ -7914,6 +8143,8 @@ fn control_disc<T: 'static>(
         None => a11y::button(disc.label.clone()),
     }
     .with_disabled(pending);
+    let focused = !pending
+        && register_focus_stop(disc.id, &disc.label, disc.action.clone());
     let action = disc.action.clone();
     // Pending dims toward the stage ground, the egui
     // 55-percent disc, without an opacity builder.
@@ -7924,6 +8155,9 @@ fn control_disc<T: 'static>(
     let ink = if pending { disc.ink.mix(props.theme.colors.bg_app, 0.45) } else { disc.ink };
     let mut element = div()
         .id(disc.id)
+        .when(focused, |element| {
+            element.border_2().border_color(props.theme.colors.focus_ring.gpui())
+        })
         .size(px(DISC))
         .flex_none()
         .rounded_full()

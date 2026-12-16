@@ -1314,6 +1314,63 @@ fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R
     collect_focus_stops(focused_stop, build).0
 }
 
+/// Build one direct child of the standing drawer
+/// scroll inside its own collection, replay its stops
+/// into the standing collection in painted order, and
+/// answer whether the shell ring stands on a stop
+/// inside it, so the caller reveals that child once
+/// per Tab landing. The child builds once and paints
+/// its ring under the captured ring exactly as a
+/// direct build does; a stop an earlier child already
+/// registered keeps its first place through the one
+/// registry rule. Outside a collection the child
+/// builds directly and rings nothing, the headless
+/// fixture rule.
+fn standing_child<R>(build: impl FnOnce() -> R) -> (R, bool) {
+    if !focus_collection_active() {
+        return (build(), false);
+    }
+    let focused = collecting_focused_stop();
+    let (painted, stops) = collect_focus_stops(focused.as_deref(), build);
+    let mut ring = false;
+    for stop in stops {
+        if focused.as_deref() == Some(stop.id.as_str()) {
+            ring = true;
+        }
+        register_focus_stop(&stop.id, &stop.label, stop.action);
+    }
+    (painted, ring)
+}
+
+/// Append one standing child, naming the first child
+/// the Tab ring stands on: a later child registering
+/// the same stop id keeps the first child's place,
+/// the registry's first registration rule.
+fn push_standing_child(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    child: AnyElement,
+    ring: bool,
+) {
+    if ring && focused_child.is_none() {
+        *focused_child = Some(children.len());
+    }
+    children.push(child);
+}
+
+/// Build one piece of the standing drawer body as a
+/// direct child of the drawer scroll and append it,
+/// so a Tab landing on a chrome or sub-page stop
+/// inside it reveals that piece below the fold.
+fn push_standing_piece(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    build: impl FnOnce() -> AnyElement,
+) {
+    let (child, ring) = standing_child(build);
+    push_standing_child(children, focused_child, child, ring);
+}
+
 /// Register one member row's own stop, ahead of its
 /// trailing controls in painted order, and answer
 /// whether the ring stands on it. The action is the
@@ -2117,42 +2174,72 @@ pub fn render<T: 'static>(
     // stop registers in painted order, ahead of
     // every entry and member stop under it.
     let header = header(props, cx, on_action);
-    let (body, virtualized): (AnyElement, bool) = match props.subpage {
-        InfoSubpage::Root => root_body(props, cx, on_action),
-        InfoSubpage::Media(tab) => {
-            (media_body(props, tab, cx, on_action).into_any_element(), false)
-        }
-        InfoSubpage::Starred => (starred_body(props, cx, on_action).into_any_element(), false),
-        InfoSubpage::Notifications => {
-            (notifications_body(props, cx, on_action).into_any_element(), false)
-        }
-        InfoSubpage::Disappearing => {
-            (disappearing_body(props, cx, on_action).into_any_element(), false)
-        }
-        InfoSubpage::Encryption => (encryption_body(props).into_any_element(), false),
-        InfoSubpage::ChatLock => (chat_lock_body(props, cx, on_action).into_any_element(), false),
-        InfoSubpage::GroupSettings => {
-            (group_settings_body(props, cx, on_action).into_any_element(), false)
-        }
-        InfoSubpage::GroupInvite => {
-            (group_invite_body(props, cx, on_action).into_any_element(), false)
-        }
-        InfoSubpage::AddParticipants => {
-            (add_participants_body(props, cx, on_action).into_any_element(), false)
-        }
-        InfoSubpage::GroupRequests => {
-            (group_requests_body(props, cx, on_action).into_any_element(), false)
-        }
-        InfoSubpage::GroupReported => {
-            (group_reported_body(props, cx, on_action).into_any_element(), false)
-        }
-    };
+    // The standing body stands as direct pieces in
+    // the drawer scroll, each naming its landing, so
+    // a Tab ring on a chrome or sub-page stop below
+    // the fold reveals its piece; the virtualized
+    // root alone stands as one list piece.
+    let (body, focused_child, virtualized): (Vec<AnyElement>, Option<usize>, bool) =
+        match props.subpage {
+            InfoSubpage::Root => root_body(props, cx, on_action),
+            InfoSubpage::Media(tab) => {
+                let (pieces, focused) = media_body(props, tab, cx, on_action);
+                (pieces, focused, false)
+            }
+            InfoSubpage::Starred => {
+                let (pieces, focused) = starred_body(props, cx, on_action);
+                (pieces, focused, false)
+            }
+            InfoSubpage::Notifications => {
+                let (pieces, focused) = notifications_body(props, cx, on_action);
+                (pieces, focused, false)
+            }
+            InfoSubpage::Disappearing => {
+                let (pieces, focused) = disappearing_body(props, cx, on_action);
+                (pieces, focused, false)
+            }
+            InfoSubpage::Encryption => {
+                let (pieces, focused) = encryption_body(props);
+                (pieces, focused, false)
+            }
+            InfoSubpage::ChatLock => {
+                let (pieces, focused) = chat_lock_body(props, cx, on_action);
+                (pieces, focused, false)
+            }
+            InfoSubpage::GroupSettings => {
+                let (pieces, focused) = group_settings_body(props, cx, on_action);
+                (pieces, focused, false)
+            }
+            InfoSubpage::GroupInvite => {
+                let (pieces, focused) = group_invite_body(props, cx, on_action);
+                (pieces, focused, false)
+            }
+            InfoSubpage::AddParticipants => {
+                let (pieces, focused) = add_participants_body(props, cx, on_action);
+                (pieces, focused, false)
+            }
+            InfoSubpage::GroupRequests => {
+                let (pieces, focused) = group_requests_body(props, cx, on_action);
+                (pieces, focused, false)
+            }
+            InfoSubpage::GroupReported => {
+                let (pieces, focused) = group_reported_body(props, cx, on_action);
+                (pieces, focused, false)
+            }
+        };
     // Record the drawer identity at any count, so a
     // root that virtualized still breaks the standing
     // key: coming back below the line to another chat
     // or sub-page opens at the top, never stale.
     if let Some(scroll) = props.standing_scroll {
         scroll.reset_for((props.chat.id.0, props.subpage));
+        if !virtualized && focus_collection_active() {
+            // Reveal the piece the ring stands on,
+            // once per landing; a ring on the header
+            // clears the landing, so tabbing back
+            // into the body reveals again.
+            scroll.reveal_focused_child(focused_child);
+        }
     }
     div()
         .w(px(WIDTH))
@@ -2171,7 +2258,7 @@ pub fn render<T: 'static>(
                     .flex()
                     .flex_col()
                     .pb(px(theme.spacing.s6))
-                    .child(body)
+                    .children(body)
                     .into_any_element()
             } else {
                 // Below the line the standing paint
@@ -2186,7 +2273,7 @@ pub fn render<T: 'static>(
                 if let Some(scroll) = props.standing_scroll {
                     scroller = scroller.track_scroll(scroll.handle());
                 }
-                scroller.child(body).into_any_element()
+                scroller.children(body).into_any_element()
             },
         ))
 }
@@ -2631,7 +2718,7 @@ fn root_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> (AnyElement, bool) {
+) -> (Vec<AnyElement>, Option<usize>, bool) {
     if let (Some(scroll), true) = (
         props.root_scroll,
         matches!(props.chat.kind, ChatKind::Group | ChatKind::Broadcast)
@@ -2737,21 +2824,25 @@ fn root_body<T: 'static>(
         if focus_collection_active() {
             scroll.reveal_focused_named(focused_item, collecting_focused_name());
         }
-        return (painted, true);
+        return (vec![painted], None, true);
     }
-    let mut sections: Vec<AnyElement> = vec![identity(props, cx, on_action).into_any_element()];
+    let mut sections: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut sections, &mut focused_child, || {
+        identity(props, cx, on_action).into_any_element()
+    });
     match props.chat.kind {
         // Channel and broadcast docks are not sliced yet;
         // they stand on the nearest existing anatomy
         // until their surface lane lands.
         ChatKind::Direct | ChatKind::Channel => {
-            contact_sections(props, cx, on_action, &mut sections)
+            contact_sections(props, cx, on_action, &mut sections, &mut focused_child)
         }
         ChatKind::Group | ChatKind::Broadcast => {
-            group_sections(props, cx, on_action, &mut sections)
+            group_sections(props, cx, on_action, &mut sections, &mut focused_child)
         }
     }
-    (div().flex().flex_col().children(sections).into_any_element(), false)
+    (sections, focused_child, false)
 }
 
 /// The contact dock's `@username` line, when the fetched
@@ -2971,6 +3062,7 @@ fn contact_sections<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
     sections: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
 ) {
     let theme = props.theme;
     // The business section leads the contact body, before
@@ -2978,18 +3070,22 @@ fn contact_sections<T: 'static>(
     // dock paints; a non-business contact gets none of it.
     if props.chat.kind == ChatKind::Direct {
         if let Some(section) = props.business {
-            business_section(props, section, cx, on_action, sections);
+            business_section(props, section, cx, on_action, sections, focused_child);
         }
     }
     if let Some(about) = props.about {
-        sections.push(section_label(theme, tr(props, "profile.about")).into_any_element());
-        sections.push(prose(theme, about).into_any_element());
+        push_standing_piece(sections, focused_child, || {
+            section_label(theme, tr(props, "profile.about")).into_any_element())
+        });
+        push_standing_piece(sections, focused_child, || prose(theme, about).into_any_element());
     }
-    sections.push(media_entry_row(props, cx, on_action).into_any_element());
-    sections.push(separator(theme).into_any_element());
+    push_standing_piece(sections, focused_child, || {
+        media_entry_row(props, cx, on_action).into_any_element())
+    });
+    push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
     // Native contact order: starred, mute toggle,
     // disappearing, chat lock, encryption.
-    sections.push(
+    push_standing_piece(sections, focused_child, ||
         row(
             props,
             RowSpec::nav(
@@ -3003,7 +3099,7 @@ fn contact_sections<T: 'static>(
         )
         .into_any_element(),
     );
-    sections.push(
+    push_standing_piece(sections, focused_child, ||
         row(
             props,
             RowSpec::toggle(
@@ -3018,25 +3114,33 @@ fn contact_sections<T: 'static>(
         )
         .into_any_element(),
     );
-    sections.push(disappearing_row(props, cx, on_action).into_any_element());
-    sections.push(chat_lock_row(props, cx, on_action).into_any_element());
-    sections.push(encryption_row(props, cx, on_action).into_any_element());
-    sections.push(separator(theme).into_any_element());
+    push_standing_piece(sections, focused_child, || {
+        disappearing_row(props, cx, on_action).into_any_element())
+    });
+    push_standing_piece(sections, focused_child, || {
+        chat_lock_row(props, cx, on_action).into_any_element())
+    });
+    push_standing_piece(sections, focused_child, || {
+        encryption_row(props, cx, on_action).into_any_element())
+    });
+    push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
     // The groups in common stand between the settings
     // rows and the bottom action group, direct chats
     // alone, and only while the backend holds a shared
     // member list, the egui user body whole; a channel
     // dock borrowing this anatomy paints no section.
     if props.chat.kind == ChatKind::Direct && !props.common_groups.is_empty() {
-        common_groups_section(props, cx, on_action, sections);
+        common_groups_section(props, cx, on_action, sections, focused_child);
     }
-    sections.push(favorite_row(props, cx, on_action).into_any_element());
+    push_standing_piece(sections, focused_child, || {
+        favorite_row(props, cx, on_action).into_any_element())
+    });
     // Add to list stands between favorite and the danger
     // rows on the contact panel alone, the egui bottom
     // group: a group, community or channel panel carries
     // no such row.
     if props.chat.kind == ChatKind::Direct {
-        sections.push(
+        push_standing_piece(sections, focused_child, ||
             row(
                 props,
                 RowSpec::action(
@@ -3051,7 +3155,7 @@ fn contact_sections<T: 'static>(
             .into_any_element(),
         );
     }
-    sections.push(
+    push_standing_piece(sections, focused_child, ||
         row(
             props,
             RowSpec::danger(
@@ -3072,7 +3176,7 @@ fn contact_sections<T: 'static>(
         props.locale,
         &[("name", &dock_title)],
     );
-    sections.push(
+    push_standing_piece(sections, focused_child, ||
         row(
             props,
             RowSpec::danger("info-block", Icon::Block, block_label, InfoAction::ToggleBlock),
@@ -3081,7 +3185,7 @@ fn contact_sections<T: 'static>(
         )
         .into_any_element(),
     );
-    sections.push(
+    push_standing_piece(sections, focused_child, ||
         row(
             props,
             RowSpec::danger(
@@ -3095,7 +3199,7 @@ fn contact_sections<T: 'static>(
         )
         .into_any_element(),
     );
-    sections.push(
+    push_standing_piece(sections, focused_child, ||
         row(
             props,
             RowSpec::danger(
@@ -3116,7 +3220,7 @@ fn contact_sections<T: 'static>(
     // user body whole. A channel dock borrowing this
     // anatomy and an unsaved contact paint no row.
     if remove_contact_stands(props.chat) {
-        sections.push(
+        push_standing_piece(sections, focused_child, ||
             row(
                 props,
                 RowSpec::danger(
@@ -3151,6 +3255,7 @@ fn common_groups_section<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
     sections: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
 ) {
     let theme = props.theme;
     let caption = i18n::tf(
@@ -3158,7 +3263,7 @@ fn common_groups_section<T: 'static>(
         props.locale,
         &[("count", &props.common_groups.len().to_string())],
     );
-    sections.push(
+    push_standing_piece(sections, focused_child, ||
         div()
             .px(px(theme.layout.drawer_inset_x))
             .pb(px(theme.spacing.s2))
@@ -3169,13 +3274,17 @@ fn common_groups_section<T: 'static>(
     );
     for (index, group) in props.common_groups.iter().enumerate() {
         if index > 0 {
-            sections.push(separator(theme).into_any_element());
+            push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
         }
-        sections.push(common_group_row(props, group, cx, on_action));
+        push_standing_piece(sections, focused_child, || {
+            common_group_row(props, group, cx, on_action))
+        });
     }
     // The bottom action group follows after the egui
     // section space, with no hairline of its own.
-    sections.push(div().h(px(theme.spacing.s2)).into_any_element());
+    push_standing_piece(sections, focused_child, || {
+        div().h(px(theme.spacing.s2)).into_any_element())
+    });
 }
 
 /// One common-group row: the group's avatar disc, then
@@ -3315,17 +3424,22 @@ fn business_section<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
     sections: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
 ) {
     let theme = props.theme;
     let profile = match section.profile {
         ProfileLoad::Loading => {
-            sections.push(prose(theme, tr(props, "profile.business_loading")).into_any_element());
-            sections.push(separator(theme).into_any_element());
+            push_standing_piece(sections, focused_child, || {
+                prose(theme, tr(props, "profile.business_loading")).into_any_element())
+            });
+            push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
             return;
         }
         ProfileLoad::Failed(message) => {
-            sections.push(prose(theme, message).into_any_element());
-            sections.push(row(
+            push_standing_piece(sections, focused_child, || {
+                prose(theme, message).into_any_element())
+            });
+            push_standing_piece(sections, focused_child, || row(
                 props,
                 RowSpec::action(
                     "info-business-retry",
@@ -3336,7 +3450,7 @@ fn business_section<T: 'static>(
                 cx,
                 on_action,
             ));
-            sections.push(separator(theme).into_any_element());
+            push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
             return;
         }
         ProfileLoad::NotBusiness => return,
@@ -3347,7 +3461,7 @@ fn business_section<T: 'static>(
     // the open line in the accent while the business is
     // open now, then the Add and Share circles.
     if let Some(categories) = profile.category_line() {
-        sections.push(
+        push_standing_piece(sections, focused_child, ||
             div()
                 .flex()
                 .justify_center()
@@ -3361,7 +3475,7 @@ fn business_section<T: 'static>(
     let status =
         section.now.and_then(|(day, minute)| profile.open_status_in(day, minute, props.locale));
     if let Some((true, summary)) = &status {
-        sections.push(
+        push_standing_piece(sections, focused_child, ||
             div()
                 .flex()
                 .justify_center()
@@ -3372,7 +3486,7 @@ fn business_section<T: 'static>(
                 .into_any_element(),
         );
     }
-    sections.push(
+    push_standing_piece(sections, focused_child, ||
         div()
             .py(px(theme.spacing.s4))
             .flex()
@@ -3398,7 +3512,9 @@ fn business_section<T: 'static>(
             ))
             .into_any_element(),
     );
-    sections.push(prose(theme, tr(props, "business.this_is_business")).into_any_element());
+    push_standing_piece(sections, focused_child, || {
+        prose(theme, tr(props, "business.this_is_business")).into_any_element())
+    });
     if let Some((open, summary)) = status {
         let mut spec = RowSpec::action(
             "info-business-hours",
@@ -3408,12 +3524,12 @@ fn business_section<T: 'static>(
         );
         spec.subtitle = Some(summary);
         spec.trailing = Trailing::Expand(section.hours_expanded);
-        sections.push(row(props, spec, cx, on_action));
+        push_standing_piece(sections, focused_child, || row(props, spec, cx, on_action));
         if section.hours_expanded {
             let mut days: Vec<&business::DayHours> = profile.hours.iter().collect();
             days.sort_by_key(|day| day.day.order());
             for day in days {
-                sections.push(
+                push_standing_piece(sections, focused_child, ||
                     prose(
                         theme,
                         &format!(
@@ -3427,9 +3543,11 @@ fn business_section<T: 'static>(
             }
         }
     }
-    sections.push(separator(theme).into_any_element());
+    push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
     if !profile.description.trim().is_empty() {
-        sections.push(prose(theme, profile.description.trim()).into_any_element());
+        push_standing_piece(sections, focused_child, || {
+            prose(theme, profile.description.trim()).into_any_element())
+        });
     }
     let mut link_index = 0usize;
     let mut link_row =
@@ -3444,9 +3562,13 @@ fn business_section<T: 'static>(
                     );
                     spec.id_index = Some(link_index);
                     link_index = link_index.saturating_add(1);
-                    sections.push(row(props, spec, cx, on_action));
+                    push_standing_piece(sections, focused_child, || {
+                        row(props, spec, cx, on_action))
+                    });
                 }
-                None => sections.push(prose(theme, text).into_any_element()),
+                None => push_standing_piece(sections, focused_child, || {
+                    prose(theme, text).into_any_element())
+                }),
             }
         };
     if let Some(email) = profile.email.as_deref().map(str::trim).filter(|e| !e.is_empty()) {
@@ -3456,9 +3578,9 @@ fn business_section<T: 'static>(
         link_row(sections, Icon::Link, site, business::website_target(site));
     }
     if let Some(address) = profile.address.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
-        sections.push(prose(theme, address).into_any_element());
+        push_standing_piece(sections, focused_child, || prose(theme, address).into_any_element());
     }
-    sections.push(separator(theme).into_any_element());
+    push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
     let mut spec = RowSpec::action(
         "info-business-catalog",
         Icon::Storefront,
@@ -3466,8 +3588,8 @@ fn business_section<T: 'static>(
         InfoAction::OpenBusinessCatalog,
     );
     spec.trailing = Trailing::Chevron;
-    sections.push(row(props, spec, cx, on_action));
-    sections.push(separator(theme).into_any_element());
+    push_standing_piece(sections, focused_child, || row(props, spec, cx, on_action));
+    push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
 }
 
 /// The community section's heading pair: the section
@@ -3516,18 +3638,23 @@ fn group_sections<T: 'static>(
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
     sections: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
 ) {
     let theme = props.theme;
-    sections.push(section_label(theme, tr(props, "profile.description")).into_any_element());
-    sections.push(
+    push_standing_piece(sections, focused_child, || {
+        section_label(theme, tr(props, "profile.description")).into_any_element())
+    });
+    push_standing_piece(sections, focused_child, ||
         prose(theme, props.description.unwrap_or(tr(props, "profile.no_description")))
             .into_any_element(),
     );
-    sections.push(media_entry_row(props, cx, on_action).into_any_element());
-    sections.push(separator(theme).into_any_element());
+    push_standing_piece(sections, focused_child, || {
+        media_entry_row(props, cx, on_action).into_any_element())
+    });
+    push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
     // Native group order: starred, notification settings,
     // encryption, disappearing, chat lock.
-    sections.push(
+    push_standing_piece(sections, focused_child, ||
         row(
             props,
             RowSpec::nav(
@@ -3541,7 +3668,7 @@ fn group_sections<T: 'static>(
         )
         .into_any_element(),
     );
-    sections.push(
+    push_standing_piece(sections, focused_child, ||
         row(
             props,
             RowSpec::nav(
@@ -3555,14 +3682,22 @@ fn group_sections<T: 'static>(
         )
         .into_any_element(),
     );
-    sections.push(encryption_row(props, cx, on_action).into_any_element());
-    sections.push(disappearing_row(props, cx, on_action).into_any_element());
-    sections.push(chat_lock_row(props, cx, on_action).into_any_element());
-    sections.push(separator(theme).into_any_element());
-    sections.push(members_section(props, cx, on_action).into_any_element());
-    sections.push(separator(theme).into_any_element());
-    sections.push(favorite_row(props, cx, on_action).into_any_element());
-    sections.push(
+    push_standing_piece(sections, focused_child, || {
+        encryption_row(props, cx, on_action).into_any_element())
+    });
+    push_standing_piece(sections, focused_child, || {
+        disappearing_row(props, cx, on_action).into_any_element())
+    });
+    push_standing_piece(sections, focused_child, || {
+        chat_lock_row(props, cx, on_action).into_any_element())
+    });
+    push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
+    members_section(props, cx, on_action, sections, focused_child);
+    push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
+    push_standing_piece(sections, focused_child, || {
+        favorite_row(props, cx, on_action).into_any_element())
+    });
+    push_standing_piece(sections, focused_child, ||
         row(
             props,
             RowSpec::danger(
@@ -3576,7 +3711,7 @@ fn group_sections<T: 'static>(
         )
         .into_any_element(),
     );
-    sections.push(
+    push_standing_piece(sections, focused_child, ||
         row(
             props,
             RowSpec::danger(
@@ -3596,20 +3731,24 @@ fn group_sections<T: 'static>(
     // it, then one row per sibling group with a
     // hairline between rows.
     if let Some((word, line)) = community_heading(props) {
-        sections.push(section_label(theme, word).into_any_element());
-        sections.push(prose(theme, &line).into_any_element());
+        push_standing_piece(sections, focused_child, || {
+            section_label(theme, word).into_any_element())
+        });
+        push_standing_piece(sections, focused_child, || prose(theme, &line).into_any_element());
         for (index, spec) in community_sibling_specs(props).into_iter().enumerate() {
             if index > 0 {
-                sections.push(separator(theme).into_any_element());
+                push_standing_piece(sections, focused_child, || {
+                    separator(theme).into_any_element())
+                });
             }
-            sections.push(row(props, spec, cx, on_action));
+            push_standing_piece(sections, focused_child, || row(props, spec, cx, on_action));
         }
     }
     // Management rows drill inside the dock, the egui
     // placement after the bottom action group.
     if props.group.is_some() {
-        sections.push(separator(theme).into_any_element());
-        sections.push(
+        push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
+        push_standing_piece(sections, focused_child, ||
             row(
                 props,
                 RowSpec::nav(
@@ -3623,7 +3762,7 @@ fn group_sections<T: 'static>(
             )
             .into_any_element(),
         );
-        sections.push(
+        push_standing_piece(sections, focused_child, ||
             row(
                 props,
                 RowSpec::nav(
@@ -3642,7 +3781,7 @@ fn group_sections<T: 'static>(
         // the backend never reported offers neither.
         if let Some(group) = props.group {
             if group.own_admin {
-                sections.push(
+                push_standing_piece(sections, focused_child, ||
                     row(
                         props,
                         RowSpec::nav(
@@ -3658,7 +3797,7 @@ fn group_sections<T: 'static>(
                 );
             }
             if group.permissions.approval == Some(true) {
-                sections.push(
+                push_standing_piece(sections, focused_child, ||
                     row(
                         props,
                         RowSpec::nav(
@@ -3757,14 +3896,21 @@ fn favorite_row<T: 'static>(
     )
 }
 
-/// Members block: section label with the loaded count, then
-/// member rows on the same grid (avatar on the icon axis,
-/// name on the label line, admin badge trailing).
+/// Members block as standing pieces: section label
+/// with the loaded count and its search toggle, the
+/// search field while it stands, the Add member row,
+/// then member rows on the same grid (avatar on the
+/// icon axis, name on the label line, admin badge
+/// trailing), the See all tail and the label editor,
+/// each piece naming its landing so a Tab ring below
+/// the fold reveals the row it stands on.
 fn members_section<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> Div {
+    sections: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+) {
     let theme = props.theme;
     let label = match props.group {
         Some(group) if group.members_loaded => i18n::tf(
@@ -3776,43 +3922,48 @@ fn members_section<T: 'static>(
     };
     // Header with the search toggle at its trailing
     // edge, the egui member header.
-    let mut header = div()
-        .px(px(theme.layout.drawer_inset_x))
-        .pt(px(theme.spacing.s4))
-        .pb(px(theme.spacing.s2))
-        .flex()
-        .items_center()
-        .child(
-            div()
-                .flex_1()
-                .text_color(theme.colors.accent.gpui())
-                .text_size(px(theme.type_scale.body2))
-                .child(label),
-        );
-    if props.group.is_some() {
-        header = header.child(member_control_weak(
-            theme,
-            ("info-member-search-toggle", 0),
-            Icon::Search,
-            tr(props, "profile.search_members").to_owned(),
-            props.group.is_some_and(|group| group.member_search_open),
-            InfoAction::ToggleMemberSearch,
-            &cx.entity().downgrade(),
-            on_action,
-        ));
-    }
-    let mut block = div().flex().flex_col().child(header);
-    if let Some(group) = props.group {
-        if group.member_search_open {
-            block = block.child(search_field(
-                props,
-                "info-member-search",
-                tr(props, "profile.search_members"),
-                group.member_search,
-                GroupField::MemberSearch,
-                cx,
+    push_standing_piece(sections, focused_child, || {
+        let mut header = div()
+            .px(px(theme.layout.drawer_inset_x))
+            .pt(px(theme.spacing.s4))
+            .pb(px(theme.spacing.s2))
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .text_color(theme.colors.accent.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .child(label),
+            );
+        if props.group.is_some() {
+            header = header.child(member_control_weak(
+                theme,
+                ("info-member-search-toggle", 0),
+                Icon::Search,
+                tr(props, "profile.search_members").to_owned(),
+                props.group.is_some_and(|group| group.member_search_open),
+                InfoAction::ToggleMemberSearch,
+                &cx.entity().downgrade(),
                 on_action,
             ));
+        }
+        header.into_any_element()
+    });
+    if let Some(group) = props.group {
+        if group.member_search_open {
+            push_standing_piece(sections, focused_child, || {
+                search_field(
+                    props,
+                    "info-member-search",
+                    tr(props, "profile.search_members"),
+                    group.member_search,
+                    GroupField::MemberSearch,
+                    cx,
+                    on_action,
+                )
+                .into_any_element()
+            });
         }
     }
     // The native Add member row leads the list, on its
@@ -3820,31 +3971,38 @@ fn members_section<T: 'static>(
     // egui row whole; no chevron promises a drill the
     // row does not paint.
     if props.group.is_some() {
-        block = block.child(row(
-            props,
-            RowSpec::accent_nav(
-                "info-add-member",
-                Icon::GroupAdd,
-                tr(props, "profile.add_member"),
-                InfoSubpage::AddParticipants,
-            ),
-            cx,
-            on_action,
-        ));
+        push_standing_piece(sections, focused_child, || {
+            row(
+                props,
+                RowSpec::accent_nav(
+                    "info-add-member",
+                    Icon::GroupAdd,
+                    tr(props, "profile.add_member"),
+                    InfoSubpage::AddParticipants,
+                ),
+                cx,
+                on_action,
+            )
+        });
     }
     if members_empty_stands(props) {
-        block = block.child(empty_state(theme, tr(props, "profile.members_empty"), ""));
+        push_standing_piece(sections, focused_child, || {
+            empty_state(theme, tr(props, "profile.members_empty"), "").into_any_element()
+        });
     }
     for member in props.members {
-        block = block.child(member_row(props, member, cx, on_action));
+        push_standing_piece(sections, focused_child, || {
+            member_row(props, member, cx, on_action).into_any_element()
+        });
     }
     if let Some(more) = props.group.and_then(|group| group.see_all_more) {
         // The native "See all (N more)": a real action
         // that expands the full list in place.
-        let label = i18n::tf("profile.see_all_more", props.locale, &[("count", &more.to_string())]);
-        let focused = register_see_all_stop(&label);
-        let node = a11y::button(label.clone());
-        block = block.child(
+        push_standing_piece(sections, focused_child, || {
+            let label =
+                i18n::tf("profile.see_all_more", props.locale, &[("count", &more.to_string())]);
+            let focused = register_see_all_stop(&label);
+            let node = a11y::button(label.clone());
             node.apply(
                 div()
                     .id("info-members-see-all")
@@ -3860,16 +4018,16 @@ fn members_section<T: 'static>(
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, InfoAction::SeeAllMembers, cx);
                     })),
-            ),
-        );
+            )
+            .into_any_element()
+        });
     }
     // The self row's member-label editor, opened by
     // its tag action: the same draft and save path
     // the group settings page uses.
     if props.group.is_some_and(|group| group.member_label_open) {
-        block = block.child(member_label_editor(props, cx, on_action));
+        member_label_editor_pieces(props, cx, on_action, sections, focused_child);
     }
-    block
 }
 
 /// A captionless painted field (the member search):
@@ -3959,26 +4117,6 @@ fn search_field_weak<T: 'static>(
 /// The own member label editor: field plus Save,
 /// Save standing muted while the draft is unchanged
 /// or a save is in flight, the egui gate.
-fn member_label_editor<T: 'static>(
-    props: &InfoDockProps<'_>,
-    cx: &mut Context<T>,
-    on_action: InfoHandler<T>,
-) -> Div {
-    let Some(group) = props.group else {
-        return div();
-    };
-    member_label_editor_weak(
-        props.theme,
-        props.locale,
-        group.member_label_draft,
-        group.own_label,
-        group.member_label_pending,
-        group.focused_field,
-        &cx.entity().downgrade(),
-        on_action,
-    )
-}
-
 #[allow(clippy::too_many_arguments)]
 fn member_label_editor_weak<T: 'static>(
     theme: Theme,
@@ -3990,8 +4128,41 @@ fn member_label_editor_weak<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: InfoHandler<T>,
 ) -> Div {
-    let (field_label, save_label) = member_label_editor_labels(locale);
-    let save = if !member_label_save_stands(draft, own_label, pending) {
+    let (field_label, _save_label) = member_label_editor_labels(locale);
+    div()
+        .flex()
+        .flex_col()
+        .child(group_field_weak(
+            theme,
+            focused_field,
+            "info-member-label",
+            field_label,
+            draft,
+            GroupField::MemberLabel,
+            weak,
+            on_action,
+        ))
+        .child(member_label_save_weak(
+            theme, locale, draft, own_label, pending, weak, on_action,
+        ))
+}
+
+/// The editor's Save seat: muted while the draft is
+/// unchanged or a save stands in flight, the armed
+/// button otherwise, the one derivation the flattened
+/// root item and the standing pieces share.
+#[allow(clippy::too_many_arguments)]
+fn member_label_save_weak<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    draft: &str,
+    own_label: Option<&str>,
+    pending: bool,
+    weak: &gpui::WeakEntity<T>,
+    on_action: InfoHandler<T>,
+) -> Div {
+    let (_field_label, save_label) = member_label_editor_labels(locale);
+    if !member_label_save_stands(draft, own_label, pending) {
         div().px(px(theme.layout.drawer_inset_x)).pt(px(theme.spacing.s3)).child(
             div()
                 .h(px(theme.layout.search_pill))
@@ -4014,21 +4185,48 @@ fn member_label_editor_weak<T: 'static>(
             weak,
             on_action,
         )
+    }
+}
+
+/// The editor as standing pieces, field then Save, so
+/// a Tab landing on either reveals its own piece
+/// below the fold instead of the editor's top.
+fn member_label_editor_pieces<T: 'static>(
+    props: &InfoDockProps<'_>,
+    cx: &mut Context<T>,
+    on_action: InfoHandler<T>,
+    sections: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+) {
+    let Some(group) = props.group else {
+        push_standing_piece(sections, focused_child, || div().into_any_element());
+        return;
     };
-    div()
-        .flex()
-        .flex_col()
-        .child(group_field_weak(
-            theme,
-            focused_field,
+    let (field_label, _save_label) = member_label_editor_labels(props.locale);
+    push_standing_piece(sections, focused_child, || {
+        group_field(
+            props,
             "info-member-label",
             field_label,
-            draft,
+            group.member_label_draft,
             GroupField::MemberLabel,
-            weak,
+            cx,
             on_action,
-        ))
-        .child(save)
+        )
+        .into_any_element()
+    });
+    push_standing_piece(sections, focused_child, || {
+        member_label_save_weak(
+            props.theme,
+            props.locale,
+            group.member_label_draft,
+            group.own_label,
+            group.member_label_pending,
+            &cx.entity().downgrade(),
+            on_action,
+        )
+        .into_any_element()
+    });
 }
 
 /// The admin pill's wording, the egui row's own: the
@@ -4321,13 +4519,16 @@ fn media_body<T: 'static>(
     tab: MediaTab,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
     // The native tab strip, the egui gallery whole: three
     // equal-width labels over a hairline, the active one
     // in primary ink with the accent underline, the rest
     // secondary. No chip pills and no counts on the strip.
-    let tabs: Vec<AnyElement> = MediaTab::ALL
+    push_standing_piece(&mut children, &mut focused_child, || {
+        let tabs: Vec<AnyElement> = MediaTab::ALL
         .into_iter()
         .enumerate()
         .map(|(index, candidate)| {
@@ -4368,27 +4569,30 @@ fn media_body<T: 'static>(
             .into_any_element()
         })
         .collect();
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .flex()
-                .w_full()
-                .border_b_1()
-                .border_color(theme.colors.border.gpui())
-                .children(tabs),
-        )
-        .child(div().h(px(theme.spacing.s2_5)));
+        div()
+            .flex()
+            .w_full()
+            .border_b_1()
+            .border_color(theme.colors.border.gpui())
+            .children(tabs)
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div().h(px(theme.spacing.s2_5)).into_any_element()
+    });
     if props.gallery_items.is_empty() {
         let (title, caption) = tab.empty(props.locale);
-        return body.flex_1().child(gallery_empty_state(theme, title, caption));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            gallery_empty_state(theme, title, caption).into_any_element()
+        });
+        return (children, focused_child);
     }
     match tab {
         MediaTab::Media => {
             // Three tiles per row, the native gallery grid.
             for (row_index, chunk) in props.gallery_items.chunks(3).enumerate() {
-                let tiles: Vec<AnyElement> = chunk
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    let tiles: Vec<AnyElement> = chunk
                     .iter()
                     .enumerate()
                     .map(|(offset, item)| {
@@ -4496,32 +4700,38 @@ fn media_body<T: 'static>(
                         .into_any_element()
                     })
                     .collect();
-                body = body.child(
                     div()
                         .flex()
                         .gap(px(theme.spacing.s1))
                         .px(px(theme.layout.drawer_inset_x))
                         .pb(px(theme.spacing.s1))
-                        .children(tiles),
-                );
+                        .children(tiles)
+                        .into_any_element()
+                });
             }
-            body
         }
         MediaTab::Links => {
             for (index, item) in props.gallery_items.iter().enumerate() {
-                body = body.child(gallery_link_row(props, item, index, cx, on_action));
-                body = body.child(div().h(px(theme.spacing.half)));
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    gallery_link_row(props, item, index, cx, on_action)
+                });
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    div().h(px(theme.spacing.half)).into_any_element()
+                });
             }
-            body
         }
         MediaTab::Docs => {
             for (index, item) in props.gallery_items.iter().enumerate() {
-                body = body.child(gallery_doc_row(props, item, index, cx, on_action));
-                body = body.child(div().h(px(theme.spacing.half)));
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    gallery_doc_row(props, item, index, cx, on_action)
+                });
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    div().h(px(theme.spacing.half)).into_any_element()
+                });
             }
-            body
         }
     }
+    (children, focused_child)
 }
 
 /// Accessible node for a gallery link row: the title and
@@ -4736,26 +4946,36 @@ fn starred_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
     if props.starred.is_empty() {
-        return div().flex().flex_col().child(empty_state(
-            theme,
-            tr(props, "profile.starred_empty_title"),
-            tr(props, "profile.starred_empty_caption"),
-        ));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            empty_state(
+                theme,
+                tr(props, "profile.starred_empty_title"),
+                tr(props, "profile.starred_empty_caption"),
+            )
+            .into_any_element()
+        });
+        return (children, focused_child);
     }
-    let mut body = div().flex().flex_col().pt(px(theme.spacing.s2));
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div().h(px(theme.spacing.s2)).into_any_element()
+    });
     for (index, entry) in props.starred.iter().enumerate() {
         if index > 0 {
-            body = body.child(separator(theme));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                separator(theme).into_any_element()
+            });
         }
-        let focused = register_starred_stop(
-            index,
-            &starred_label(entry.sender, entry.meta, entry.snippet),
-        );
-        let node = starred_a11y(entry.sender, entry.meta, entry.snippet);
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            let focused = register_starred_stop(
+                index,
+                &starred_label(entry.sender, entry.meta, entry.snippet),
+            );
+            let node = starred_a11y(entry.sender, entry.meta, entry.snippet);
             node.apply(
                 div()
                     .id(("info-starred-entry", index))
@@ -4785,10 +5005,11 @@ fn starred_body<T: 'static>(
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, InfoAction::OpenStarred(index), cx);
                     })),
-            ),
-        );
+            )
+            .into_any_element()
+        });
     }
-    body
+    (children, focused_child)
 }
 
 /// Notification settings page: what muting does, then
@@ -4799,15 +5020,21 @@ fn notifications_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
-    div()
-        .flex()
-        .flex_col()
-        .child(div().h(px(theme.spacing.s3)))
-        .child(prose(theme, notifications_explanation(props.locale)))
-        .child(div().h(px(theme.spacing.s3)))
-        .child(row(
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        prose(theme, notifications_explanation(props.locale)).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        row(
             props,
             RowSpec::toggle(
                 "info-mute",
@@ -4818,7 +5045,9 @@ fn notifications_body<T: 'static>(
             ),
             cx,
             on_action,
-        ))
+        )
+    });
+    (children, focused_child)
 }
 
 /// One accent link word inside the disappearing page:
@@ -4860,30 +5089,43 @@ fn disappearing_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .child(section_label(theme, tr(props, "profile.disappearing_heading")))
-        .child(prose(theme, tr(props, "profile.disappearing_body")))
-        .child(div().px(px(theme.layout.drawer_inset_x)).pt(px(theme.spacing.s1)).child(
-            disappearing_link(
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_label(theme, tr(props, "profile.disappearing_heading")).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        prose(theme, tr(props, "profile.disappearing_body")).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .px(px(theme.layout.drawer_inset_x))
+            .pt(px(theme.spacing.s1))
+            .child(disappearing_link(
                 theme,
                 "info-disappearing-learn-more",
                 disappearing_learn_more(props.locale),
                 InfoAction::OpenDisappearingHelp,
                 cx,
                 on_action,
-            ),
-        ))
-        .child(div().h(px(theme.spacing.s3)));
+            ))
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
     for (index, duration) in Disappearing::ALL.into_iter().enumerate() {
-        let selected = duration == props.disappearing;
-        let focused = register_disappearing_option_stop(index, duration, props.locale);
-        let node =
-            a11y::radio(duration.label(props.locale), selected, index + 1, Disappearing::ALL.len());
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            let selected = duration == props.disappearing;
+            let focused = register_disappearing_option_stop(index, duration, props.locale);
+            let node = a11y::radio(
+                duration.label(props.locale),
+                selected,
+                index + 1,
+                Disappearing::ALL.len(),
+            );
             node.apply(
                 div()
                     .id(("info-disappearing-option", index))
@@ -4906,15 +5148,19 @@ fn disappearing_body<T: 'static>(
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, InfoAction::SetDisappearing(duration), cx);
                     })),
-            ),
-        );
+            )
+            .into_any_element()
+        });
     }
     // The footer sentence closes the page: prose, the
     // default-timer link word and prose again on one
     // wrapping line, the segments trimmed so the row
     // gap stands where the catalog spaces stood.
     let (before, link, after) = disappearing_footer(props.locale);
-    body.child(div().h(px(theme.spacing.s4))).child(
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div().h(px(theme.spacing.s4)).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
         div()
             .px(px(theme.layout.drawer_inset_x))
             .flex()
@@ -4932,8 +5178,10 @@ fn disappearing_body<T: 'static>(
                 cx,
                 on_action,
             ))
-            .child(div().child(after.trim_start().to_owned())),
-    )
+            .child(div().child(after.trim_start().to_owned()))
+            .into_any_element()
+    });
+    (children, focused_child)
 }
 
 /// Encryption page: the security code when the session
@@ -4941,7 +5189,7 @@ fn disappearing_body<T: 'static>(
 /// pending measure, then the verify prose naming this
 /// chat, the egui page whole. No heading stands over
 /// it: the header already names the page and the chat.
-fn encryption_body(props: &InfoDockProps<'_>) -> Div {
+fn encryption_body(props: &InfoDockProps<'_>) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let name = crate::chat_list::display_title(props.chat, props.own_profile_name, props.locale);
     let text = encryption_prose(props.locale, props.chat.own, &name, props.security_code.is_some());
@@ -4972,7 +5220,10 @@ fn encryption_body(props: &InfoDockProps<'_>) -> Div {
                 )),
         ),
     };
-    body.child(prose(theme, &text))
+    // No control stands on this page, so the whole
+    // centred block stands as one piece with no
+    // landing to reveal.
+    (vec![body.child(prose(theme, &text)).into_any_element()], None)
 }
 
 /// Chat lock page: what the lock does, then the switch
@@ -4982,15 +5233,21 @@ fn chat_lock_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
-    div()
-        .flex()
-        .flex_col()
-        .child(div().h(px(theme.spacing.s3)))
-        .child(prose(theme, chat_lock_explanation(props.locale)))
-        .child(div().h(px(theme.spacing.s3)))
-        .child(row(
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        prose(theme, chat_lock_explanation(props.locale)).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        row(
             props,
             RowSpec::toggle(
                 "info-chat-lock-toggle",
@@ -5001,7 +5258,9 @@ fn chat_lock_body<T: 'static>(
             ),
             cx,
             on_action,
-        ))
+        )
+    });
+    (children, focused_child)
 }
 
 /// One per-member trailing control (make/remove admin,
@@ -5200,18 +5459,23 @@ fn admins_only_radios<T: 'static>(
     action: fn(bool) -> InfoAction,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> Div {
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+) {
     let theme = props.theme;
-    let mut block = div().flex().flex_col().child(section_label(theme, title));
+    push_standing_piece(children, focused_child, || {
+        section_label(theme, title).into_any_element()
+    });
     for (index, (label, admins_only)) in
         [(tr(props, "profile.everyone"), false), (tr(props, "profile.only_admins"), true)]
             .into_iter()
             .enumerate()
     {
-        let selected = current == Some(admins_only);
-        let focused = register_permission_radio_stop(id, index, title, label, action(admins_only));
-        let node = permission_radio_a11y(title, label, selected, index);
-        block = block.child(
+        push_standing_piece(children, focused_child, || {
+            let selected = current == Some(admins_only);
+            let focused =
+                register_permission_radio_stop(id, index, title, label, action(admins_only));
+            let node = permission_radio_a11y(title, label, selected, index);
             node.apply(
                 div()
                     .id((id, index))
@@ -5230,50 +5494,62 @@ fn admins_only_radios<T: 'static>(
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, action(admins_only), cx);
                     })),
-            ),
-        );
+            )
+            .into_any_element()
+        });
     }
-    block
 }
 
 /// Group settings page, the egui card order: photo,
 /// name and description, add participant, invite link,
 /// approval, mode radios, and the admin-only
-/// permission choices.
+/// permission choices. Every control stands as its
+/// own piece in the drawer scroll, so its Tab landing
+/// reveals it below the fold.
 fn group_settings_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
     let Some(group) = props.group else {
-        return empty_state(theme, tr(props, "profile.group_settings_empty"), "");
+        push_standing_piece(&mut children, &mut focused_child, || {
+            empty_state(theme, tr(props, "profile.group_settings_empty"), "").into_any_element()
+        });
+        return (children, focused_child);
     };
     let permissions = group.permissions;
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .child(section_label(theme, tr(props, "profile.group_photo")))
-        .child(group_button(
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_label(theme, tr(props, "profile.group_photo")).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        group_button(
             props,
             "info-group-change-photo",
             tr(props, "profile.change_photo"),
             InfoAction::ChangeGroupPhoto,
             cx,
             on_action,
-        ));
+        )
+        .into_any_element()
+    });
     if group.has_photo {
-        body = body.child(group_button(
-            props,
-            "info-group-remove-photo",
-            tr(props, "profile.remove_photo"),
-            InfoAction::RemoveGroupPhoto,
-            cx,
-            on_action,
-        ));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            group_button(
+                props,
+                "info-group-remove-photo",
+                tr(props, "profile.remove_photo"),
+                InfoAction::RemoveGroupPhoto,
+                cx,
+                on_action,
+            )
+            .into_any_element()
+        });
     }
-    body = body
-        .child(group_field(
+    push_standing_piece(&mut children, &mut focused_child, || {
+        group_field(
             props,
             "info-group-subject",
             tr(props, "profile.name_label"),
@@ -5281,8 +5557,11 @@ fn group_settings_body<T: 'static>(
             GroupField::Subject,
             cx,
             on_action,
-        ))
-        .child(group_field(
+        )
+        .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        group_field(
             props,
             "info-group-description",
             tr(props, "profile.description"),
@@ -5290,18 +5569,28 @@ fn group_settings_body<T: 'static>(
             GroupField::Description,
             cx,
             on_action,
-        ))
-        .child(prose(theme, tr(props, "profile.description_empty_hint")))
-        .child(group_button(
+        )
+        .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        prose(theme, tr(props, "profile.description_empty_hint")).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        group_button(
             props,
             "info-group-save",
             tr(props, "profile.save_group_info"),
             InfoAction::SaveGroupInfo,
             cx,
             on_action,
-        ))
-        .child(separator(theme))
-        .child(row(
+        )
+        .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        separator(theme).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        row(
             props,
             RowSpec::nav(
                 "info-group-add",
@@ -5311,10 +5600,12 @@ fn group_settings_body<T: 'static>(
             ),
             cx,
             on_action,
-        ))
-        // Share recent messages arms the add above;
-        // the records ride the add command itself.
-        .child(row(
+        )
+    });
+    // Share recent messages arms the add above;
+    // the records ride the add command itself.
+    push_standing_piece(&mut children, &mut focused_child, || {
+        row(
             props,
             RowSpec::toggle(
                 "info-group-share-history",
@@ -5325,19 +5616,29 @@ fn group_settings_body<T: 'static>(
             ),
             cx,
             on_action,
-        ))
-        .child(prose(theme, tr(props, "profile.share_history_caption")))
-        .when(group.history_retry, |body| {
-            body.child(prose(theme, tr(props, "profile.history_failed"))).child(group_button(
+        )
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        prose(theme, tr(props, "profile.share_history_caption")).into_any_element()
+    });
+    if group.history_retry {
+        push_standing_piece(&mut children, &mut focused_child, || {
+            prose(theme, tr(props, "profile.history_failed")).into_any_element()
+        });
+        push_standing_piece(&mut children, &mut focused_child, || {
+            group_button(
                 props,
                 "info-group-history-retry",
                 tr(props, "profile.history_retry"),
                 InfoAction::RetryHistoryShare,
                 cx,
                 on_action,
-            ))
-        })
-        .child(row(
+            )
+            .into_any_element()
+        });
+    }
+    push_standing_piece(&mut children, &mut focused_child, || {
+        row(
             props,
             RowSpec::nav(
                 "info-group-invite-row",
@@ -5347,9 +5648,13 @@ fn group_settings_body<T: 'static>(
             ),
             cx,
             on_action,
-        ))
-        .child(separator(theme))
-        .child(row(
+        )
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        separator(theme).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        row(
             props,
             RowSpec::toggle(
                 "info-group-approval",
@@ -5360,58 +5665,60 @@ fn group_settings_body<T: 'static>(
             ),
             cx,
             on_action,
-        ))
-        .child(admins_only_radios(
-            props,
-            "info-group-announce",
-            tr(props, "profile.send_messages_permission"),
-            permissions.announce,
-            InfoAction::SetAnnounce,
-            cx,
-            on_action,
-        ))
-        .child(admins_only_radios(
-            props,
-            "info-group-locked",
-            tr(props, "profile.edit_group_info_permission"),
-            permissions.locked,
-            InfoAction::SetLocked,
-            cx,
-            on_action,
-        ));
+        )
+    });
+    admins_only_radios(
+        props,
+        "info-group-announce",
+        tr(props, "profile.send_messages_permission"),
+        permissions.announce,
+        InfoAction::SetAnnounce,
+        cx,
+        on_action,
+        &mut children,
+        &mut focused_child,
+    );
+    admins_only_radios(
+        props,
+        "info-group-locked",
+        tr(props, "profile.edit_group_info_permission"),
+        permissions.locked,
+        InfoAction::SetLocked,
+        cx,
+        on_action,
+        &mut children,
+        &mut focused_child,
+    );
     // Permission choices stand for admins only, the egui
     // gate; a non-admin is never offered a choice the
     // server would reject.
     if group.own_admin {
-        body = body
-            .child(admins_only_radios(
-                props,
-                "info-group-add-mode",
-                tr(props, "profile.add_members_permission"),
-                permissions.member_add_admins_only,
-                |admins_only| {
-                    InfoAction::SetGroupPermission(
-                        GroupPermission::MemberAddAdminsOnly,
-                        admins_only,
-                    )
-                },
-                cx,
-                on_action,
-            ))
-            .child(admins_only_radios(
-                props,
-                "info-group-link-mode",
-                tr(props, "profile.share_link_permission"),
-                permissions.member_link_admins_only,
-                |admins_only| {
-                    InfoAction::SetGroupPermission(
-                        GroupPermission::MemberLinkAdminsOnly,
-                        admins_only,
-                    )
-                },
-                cx,
-                on_action,
-            ));
+        admins_only_radios(
+            props,
+            "info-group-add-mode",
+            tr(props, "profile.add_members_permission"),
+            permissions.member_add_admins_only,
+            |admins_only| {
+                InfoAction::SetGroupPermission(GroupPermission::MemberAddAdminsOnly, admins_only)
+            },
+            cx,
+            on_action,
+            &mut children,
+            &mut focused_child,
+        );
+        admins_only_radios(
+            props,
+            "info-group-link-mode",
+            tr(props, "profile.share_link_permission"),
+            permissions.member_link_admins_only,
+            |admins_only| {
+                InfoAction::SetGroupPermission(GroupPermission::MemberLinkAdminsOnly, admins_only)
+            },
+            cx,
+            on_action,
+            &mut children,
+            &mut focused_child,
+        );
         for (id, label, value, permission) in [
             (
                 "info-group-no-forwarded",
@@ -5432,23 +5739,29 @@ fn group_settings_body<T: 'static>(
                 GroupPermission::LimitSharing,
             ),
         ] {
-            body = body.child(row(
-                props,
-                RowSpec::toggle(
-                    id,
-                    Icon::Shield,
-                    label,
-                    value.unwrap_or(false),
-                    InfoAction::SetGroupPermission(permission, !value.unwrap_or(false)),
-                ),
-                cx,
-                on_action,
-            ));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                row(
+                    props,
+                    RowSpec::toggle(
+                        id,
+                        Icon::Shield,
+                        label,
+                        value.unwrap_or(false),
+                        InfoAction::SetGroupPermission(permission, !value.unwrap_or(false)),
+                    ),
+                    cx,
+                    on_action,
+                )
+            });
         }
     }
     // Your label in this group closes the card, the
     // egui order; saving an empty field clears it.
-    body.child(separator(theme)).child(member_label_editor(props, cx, on_action))
+    push_standing_piece(&mut children, &mut focused_child, || {
+        separator(theme).into_any_element()
+    });
+    member_label_editor_pieces(props, cx, on_action, &mut children, &mut focused_child);
+    (children, focused_child)
 }
 
 /// Invite link page: the link as a QR code and as
@@ -5461,8 +5774,10 @@ fn group_invite_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
     // A blank link is no link: it paints the Show link
     // fetch, never an empty QR page with copy and reset
     // armed over nothing.
@@ -5471,56 +5786,71 @@ fn group_invite_body<T: 'static>(
         .and_then(|group| group.invite_link)
         .map(str::trim)
         .filter(|link| !link.is_empty());
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_label(theme, tr(props, "profile.invite_link")).into_any_element()
+    });
     match link {
         Some(link) => {
-            let mut body = div()
-                .flex()
-                .flex_col()
-                .child(section_label(theme, tr(props, "profile.invite_link")));
             if let Some(matrix) = crate::connect::qr_matrix_for_payload(link) {
-                body = body
-                    .child(
-                        div()
-                            .flex()
-                            .justify_center()
-                            .py(px(theme.spacing.s3))
-                            .child(invite_qr(theme, &matrix)),
-                    )
-                    .child(div().h(px(theme.spacing.s2)));
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    div()
+                        .flex()
+                        .justify_center()
+                        .py(px(theme.spacing.s3))
+                        .child(invite_qr(theme, &matrix))
+                        .into_any_element()
+                });
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    div().h(px(theme.spacing.s2)).into_any_element()
+                });
             }
-            body.child(prose(theme, link))
-                .child(group_button(
+            push_standing_piece(&mut children, &mut focused_child, || {
+                prose(theme, link).into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                group_button(
                     props,
                     "info-group-copy-link",
                     tr(props, "profile.copy_link"),
                     InfoAction::CopyInviteLink,
                     cx,
                     on_action,
-                ))
-                .child(group_button(
+                )
+                .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                group_button(
                     props,
                     "info-group-reset-link",
                     tr(props, "profile.reset_link"),
                     InfoAction::ResetInviteLink,
                     cx,
                     on_action,
-                ))
-                .child(div().h(px(theme.spacing.s3)))
-                .child(prose(theme, tr(props, "profile.invite_link_caption")))
+                )
+                .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                div().h(px(theme.spacing.s3)).into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                prose(theme, tr(props, "profile.invite_link_caption")).into_any_element()
+            });
         }
-        None => div()
-            .flex()
-            .flex_col()
-            .child(section_label(theme, tr(props, "profile.invite_link")))
-            .child(group_button(
-                props,
-                "info-group-show-link",
-                tr(props, "profile.show_link"),
-                InfoAction::FetchInviteLink,
-                cx,
-                on_action,
-            )),
+        None => {
+            push_standing_piece(&mut children, &mut focused_child, || {
+                group_button(
+                    props,
+                    "info-group-show-link",
+                    tr(props, "profile.show_link"),
+                    InfoAction::FetchInviteLink,
+                    cx,
+                    on_action,
+                )
+                .into_any_element()
+            });
+        }
     }
+    (children, focused_child)
 }
 
 /// The invite QR at the egui 208 pt measure: white
@@ -5579,26 +5909,32 @@ fn group_requests_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .child(section_label(theme, tr(props, "profile.member_requests")))
-        .child(group_button(
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_label(theme, tr(props, "profile.member_requests")).into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        group_button(
             props,
             "info-group-review-requests",
             tr(props, "profile.review_requests"),
             InfoAction::FetchJoinRequests,
             cx,
             on_action,
-        ));
+        )
+        .into_any_element()
+    });
     if let Some(requests) = props.group.and_then(|group| group.join_requests) {
         if requests.is_empty() {
-            body = body.child(empty_state(theme, tr(props, "profile.no_requests"), ""));
+            push_standing_piece(&mut children, &mut focused_child, || {
+                empty_state(theme, tr(props, "profile.no_requests"), "").into_any_element()
+            });
         }
         for (index, request) in requests.iter().enumerate() {
-            body = body.child(
+            push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .min_h(px(56.0))
                     .px(px(theme.layout.drawer_inset_x))
@@ -5638,11 +5974,12 @@ fn group_requests_body<T: 'static>(
                         InfoAction::ReviewJoinRequest(index, false),
                         cx,
                         on_action,
-                    )),
-            );
+                    ))
+                    .into_any_element()
+            });
         }
     }
-    body
+    (children, focused_child)
 }
 
 /// One request review button: Approve filled accent,
@@ -5695,46 +6032,77 @@ fn group_reported_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let group = props.group;
-    let mut body =
-        div().flex().flex_col().child(section_label(theme, tr(props, "profile.reported_messages")));
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_label(theme, tr(props, "profile.reported_messages")).into_any_element()
+    });
     if let Some(message) = group.and_then(|group| group.reported_error) {
-        return body.child(prose(theme, message)).child(group_button(
-            props,
-            "info-group-reported-retry",
-            tr(props, "profile.reported_retry"),
-            InfoAction::RetryReported,
-            cx,
-            on_action,
-        ));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            prose(theme, message).into_any_element()
+        });
+        push_standing_piece(&mut children, &mut focused_child, || {
+            group_button(
+                props,
+                "info-group-reported-retry",
+                tr(props, "profile.reported_retry"),
+                InfoAction::RetryReported,
+                cx,
+                on_action,
+            )
+            .into_any_element()
+        });
+        return (children, focused_child);
     }
     match group.and_then(|group| group.reported) {
-        None => body.child(prose(theme, tr(props, "profile.reported_loading"))),
-        Some([]) => body.child(empty_state(theme, tr(props, "profile.reported_empty"), "")),
+        None => {
+            push_standing_piece(&mut children, &mut focused_child, || {
+                prose(theme, tr(props, "profile.reported_loading")).into_any_element()
+            });
+        }
+        Some([]) => {
+            push_standing_piece(&mut children, &mut focused_child, || {
+                empty_state(theme, tr(props, "profile.reported_empty"), "").into_any_element()
+            });
+        }
         Some(rows) => {
             for row in rows {
-                body = match row.snippet {
-                    Some((sender, text)) => body.child(prose(theme, &format!("{sender}: {text}"))),
-                    None => body.child(prose(theme, tr(props, "profile.reported_not_on_device"))),
-                };
+                match row.snippet {
+                    Some((sender, text)) => {
+                        push_standing_piece(&mut children, &mut focused_child, || {
+                            prose(theme, &format!("{sender}: {text}")).into_any_element()
+                        });
+                    }
+                    None => {
+                        push_standing_piece(&mut children, &mut focused_child, || {
+                            prose(theme, tr(props, "profile.reported_not_on_device"))
+                                .into_any_element()
+                        });
+                    }
+                }
                 if !row.reporters.is_empty() {
-                    body = body
-                        .child(prose(
+                    push_standing_piece(&mut children, &mut focused_child, || {
+                        prose(
                             theme,
                             &i18n::tf(
                                 "profile.reported_by",
                                 props.locale,
                                 &[("names", row.reporters)],
                             ),
-                        ))
-                        .child(div().h(px(theme.spacing.s2)));
+                        )
+                        .into_any_element()
+                    });
+                    push_standing_piece(&mut children, &mut focused_child, || {
+                        div().h(px(theme.spacing.s2)).into_any_element()
+                    });
                 }
             }
-            body
         }
     }
+    (children, focused_child)
 }
 
 /// Add participant page: roster contacts who are not
@@ -5743,20 +6111,25 @@ fn add_participants_body<T: 'static>(
     props: &InfoDockProps<'_>,
     cx: &mut Context<T>,
     on_action: InfoHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let candidates = props.group.map_or(&[][..], |group| group.add_candidates);
-    let mut body =
-        div().flex().flex_col().child(section_label(theme, tr(props, "profile.add_participant")));
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_label(theme, tr(props, "profile.add_participant")).into_any_element()
+    });
     if candidates.is_empty() {
-        body = body.child(empty_state(theme, tr(props, "profile.no_contacts_to_add"), ""));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            empty_state(theme, tr(props, "profile.no_contacts_to_add"), "").into_any_element()
+        });
     }
     for (index, candidate) in candidates.iter().enumerate() {
-        let add_label = tr(props, "profile.add_participant");
-        let focused =
-            register_add_candidate_stop(index, &named_label(add_label, candidate.name));
-        let node = named_a11y(add_label, candidate.name);
-        body = body.child(
+        push_standing_piece(&mut children, &mut focused_child, || {
+            let add_label = tr(props, "profile.add_participant");
+            let focused =
+                register_add_candidate_stop(index, &named_label(add_label, candidate.name));
+            let node = named_a11y(add_label, candidate.name);
             node.apply(
                 div()
                     .id(("info-add-candidate", index))
@@ -5791,10 +6164,11 @@ fn add_participants_body<T: 'static>(
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, InfoAction::AddParticipant(index), cx);
                     })),
-            ),
-        );
+            )
+            .into_any_element()
+        });
     }
-    body
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -7831,5 +8205,42 @@ mod tests {
             nodes[16].label.as_deref(),
             Some("Example, https://example.com/a/long/path")
         );
+    }
+
+    #[test]
+    fn standing_piece_names_the_first_ringed_piece() {
+        // A standing drawer piece builds in its own
+        // collection and appends direct in the drawer
+        // scroll: the first piece holding the ring
+        // names the landing reveal, a later piece
+        // registering the same stop keeps the first
+        // piece's place, and the stops replay in
+        // painted order once each. Outside a
+        // collection the piece builds directly and
+        // rings nothing.
+        let (built, ring) = standing_child(|| {
+            assert!(!focus_collection_active());
+            register_focus_stop("info-standing-outside", "Outside", InfoAction::Close)
+        });
+        assert!(!built && !ring);
+        let (focused, stops) = collect_focus_stops(Some("info-standing-second"), || {
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("info-standing-first", "First", InfoAction::Close);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("info-standing-second", "Second", InfoAction::Close);
+                register_focus_stop("info-standing-first", "Again", InfoAction::Close);
+                div().into_any_element()
+            });
+            assert_eq!(children.len(), 2);
+            focused_child
+        });
+        assert_eq!(focused, Some(1));
+        let ids: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        assert_eq!(ids, ["info-standing-first", "info-standing-second"]);
+        assert_eq!(stops[0].label, "First");
     }
 }

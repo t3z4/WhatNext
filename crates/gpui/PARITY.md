@@ -28992,3 +28992,87 @@ answering only for paints the shell made; the
 chat list row and chip latches keep their own
 identity rules beside this one. Still UNVERIFIED:
 no build, test, clippy, check or capture ran.
+## Batch 51 standing reveal rest lane
+
+Tab landing now reveals the standing pieces the
+batch 50 bounds left behind: the drawer chrome and
+sub-pages below the virtualization line, the Calls
+panel standing pages and call stage sections, and
+the Status viewers sheet rows. The standing drawer
+root and every sub-page stand as direct pieces in
+the tracked drawer scroll, identity, business and
+common-group sections, member header, search, rows,
+See all tail and label editor field and Save, media
+tabs, grid rows, link and document rows, starred
+entries, notification and chat lock rows, the
+disappearing links and radios, group settings
+fields, buttons, radios and toggles, invite QR,
+link and buttons, member request rows, reported
+rows and add-participant candidates each naming
+their landing, spacers carrying the former column
+gaps and padding; the header ring clears the
+landing, another chat or sub-page opens at the top,
+and the virtualized root keeps its flattened list
+and item reveal whole. The Calls standing list,
+favorites page and history detail stand as direct
+pieces in the tracked panel scroll keyed by page,
+subject, filter and search, favorites, Recent,
+empty and failed states, detail identity, actions,
+entries and clear row revealing once per landing,
+the header ring clearing it and the virtualized
+Recent and Favorites lists keeping their harvest
+reveal; the history detail voice, video and message
+discs, each entry row and the clear-history row now
+register stops under their painted ids with the
+peer, title and time labels their accessible nodes
+already carried, Enter and Space dispatching the
+tap action whole and every stop painting its ring.
+On the call stage the participant tiles, reaction
+discs and control discs register stops while they
+stand actionable, a pending reaction or disc
+registering none, the waiting room Admit and Deny
+pills naming who they act on in their stop and
+accessible label while painting the short native
+word; the roster and waiting pieces stand direct
+in the tracked stage sections scroll keyed by the
+standing call, so a waiting heading, row or approval
+toggle landing reveals its piece and another call
+opens at the top, a ring on a tile, reaction or
+disc clearing the landing. The shell parks the
+stage stops apart from the panel and invite sheet
+stops and traps Tab and Enter on them while the
+stage stands top, the invite sheet trap replacing
+them while that sheet stands over the stage, and a
+stage click moves the ring ahead of the panel stop
+sharing its action. The Status viewers sheet rows
+register landing stops under the viewer name and
+view time, the header close standing ahead of them
+in painted order, each row a direct piece in the
+tracked sheet scroll keyed by the shown item, so a
+row below the fold reveals once per landing,
+another item or a closed sheet opens at the top,
+and the close ring clears the landing; the shell
+viewers sub-layer answers the close and row stops
+alone. No copy or layout changes beyond the focus
+rings, the waiting pill accessible names and the
+piece construction above, and the i18n pins stand
+at 3211 and 8166 with no i18n file touched. Bounds:
+the identity circles reveal the identity piece, not
+the circle alone, the detail action discs and the
+empty-state start and link tiles reveal as their
+one row piece, and a member request Approve and
+Reject reveal as their one request row; the
+encryption page paints no control, so it has no
+landing; the roster rows, the roster overflow line
+and the overflow participant tile register no stop,
+painting no tap action to dispatch; a viewers row
+activation claims the row and changes nothing,
+because the row paints no destination to open; the
+latch names a piece by index, so content swapping
+under the same index queues no reveal until the
+landing moves, and a surface that is not painting
+clears no landing; a click on a control whose
+action another stop in the standing layer shares
+moves the ring to the first stop with that action.
+Still UNVERIFIED: no build, test, clippy, check or
+capture ran.

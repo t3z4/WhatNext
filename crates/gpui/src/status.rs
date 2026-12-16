@@ -1626,6 +1626,15 @@ pub enum StatusAction {
     CancelDelete,
     /// My run's viewers row, or the sheet's close.
     ToggleViewers,
+    /// A viewers sheet row landing. The row paints a
+    /// name and view time with no tap destination, so
+    /// activation claims the row and changes nothing;
+    /// the stop exists so Tab can land on and reveal
+    /// every recorded viewer below the sheet fold.
+    ViewerRow {
+        /// Row place in the recorded viewers list.
+        index: usize,
+    },
     /// A field asks for focus and editing.
     FocusField(Field),
     /// A search pill's clear control.
@@ -1917,6 +1926,11 @@ pub struct StatusState {
     /// cell reveals it and another tab or query opens
     /// at the top.
     pub emoji_sheet_scroll: crate::r#virtual::StandingScroll,
+    /// Viewers sheet scroll, keyed by the shown item,
+    /// so a Tab landing on a viewer row reveals it
+    /// below the sheet fold and another item opens
+    /// at the top.
+    pub viewers_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl StatusState {
@@ -2387,6 +2401,12 @@ impl StatusState {
                 }
                 true
             }
+            // A viewer row has no destination to open:
+            // the landing settles here and changes
+            // nothing, so Enter and a click claim the
+            // row without inventing a tap the native
+            // sheet does not paint.
+            StatusAction::ViewerRow { .. } => true,
             StatusAction::FocusField(_) => false,
             StatusAction::ClearSearch(field) => {
                 match field {
@@ -5704,11 +5724,13 @@ pub fn render_overlay<T: 'static>(
     on_action: StatusHandler<T>,
 ) -> AnyElement {
     if props.state.composer.is_some() {
+        props.state.viewers_scroll.reset_top();
         return render_composer(props, cx, on_action).into_any_element();
     }
     if props.state.viewer.is_some() {
         return render_viewer(props, cx, on_action).into_any_element();
     }
+    props.state.viewers_scroll.reset_top();
     div().into_any_element()
 }
 
@@ -5730,10 +5752,12 @@ pub fn render_viewer<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let Some(viewer) = &props.state.viewer else {
+        props.state.viewers_scroll.reset_top();
         return div();
     };
     let run = props.viewer_run();
     let Some(item) = props.shown_item() else {
+        props.state.viewers_scroll.reset_top();
         return div()
             .size_full()
             .bg(STAGE_SCRIM.gpui())
@@ -5770,6 +5794,8 @@ pub fn render_viewer<T: 'static>(
     }
     if viewer.mine && viewer.show_viewers {
         root = root.child(viewers_sheet(props, item, stage_w, cx, on_action));
+    } else {
+        props.state.viewers_scroll.reset_top();
     }
     if let Some(id) = &props.state.delete_confirm {
         root = root.child(delete_confirm(props, id, cx, on_action));
@@ -6489,14 +6515,54 @@ fn viewers_sheet<T: 'static>(
     let theme = props.theme;
     let header = format!("{}  {}", s("updates.viewed_by", props.locale), item.viewers.len());
     let summary = reactions_summary(&item.reactions);
-    let rows: Vec<AnyElement> = item
-        .viewers
-        .iter()
-        .map(|viewer| {
-            div()
+    // The header builds first so its close stop stands
+    // ahead of the viewer rows in painted order, even
+    // though the rows collect into the scroll below it.
+    let header_row = div()
+        .flex()
+        .items_center()
+        .child(div().flex_1().text_size(px(theme.type_scale.body2)).child(header))
+        .child(stage_button(
+            "status-viewers-close",
+            Icon::X,
+            s("common.close", props.locale).to_owned(),
+            STAGE_INK,
+            false,
+            StatusAction::ToggleViewers,
+            cx,
+            on_action,
+        ));
+    // Every recorded viewer stands as a direct piece
+    // of the tracked sheet scroll, keyed by the shown
+    // item, so a Tab landing below the fold reveals
+    // that row once and another item opens at the top.
+    // A ring on the close control names no piece and
+    // clears the landing, so tabbing back reveals the
+    // row again. The row itself has no tap destination:
+    // its stop and click claim the landing and settle
+    // without changing the sheet.
+    let total = item.viewers.len();
+    let mut rows: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
+    for (index, viewer) in item.viewers.iter().enumerate() {
+        push_standing_piece(&mut rows, &mut focused_child, || {
+            let viewed = fmt_time(viewer.viewed_at, props.tz_offset_minutes);
+            let label = format!("{}, {}", viewer.name, viewed);
+            let focused = register_focus_stop(
+                &format!("status-viewers-row-{index}"),
+                &label,
+                StatusAction::ViewerRow { index },
+            );
+            let node = a11y::list_item(label, false, index + 1, total);
+            let row = div()
+                .id(("status-viewers-row", index))
                 .py(px(theme.spacing.half))
                 .flex()
                 .items_center()
+                .cursor_pointer()
+                .when(focused, |row| {
+                    row.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+                })
                 .child(
                     div()
                         .flex_1()
@@ -6509,11 +6575,18 @@ fn viewers_sheet<T: 'static>(
                     div()
                         .text_size(px(theme.type_scale.caption))
                         .text_color(STAGE_INK_SECONDARY.gpui())
-                        .child(fmt_time(viewer.viewed_at, props.tz_offset_minutes)),
+                        .child(viewed),
                 )
-                .into_any_element()
-        })
-        .collect();
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, StatusAction::ViewerRow { index }, cx);
+                }));
+            node.apply(row).into_any_element()
+        });
+    }
+    props.state.viewers_scroll.reset_for(item.id.as_str());
+    if focus_collection_active() {
+        props.state.viewers_scroll.reveal_focused_child(focused_child);
+    }
     let mut card = div()
         .w(px(stage_w))
         .rounded(px(theme.radius.sheet))
@@ -6523,22 +6596,7 @@ fn viewers_sheet<T: 'static>(
         .flex()
         .flex_col()
         .gap(px(theme.spacing.s1))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .child(div().flex_1().text_size(px(theme.type_scale.body2)).child(header))
-                .child(stage_button(
-                    "status-viewers-close",
-                    Icon::X,
-                    s("common.close", props.locale).to_owned(),
-                    STAGE_INK,
-                    false,
-                    StatusAction::ToggleViewers,
-                    cx,
-                    on_action,
-                )),
-        );
+        .child(header_row);
     if !summary.is_empty() {
         card = card.child(
             div()
@@ -6552,6 +6610,7 @@ fn viewers_sheet<T: 'static>(
             .id("status-viewers-scroll")
             .max_h(px(260.0))
             .overflow_y_scroll()
+            .track_scroll(props.state.viewers_scroll.handle())
             .flex()
             .flex_col()
             .children(rows),
@@ -8262,6 +8321,12 @@ mod tests {
         state.apply(&StatusAction::MyStatusRow { has_mine: true }, Locale::En);
         assert!(state.apply(&StatusAction::ToggleViewers, Locale::En));
         assert!(state.viewer.as_ref().unwrap().show_viewers);
+        // A viewer row landing settles in place: the
+        // sheet stays standing and the run does not
+        // step, because the row paints no destination.
+        assert!(state.apply(&StatusAction::ViewerRow { index: 3 }, Locale::En));
+        assert!(state.viewer.as_ref().unwrap().show_viewers);
+        assert_eq!(state.viewer.as_ref().unwrap().index, 0);
         assert!(state.apply(&StatusAction::ViewerStep { step: 1, run_len: 2 }, Locale::En));
         assert_eq!(state.viewer.as_ref().unwrap().index, 0);
         assert!(state.viewer.as_ref().unwrap().show_viewers);
