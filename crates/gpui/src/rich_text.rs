@@ -968,7 +968,7 @@ fn link_at(atoms: &[Atom], start: usize, link_dead_until: &mut usize) -> Option<
         {
             break;
         }
-        authority_end -= 1;
+        authority_end = authority_end.saturating_sub(1);
     }
     if authority_end == authority_start {
         return None;
@@ -1147,7 +1147,7 @@ fn record_link_dead_span(
         {
             break;
         }
-        end -= 1;
+        end = end.saturating_sub(1);
     }
     let end = end - window;
     if end == 0 {
@@ -1170,7 +1170,7 @@ fn record_link_dead_span(
         }
         let mut seg_start = name_end;
         while seg_start > 0 && chars[seg_start - 1] != '.' {
-            seg_start -= 1;
+            seg_start = seg_start.saturating_sub(1);
         }
         is_tld(&chars[seg_start..name_end])
     };
@@ -1403,13 +1403,13 @@ fn trim_link_tail(atoms: &[Atom], start: usize, floor: usize, mut end: usize) ->
                 | '~'
                 | '_'
         ) {
-            end -= 1;
+            end = end.saturating_sub(1);
             continue;
         }
         let Some(slot) = pairs.iter().position(|&(_, close)| close == last) else { break };
         if counts[slot].1 > counts[slot].0 {
-            counts[slot].1 -= 1;
-            end -= 1;
+            counts[slot].1 = counts[slot].1.saturating_sub(1);
+            end = end.saturating_sub(1);
         } else {
             break;
         }
@@ -1638,7 +1638,7 @@ fn tld_list_contains(list: &str, tld: &str) -> bool {
         let mid = (lo + hi) / 2;
         let mut start = mid;
         while start > 0 && bytes[start - 1] != b' ' {
-            start -= 1;
+            start = start.saturating_sub(1);
         }
         let mut end = start;
         while end < bytes.len() && bytes[end] != b' ' {
