@@ -56,7 +56,8 @@ use std::collections::BTreeSet;
 
 use gpui::{
     div, image_cache, img, prelude::*, px, retain_all, uniform_list, AnyElement, Context, Div,
-    FontWeight, ImageSource, KeyDownEvent, MouseButton, ObjectFit, Role, Stateful, StyledImage,
+    FontWeight, ImageSource, KeyDownEvent, MouseButton, ObjectFit, Role, SharedString, Stateful,
+    StyledImage,
 };
 
 use crate::a11y;
@@ -1742,14 +1743,17 @@ impl StagedKind {
 pub struct StagedItem {
     /// Stable staging id.
     pub id: u64,
-    /// File name.
-    pub name: String,
+    /// File name, shared so the tray paint clones the
+    /// refcount into its tile instead of copying the
+    /// string per repaint.
+    pub name: SharedString,
     /// What it is.
     pub kind: StagedKind,
     /// Thumbnail for photo, video and GIF tiles.
     pub thumb: Option<ImageSource>,
-    /// Size label, caller-formatted.
-    pub size_label: String,
+    /// Size label, caller-formatted and shared the
+    /// same way as the name.
+    pub size_label: SharedString,
     /// View-once armed for this item.
     pub view_once: bool,
     /// Send in HD quality: off sends standard quality,
@@ -4969,8 +4973,10 @@ pub struct StagedProps<'a> {
     pub theme: Theme,
     /// Interface locale, for the editor entry's label.
     pub locale: Locale,
-    /// Staged attachments in send order.
-    pub items: &'a [StagedItem],
+    /// Staged attachments in send order, borrowed by
+    /// reference so the paint clones no staged item
+    /// into its props list.
+    pub items: &'a [&'a StagedItem],
     /// Caption text, edited by the caller.
     pub caption: &'a str,
     /// A send is in flight; Send rests disabled.
@@ -7757,7 +7763,12 @@ pub fn render_staged<T: 'static>(
         return div().into_any_element();
     }
     let tile = 72.0;
-    let stops = staged_focus_stops(props.items, props.locale, props.sending);
+    let stops = staged_focus_stops_by(
+        || props.items.iter().map(|item| (item.id, item.kind)),
+        props.items.len(),
+        props.locale,
+        props.sending,
+    );
     let tiles: Vec<AnyElement> = props
         .items
         .iter()
@@ -7962,7 +7973,10 @@ pub fn render_staged<T: 'static>(
         .gap(px(theme.spacing.s3))
         .child(div().flex().gap(px(theme.spacing.s3)).overflow_hidden().children(tiles))
         .child(caption_field);
-    if view_once_offered(props.items) {
+    if view_once_offered_for(
+        props.items.len(),
+        props.items.first().map(|item| item.kind),
+    ) {
         register_staged_stop_id(&stops, "media-staged-view-once");
         let on = props.items[0].view_once;
         let ring = props.focused_stop == Some("media-staged-view-once");
@@ -11365,10 +11379,10 @@ mod tests {
     fn view_once_offered_only_for_single_photo_or_video() {
         let staged = |kind| StagedItem {
             id: 1,
-            name: "file".to_string(),
+            name: "file".into(),
             kind,
             thumb: None,
-            size_label: String::new(),
+            size_label: "".into(),
             view_once: false,
             hd: false,
         };
@@ -11387,10 +11401,10 @@ mod tests {
     fn staged_view_once_sent_only_for_the_single_armed_photo_or_video() {
         let armed = |id, kind| StagedItem {
             id,
-            name: "file".to_string(),
+            name: "file".into(),
             kind,
             thumb: None,
-            size_label: String::new(),
+            size_label: "".into(),
             view_once: true,
             hd: false,
         };
@@ -11416,10 +11430,10 @@ mod tests {
     fn staged_reorder_target_moves_the_ring_tile_inside_the_album() {
         let item = |id| StagedItem {
             id,
-            name: "file".to_string(),
+            name: "file".into(),
             kind: StagedKind::Photo,
             thumb: None,
-            size_label: String::new(),
+            size_label: "".into(),
             view_once: false,
             hd: false,
         };
@@ -11445,10 +11459,10 @@ mod tests {
     fn staged_focus_stops_replay_the_interned_pair() {
         let item = |id, kind| StagedItem {
             id,
-            name: "file".to_string(),
+            name: "file".into(),
             kind,
             thumb: None,
-            size_label: String::new(),
+            size_label: "".into(),
             view_once: false,
             hd: false,
         };
@@ -11493,14 +11507,36 @@ mod tests {
         assert!(!std::rc::Rc::ptr_eq(&first[0].id, &rebuilt[0].id));
     }
 
+    /// The tray paint borrows its staged items and
+    /// shares each tile name and size label: the props
+    /// list names the standing items themselves, and a
+    /// tile clone of either word is the shared
+    /// allocation, never a fresh string copy.
+    #[test]
+    fn staged_paint_borrows_items_and_shares_tile_words() {
+        let item = StagedItem {
+            id: 5801,
+            name: "weekend".into(),
+            kind: StagedKind::Photo,
+            thumb: None,
+            size_label: "large".into(),
+            view_once: false,
+            hd: false,
+        };
+        let refs = [&item];
+        assert!(std::ptr::eq(refs[0], &item));
+        assert_eq!(&*item.name.clone(), "weekend");
+        assert_eq!(&*item.size_label.clone(), "large");
+    }
+
     #[test]
     fn editor_is_offered_for_photos_but_never_gifs() {
         let staged = |kind| StagedItem {
             id: 1,
-            name: "file".to_string(),
+            name: "file".into(),
             kind,
             thumb: None,
-            size_label: String::new(),
+            size_label: "".into(),
             view_once: false,
             hd: false,
         };

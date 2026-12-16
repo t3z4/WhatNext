@@ -3754,27 +3754,28 @@ mod driver {
                     let items = vec![
                         media::StagedItem {
                             id: 1,
-                            name: "weekend.jpg".to_owned(),
+                            name: "weekend.jpg".into(),
                             kind: media::StagedKind::Photo,
                             thumb: None,
-                            size_label: "1.2 MB".to_owned(),
+                            size_label: "1.2 MB".into(),
                             view_once: false,
                             hd: true,
                         },
                         media::StagedItem {
                             id: 2,
-                            name: "weekend-plan.pdf".to_owned(),
+                            name: "weekend-plan.pdf".into(),
                             kind: media::StagedKind::Document,
                             thumb: None,
-                            size_label: "240 KB".to_owned(),
+                            size_label: "240 KB".into(),
                             view_once: false,
                             hd: false,
                         },
                     ];
+                    let item_refs: Vec<&media::StagedItem> = items.iter().collect();
                     let props = media::StagedProps {
                         theme,
                         locale: self.locale,
-                        items: &items,
+                        items: &item_refs,
                         caption: "Weekend plans",
                         sending: false,
                         caption_focused: false,
@@ -4406,10 +4407,11 @@ mod driver {
     #[cfg(test)]
     impl Render for TrayProbe {
         fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let item_refs: Vec<&media::StagedItem> = self.items.iter().collect();
             let props = media::StagedProps {
                 theme: Theme::for_scheme(Scheme::Dark),
                 locale: Locale::En,
-                items: &self.items,
+                items: &item_refs,
                 caption: "",
                 sending: self.sending,
                 caption_focused: false,
@@ -4669,10 +4671,10 @@ mod capture_tests {
         use crate::media::{staged_focus_stops, MediaAction, StagedItem, StagedKind};
         let item = |id: u64, kind: StagedKind| StagedItem {
             id,
-            name: format!("{id}.png"),
+            name: format!("{id}.png").into(),
             kind,
             thumb: None,
-            size_label: String::new(),
+            size_label: "".into(),
             view_once: false,
             hd: false,
         };
