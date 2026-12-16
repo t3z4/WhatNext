@@ -34604,7 +34604,6 @@ still building its fallback label where its
 stop first stands. Still UNVERIFIED: no
 build, test, clippy, check or capture ran.
 
-
 ## Batch 73 selection label locale lane
 
 The standing chip and Archived labels stand one

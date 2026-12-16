@@ -2920,12 +2920,16 @@ fn staged_shape(
 /// walk it was peeked from where no shapes walk
 /// consumed that walk, so the peek reads no key
 /// twice, or a fresh walk where the shapes walk
-/// stood and missed beside it. No list collects
-/// and no box stands beside either leg.
+/// stood and missed beside it. The peeked answer
+/// stands as its own state ahead of the fused
+/// rest, so a walk that answered empty at the
+/// peek stays empty behind it however the walk
+/// behind it would answer a later read. No list
+/// collects and no box stands beside either leg.
 enum StagedKeysWalk<I> {
     Peeked {
-        first: Option<(u64, StagedKind)>,
-        rest: I,
+        first: Option<Option<(u64, StagedKind)>>,
+        rest: std::iter::Fuse<I>,
     },
     Fresh(I),
 }
@@ -2938,7 +2942,10 @@ where
 
     fn next(&mut self) -> Option<Self::Item> {
         match self {
-            Self::Peeked { first, rest } => first.take().or_else(|| rest.next()),
+            Self::Peeked { first, rest } => match first.take() {
+                Some(first) => first,
+                None => rest.next(),
+            },
             Self::Fresh(walk) => walk.next(),
         }
     }
@@ -3030,7 +3037,7 @@ where
     // and view-once leg stand beside the locale,
     // tile count and sending leg in the direct
     // key each standing shape answers by.
-    let mut peeked = keys();
+    let mut peeked = keys().fuse();
     let first = peeked.next();
     let first_photo = matches!(first, Some((_, StagedKind::Photo)));
     let view_once = view_once_offered_for(count, first.map(|(_, kind)| kind));
@@ -3085,7 +3092,7 @@ where
             &retained,
             candidates,
             StagedKeysWalk::Peeked {
-                first,
+                first: Some(first),
                 rest: peeked.take().expect("the peeked walk stands"),
             },
             count,
@@ -3106,7 +3113,10 @@ where
     // first key chains into the resolve or build
     // walk and the keys walk that leg alone.
     let walk = match peeked {
-        Some(rest) => StagedKeysWalk::Peeked { first, rest },
+        Some(rest) => StagedKeysWalk::Peeked {
+            first: Some(first),
+            rest,
+        },
         None => StagedKeysWalk::Fresh(keys()),
     };
     let shape = match recent_at {
@@ -14194,6 +14204,33 @@ mod tests {
             std::rc::Rc::ptr_eq(&video_first, &replay),
             "an album first kind move no stop reads replays whole"
         );
+    }
+
+    /// A keys walk that answers empty at the
+    /// peek and names a tile only behind that
+    /// answer stands empty whole: the peeked
+    /// empty answer chains ahead of the fused
+    /// rest, so no stop builds off the tile
+    /// behind it and the keys walk the one leg
+    /// alone.
+    #[test]
+    fn staged_peeked_empty_walk_stays_empty_behind_a_late_tile() {
+        let walks = std::cell::Cell::new(0usize);
+        let stops = staged_focus_stops_by(
+            || {
+                walks.set(walks.get() + 1);
+                let mut step = 0usize;
+                std::iter::from_fn(move || {
+                    step += 1;
+                    (step == 2).then_some((9_730_601, StagedKind::Photo))
+                })
+            },
+            1,
+            Locale::En,
+            false,
+        );
+        assert!(stops.is_empty(), "the peeked empty walk builds no stops");
+        assert_eq!(walks.get(), 1, "the empty walk walks the keys once");
     }
 
     /// The drift stops share whole and a shape
