@@ -26621,7 +26621,7 @@ impl Shell {
         );
         if self.settings_painted() && self.gradient_editor.is_some() {
             let editor = self.gradient_editor.take().expect("checked standing");
-            self.focus_stop = Some(gradient_row_stop(editor.from).into());
+            self.focus_stop = Some(self.settings_ring_id(gradient_row_stop(editor.from)));
             if self.text_target == TextTarget::GradientStop {
                 self.text_target = TextTarget::None;
             }
