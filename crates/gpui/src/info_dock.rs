@@ -3343,7 +3343,7 @@ fn common_groups_section<T: 'static>(
             push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
         }
         push_standing_piece(sections, focused_child, || {
-            common_group_row(props, group, cx, on_action))
+            common_group_row(props, group, cx, on_action)
         });
     }
     // The bottom action group follows after the egui
@@ -3629,11 +3629,11 @@ fn business_section<T: 'static>(
                     spec.id_index = Some(link_index);
                     link_index = link_index.saturating_add(1);
                     push_standing_piece(sections, focused_child, || {
-                        row(props, spec, cx, on_action))
+                        row(props, spec, cx, on_action)
                     });
                 }
                 None => push_standing_piece(sections, focused_child, || {
-                    prose(theme, text).into_any_element())
+                    prose(theme, text).into_any_element()
                 }),
             }
         };
