@@ -3646,14 +3646,16 @@ fn staged_remember_shape(shape: StagedShape) {
                 let standing = row[seat + 1].take();
                 row[seat] = standing;
             }
-            row[row.len() - 1] = None;
+            let last = row.len() - 1;
+            row[last] = None;
         }
         if row[row.len() - 1].is_some() {
             for seat in 0..row.len() - 1 {
                 let standing = row[seat + 1].take();
                 row[seat] = standing;
             }
-            row[row.len() - 1] = None;
+            let last = row.len() - 1;
+            row[last] = None;
         }
         let at = row
             .iter()
@@ -4162,7 +4164,7 @@ pub fn staged_stop_action(
 ) -> Option<MediaAction> {
     staged_focus_stops(items, locale, sending)
         .iter()
-        .find(|stop| stop.id == id)
+        .find(|stop| &*stop.id == id)
         .map(|stop| stop.action.clone())
 }
 
@@ -4183,7 +4185,7 @@ where
 {
     staged_focus_stops_by(keys, count, locale, sending)
         .iter()
-        .find(|stop| stop.id == id)
+        .find(|stop| &*stop.id == id)
         .map(|stop| stop.action.clone())
 }
 
@@ -4470,7 +4472,7 @@ fn collecting_focused_name() -> u64 {
         };
         stops
             .iter()
-            .find(|stop| stop.id == focused)
+            .find(|stop| &*stop.id == focused)
             .map_or(0, |stop| {
                 crate::r#virtual::key_hash(&(
                     &*stop.id,
@@ -5305,7 +5307,7 @@ pub fn staged_reorder_target(
 /// entry: no staged item clones for one Alt+arrow.
 #[must_use]
 pub fn staged_reorder_target_by(
-    ids: impl Iterator<Item = u64>,
+    mut ids: impl Iterator<Item = u64>,
     count: usize,
     stop: &str,
     delta: isize,
@@ -8173,7 +8175,7 @@ fn gallery_grid<T: 'static>(
             let focused_item = focused.as_deref().and_then(|focused| {
                 stops
                     .iter()
-                    .find(|(stop, _)| stop.id == focused)
+                    .find(|(stop, _)| &*stop.id == focused)
                     .map(|(_, index)| *index)
             });
             props
@@ -8806,7 +8808,7 @@ fn gallery_rows<T: 'static>(
             focused_item = focused.as_deref().and_then(|focused| {
                 stops
                     .iter()
-                    .find(|(stop, _)| stop.id == focused)
+                    .find(|(stop, _)| &*stop.id == focused)
                     .map(|(_, index)| *index)
             });
         }
@@ -12644,7 +12646,7 @@ mod tests {
         item
     }
 
-    fn sample() -> Vec<MediaItem> {
+    pub(super) fn sample() -> Vec<MediaItem> {
         let mut photo = item(1, MediaKind::Photo);
         photo.chat = Some(ChatId(1));
         photo.chat_name = "Emma".to_string();
@@ -14753,7 +14755,7 @@ mod tests {
         assert!(std::rc::Rc::ptr_eq(&five_stops, &replay));
         let (replay, walked) = call(&[(9_740_601, StagedKind::Audio)]);
         assert_eq!(walked, 1, "the single hit walks the keys once");
-        assert!(std::rc::Rc::Rc::ptr_eq(&single, &replay));
+        assert!(std::rc::Rc::ptr_eq(&single, &replay));
         let (moved, walked) = call(&[
             (9_740_501, StagedKind::Photo),
             (9_740_502, StagedKind::Photo),
@@ -16134,6 +16136,7 @@ mod tests {
 
 #[cfg(test)]
 mod modal_focus_tests {
+    use super::tests::sample;
     use super::*;
 
     #[test]
@@ -16157,9 +16160,9 @@ mod modal_focus_tests {
         });
         assert_eq!(rings, (false, true, false));
         assert_eq!(stops.len(), 2);
-        assert_eq!(stops[0].id, "media-panel-close");
-        assert_eq!(stops[0].label, "Close");
-        assert_eq!(stops[1].id, "media-poll-send");
+        assert_eq!(&*stops[0].id, "media-panel-close");
+        assert_eq!(&*stops[0].label, "Close");
+        assert_eq!(&*stops[1].id, "media-poll-send");
         assert_eq!(stops[1].action, MediaAction::SendPoll);
     }
 
@@ -16174,9 +16177,9 @@ mod modal_focus_tests {
         });
         assert_eq!(rings, (false, true), "the ring answers its row");
         assert_eq!(stops.len(), 2);
-        assert_eq!(stops[0].id, "media-cell-0");
+        assert_eq!(&*stops[0].id, "media-cell-0");
         assert_eq!(stops[0].action, MediaAction::OpenItem(MediaId(1)));
-        assert_eq!(stops[1].id, "media-row-2");
+        assert_eq!(&*stops[1].id, "media-row-2");
         assert!(stops[1].label.starts_with("report"), "{}", stops[1].label);
         assert_eq!(stops[1].action, MediaAction::OpenItem(MediaId(3)));
         // Selecting swaps the tap action for the pick
@@ -16239,17 +16242,17 @@ mod modal_focus_tests {
         });
         assert_eq!(rings, (false, false, true), "the ring answers its strip cell");
         assert_eq!(stops.len(), 3);
-        assert_eq!(stops[0].id, "media-item-menu-row-1");
+        assert_eq!(&*stops[0].id, "media-item-menu-row-1");
         assert_eq!(
             stops[0].action,
             MediaAction::Item { id: MediaId(1), action: ItemAction::Forward }
         );
-        assert_eq!(stops[1].id, "media-viewer-overflow-row-0");
+        assert_eq!(&*stops[1].id, "media-viewer-overflow-row-0");
         assert_eq!(
             stops[1].action,
             MediaAction::ViewerOverflow { id: MediaId(1), action: ViewerOverflow::DeleteForMe }
         );
-        assert_eq!(stops[2].id, "media-viewer-strip-7");
+        assert_eq!(&*stops[2].id, "media-viewer-strip-7");
         assert_eq!(stops[2].action, MediaAction::ViewerJump(MediaId(2)));
         // The parked layer stops drain on take, so a
         // frame painting no layer reads none instead of
@@ -16348,9 +16351,9 @@ mod modal_focus_tests {
             register_viewer_strip_stops(&strip, Locale::En);
         });
         assert_eq!(deduped.len(), items.len());
-        assert_eq!(deduped[0].label, "Chrome first");
+        assert_eq!(&*deduped[0].label, "Chrome first");
         assert_eq!(deduped[0].action, MediaAction::CloseGallery);
-        assert_eq!(deduped[1].id, "media-viewer-strip-1");
+        assert_eq!(&*deduped[1].id, "media-viewer-strip-1");
         assert_eq!(deduped[1].action, MediaAction::ViewerJump(MediaId(2)));
     }
 
@@ -16407,7 +16410,7 @@ mod modal_focus_tests {
         // The note line stands after the transport it
         // paints under, named by the note itself, its
         // activation claiming the stop alone.
-        assert_eq!(stops[5].label, "No audio output");
+        assert_eq!(&*stops[5].label, "No audio output");
         assert_eq!(stops[5].action, MediaAction::ViewerAudioNote);
         // The hidden chrome names the way back, and
         // the poster disc names the transport's play.
@@ -16435,9 +16438,9 @@ mod modal_focus_tests {
         assert!(!rings.1, "the ring answers its badge");
         let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["media-viewer-gif-badge", "media-viewer-caption"]);
-        assert_eq!(stops[0].label, "GIF");
+        assert_eq!(&*stops[0].label, "GIF");
         assert_eq!(stops[0].action, MediaAction::ViewerGifBadge);
-        assert_eq!(stops[1].label, "harbour lights");
+        assert_eq!(&*stops[1].label, "harbour lights");
         assert_eq!(stops[1].action, MediaAction::ViewerCaption);
     }
 
@@ -16572,7 +16575,7 @@ mod modal_focus_tests {
         });
         assert_eq!(builds.get(), 4);
         assert_eq!(deduped.len(), moved.len());
-        assert_eq!(deduped[0].label, "Chrome first");
+        assert_eq!(&*deduped[0].label, "Chrome first");
         let _ = harvest(&items, true, Locale::En);
         assert_eq!(builds.get(), 6);
         let _ = harvest(&items, true, Locale::Id);
