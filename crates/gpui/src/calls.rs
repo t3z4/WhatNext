@@ -2998,7 +2998,7 @@ fn collecting_focused_name() -> u64 {
         };
         stops
             .iter()
-            .find(|stop| stop.id == focused)
+            .find(|stop| &*stop.id == focused)
             .map_or(0, |stop| {
                 crate::r#virtual::key_hash(&(
                     &*stop.id,
@@ -4581,7 +4581,7 @@ fn list_body<T: 'static>(
             let focused_row = focused.as_deref().and_then(|focused| {
                 stops
                     .iter()
-                    .find(|(stop, _)| stop.id == focused)
+                    .find(|(stop, _)| &*stop.id == focused)
                     .map(|(_, index)| *index)
             });
             state
@@ -4724,7 +4724,7 @@ fn favorites_page<T: 'static>(
             let focused_row = focused.as_deref().and_then(|focused| {
                 stops
                     .iter()
-                    .find(|(stop, _)| stop.id == focused)
+                    .find(|(stop, _)| &*stop.id == focused)
                     .map(|(_, index)| *index)
             });
             props.state.favorites_scroll.reveal_focused_named(
@@ -9603,7 +9603,7 @@ mod tests {
         });
         assert_eq!(builds.get(), 4);
         assert_eq!(deduped.len(), moved.len());
-        assert_eq!(deduped[0].label, "Chrome first");
+        assert_eq!(&*deduped[0].label, "Chrome first");
         let _ = harvest_recent(&contacts, 200, Locale::Id);
         assert_eq!(builds.get(), 6);
         // The favorites shape evicts the Recent entry,
@@ -9735,10 +9735,10 @@ mod tests {
         assert_eq!(rings, [false, true, false, false]);
         let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["calls-kebab-create", "calls-sheet-close", "calls-blank"]);
-        assert_eq!(stops[0].label, "Create call link");
+        assert_eq!(&*stops[0].label, "Create call link");
         // A blank label falls back to the id, so the
         // registry never rejects the stop unnamed.
-        assert_eq!(stops[2].label, "calls-blank");
+        assert_eq!(&*stops[2].label, "calls-blank");
         // The parked sheet stops drain on take, so a
         // frame painting no sheet reads none instead of
         // the last sheet's rows.
@@ -9827,6 +9827,6 @@ mod tests {
         assert_eq!(focused, Some(1));
         let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["calls-sheet-first", "calls-sheet-second"]);
-        assert_eq!(stops[0].label, "First");
+        assert_eq!(&*stops[0].label, "First");
     }
 }

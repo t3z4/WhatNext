@@ -1600,7 +1600,7 @@ fn sticker_label(path: &Path, locale: Locale) -> String {
 fn register_focus_stop(id: &str, label: &str, action: EditorAction) {
     FOCUS_STOPS.with(|cell| {
         if let Some(stops) = cell.borrow_mut().as_mut() {
-            if !stops.iter().any(|standing| standing.id == id) {
+            if !stops.iter().any(|standing| &*standing.id == id) {
                 stops.push(EditorFocusStop { id: id.into(), label: label.into(), action });
             }
         }

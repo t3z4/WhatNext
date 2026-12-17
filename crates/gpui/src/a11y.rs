@@ -3314,7 +3314,7 @@ mod tests {
         assert_eq!(straddled.next(Some("seat")).map(|e| &*e.id), Some("first"));
         assert!(straddled.set_visible("first", false));
         assert_eq!(straddled.previous(Some("seat")).map(|e| &*e.id), Some("seat"));
-        straddled.retain(|entry| entry.id != "seat");
+        straddled.retain(|entry| &*entry.id != "seat");
         assert_eq!(straddled.next(Some("seat")), None);
     }
 
@@ -3356,7 +3356,7 @@ mod tests {
             .register(FocusEntry::new("menu-row", "Row", FocusGroup::Menu, 0))
             .expect("valid entry");
         assert_eq!(registry.ordered_find(|_| true).map(|e| &*e.id), Some("menu-row"));
-        assert_eq!(registry.ordered_find(|e| e.id == "composer"), None);
+        assert_eq!(registry.ordered_find(|e| &*e.id == "composer"), None);
         registry
             .register(FocusEntry::new("account-quit", "Quit", FocusGroup::AccountSwitcher, 0))
             .expect("valid entry");
@@ -3376,7 +3376,7 @@ mod tests {
             registry.ordered_find_with_trap(trap, |_| true).map(|e| &*e.id),
             Some("dialog-close")
         );
-        assert_eq!(registry.ordered_find_with_trap(trap, |e| e.id == "composer"), None);
+        assert_eq!(registry.ordered_find_with_trap(trap, |e| &*e.id == "composer"), None);
         assert_eq!(
             registry
                 .ordered_find_with_trap(trap, |e| e.group == FocusGroup::Dialog)
@@ -3542,7 +3542,7 @@ mod tests {
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             registry.retain(|entry| {
                 assert_ne!(&*entry.id, "search", "the keep panics mid-answer");
-                entry.id != "dialog-close" && entry.id != "rail-chats"
+                &*entry.id != "dialog-close" && &*entry.id != "rail-chats"
             });
         }));
         assert!(caught.is_err(), "the keep panic stands caught");
@@ -3553,7 +3553,7 @@ mod tests {
         assert!(registry.contains_reachable("rail-chats"));
         // The same compaction answers clean
         // behind the panic, trap and all.
-        registry.retain(|entry| entry.id != "dialog-close" && entry.id != "rail-chats");
+        registry.retain(|entry| &*entry.id != "dialog-close" && &*entry.id != "rail-chats");
         assert_eq!(registry.trap_group(), None);
         assert_eq!(
             registry.ordered_ids(),
@@ -3814,29 +3814,29 @@ mod tests {
         // An open popover traps under both: its stops
         // alone walk while it stands, Tab wraps inside
         // it, and the account switcher over it wins.
-        let mut registry = registry();
+        let mut popover = self::registry();
         for entry in [
             FocusEntry::new("media-picker-tab-0", "Emoji", FocusGroup::Menu, 0),
             FocusEntry::new("media-picker-search", "Search emoji", FocusGroup::Menu, 1),
         ] {
-            registry.register(entry).expect("valid entry");
+            popover.register(entry).expect("valid entry");
         }
-        assert!(registry.is_trapped());
-        assert_eq!(registry.ordered_ids(), vec!["media-picker-tab-0", "media-picker-search"]);
+        assert!(popover.is_trapped());
+        assert_eq!(popover.ordered_ids(), vec!["media-picker-tab-0", "media-picker-search"]);
         assert_eq!(
-            registry.next(Some("media-picker-search")).map(|e| &*e.id),
+            popover.next(Some("media-picker-search")).map(|e| &*e.id),
             Some("media-picker-tab-0"),
             "trap wraps inside the popover"
         );
         assert_eq!(
-            registry.previous(Some("media-picker-tab-0")).map(|e| &*e.id),
+            popover.previous(Some("media-picker-tab-0")).map(|e| &*e.id),
             Some("media-picker-search"),
             "Shift+Tab wraps back inside the popover"
         );
-        registry
+        popover
             .register(FocusEntry::new("account-quit", "Quit", FocusGroup::AccountSwitcher, 0))
             .expect("valid entry");
-        assert_eq!(registry.ordered_ids(), vec!["account-quit"], "the switcher trap wins");
+        assert_eq!(popover.ordered_ids(), vec!["account-quit"], "the switcher trap wins");
     }
 
     #[test]
@@ -3846,7 +3846,7 @@ mod tests {
             .register(FocusEntry::new("search", "Search or start a chat", FocusGroup::ChatList, 0))
             .expect("replace is an update");
         assert_eq!(registry.len(), 5);
-        assert_eq!(registry.ordered()[2].label, "Search or start a chat");
+        assert_eq!(&*registry.ordered()[2].label, "Search or start a chat");
         // A replay of the standing stop keeps the
         // interned id and label allocations the registry
         // already holds, so registering it again clones

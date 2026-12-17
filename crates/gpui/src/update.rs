@@ -978,7 +978,7 @@ mod tests {
         let staged = dir.join("whatnext-Setup.exe");
         std::fs::write(&staged, b"old verified installer").expect("staged");
         let part = dir.join("whatnext-Setup.exe.part");
-        let err = promote_verified(&part, &staged).expect_err("promote refused");
+        let err = promote_verified(&part, &staged, Locale::En).expect_err("promote refused");
         assert_eq!(err.kind, UpdateErrorKind::Io);
         assert_eq!(
             std::fs::read(&staged).expect("staged read"),

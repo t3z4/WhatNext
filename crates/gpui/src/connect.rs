@@ -1518,7 +1518,7 @@ fn collecting_focused_name() -> u64 {
         };
         stops
             .iter()
-            .find(|stop| stop.entry.id == focused)
+            .find(|stop| &*stop.entry.id == focused)
             .map_or(0, |stop| {
                 crate::r#virtual::key_hash(&(
                     &*stop.entry.id,
@@ -5039,10 +5039,10 @@ mod tests {
         assert_eq!(focused_ring.1, Some(ring));
         assert_eq!(focused_ring.2, None);
         assert_eq!(stops.len(), 2);
-        assert_eq!(stops[0].entry.id, "bug-close");
-        assert_eq!(stops[0].entry.label, "Close");
+        assert_eq!(&*stops[0].entry.id, "bug-close");
+        assert_eq!(&*stops[0].entry.label, "Close");
         assert_eq!(stops[0].entry.group, a11y::FocusGroup::Dialog);
-        assert_eq!(stops[1].entry.id, "bug-search");
+        assert_eq!(&*stops[1].entry.id, "bug-search");
         assert_eq!(stops[1].action, ConnectAction::FocusBugSearch);
     }
 
@@ -6198,7 +6198,7 @@ mod tests {
                 id.account_not_stored,
             ),
         ];
-        let mut checked = 0;
+        let mut checked = 0usize;
         for (field, key, en_value, id_value) in entries {
             checked = checked.saturating_add(1);
             // `try_t` first: comparing against `t` alone

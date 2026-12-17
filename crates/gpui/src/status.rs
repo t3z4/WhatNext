@@ -2953,7 +2953,7 @@ fn collecting_focused_name() -> u64 {
         };
         stops
             .iter()
-            .find(|stop| stop.id == focused)
+            .find(|stop| &*stop.id == focused)
             .map_or(0, |stop| {
                 crate::r#virtual::key_hash(&(
                     &*stop.id,
@@ -4345,7 +4345,7 @@ fn feed_list<T: 'static>(
         let focused = collecting_focused_stop();
         let focused_item = focused
             .as_deref()
-            .and_then(|id| stops.iter().find(|(stop, _)| stop.id == id).map(|(_, item)| *item));
+            .and_then(|id| stops.iter().find(|(stop, _)| &*stop.id == id).map(|(_, item)| *item));
         props
             .state
             .feed_scroll
@@ -8596,10 +8596,10 @@ mod tests {
         // painted over it, named by the caption
         // trimmed whole, its claim settling in place
         // without stepping the run.
-        assert_eq!(stops[0].label, "harbour lights");
+        assert_eq!(&*stops[0].label, "harbour lights");
         assert_eq!(stops[0].action, StatusAction::ViewerCaption);
         assert_eq!(stops[1].action, StatusAction::VideoTogglePlay);
-        assert_eq!(stops[2].label, "No audio output");
+        assert_eq!(&*stops[2].label, "No audio output");
         assert_eq!(stops[2].action, StatusAction::ViewerAudioNote);
         assert_eq!(stops[3].action, StatusAction::ViewerAudioNote);
         assert!(state.apply(&StatusAction::ViewerAudioNote, Locale::En));
@@ -8628,7 +8628,7 @@ mod tests {
             register_viewer_play_disc_stop(Locale::Id, true)
         });
         assert_eq!(ring, (true, "Jeda".to_owned()));
-        assert_eq!(stops[0].label, "Jeda");
+        assert_eq!(&*stops[0].label, "Jeda");
     }
 
     #[test]
@@ -9292,7 +9292,7 @@ mod batch12_status_stage_tests {
         assert_eq!(children.1, ([true, false], true));
         let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["status-standing-first", "status-standing-second"]);
-        assert_eq!(stops[0].label, "First");
+        assert_eq!(&*stops[0].label, "First");
     }
 
 
@@ -9326,7 +9326,7 @@ mod batch12_status_stage_tests {
         assert_eq!(focused, Some(1));
         let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["status-piece-first", "status-piece-second"]);
-        assert_eq!(stops[1].label, "Second");
+        assert_eq!(&*stops[1].label, "Second");
     }
 
     #[test]
@@ -9347,11 +9347,11 @@ mod batch12_status_stage_tests {
         assert_eq!(rings, [false, true, false, false]);
         let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["status-first", "status-second", "status-blank"]);
-        assert_eq!(stops[0].label, "First");
+        assert_eq!(&*stops[0].label, "First");
         // A blank label falls back to the id, so the
         // registry never rejects the stop unnamed,
         // sharing the id allocation it names.
-        assert_eq!(stops[2].label, "status-blank");
+        assert_eq!(&*stops[2].label, "status-blank");
         assert!(std::rc::Rc::ptr_eq(&stops[2].id, &stops[2].label));
         // A replay registers the interned pair whole:
         // the standing collection shares the harvested

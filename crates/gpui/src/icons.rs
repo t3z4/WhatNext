@@ -2020,7 +2020,7 @@ mod tests {
         // outlines. No variant may fall back to a font glyph.
         assert_eq!(ALL_ICONS.len(), 128);
         assert_eq!(crate::icons_data::MATERIAL_PATHS.len(), 118);
-        let mut material_filled_differs = 0;
+        let mut material_filled_differs = 0usize;
         for icon in ALL_ICONS {
             for selected in [false, true] {
                 let paths = icon.paths(selected);
