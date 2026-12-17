@@ -1390,9 +1390,11 @@ thread_local! {
     /// borrowed cache could not take where they
     /// landed, drained by the next read,
     /// collection or maintenance over their
-    /// buffer.
-    static PENDING_MAINTAINS: std::cell::RefCell<Vec<PendingMaintain>> =
-        const { std::cell::RefCell::new(Vec::new()) };
+    /// buffer, the oldest standing at the front
+    /// of the deque so the cap drops it there
+    /// with no note behind it shifting whole.
+    static PENDING_MAINTAINS: std::cell::RefCell<std::collections::VecDeque<PendingMaintain>> =
+        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
     /// The buffer a drain took its notes in,
     /// standing empty between drains for the
     /// next take naming standing notes to land
@@ -1401,6 +1403,33 @@ thread_local! {
     /// drain.
     static PENDING_TAKEN_SPARE: std::cell::RefCell<Vec<PendingMaintain>> =
         const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Drop the maintenances owed to `buffer` whole
+/// direct over the standing deque in the one
+/// walk, compacting it in place: the notes
+/// ahead of the first note dropped stay put,
+/// the notes left standing behind it move once
+/// at most and keep their order at its
+/// standing capacity, wherever the front of
+/// the deque stands behind the notes the cap
+/// already evicted, with no list allocating
+/// for the notes dropped whole.
+fn drop_pending_buffer(
+    pending: &mut std::collections::VecDeque<PendingMaintain>,
+    buffer: usize,
+) {
+    let mut kept = 0;
+    for read in 0..pending.len() {
+        let note = pending[read];
+        if note.buffer != buffer {
+            if kept != read {
+                pending[kept] = note;
+            }
+            kept += 1;
+        }
+    }
+    pending.truncate(kept);
 }
 
 /// Stand one owed maintenance beside the cache
@@ -1418,8 +1447,10 @@ thread_local! {
 /// standing for that buffer and stamp stands
 /// once. The cap still evicts the oldest note
 /// whole past sixteen buffers owing at once,
-/// for the whole validation or refresh that
-/// settles its buffer instead.
+/// dropping it off the front of the deque with
+/// no note behind it shifting, for the whole
+/// validation or refresh that settles its
+/// buffer instead.
 fn queue_pending_maintain(
     buffer: usize,
     version: u64,
@@ -1444,16 +1475,13 @@ fn queue_pending_maintain(
                 }
             }
             if replaced.is_none() && last.is_some() {
-                // Compact the standing list direct
+                // Compact the standing deque direct
                 // in place, dropping this buffer's
-                // notes where they stand: the notes
-                // ahead of the first dropped note
-                // stay put, the notes left standing
-                // behind it move once at most and
-                // keep their order, and the list
-                // keeps its capacity, no taken list
-                // reallocating behind the settle.
-                pending.retain(|note| note.buffer != buffer);
+                // notes where they stand, the deque
+                // keeping its capacity behind the
+                // settle, no taken list
+                // reallocating there.
+                drop_pending_buffer(&mut pending, buffer);
             } else if let Some((index, replaced_version)) = replaced {
                 if let Some(note) = last.and_then(|at| pending.get_mut(at)) {
                     if note.version == replaced_version
@@ -1468,37 +1496,37 @@ fn queue_pending_maintain(
                 }
             }
             while pending.len() >= PENDING_MAINTAIN_MAX {
-                // The oldest note leaves at the
-                // front, the notes behind it
-                // shifting direct in the standing
-                // list, fifteen at most past the
-                // cap.
-                pending.remove(0);
+                // The oldest note leaves off the
+                // front of the deque, no note
+                // behind it shifting past the cap.
+                pending.pop_front();
             }
-            pending.push(PendingMaintain { buffer, version, len, replaced });
+            pending.push_back(PendingMaintain { buffer, version, len, replaced });
         }
     });
 }
 
 /// Take the maintenances owed to `buffer` whole
-/// direct over the standing list in the one
+/// direct over the standing deque in the one
 /// walk: the walk names the first note owed to
 /// it, so a take naming no standing note leaves
 /// every note put with no list allocating and
 /// no staging standing behind it, and a take
 /// naming standing notes stages the notes it
 /// takes on the stack at the cap width as the
-/// same walk compacts the standing list in
+/// same walk compacts the standing deque in
 /// place behind the first note taken, the
 /// notes owed to other buffers ahead of it
 /// staying put, the ones behind it moving once
 /// at most into the places the taken notes
 /// left and keeping their order in the
-/// standing list itself at its standing
-/// capacity, then copies the staged notes
-/// in their order as the one slice into the
-/// buffer the last drain stood back beside
-/// the cache at its standing capacity,
+/// standing deque itself at its standing
+/// capacity, wherever its front stands behind
+/// the notes the cap already evicted, then
+/// copies the staged notes in their order as
+/// the one slice into the buffer the last
+/// drain stood back beside the cache at its
+/// standing capacity,
 /// growing it exact to the staged count
 /// only where it stands narrower, no walk
 /// ahead of the compaction counting the
@@ -1560,19 +1588,16 @@ fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
 /// Drop the maintenances owed to `buffer` where
 /// no entry stands for it and the next read or
 /// collection seats its index whole instead,
-/// compacting the standing list direct in place
-/// in the one walk: the notes ahead of the
-/// first note dropped stay put, the notes left
-/// standing behind it move once at most and
-/// keep their order at its standing capacity,
-/// with no list allocating for the notes
-/// dropped whole, no taken list reallocating
-/// behind the drop and no walk ahead of it
-/// naming whether any note stands owed at all.
+/// compacting the standing deque direct in
+/// place in the one walk, with no list
+/// allocating for the notes dropped whole, no
+/// taken list reallocating behind the drop and
+/// no walk ahead of it naming whether any note
+/// stands owed at all.
 fn discard_pending_maintains(buffer: usize) {
     PENDING_MAINTAINS.with(|cell| {
         if let Ok(mut pending) = cell.try_borrow_mut() {
-            pending.retain(|note| note.buffer != buffer);
+            drop_pending_buffer(&mut pending, buffer);
         }
     });
 }
@@ -13434,6 +13459,72 @@ mod tests {
             "the standing stamp drain leaves the spare put"
         );
         PENDING_TAKEN_SPARE.with(|cell| *cell.borrow_mut() = Vec::new());
+        // The cap drops the oldest owed note off
+        // the front of the deque with no note
+        // behind it shifting and its capacity
+        // standing whole: interleaved notes for
+        // one buffer standing behind three
+        // evictions take in their queued order, a
+        // discard and a build settle compact the
+        // deque behind its moved front, the
+        // evicted buffers take nothing, and the
+        // notes left standing keep whole behind
+        // them all.
+        for offset in 0..PENDING_MAINTAIN_MAX {
+            queue_pending_maintain(usize::MAX - 400 - offset, 100 + offset as u64, 1, None);
+        }
+        assert_eq!(owed_len(), PENDING_MAINTAIN_MAX, "the cap stands whole");
+        let eviction_capacity = owed_capacity();
+        queue_pending_maintain(usize::MAX - 405, 205, 1, Some((1, 105)));
+        queue_pending_maintain(usize::MAX - 416, 116, 1, None);
+        queue_pending_maintain(usize::MAX - 405, 305, 1, Some((2, 205)));
+        assert_eq!(owed_len(), PENDING_MAINTAIN_MAX, "the evictions hold the cap");
+        assert_eq!(
+            owed_capacity(),
+            eviction_capacity,
+            "the evictions keep the capacity"
+        );
+        discard_pending_maintains(usize::MAX - 404);
+        let wrapped = take_pending_maintains(usize::MAX - 405);
+        assert_eq!(wrapped.len(), 3, "the interleaved notes take whole");
+        assert_eq!(wrapped[0].version, 105, "the first interleaved note takes first");
+        assert_eq!(wrapped[1].version, 205, "the second interleaved note takes behind it");
+        assert_eq!(wrapped[2].version, 305, "the third interleaved note takes last");
+        for offset in 0..3 {
+            assert!(
+                take_pending_maintains(usize::MAX - 400 - offset).is_empty(),
+                "the evicted buffer takes nothing"
+            );
+        }
+        assert_eq!(
+            take_pending_maintains(usize::MAX - 403)[0].version,
+            103,
+            "the oldest standing note keeps whole"
+        );
+        assert_eq!(
+            take_pending_maintains(usize::MAX - 416)[0].version,
+            116,
+            "the note behind the evictions keeps whole"
+        );
+        queue_pending_maintain(usize::MAX - 406, 999, 1, None);
+        let settled = take_pending_maintains(usize::MAX - 406);
+        assert_eq!(settled.len(), 1, "the build note stands once behind the front");
+        assert_eq!(settled[0].version, 999, "the build note settles its buffer whole");
+        for offset in 7..PENDING_MAINTAIN_MAX {
+            let standing = take_pending_maintains(usize::MAX - 400 - offset);
+            assert_eq!(standing.len(), 1, "the standing note keeps whole");
+            assert_eq!(
+                standing[0].version,
+                100 + offset as u64,
+                "the standing note names its stamp"
+            );
+        }
+        assert_eq!(owed_len(), 0, "no note stands behind the evictions");
+        assert_eq!(
+            owed_capacity(),
+            eviction_capacity,
+            "the deque keeps its capacity whole"
+        );
         // Page after page of new ids at one page
         // size reuses and compacts the stale seats
         // the settles dropped instead of growing
