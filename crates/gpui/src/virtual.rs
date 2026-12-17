@@ -1557,36 +1557,36 @@ mod tests {
         // landing past the standing rows reveals
         // nothing and clears the same way.
         let uniform = ListScroll::new();
-        assert!(uniform.reveal_focused_named(Some(41, 0), 100));
-        assert!(!uniform.reveal_focused_named(Some(41, 0), 100), "same landing");
-        assert!(uniform.reveal_focused_named(Some(42, 0), 100));
+        assert!(uniform.reveal_focused_named(Some(41), 100, 0));
+        assert!(!uniform.reveal_focused_named(Some(41), 100, 0), "same landing");
+        assert!(uniform.reveal_focused_named(Some(42), 100, 0));
         assert!(!uniform.reveal_focused_named(None, 100, 0));
-        assert!(uniform.reveal_focused_named(Some(42, 0), 100), "tabbing back");
-        assert!(!uniform.reveal_focused_named(Some(100, 0), 100), "past the rows");
-        assert!(uniform.reveal_focused_named(Some(42, 0), 100));
+        assert!(uniform.reveal_focused_named(Some(42), 100, 0), "tabbing back");
+        assert!(!uniform.reveal_focused_named(Some(100), 100, 0), "past the rows");
+        assert!(uniform.reveal_focused_named(Some(42), 100, 0));
         uniform.reset();
-        assert!(uniform.reveal_focused_named(Some(42, 0), 100));
+        assert!(uniform.reveal_focused_named(Some(42), 100, 0));
 
         let variable = VariableScroll::new();
         variable.sync_keyed(100, "feed", 1);
-        assert!(variable.reveal_focused_named(Some(41, 0)));
-        assert!(!variable.reveal_focused_named(Some(41, 0)), "same landing");
+        assert!(variable.reveal_focused_named(Some(41), 0));
+        assert!(!variable.reveal_focused_named(Some(41), 0), "same landing");
         assert!(!variable.reveal_focused_named(None, 0));
-        assert!(variable.reveal_focused_named(Some(41, 0)), "tabbing back");
-        assert!(!variable.reveal_focused_named(Some(100, 0)), "past the items");
+        assert!(variable.reveal_focused_named(Some(41), 0), "tabbing back");
+        assert!(!variable.reveal_focused_named(Some(100), 0), "past the items");
         // Another list identity clears the landing with
         // the scroll, so the same index reveals there.
-        assert!(variable.reveal_focused_named(Some(41, 0)));
+        assert!(variable.reveal_focused_named(Some(41), 0));
         variable.sync_keyed(100, "other-feed", 1);
-        assert!(variable.reveal_focused_named(Some(41, 0)));
+        assert!(variable.reveal_focused_named(Some(41), 0));
 
         let standing = StandingScroll::new();
-        assert!(standing.reveal_focused_child_named(Some(9, 0)));
-        assert!(!standing.reveal_focused_child_named(Some(9, 0)), "same landing");
+        assert!(standing.reveal_focused_child_named(Some(9), 0));
+        assert!(!standing.reveal_focused_child_named(Some(9), 0), "same landing");
         assert!(!standing.reveal_focused_child_named(None, 0));
-        assert!(standing.reveal_focused_child_named(Some(9, 0)), "tabbing back");
+        assert!(standing.reveal_focused_child_named(Some(9), 0), "tabbing back");
         standing.reset_top();
-        assert!(standing.reveal_focused_child_named(Some(9, 0)));
+        assert!(standing.reveal_focused_child_named(Some(9), 0));
         assert_eq!(f32::from(standing.handle().offset().y), 0.0);
     }
 
