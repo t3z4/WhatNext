@@ -37958,3 +37958,78 @@ the element tree, the menu and context
 menu rows among them. Still UNVERIFIED:
 no build, test, clippy, check or capture
 ran.
+
+## Batch 82 tray shape fingerprint lane
+
+The bounded tray row now reads one
+fingerprint word a seat, closing the row
+read scanning the sixteen seats direct
+legs on every call the batch 81 tray
+shape seats lane left standing there.
+Each standing shape carries one u64
+direct key fingerprint mixed where the
+shape stands, from the locale, the tile
+count, the sending leg, the four leading
+tile ids with their empty tags, the four
+leading photo legs and the view-once
+leg, the same legs the direct key names
+and no kind whole among them, and the
+row read mixes the tray naming now once
+a call and compares one u64 a seat, the
+full direct leg compare standing only
+behind a fingerprint match so a
+collision settles by the legs
+themselves. The recent seat read keeps
+its locale compare a seat and reads the
+leading tile and photo legs once
+against the recent seat alone behind
+the scan, instead of against every seat
+standing in the locale. The candidate
+set, the candidate mask, the seed seat,
+the candidate stops clones and the seed
+stops clone, the matched candidate, the
+deepest candidate, the seed depth and
+every answer stand tile for tile as
+they stood, a kind move no stop reads
+still replaying the standing buffer
+whole behind the same fingerprint. No
+painted stop, copy or layout changes.
+
+Tests lock the fingerprint naming each
+direct leg alone, locale, tile count,
+sending, a leading tile id, a later
+leading tile id, a leading photo leg
+and view-once alike, an empty slot
+standing apart from a tile id of zero,
+the same legs mixing the same word
+whole, and a locale move alone settling
+the standing shape apart while the
+standing locale replays its buffer whole
+behind the move, beside the kind move,
+count move, sending move, sixteen
+standing shapes and seventeenth shape
+cases standing as they stood. No i18n
+file is touched and the i18n pins stand
+at 3214 and 8173 with the dotted key
+literals in the diff standing at net
+zero.
+
+Bounds: a shape standing again behind
+sixteen newer shapes still rebuilds
+once, a seed outside the candidates
+still pays one seed lane compare a tile
+until it drifts, the peek still reads up
+to four leading keys ahead of the
+candidate answer, a tile move past the
+fourth still pays the shapes walk beside
+the resolve walk where a candidate
+stands past the recent shape, and the
+row read still clones each candidate
+stops refcount beside the seed stops
+refcount where the seed stands outside
+the candidates; the caption, drift,
+tile, album and Send cache bounds and
+the locale words stand as the earlier
+tray sections named them. Still
+UNVERIFIED: no build, test, clippy,
+check or capture ran.
