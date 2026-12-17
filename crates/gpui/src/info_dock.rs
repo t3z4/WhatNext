@@ -3141,12 +3141,12 @@ fn contact_sections<T: 'static>(
     }
     if let Some(about) = props.about {
         push_standing_piece(sections, focused_child, || {
-            section_label(theme, tr(props, "profile.about")).into_any_element())
+            section_label(theme, tr(props, "profile.about")).into_any_element()
         });
         push_standing_piece(sections, focused_child, || prose(theme, about).into_any_element());
     }
     push_standing_piece(sections, focused_child, || {
-        media_entry_row(props, cx, on_action).into_any_element())
+        media_entry_row(props, cx, on_action).into_any_element()
     });
     push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
     // Native contact order: starred, mute toggle,
@@ -3181,13 +3181,13 @@ fn contact_sections<T: 'static>(
         .into_any_element(),
     );
     push_standing_piece(sections, focused_child, || {
-        disappearing_row(props, cx, on_action).into_any_element())
+        disappearing_row(props, cx, on_action).into_any_element()
     });
     push_standing_piece(sections, focused_child, || {
-        chat_lock_row(props, cx, on_action).into_any_element())
+        chat_lock_row(props, cx, on_action).into_any_element()
     });
     push_standing_piece(sections, focused_child, || {
-        encryption_row(props, cx, on_action).into_any_element())
+        encryption_row(props, cx, on_action).into_any_element()
     });
     push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
     // The groups in common stand between the settings
@@ -3199,7 +3199,7 @@ fn contact_sections<T: 'static>(
         common_groups_section(props, cx, on_action, sections, focused_child);
     }
     push_standing_piece(sections, focused_child, || {
-        favorite_row(props, cx, on_action).into_any_element())
+        favorite_row(props, cx, on_action).into_any_element()
     });
     // Add to list stands between favorite and the danger
     // rows on the contact panel alone, the egui bottom
@@ -3343,13 +3343,13 @@ fn common_groups_section<T: 'static>(
             push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
         }
         push_standing_piece(sections, focused_child, || {
-            common_group_row(props, group, cx, on_action))
+            common_group_row(props, group, cx, on_action)
         });
     }
     // The bottom action group follows after the egui
     // section space, with no hairline of its own.
     push_standing_piece(sections, focused_child, || {
-        div().h(px(theme.spacing.s2)).into_any_element())
+        div().h(px(theme.spacing.s2)).into_any_element()
     });
 }
 
@@ -3496,14 +3496,14 @@ fn business_section<T: 'static>(
     let profile = match section.profile {
         ProfileLoad::Loading => {
             push_standing_piece(sections, focused_child, || {
-                prose(theme, tr(props, "profile.business_loading")).into_any_element())
+                prose(theme, tr(props, "profile.business_loading")).into_any_element()
             });
             push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
             return;
         }
         ProfileLoad::Failed(message) => {
             push_standing_piece(sections, focused_child, || {
-                prose(theme, message).into_any_element())
+                prose(theme, message).into_any_element()
             });
             push_standing_piece(sections, focused_child, || row(
                 props,
@@ -3579,7 +3579,7 @@ fn business_section<T: 'static>(
             .into_any_element(),
     );
     push_standing_piece(sections, focused_child, || {
-        prose(theme, tr(props, "business.this_is_business")).into_any_element())
+        prose(theme, tr(props, "business.this_is_business")).into_any_element()
     });
     if let Some((open, summary)) = status {
         let mut spec = RowSpec::action(
@@ -3612,7 +3612,7 @@ fn business_section<T: 'static>(
     push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
     if !profile.description.trim().is_empty() {
         push_standing_piece(sections, focused_child, || {
-            prose(theme, profile.description.trim()).into_any_element())
+            prose(theme, profile.description.trim()).into_any_element()
         });
     }
     let mut link_index = 0usize;
@@ -3629,11 +3629,11 @@ fn business_section<T: 'static>(
                     spec.id_index = Some(link_index);
                     link_index = link_index.saturating_add(1);
                     push_standing_piece(sections, focused_child, || {
-                        row(props, spec, cx, on_action))
+                        row(props, spec, cx, on_action)
                     });
                 }
                 None => push_standing_piece(sections, focused_child, || {
-                    prose(theme, text).into_any_element())
+                    prose(theme, text).into_any_element()
                 }),
             }
         };
@@ -3708,14 +3708,14 @@ fn group_sections<T: 'static>(
 ) {
     let theme = props.theme;
     push_standing_piece(sections, focused_child, || {
-        section_label(theme, tr(props, "profile.description")).into_any_element())
+        section_label(theme, tr(props, "profile.description")).into_any_element()
     });
     push_standing_piece(sections, focused_child, ||
         prose(theme, props.description.unwrap_or(tr(props, "profile.no_description")))
             .into_any_element(),
     );
     push_standing_piece(sections, focused_child, || {
-        media_entry_row(props, cx, on_action).into_any_element())
+        media_entry_row(props, cx, on_action).into_any_element()
     });
     push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
     // Native group order: starred, notification settings,
@@ -3749,19 +3749,19 @@ fn group_sections<T: 'static>(
         .into_any_element(),
     );
     push_standing_piece(sections, focused_child, || {
-        encryption_row(props, cx, on_action).into_any_element())
+        encryption_row(props, cx, on_action).into_any_element()
     });
     push_standing_piece(sections, focused_child, || {
-        disappearing_row(props, cx, on_action).into_any_element())
+        disappearing_row(props, cx, on_action).into_any_element()
     });
     push_standing_piece(sections, focused_child, || {
-        chat_lock_row(props, cx, on_action).into_any_element())
+        chat_lock_row(props, cx, on_action).into_any_element()
     });
     push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
     members_section(props, cx, on_action, sections, focused_child);
     push_standing_piece(sections, focused_child, || separator(theme).into_any_element());
     push_standing_piece(sections, focused_child, || {
-        favorite_row(props, cx, on_action).into_any_element())
+        favorite_row(props, cx, on_action).into_any_element()
     });
     push_standing_piece(sections, focused_child, ||
         row(
@@ -3798,13 +3798,13 @@ fn group_sections<T: 'static>(
     // hairline between rows.
     if let Some((word, line)) = community_heading(props) {
         push_standing_piece(sections, focused_child, || {
-            section_label(theme, word).into_any_element())
+            section_label(theme, word).into_any_element()
         });
         push_standing_piece(sections, focused_child, || prose(theme, &line).into_any_element());
         for (index, spec) in community_sibling_specs(props).into_iter().enumerate() {
             if index > 0 {
                 push_standing_piece(sections, focused_child, || {
-                    separator(theme).into_any_element())
+                    separator(theme).into_any_element()
                 });
             }
             push_standing_piece(sections, focused_child, || row(props, spec, cx, on_action));
