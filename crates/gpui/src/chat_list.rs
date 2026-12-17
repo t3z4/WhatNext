@@ -1987,21 +1987,28 @@ fn tally_seats_stand(seats: &[(ChatId, bool, bool)], model: &DemoModel) -> bool 
 /// one past the last mark: the
 /// thirty-two duplicate runs named
 /// most recently stand beside the
-/// walk with that next seat each, and
-/// a duplicate row naming one of them
-/// again marks that seat direct, no
-/// search over the sorted seats and
-/// no scan over the taken words from
-/// the run's first word again,
-/// however wide the run stands and
-/// however many other seats stand
-/// between its rows, while no more
-/// than thirty-one other duplicate
-/// runs stand named between them. A
-/// seat standing once never takes a
-/// place beside the walk, so a roster
-/// of single seats
-/// pays no run read at all, and a row
+/// walk sorted by seat, that next
+/// seat and the row each was last
+/// named at standing beside it, and
+/// a row binary searches them in at
+/// most six partition compares plus
+/// one equality compare, a duplicate
+/// row naming one of them again
+/// marking that seat direct and
+/// standing its tick at that row
+/// with no entry moving, no search
+/// over the sorted seats and no scan
+/// over the taken words from the
+/// run's first word again, however
+/// wide the run stands and however
+/// many other seats stand between
+/// its rows, while no more than
+/// thirty-one other duplicate runs
+/// stand named between them. A seat
+/// standing once never takes a
+/// place beside the walk, so a
+/// roster of single seats keeps the
+/// read empty whole, and a row
 /// naming a seat no standing run names
 /// binary searches the sorted seats for
 /// the first seat naming it: a seat
@@ -2017,11 +2024,16 @@ fn tally_seats_stand(seats: &[(ChatId, bool, bool)], model: &DemoModel) -> bool 
 /// standing with the run's width and not
 /// the roster's, and then searches the
 /// taken words over that run for its
-/// lowest free seat, the run standing
-/// at the head of the thirty-two
-/// behind it and the run named least
-/// recently leaving whole behind a
-/// thirty-third. The taken seats in a
+/// lowest free seat, the run
+/// inserting at its sorted place
+/// shifting at most thirty-one
+/// entries behind it and the run
+/// named least recently, the
+/// smallest tick standing, leaving
+/// whole behind a thirty-third
+/// behind one scan of the
+/// thirty-two ticks on that insert
+/// alone. The taken seats in a
 /// run stand as its prefix, so the
 /// taken words over it
 /// stand full within the run ahead of the
@@ -2063,25 +2075,27 @@ fn tally_seats_stand_reordered(
         &mut heap
     };
     // The thirty-two duplicate runs
-    // named most recently and the next
-    // seat each names: its seat, the
-    // run's end and the seat one past
-    // its last mark, the lowest free
-    // seat in the run while one stands,
-    // the run named last standing
-    // first.
-    // Runs naming other seats mark seats
-    // outside this run whole, so that next
-    // seat still stands free however many
-    // rows stand between its own, and a hit
-    // stands the run first again. A run
-    // leaving behind a thirty-third
-    // duplicate run names its lowest
-    // free seat by the word search below
-    // when it stands named again, the
-    // taken prefix standing whole behind
-    // it either way.
-    let mut runs: [Option<((ChatId, bool, bool), usize, usize)>; 32] = [None; 32];
+    // named most recently, sorted by
+    // seat, and the next seat each
+    // names: its seat, the run's end,
+    // the seat one past its last mark,
+    // the lowest free seat in the run
+    // while one stands, and the row
+    // it was last named at, its tick.
+    // Runs naming other seats mark
+    // seats outside this run whole, so
+    // that next seat still stands free
+    // however many rows stand between
+    // its own, and a hit stands its
+    // tick at that row with no entry
+    // moving. A run leaving behind a
+    // thirty-third duplicate run names
+    // its lowest free seat by the word
+    // search below when it stands
+    // named again, the taken prefix
+    // standing whole behind it either
+    // way.
+    let mut runs: [Option<((ChatId, bool, bool), usize, usize, usize)>; 32] = [None; 32];
     let mut run_count = 0usize;
     for (row, chat) in model.chats().iter().enumerate() {
         let seat = tally_seat(chat);
@@ -2089,25 +2103,38 @@ fn tally_seats_stand_reordered(
             Some(seats) if seats.len() == model.chats().len() => seats[row] = seat,
             _ => {}
         }
-        let mut hit = None;
-        for (place, run) in runs[..run_count].iter().enumerate() {
-            if let Some((standing, _, _)) = run {
+        // The standing runs stand sorted
+        // by seat, so the row binary
+        // searches them in at most six
+        // partition compares plus one
+        // equality compare, the read
+        // standing empty whole while no
+        // duplicate run stands beside the
+        // walk. A hit marks its next seat
+        // taken and stands its tick at
+        // this row, no entry moving, and
+        // a run standing taken whole
+        // misses at that row the same
+        // way. The place the search
+        // leaves stands where a fresh
+        // duplicate run inserts below,
+        // the runs standing unmoved
+        // behind the searches between.
+        let at = runs[..run_count].partition_point(|run| {
+            matches!(run, Some((standing, _, _, _)) if *standing < seat)
+        });
+        if at < run_count {
+            if let Some((standing, hi, next, tick)) = &mut runs[at] {
                 if *standing == seat {
-                    hit = Some(place);
-                    break;
+                    if *next == *hi {
+                        return false;
+                    }
+                    taken[*next / 64] |= 1u64 << (*next % 64);
+                    *next += 1;
+                    *tick = row;
+                    continue;
                 }
             }
-        }
-        if let Some(place) = hit {
-            if let Some((_, hi, next)) = &mut runs[place] {
-                if *next == *hi {
-                    return false;
-                }
-                taken[*next / 64] |= 1u64 << (*next % 64);
-                *next += 1;
-            }
-            runs[..=place].rotate_right(1);
-            continue;
         }
         let lo = sorted_seats.partition_point(|standing| *standing < seat);
         if lo == sorted_seats.len() || sorted_seats[lo] != seat {
@@ -2208,10 +2235,46 @@ fn tally_seats_stand_reordered(
         let free = !taken[low] & mask(low);
         let place = low * 64 + free.trailing_zeros() as usize;
         taken[low] |= 1u64 << free.trailing_zeros();
-        let span = (run_count + 1).min(runs.len());
-        runs[..span].rotate_right(1);
-        runs[0] = Some((seat, hi, place + 1));
-        run_count = span;
+        // The fresh run inserts at the
+        // sorted place the read above
+        // left, shifting at most
+        // thirty-one entries, its tick
+        // standing at this row. Behind a
+        // thirty-third distinct run the
+        // entry with the smallest tick,
+        // the run named least recently,
+        // leaves whole behind one scan
+        // of the thirty-two ticks on this
+        // insert alone, the entries
+        // between its place and the
+        // insert place shifting the one
+        // way that leaves the runs sorted
+        // whole, at most thirty-one of
+        // them either way.
+        let entry = Some((seat, hi, place + 1, row));
+        if run_count < runs.len() {
+            runs.copy_within(at..run_count, at + 1);
+            runs[at] = entry;
+            run_count += 1;
+        } else {
+            let mut evicted = 0usize;
+            let mut oldest = usize::MAX;
+            for (index, run) in runs.iter().enumerate() {
+                if let Some((_, _, _, tick)) = run {
+                    if *tick < oldest {
+                        oldest = *tick;
+                        evicted = index;
+                    }
+                }
+            }
+            if at <= evicted {
+                runs.copy_within(at..evicted, at + 1);
+                runs[at] = entry;
+            } else {
+                runs.copy_within(evicted + 1..at, evicted);
+                runs[at - 1] = entry;
+            }
+        }
     }
     true
 }
@@ -6781,6 +6844,115 @@ mod tests {
                 (ChatId(999), false, false)
             ],
             "the miss leaves the roster order seats part written"
+        );
+    }
+
+    #[test]
+    fn reordered_seats_evict_the_least_recently_named_run_by_tick() {
+        // Thirty-two duplicate runs named
+        // first in reverse seat order
+        // insert at their sorted places
+        // behind the runs standing, and
+        // the run named first named again
+        // late stands its tick at that
+        // row, so a thirty-third run
+        // sorting ahead of them all
+        // evicts the run named least
+        // recently behind it instead.
+        // That run gallops back in behind
+        // the next least recently named
+        // leaving, that one gallops back
+        // the same way, and the runs
+        // named again late still hit
+        // standing through the inserts,
+        // single seats between duplicate
+        // rows leaving the standing runs
+        // naming their seats behind them,
+        // every seat standing named one
+        // for one behind the fill. A run
+        // standing taken whole named
+        // behind every other standing run
+        // leaves behind the next insert
+        // and misses the same way by the
+        // gallop and the word search over
+        // its taken whole run.
+        let model = DemoModel::demo();
+        let archived = model
+            .chats()
+            .iter()
+            .find(|chat| chat.id == ChatId(6))
+            .expect("the picked demo chat stands")
+            .clone();
+        assert!(archived.archived, "the demo chat stands archived");
+        let assemble = |chats: Vec<Chat>| {
+            DemoModel::from_parts(
+                chats,
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                model.settings.clone(),
+                BTreeMap::new(),
+                model.now_minutes(),
+            )
+        };
+        let make = |id: u32| {
+            let mut chat = archived.clone();
+            chat.id = ChatId(id);
+            chat.archived = false;
+            chat
+        };
+        let sorted = |legs: &[(u32, bool, usize)]| {
+            let mut seats = Vec::new();
+            for leg in legs {
+                seats.extend(vec![(ChatId(leg.0), true, leg.1); leg.2]);
+            }
+            seats.sort();
+            seats
+        };
+        let chats = |ids: &[u32]| ids.iter().map(|id| make(*id)).collect::<Vec<Chat>>();
+        let mut ids: Vec<u32> = (100..=131).rev().collect();
+        ids.extend([131, 99, 130, 129, 131, 99, 130]);
+        ids.extend(200..=209);
+        let mut counts = [0usize; 33];
+        for id in &ids {
+            if (99..=131).contains(id) {
+                counts[(id - 99) as usize] += 1;
+            }
+        }
+        for _ in 0..5 {
+            for id in 99..=131 {
+                if counts[(id - 99) as usize] < 5 {
+                    ids.push(id);
+                    counts[(id - 99) as usize] += 1;
+                }
+            }
+        }
+        let mut legs: Vec<(u32, bool, usize)> =
+            (99..=131).map(|id| (id, false, 5)).collect();
+        legs.extend((200..=209).map(|id| (id, false, 1)));
+        assert!(
+            tally_seats_stand_reordered(&sorted(&legs), None, &assemble(chats(&ids))),
+            "the run named again late stands through the thirty-third insert"
+        );
+        let mut past: Vec<u32> = (100..=131).rev().collect();
+        past.extend([131, 99, 130]);
+        past.extend((99..=131).filter(|id| *id != 129 && *id != 130));
+        past.extend([129, 130]);
+        let mut legs: Vec<(u32, bool, usize)> = (99..=131)
+            .map(|id| {
+                let named = past.iter().filter(|standing| **standing == id).count();
+                (id, false, named)
+            })
+            .collect();
+        legs[0].2 += 1;
+        legs[31].2 -= 1;
+        assert!(
+            !tally_seats_stand_reordered(&sorted(&legs), None, &assemble(chats(&past))),
+            "the evicted taken whole run misses behind the gallop"
         );
     }
 
