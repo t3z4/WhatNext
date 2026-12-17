@@ -2893,9 +2893,15 @@ const STAGED_SHAPE_SEATS: usize = 16;
 /// sending, leading tile, leading photo or
 /// view-once leg already settles answers apart
 /// with no shapes walk over the keys and no
-/// stop reading. No kind stands whole in the
-/// key, so a kind move no stop reads, a
-/// document standing where a video stood, an
+/// stop reading. One u64 fingerprint of those
+/// direct legs stands beside them, mixed where
+/// the shape stands, so the row read compares
+/// one word a seat and the full legs answer
+/// only behind a fingerprint match, a collision
+/// settling by the legs themselves. No kind
+/// stands whole in the key, so a kind move no
+/// stop reads, a document standing where a
+/// video stood, an
 /// audio file where a GIF stood, on the first
 /// tile or a later one alike, still replays
 /// the standing buffer whole. The stops
@@ -2906,6 +2912,7 @@ const STAGED_SHAPE_SEATS: usize = 16;
 /// alone, so a candidate never copies its
 /// direct key fields out of the row.
 struct StagedShape {
+    fingerprint: u64,
     locale: Locale,
     stops: std::rc::Rc<[StagedFocusStop]>,
     tiles: usize,
@@ -2927,15 +2934,61 @@ fn staged_shape(
     sending: bool,
     head: [Option<(u64, StagedKind)>; STAGED_DIRECT_TILES],
 ) -> StagedShape {
+    let tile_ids = head.map(|key| key.map(|(id, _)| id));
+    let tile_photo = head.map(|key| matches!(key, Some((_, StagedKind::Photo))));
+    let view_once = view_once_offered_for(tiles, head[0].map(|(_, kind)| kind));
     StagedShape {
+        fingerprint: staged_shape_fingerprint(
+            locale, tiles, sending, &tile_ids, &tile_photo, view_once,
+        ),
         locale,
         stops,
         tiles,
         sending,
-        tile_ids: head.map(|key| key.map(|(id, _)| id)),
-        tile_photo: head.map(|key| matches!(key, Some((_, StagedKind::Photo)))),
-        view_once: view_once_offered_for(tiles, head[0].map(|(_, kind)| kind)),
+        tile_ids,
+        tile_photo,
+        view_once,
     }
+}
+
+/// The one word the row read names a direct key
+/// by: the locale, the tile count, the sending
+/// leg, the four leading tile ids with their
+/// empty tags, the four leading photo legs and
+/// the view-once leg folded in that order, the
+/// same legs the direct key names and no kind
+/// whole among them, so equal legs mix the same
+/// word whole and a kind move no stop reads
+/// leaves the word standing. The word only
+/// narrows the row read: the full legs answer
+/// behind a match, so a collision settles by
+/// the legs themselves and no shape a moved leg
+/// settles apart ever stands candidate.
+fn staged_shape_fingerprint(
+    locale: Locale,
+    tiles: usize,
+    sending: bool,
+    tile_ids: &[Option<u64>; STAGED_DIRECT_TILES],
+    tile_photo: &[bool; STAGED_DIRECT_TILES],
+    view_once: bool,
+) -> u64 {
+    use std::hash::Hasher as _;
+    let mut hasher = StagedKeyHasher::default();
+    hasher.add(staged_locale_slot(locale) as u64);
+    hasher.add(tiles as u64);
+    hasher.add(u64::from(sending));
+    for (id, photo) in tile_ids.iter().zip(tile_photo) {
+        match id {
+            Some(id) => {
+                hasher.add(1);
+                hasher.add(*id);
+            }
+            None => hasher.add(0),
+        }
+        hasher.add(u64::from(*photo));
+    }
+    hasher.add(u64::from(view_once));
+    hasher.finish()
 }
 
 /// The keys walk a resolve or build stands on:
@@ -3025,7 +3078,16 @@ where
 /// shapes alike, replays its buffer whole
 /// instead of rebuilding it, only a shape
 /// behind sixteen newer shapes rebuilding once.
-/// The row read clones the candidate stops
+/// The row read compares one fingerprint word
+/// a seat, the tray naming now mixed once a
+/// call and each standing shape mixed where it
+/// stood, the full direct legs answering only
+/// behind a fingerprint match so a collision
+/// settles by the legs themselves, and reads
+/// the leading tile and photo legs once
+/// against the recent seat alone behind the
+/// scan beside its locale compare a seat. The
+/// row read clones the candidate stops
 /// the direct key leaves standing alone,
 /// compacted in seat order with no direct
 /// key field copied beside them and their
@@ -3140,6 +3202,12 @@ where
     let tile_ids = head.map(|key| key.map(|(id, _)| id));
     let tile_photo = head.map(|key| matches!(key, Some((_, StagedKind::Photo))));
     let view_once = view_once_offered_for(count, head[0].map(|(_, kind)| kind));
+    // The tray naming now mixed once a call, so
+    // the row read below compares one word a
+    // seat and the full direct legs answer only
+    // behind a fingerprint match.
+    let fingerprint =
+        staged_shape_fingerprint(locale, count, sending, &tile_ids, &tile_photo, view_once);
     let mut peeked = Some(peeked);
     // The shapes whose direct key stands for the
     // tray naming now, read off the row under
@@ -3196,17 +3264,15 @@ where
         let mut candidate_count = 0usize;
         let mut candidate_mask = 0u16;
         let mut recent_at = None;
-        let mut recent_head_stands = false;
         for (seat, standing) in row.iter().enumerate() {
             let Some(shape) = standing else {
                 continue;
             };
             if shape.locale == locale {
                 recent_at = Some(seat);
-                recent_head_stands =
-                    shape.tile_ids == tile_ids && shape.tile_photo == tile_photo;
             }
-            if shape.locale == locale
+            if shape.fingerprint == fingerprint
+                && shape.locale == locale
                 && shape.tiles == count
                 && shape.sending == sending
                 && shape.tile_ids == tile_ids
@@ -3218,6 +3284,15 @@ where
                 candidate_mask |= 1u16 << seat;
             }
         }
+        // The recent seat alone answers its
+        // leading tile and photo legs once behind
+        // the scan, instead of every seat standing
+        // in the locale answering them in turn
+        // for a seat only the last of them keeps.
+        let recent_head_stands = recent_at.is_some_and(|seat| {
+            let shape = row[seat].as_ref().expect("the recent seat stands");
+            shape.tile_ids == tile_ids && shape.tile_photo == tile_photo
+        });
         // The most recent candidate stands at
         // the mask's highest set bit, and a seed
         // seat naming a candidate stands at the
@@ -14688,6 +14763,131 @@ mod tests {
         ]);
         assert_eq!(walked, 2, "a fifth tile move still pays both walks");
         assert_eq!(&*moved[12].id, "staged-edit-9740598");
+    }
+
+    /// The shape fingerprint names each direct
+    /// leg alone: a shape differing in the
+    /// locale, the tile count, the sending leg,
+    /// a leading tile id, a leading photo leg
+    /// or the view-once leg mixes another word,
+    /// an empty slot stands apart from a tile
+    /// id of zero, the same legs mix the same
+    /// word whole, and a locale move alone
+    /// settles the standing shape apart behind
+    /// it while the standing locale replays its
+    /// buffer whole behind the move.
+    #[test]
+    fn staged_shape_fingerprint_names_each_direct_leg() {
+        let ids = [Some(9_750_101), Some(9_750_102), None, None];
+        let photo = [true, false, false, false];
+        let base = staged_shape_fingerprint(Locale::En, 2, false, &ids, &photo, false);
+        assert_eq!(
+            base,
+            staged_shape_fingerprint(Locale::En, 2, false, &ids, &photo, false),
+            "the same legs mix the same word whole"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(Locale::Id, 2, false, &ids, &photo, false),
+            "the locale leg stands in the word"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(Locale::En, 3, false, &ids, &photo, false),
+            "the tile count leg stands in the word"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(Locale::En, 2, true, &ids, &photo, false),
+            "the sending leg stands in the word"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(
+                Locale::En,
+                2,
+                false,
+                &[Some(9_750_199), Some(9_750_102), None, None],
+                &photo,
+                false
+            ),
+            "a leading tile id stands in the word"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(
+                Locale::En,
+                2,
+                false,
+                &[Some(9_750_101), Some(9_750_198), None, None],
+                &photo,
+                false
+            ),
+            "a later leading tile id stands in the word"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(
+                Locale::En,
+                2,
+                false,
+                &ids,
+                &[false, false, false, false],
+                false
+            ),
+            "a leading photo leg stands in the word"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(Locale::En, 2, false, &ids, &photo, true),
+            "the view-once leg stands in the word"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(
+                Locale::En,
+                2,
+                false,
+                &[Some(9_750_101), Some(9_750_102), Some(0), None],
+                &photo,
+                false
+            ),
+            "an empty slot stands apart from a tile id of zero"
+        );
+        // A locale move alone settles the standing
+        // shape apart: the same tiles in the other
+        // locale walk the resolve leg alone and
+        // name their own labels, and the standing
+        // locale replays its buffer whole behind
+        // the move.
+        let walks = std::cell::Cell::new(0usize);
+        let call = |locale: Locale| {
+            walks.set(0);
+            let stops = staged_focus_stops_by(
+                || {
+                    walks.set(walks.get() + 1);
+                    [(9_750_201, StagedKind::Photo)].into_iter()
+                },
+                1,
+                locale,
+                false,
+            );
+            (stops, walks.get())
+        };
+        let (english, _) = call(Locale::En);
+        let (indonesian, walked) = call(Locale::Id);
+        assert_eq!(walked, 1, "a locale move walks the resolve leg alone");
+        assert!(
+            !std::rc::Rc::ptr_eq(&english, &indonesian),
+            "a locale move settles the standing shape apart"
+        );
+        assert_ne!(english[0].label, indonesian[0].label);
+        let (replay, walked) = call(Locale::En);
+        assert_eq!(walked, 1, "the standing locale hit walks the keys once");
+        assert!(
+            std::rc::Rc::ptr_eq(&english, &replay),
+            "the standing locale replays its buffer whole"
+        );
     }
 
     /// A keys walk that answers empty at the
