@@ -4638,28 +4638,30 @@ fn video_tile_facts(message: &Message) -> Option<String> {
 /// first collecting one `f32` per wire byte. The wire
 /// states no waveform length bound, so a large note
 /// must not allocate four bytes per byte on every
-/// bubble paint only to keep 28 bars. The level map is
+/// bubble paint only to keep 28 bars. The bars stand
+/// in one fixed array, so the paint allocates no
+/// level buffer beside them either. The level map is
 /// monotonic, so a bucket's peak byte maps to the
 /// bucket's peak level exactly; a short waveform pads
 /// with empty bars and a missing one stands flat, as
 /// before.
-fn voice_bars(waveform: Option<&[u8]>) -> Vec<f32> {
+fn voice_bars(waveform: Option<&[u8]>) -> [f32; crate::voice::WAVEFORM_BARS] {
     let bars = crate::voice::WAVEFORM_BARS;
     let level = |byte: u8| 0.12 + f32::from(byte) / 255.0 * 0.88;
     match waveform {
         Some(waveform) if !waveform.is_empty() && waveform.len() <= bars => {
-            let mut levels: Vec<f32> = waveform.iter().copied().map(level).collect();
-            levels.resize(bars, 0.0);
+            let mut levels = [0.0; crate::voice::WAVEFORM_BARS];
+            for (slot, byte) in levels.iter_mut().zip(waveform.iter().copied()) {
+                *slot = level(byte);
+            }
             levels
         }
-        Some(waveform) if !waveform.is_empty() => (0..bars)
-            .map(|bar| {
-                let start = bar * waveform.len() / bars;
-                let end = ((bar + 1) * waveform.len() / bars).max(start + 1);
-                level(waveform[start..end].iter().copied().max().unwrap_or(0))
-            })
-            .collect(),
-        _ => vec![0.3; bars],
+        Some(waveform) if !waveform.is_empty() => std::array::from_fn(|bar| {
+            let start = bar * waveform.len() / bars;
+            let end = ((bar + 1) * waveform.len() / bars).max(start + 1);
+            level(waveform[start..end].iter().copied().max().unwrap_or(0))
+        }),
+        _ => [0.3; crate::voice::WAVEFORM_BARS],
     }
 }
 
@@ -4699,20 +4701,21 @@ fn voice_body<T: 'static>(
     // floor, so a loud passage and a quiet one keep
     // their relation instead of both clamping tall.
     let levels = voice_bars(message.voice_waveform.as_deref());
-    let bars: Vec<_> = (0..crate::voice::WAVEFORM_BARS)
-        .map(|index| {
-            let level = levels.get(index).copied().unwrap_or(0.3);
-            let height = 4.0 + level.clamp(0.04, 1.0) * 18.0;
-            let consumed = row.voice_session
-                && (index as f32 + 0.5) / crate::voice::WAVEFORM_BARS as f32 <= row.voice_progress;
-            let color = if consumed || (played && !row.voice_session) {
-                colors.accent
-            } else {
-                colors.text_faint
-            };
-            div().w(px(3.0)).h(px(height)).rounded_full().bg(color.gpui())
-        })
-        .collect();
+    // The bar elements stream into the strip below
+    // instead of collecting into a fresh vector on
+    // every bubble paint.
+    let bars = (0..crate::voice::WAVEFORM_BARS).map(|index| {
+        let level = levels.get(index).copied().unwrap_or(0.3);
+        let height = 4.0 + level.clamp(0.04, 1.0) * 18.0;
+        let consumed = row.voice_session
+            && (index as f32 + 0.5) / crate::voice::WAVEFORM_BARS as f32 <= row.voice_progress;
+        let color = if consumed || (played && !row.voice_session) {
+            colors.accent
+        } else {
+            colors.text_faint
+        };
+        div().w(px(3.0)).h(px(height)).rounded_full().bg(color.gpui())
+    });
     // Elapsed while a session stands, the total length
     // otherwise, both m:ss; a note whose wire stated no
     // length keeps its body label.
@@ -6395,16 +6398,33 @@ mod tests {
             .map(|byte| 0.12 + f32::from(*byte) / 255.0 * 0.88)
             .collect();
         assert_eq!(
-            voice_bars(Some(&waveform)),
-            crate::voice::resample_bars(&levels, crate::voice::WAVEFORM_BARS)
+            voice_bars(Some(&waveform)).as_slice(),
+            crate::voice::resample_bars(&levels, crate::voice::WAVEFORM_BARS).as_slice()
         );
         assert_eq!(voice_bars(Some(&waveform)).len(), crate::voice::WAVEFORM_BARS);
+        // One byte past the painted count keeps the
+        // bucket bounds the resample rule names, the
+        // loud second byte peaking the second bar
+        // alone, and a waveform standing exactly at
+        // the count maps byte for byte.
+        let mut past = [0_u8; crate::voice::WAVEFORM_BARS + 1];
+        past[1] = 255;
+        let past_bars = voice_bars(Some(&past));
+        assert_eq!(past_bars[0], 0.12);
+        assert_eq!(past_bars[1], 1.0);
+        assert!(past_bars[2..].iter().all(|level| *level == 0.12));
+        let exact = [255_u8; crate::voice::WAVEFORM_BARS];
+        assert!(voice_bars(Some(&exact)).iter().all(|level| *level == 1.0));
         let short = voice_bars(Some(&[255, 0]));
         assert_eq!(short.len(), crate::voice::WAVEFORM_BARS);
         assert_eq!(short[0], 1.0);
-        assert_eq!(short[2], 0.0, "a short waveform pads with empty bars");
-        assert!(voice_bars(None).iter().all(|level| *level == 0.3));
-        assert!(voice_bars(Some(&[])).iter().all(|level| *level == 0.3));
+        assert_eq!(short[1], 0.12);
+        assert!(
+            short[2..].iter().all(|level| *level == 0.0),
+            "a short waveform pads with empty bars"
+        );
+        assert_eq!(voice_bars(None), [0.3; crate::voice::WAVEFORM_BARS]);
+        assert_eq!(voice_bars(Some(&[])), [0.3; crate::voice::WAVEFORM_BARS]);
     }
 
     #[test]
