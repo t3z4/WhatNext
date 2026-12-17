@@ -1327,7 +1327,7 @@ fn collecting_focused_name() -> u64 {
         };
         stops
             .iter()
-            .find(|stop| stop.id == focused)
+            .find(|stop| &*stop.id == focused)
             .map_or(0, |stop| {
                 crate::r#virtual::key_hash(&(
                     &*stop.id,
@@ -2809,7 +2809,7 @@ fn root_body<T: 'static>(
             focused_item = focused.as_deref().and_then(|focused| {
                 stops
                     .iter()
-                    .find(|(stop, _)| stop.id == focused)
+                    .find(|(stop, _)| &*stop.id == focused)
                     .map(|(_, index)| *index)
             });
         }
@@ -6967,7 +6967,7 @@ mod tests {
         assert!(!ring, "the ring stands on the remove disc");
         let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["info-member-7", "info-member-admin-7", "info-member-remove-7"]);
-        assert_eq!(stops[0].label, "Sofia");
+        assert_eq!(&*stops[0].label, "Sofia");
         assert_eq!(stops[0].action, InfoAction::OpenMember(7));
         assert_eq!(stops[1].action, InfoAction::ToggleMemberAdmin(7));
         assert_eq!(stops[2].action, InfoAction::RemoveMember(7));
@@ -7046,7 +7046,7 @@ mod tests {
                     },
                 )
             })
-            .1
+            .0
         };
         let first = harvest(&chrome, &items, Locale::En);
         assert_eq!(builds.get(), 9, "one build per root item on a miss");
@@ -7055,7 +7055,7 @@ mod tests {
         // landing reveals the row alone.
         assert!(first[..3].iter().all(|(_, item)| *item == 1));
         assert_eq!(first[3].1, 2);
-        let ids: Vec<&str> = first.iter().map(|stop| &*stop.id).collect();
+        let ids: Vec<&str> = first.iter().map(|(stop, _)| &*stop.id).collect();
         assert_eq!(
             ids,
             [
@@ -7097,7 +7097,7 @@ mod tests {
         let swapped = harvest(&chrome, &items, Locale::En);
         assert_eq!(builds.get(), 18);
         assert_eq!(swapped.len(), first.len() - 3, "the circles leave");
-        assert_eq!(swapped[0].id, "info-media");
+        assert_eq!(&*swapped[0].0.id, "info-media");
         items[1] = RootItem::IdentityCircles;
         assert_eq!(harvest(&chrome, &items, Locale::En), first);
         assert_eq!(builds.get(), 27);
@@ -7112,7 +7112,7 @@ mod tests {
         let armed = harvest(&chrome, &items, Locale::En);
         assert_eq!(builds.get(), 36);
         assert_eq!(armed.len(), first.len() + 1, "the Save stop stands");
-        assert_eq!(armed[armed.len() - 1].id, "info-member-label-save");
+        assert_eq!(&*armed[armed.len() - 1].0.id, "info-member-label-save");
         chrome.member_label_pending = true;
         assert_eq!(harvest(&chrome, &items, Locale::En), first);
         assert_eq!(builds.get(), 45);
@@ -7125,7 +7125,7 @@ mod tests {
         }
         let moved = harvest(&chrome, &items, Locale::En);
         assert_eq!(builds.get(), 54);
-        assert_ne!(moved[6].label, first[6].label);
+        assert_ne!(moved[6].0.label, first[6].0.label);
         let (_, deduped) = collect_focus_stops(None, || {
             let _ = register_focus_stop("info-media", "Chrome first", InfoAction::Close);
             harvest_root_stops(
@@ -7137,7 +7137,7 @@ mod tests {
         });
         assert_eq!(builds.get(), 54);
         assert_eq!(deduped.len(), moved.len());
-        assert_eq!(deduped[0].label, "Chrome first");
+        assert_eq!(&*deduped[0].label, "Chrome first");
         chrome.own_admin = false;
         let gated = harvest(&chrome, &items, Locale::En);
         assert_eq!(builds.get(), 63);
@@ -7448,34 +7448,34 @@ mod tests {
                 "info-member-label-save",
             ]
         );
-        assert_eq!(stops[0].label, "Media");
+        assert_eq!(&*stops[0].label, "Media");
         assert_eq!(
             stops[0].action,
             InfoAction::OpenSubpage(InfoSubpage::Media(MediaTab::Media))
         );
         assert_eq!(stops[3].action, InfoAction::OpenGalleryItem(4));
-        assert_eq!(stops[6].label, "Emma  \u{b7}  12 Dec: See you there");
+        assert_eq!(&*stops[6].label, "Emma  \u{b7}  12 Dec: See you there");
         assert_eq!(stops[6].action, InfoAction::OpenStarred(3));
-        assert_eq!(stops[8].label, "Off");
+        assert_eq!(&*stops[8].label, "Off");
         assert_eq!(stops[8].action, InfoAction::SetDisappearing(Disappearing::Off));
-        assert_eq!(stops[9].label, "24 hours");
+        assert_eq!(&*stops[9].label, "24 hours");
         assert_eq!(
             stops[11].action,
             InfoAction::FocusGroupField(GroupField::Subject)
         );
-        assert_eq!(stops[13].label, "Who can send messages: Everyone");
+        assert_eq!(&*stops[13].label, "Who can send messages: Everyone");
         assert_eq!(stops[14].action, InfoAction::SetAnnounce(true));
-        assert_eq!(stops[16].label, "Approve: Emma");
+        assert_eq!(&*stops[16].label, "Approve: Emma");
         assert_eq!(stops[16].action, InfoAction::ReviewJoinRequest(2, true));
         assert_eq!(stops[17].action, InfoAction::ReviewJoinRequest(2, false));
-        assert_eq!(stops[18].label, "Add participant: Liam");
+        assert_eq!(&*stops[18].label, "Add participant: Liam");
         assert_eq!(stops[18].action, InfoAction::AddParticipant(5));
-        assert_eq!(stops[19].label, "Your label in this group");
+        assert_eq!(&*stops[19].label, "Your label in this group");
         assert_eq!(
             stops[19].action,
             InfoAction::FocusGroupField(GroupField::MemberLabel)
         );
-        assert_eq!(stops[20].label, "Save");
+        assert_eq!(&*stops[20].label, "Save");
         assert_eq!(stops[20].action, InfoAction::SaveMemberLabel);
         // A muted Save paints no tap and registers
         // no stop: an unchanged draft, or a save
@@ -8355,6 +8355,6 @@ mod tests {
         assert_eq!(focused, Some(1));
         let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["info-standing-first", "info-standing-second"]);
-        assert_eq!(stops[0].label, "First");
+        assert_eq!(&*stops[0].label, "First");
     }
 }
