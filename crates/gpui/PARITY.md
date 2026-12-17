@@ -37804,3 +37804,55 @@ read, and the ordered find still
 walks the settlement walk to its
 match. Still UNVERIFIED: no build,
 test, clippy, check or capture ran.
+
+## Batch 82 render allocations lane
+
+A voice bubble paint no longer allocates
+the two buffers it threw away each frame.
+The painted bars stand in one fixed array
+of the painted bar count, the short
+waveform filling its head and padding the
+rest empty, the long waveform peaking
+each bucket straight into its slot, and
+a missing or empty waveform standing flat
+whole, where each paint collected a fresh
+level vector first. The bar elements
+stream into the waveform strip as the
+iterator that builds them, where each
+paint collected them into a fresh vector
+beside the levels. Heights, consumed and
+played colours, the seek strip and every
+answer stand bar for bar as they stood,
+the bucket bounds and the level map
+unchanged whole.
+
+Tests lock the large waveform against the
+collect then resample rule peak bucket by
+peak bucket, one byte past the painted
+count keeping the bucket bounds with the
+loud second byte peaking the second bar
+alone, a waveform standing exactly at the
+count mapping byte for byte, a short
+waveform padding empty past its last
+level, and a missing or empty waveform
+standing flat whole. No copy, layout or
+stop changes, and the i18n pins stand at
+3214 and 8173 with no i18n file touched
+and the dotted key literals in the diff
+standing at net zero.
+
+Bounds: a long wire waveform still scans
+whole on every bubble paint for its peak
+buckets, no standing resample naming the
+same waveform across frames; the voice
+paint still builds its duration wording,
+the speed label and the accessibility
+labels fresh, and clones the weak handles
+its gestures carry; the recording side
+resample still answers in a vector where
+its callers read one; and other surfaces
+still collect their row elements ahead of
+the element tree, the menu and context
+menu rows among them. Still UNVERIFIED:
+no build, test, clippy, check or capture
+ran.
