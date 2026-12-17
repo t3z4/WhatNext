@@ -37804,3 +37804,111 @@ read, and the ordered find still
 walks the settlement walk to its
 match. Still UNVERIFIED: no build,
 test, clippy, check or capture ran.
+
+## Batch 82 settings owed eviction lane
+
+The owed notes stand in a deque with the
+oldest at its front, so the cap drops that
+note off the front with no note behind it
+shifting whole instead of removing it from
+the head of a list and shifting the fifteen
+notes behind it, closing the owed cap
+eviction bound the batch 76 settings lane
+left.
+
+The folding, the cap, the order and every
+settle stand whole as they stood: a note
+already standing for its buffer and stamp
+stands once, a replace chained on the last
+note for its buffer at the same index folds
+into that note under the stamp it replaced,
+a build or clear note drops the notes its
+buffer owed before it beside it, and past
+sixteen notes standing the oldest leaves
+whole for the whole validation or refresh
+that settles its buffer instead, the notes
+behind it keeping their order and the deque
+keeping its standing capacity behind the
+eviction and the fresh note landing at its
+back. A take, a discard and a build settle
+compact the deque direct in place in the
+one walk wherever its front stands behind
+the notes the cap already evicted, the
+notes ahead of the first note dropped or
+taken staying put, the notes left standing
+behind it moving once at most and keeping
+their order at its standing capacity, and
+the taken notes still stage on the stack at
+the cap width and copy as the one slice
+into the buffer the last drain emptied and
+stood back, the drain settling each note in
+its order and standing that buffer back
+beside the cache whole. No copy, layout or
+stop changes, and the i18n pins stand at
+3214 and 8173 with no i18n file touched
+and the dotted key literals in the diff
+standing at net zero.
+
+Tests lock the eviction itself behind a
+deque standing at the cap whole: three
+evictions holding the cap and its capacity
+whole, interleaved notes for one buffer
+standing behind them taking in their queued
+order, a discard and a build settle
+compacting the deque behind its moved
+front, the three evicted buffers taking
+nothing, the oldest standing note and the
+note landed behind the evictions keeping
+whole, and the notes left standing naming
+their stamps behind them all with no note
+standing behind the takes and the capacity
+standing whole, beside the folding, cap
+eviction, standing capacity, interleaved
+order, retained take and drain spare cases
+the earlier tests lock whole.
+
+Bound: the settings spelling past the 1024
+byte stack width still pays its exact joined
+string ahead of the registry conversion on
+every repeat sharing nothing, no safe
+spelling filling the registry allocation
+direct from the parts, the stack zeroed at
+its tier width behind every build, a replace
+naming another id paying its hash, probe and
+reseat with a share landing between standing
+shares shifting the shorter side and a later
+share leaving by its place in the list,
+compacting stale seats whole past the load
+line and growing only where live seats
+outgrow the table, a seat list naming
+another length or a fresh stop already
+naming the seat refreshing the index whole,
+a build refreshing its entry whole and a
+clear clearing whole, owed notes capped at
+sixteen with the oldest dropping off the
+front of the deque and no note behind it
+shifting, unchained notes dropping whole, a
+build or clear note naming the standing
+stamp dropping whole where it drains,
+unnamed buffers retaining their notes, every
+take, discard and build settle scanning the
+standing notes whole, sixteen at most, the
+taken notes staging on the stack at the cap
+width and copying as the one slice into the
+retained buffer, the first drain at a width
+paying its allocation or growth exact to
+that width and the emptied buffer standing
+retained beside the cache between drains
+with the wider buffer winning the stand back
+only behind a drain standing behind the
+first, a sequence under another stamp
+validating by pointer once on the miss,
+retired and stale seats standing for probing
+ids to reuse, version wrap, probe walks over
+collisions and stale seats, four cache
+surfaces, a nowhere interning its pair once
+that frame, and duplicate wording joining
+its own parts whole every call with the
+shared wording converting once. Still
+UNVERIFIED: no build, test, clippy, check or
+capture ran.
