@@ -20344,7 +20344,7 @@ impl Shell {
                 if !self.focus_stop.as_deref().is_some_and(|stop| {
                     self.gallery_menu_focus_stops
                         .iter()
-                        .any(|candidate| candidate.id == stop)
+                        .any(|candidate| &*candidate.id == stop)
                 }) {
                     self.focus_return =
                         self.gallery_item_opener_stop(id).or_else(|| self.focus_stop.clone());
@@ -20484,7 +20484,7 @@ impl Shell {
                                     .gallery_viewer_focus_stops
                                     .iter()
                                     .chain(self.gallery_viewer_overflow_focus_stops.iter())
-                                    .any(|candidate| candidate.id == stop)
+                                    .any(|candidate| &*candidate.id == stop)
                         })
                     {
                         self.focus_stop = Some("media-viewer".into());
@@ -20515,7 +20515,7 @@ impl Shell {
                         && self.focus_stop.as_deref().is_some_and(|stop| {
                             self.gallery_viewer_overflow_focus_stops
                                 .iter()
-                                .any(|candidate| candidate.id == stop)
+                                .any(|candidate| &*candidate.id == stop)
                         })
                     {
                         self.focus_stop = Some("media-viewer-overflow".into());
@@ -20958,7 +20958,7 @@ impl Shell {
                 self.media_overlay_focus_stops
                     .iter()
                     .chain(self.camera_focus_stops.iter())
-                    .any(|candidate| candidate.id == stop)
+                    .any(|candidate| &*candidate.id == stop)
             })
         {
             self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
@@ -21007,7 +21007,7 @@ impl Shell {
     /// header pick must never clear it here.
     fn restore_gallery_menu_focus(&mut self) {
         if self.focus_stop.as_deref().is_some_and(|stop| {
-            self.gallery_menu_focus_stops.iter().any(|candidate| candidate.id == stop)
+            self.gallery_menu_focus_stops.iter().any(|candidate| &*candidate.id == stop)
         }) {
             self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
             self.pending_focus = PendingFocus::Shell;
@@ -26363,7 +26363,7 @@ impl Shell {
             if self.focus_stop.as_deref().is_some_and(|stop| {
                 self.gallery_viewer_overflow_focus_stops
                     .iter()
-                    .any(|candidate| candidate.id == stop)
+                    .any(|candidate| &*candidate.id == stop)
             }) {
                 self.focus_stop = Some("media-viewer-overflow".into());
                 self.pending_focus = PendingFocus::Shell;
@@ -27120,7 +27120,7 @@ impl Shell {
                 "enter" | "space" if !text_focused => self
                     .focus_stop
                     .as_deref()
-                    .and_then(|id| self.editor_focus_stops.iter().find(|stop| stop.id == id))
+                    .and_then(|id| self.editor_focus_stops.iter().find(|stop| &*stop.id == id))
                     .map(|stop| stop.action),
                 _ => None,
             };
@@ -27927,7 +27927,7 @@ impl Shell {
                             self.gallery_viewer_focus_stops
                                 .iter()
                                 .chain(self.gallery_viewer_overflow_focus_stops.iter())
-                                .any(|candidate| candidate.id == stop)
+                                .any(|candidate| &*candidate.id == stop)
                         }) =>
                     {
                         // Space and Enter toggle the real
@@ -28020,7 +28020,7 @@ impl Shell {
             if let Some(action) = self
                 .focus_stop
                 .as_deref()
-                .and_then(|id| self.about_focus_stops.iter().find(|stop| stop.id == id))
+                .and_then(|id| self.about_focus_stops.iter().find(|stop| &*stop.id == id))
                 .map(|stop| stop.action)
             {
                 self.on_settings_action(action, cx);
@@ -28252,7 +28252,7 @@ impl Shell {
             if let Some(stop) = self
                 .focus_stop
                 .as_deref()
-                .and_then(|id| self.settings_focus_stops.iter().find(|stop| stop.id == id))
+                .and_then(|id| self.settings_focus_stops.iter().find(|stop| &*stop.id == id))
                 .cloned()
             {
                 let action = if matches!(key, "enter" | "space") {
@@ -29826,6 +29826,15 @@ impl Shell {
         page: Option<SettingsPage>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        // The standing settings stops hand over whole,
+        // so a replayed page shares each admitted
+        // stop's interned id and label pair instead of
+        // copying the pair afresh each frame, and the
+        // ring rides in beside them so a literal landing
+        // ahead of its first paint shares its allocation
+        // with the stop it names. Taken before the props
+        // below borrow the shell for the frame.
+        let standing = std::mem::take(&mut self.settings_focus_stops);
         let blocked_owned: Vec<(String, String)> = self
             .backend
             .blocked_contacts()
@@ -30001,14 +30010,6 @@ impl Shell {
         props.update_status = &update_status;
         props.update_failed =
             matches!(self.platform.update.phase, platform::UpdatePhase::Failed(_));
-        // The standing settings stops hand over whole,
-        // so a replayed page shares each admitted
-        // stop's interned id and label pair instead of
-        // copying the pair afresh each frame, and the
-        // ring rides in beside them so a literal landing
-        // ahead of its first paint shares its allocation
-        // with the stop it names.
-        let standing = std::mem::take(&mut self.settings_focus_stops);
         let (element, stops) = settings_deep::collect_focus_stops(
             standing,
             self.focus_stop.as_ref(),
@@ -34014,7 +34015,7 @@ impl Shell {
         let selection_controls = self
             .message_selection
             .as_ref()
-            .filter(|_| !editor_trap && entries.iter().any(|entry| entry.id == "conversation"))
+            .filter(|_| !editor_trap && entries.iter().any(|entry| &*entry.id == "conversation"))
             .filter(|selection| Some(selection.chat_id) == self.open_chat)
             .map(|selection| MessageSelectionControls {
                 count: selection.count(),
@@ -35752,7 +35753,7 @@ fn settings_button_action(
     if settings_field_text_target(id).is_some() || id == "settings-app-lock-password" {
         return None;
     }
-    stops.iter().find(|stop| stop.id == id).map(|stop| stop.action)
+    stops.iter().find(|stop| &*stop.id == id).map(|stop| stop.action)
 }
 
 /// The stop activating `action` stands on, when a
@@ -36082,7 +36083,7 @@ fn setup_key_outcome(
         "enter" | "space" => {
             let stop = focus_stop
                 .filter(|id| *id != "settings-app-lock-password" && is_setup_stop(id))
-                .and_then(|id| stops.iter().find(|stop| stop.id == id));
+                .and_then(|id| stops.iter().find(|stop| &*stop.id == id));
             match (key, stop) {
                 (_, Some(stop)) => SetupKey::Dispatch(stop.action),
                 ("enter", None) => SetupKey::Lock(SettingsAction::PinContinue),
@@ -37256,7 +37257,7 @@ fn gallery_menu_step(
     if stops.is_empty() {
         return None;
     }
-    let standing = current.and_then(|id| stops.iter().position(|stop| stop.id == id));
+    let standing = current.and_then(|id| stops.iter().position(|stop| &*stop.id == id));
     let index = match (key, standing) {
         ("home", _) => 0,
         ("end", _) => stops.len() - 1,
@@ -37639,7 +37640,7 @@ fn message_selection_focus_entries(
             let mut shared = None;
             while scan < standing.len() {
                 let entry = &standing[scan];
-                if entry.id == id {
+                if &*entry.id == id {
                     scan += 1;
                     shared = Some(entry);
                     break;
@@ -37793,10 +37794,10 @@ fn fold_message_focus_entries(
     // The generic conversation stop in the base entries
     // is the painted proof for every conversation stop
     // folded here, selection and pills alike.
-    let conversation_painted = entries.iter().any(|entry| entry.id == "conversation");
+    let conversation_painted = entries.iter().any(|entry| &*entry.id == "conversation");
     if let Some(controls) = selection {
         if conversation_painted {
-            entries.retain(|entry| entry.id != "conversation");
+            entries.retain(|entry| &*entry.id != "conversation");
             entries.extend(message_selection_focus_entries(controls, standing, locale));
         }
     }
@@ -37906,7 +37907,7 @@ fn fold_accessory_focus_entries(
     controls: &ConversationAccessoryControls,
     locale: Locale,
 ) -> Vec<FocusEntry> {
-    if !entries.iter().any(|entry| entry.id == "composer") {
+    if !entries.iter().any(|entry| &*entry.id == "composer") {
         return entries;
     }
     if let Some(label) = &controls.pinned_label {
@@ -38223,7 +38224,7 @@ fn compose_focus_entries(
         return trapped;
     }
     if settings_painted && !stops.is_empty() {
-        entries.retain(|entry| entry.id != "settings-panel");
+        entries.retain(|entry| &*entry.id != "settings-panel");
         entries.extend(settings_focus_entries(stops));
     }
     entries
@@ -38260,7 +38261,7 @@ fn editor_frame_entries(
         })
         .collect();
     let resolved = match focus_stop {
-        Some(id) if entries.iter().any(|entry| entry.id == id) => None,
+        Some(id) if entries.iter().any(|entry| &*entry.id == id) => None,
         _ => stops.first().map(|stop| stop.id.clone()),
     };
     (entries, resolved)
@@ -38298,7 +38299,7 @@ fn frame_focus_entries(
         FocusEntry::new(stop.id.clone(), stop.label.clone(), FocusGroup::Dialog, order as i32)
     }));
     let resolved = match focus_stop {
-        Some(id) if !about_stops.is_empty() && !entries.iter().any(|entry| entry.id == id) => {
+        Some(id) if !about_stops.is_empty() && !entries.iter().any(|entry| &*entry.id == id) => {
             about_stops.first().map(|stop| stop.id.clone())
         }
         _ => resolve_focus_stop(focus_stop, &entries, settings_painted, setup_active),
@@ -38320,7 +38321,7 @@ fn resolve_focus_stop(
     setup_active: bool,
 ) -> Option<Rc<str>> {
     let id = focus_stop?;
-    if entries.iter().any(|entry| entry.id == id) {
+    if entries.iter().any(|entry| &*entry.id == id) {
         return None;
     }
     if setup_active && settings_painted {
@@ -38528,7 +38529,7 @@ fn standing_literal<'a>(
 ) -> Option<&'a FocusEntry> {
     while *scan < standing.len() {
         let entry = &standing[*scan];
-        if entry.id == id {
+        if &*entry.id == id {
             *scan += 1;
             return Some(entry);
         }
@@ -39828,9 +39829,9 @@ mod tests {
         assert_eq!(stops[0].action, MediaAction::EditStaged(7));
         assert_eq!(stops[2].action, MediaAction::ToggleStagedHd(7));
         assert_eq!(stops[4].action, MediaAction::FocusField(media::FieldId::Caption));
-        assert_eq!(stops[4].label, "Add a caption\u{2026}");
+        assert_eq!(&*stops[4].label, "Add a caption\u{2026}");
         assert_eq!(stops[5].action, MediaAction::SendStaged);
-        assert_eq!(stops[5].label, "Send 2");
+        assert_eq!(&*stops[5].label, "Send 2");
         let count = stops.len() as i32;
         let mut registry = FocusRegistry::new();
         registry
@@ -39895,10 +39896,10 @@ mod tests {
                 "media-staged-send",
             ]
         );
-        assert_eq!(stops[3].label, "Tambahkan keterangan\u{2026}");
-        assert_eq!(stops[4].label, "Lihat sekali: foto hanya terbuka satu kali, lalu hilang");
+        assert_eq!(&*stops[3].label, "Tambahkan keterangan\u{2026}");
+        assert_eq!(&*stops[4].label, "Lihat sekali: foto hanya terbuka satu kali, lalu hilang");
         assert_eq!(stops[4].action, MediaAction::ToggleStagedViewOnce);
-        assert_eq!(stops[5].label, "Kirim");
+        assert_eq!(&*stops[5].label, "Kirim");
         assert_eq!(
             media::staged_stop_action(&items, Locale::Id, false, "media-staged-view-once"),
             Some(MediaAction::ToggleStagedViewOnce)
@@ -39915,7 +39916,7 @@ mod tests {
         assert_eq!(media::staged_send_label(1, true, Locale::Id), "Mengirim\u{2026}");
         let sending = media::staged_focus_stops(&items, Locale::En, true);
         assert!(
-            !sending.iter().any(|stop| stop.id == "media-staged-send"),
+            !sending.iter().any(|stop| &*stop.id == "media-staged-send"),
             "disabled Sending leaves the stops"
         );
         assert_eq!(
@@ -48012,7 +48013,7 @@ mod tests {
             ring,
             Locale::En,
         );
-        assert!(!entries.iter().any(|entry| entry.id == "settings-panel"));
+        assert!(!entries.iter().any(|entry| &*entry.id == "settings-panel"));
         assert_eq!(resolved, None);
         // Setup from the idle app lock page: the last
         // frame collected the idle stops, starting the
@@ -48033,7 +48034,7 @@ mod tests {
             stop("settings-app-lock-change", SettingsAction::ChangeAppLockCode),
         ];
         let ring = Some("settings-deep-back");
-        assert!(collected.iter().any(|stop| stop.id == "settings-app-lock-enable"));
+        assert!(collected.iter().any(|stop| &*stop.id == "settings-app-lock-enable"));
         collected = vec![
             stop("settings-deep-back", SettingsAction::Back),
             stop("settings-app-lock-digit-1", SettingsAction::PinDigit(1)),
@@ -48077,7 +48078,7 @@ mod tests {
         for _ in 0..collected.len() {
             let action = collected
                 .iter()
-                .find(|stop| stop.id == current)
+                .find(|stop| &*stop.id == current)
                 .expect("walked stop painted")
                 .action;
             assert_eq!(
@@ -48190,7 +48191,7 @@ mod tests {
         let mut current = "settings-about-dialog-field";
         for _ in 0..about_stops.len() {
             assert!(
-                about_stops.iter().any(|stop| stop.id == current),
+                about_stops.iter().any(|stop| &*stop.id == current),
                 "{current} stands inside the dialog"
             );
             current = &*registry.next(Some(current)).expect("dialog stop").id;
@@ -48485,7 +48486,7 @@ mod tests {
             None,
             &[],
         );
-        assert!(base.iter().any(|entry| entry.id == "composer"));
+        assert!(base.iter().any(|entry| &*entry.id == "composer"));
         let entries = compose_focus_entries(base, &stops, true, true, Locale::En);
         let mut registry = FocusRegistry::new();
         for entry in &entries {
@@ -48596,7 +48597,7 @@ mod tests {
             &[],
         );
         let entries = compose_focus_entries(base, &stops, true, false, Locale::En);
-        assert!(!entries.iter().any(|entry| entry.id == "settings-panel"));
+        assert!(!entries.iter().any(|entry| &*entry.id == "settings-panel"));
         for stranded in ["settings-panel", "settings-chats-spell-personal"] {
             assert_eq!(
                 resolve_focus_stop(Some(stranded), &entries, true, false).as_deref(),
@@ -49298,7 +49299,7 @@ mod tests {
                 None,
                 &[],
             );
-            assert!(entries.iter().any(|entry| entry.id == panel), "{panel} focus stop stands");
+            assert!(entries.iter().any(|entry| &*entry.id == panel), "{panel} focus stop stands");
         }
     }
 
@@ -50407,7 +50408,7 @@ mod tests {
             "Tab walks painted order and wraps inside the stage"
         );
         let back = registry.previous(Some("photo-editor-close")).expect("back walk answers");
-        assert_eq!(back.id, "photo-editor-add-text", "Shift+Tab wraps to the last stop");
+        assert_eq!(&*back.id, "photo-editor-add-text", "Shift+Tab wraps to the last stop");
     }
 
     #[test]
@@ -50647,7 +50648,7 @@ mod tests {
         assert_eq!(registry.ordered_ids(), ["media-viewer-overflow-row-0"]);
         let entries = gallery_viewer_trap_entries(&[], &overflow_stops, false, "Media viewer");
         assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].id, "media-viewer");
+        assert_eq!(&*entries[0].id, "media-viewer");
         assert_eq!(entries[0].group, FocusGroup::Dialog);
         // The stage doors stand with the chrome
         // hidden, so hiding it parks no ring on them;
@@ -51055,7 +51056,7 @@ mod tests {
             // transport play at the arrow's slot.
             shell
                 .gallery_viewer_focus_stops
-                .retain(|stop| stop.id != "media-viewer-next");
+                .retain(|stop| &*stop.id != "media-viewer-next");
             assert!(shell.rebuild_focus_registry(), "the handoff owes one repaint");
             assert_eq!(shell.focus_stop.as_deref(), Some("video-transport-play"));
             assert_eq!(
@@ -51686,7 +51687,7 @@ mod tests {
             )
         };
         let bar_entry = |list: &[FocusEntry], id: &str| {
-            list.iter().find(|entry| entry.id == id).expect("the bar stop stands").clone()
+            list.iter().find(|entry| &*entry.id == id).expect("the bar stop stands").clone()
         };
         let first = entries(controls(Some(2), false, false), &[]);
         let replay = entries(controls(Some(2), false, false), &first);
@@ -51733,7 +51734,7 @@ mod tests {
             "the standing close shares across the first pick landing"
         );
         assert!(
-            landed.iter().any(|entry| entry.id == chat_list::FOCUS_SELECTION_DELETE),
+            landed.iter().any(|entry| &*entry.id == chat_list::FOCUS_SELECTION_DELETE),
             "the bulk stops stand on the landing frame"
         );
         // The scan stops at the search seat behind the
@@ -51826,10 +51827,10 @@ mod tests {
         // the fold appended, so the composer and the
         // stops behind it share on that frame itself.
         let folded: Vec<FocusEntry> =
-            first.iter().filter(|entry| entry.id != "conversation").cloned().collect();
+            first.iter().filter(|entry| &*entry.id != "conversation").cloned().collect();
         let behind = entries(Locale::En, &folded);
         let stop = |list: &[FocusEntry], id: &str| {
-            list.iter().find(|entry| entry.id == id).expect("the stop stands").clone()
+            list.iter().find(|entry| &*entry.id == id).expect("the stop stands").clone()
         };
         for id in ["composer", "info-drawer", "shell-dialog"] {
             assert!(
@@ -51887,7 +51888,7 @@ mod tests {
             )
         };
         let stop = |list: &[FocusEntry], id: &str| {
-            list.iter().find(|entry| entry.id == id).expect("the stop stands").clone()
+            list.iter().find(|entry| &*entry.id == id).expect("the stop stands").clone()
         };
         let unread = chat_list::chip_focus_stop(ChatFilter::Unread).expect("chip stop");
         let first = entries(controls(2_075, 1), &[]);
@@ -52011,7 +52012,7 @@ mod tests {
         // and label pair whole instead of interning
         // the literal pair fresh every frame.
         let bar_entry = |list: &[FocusEntry], id: &str| {
-            list.iter().find(|entry| entry.id == id).expect("the bar stop stands").clone()
+            list.iter().find(|entry| &*entry.id == id).expect("the bar stop stands").clone()
         };
         for id in [
             conversation::FOCUS_SELECTION_CLOSE,
@@ -52157,9 +52158,9 @@ mod tests {
             false,
             Locale::En,
         );
-        assert!(entries.iter().any(|entry| entry.id == conversation::FOCUS_SELECTION_CLOSE));
-        assert!(!entries.iter().any(|entry| entry.id == conversation::FOCUS_SELECTION_COPY));
-        assert!(!entries.iter().any(|entry| entry.id == conversation::FOCUS_SELECTION_DELETE));
+        assert!(entries.iter().any(|entry| &*entry.id == conversation::FOCUS_SELECTION_CLOSE));
+        assert!(!entries.iter().any(|entry| &*entry.id == conversation::FOCUS_SELECTION_COPY));
+        assert!(!entries.iter().any(|entry| &*entry.id == conversation::FOCUS_SELECTION_DELETE));
         // A stranded bulk or pick ring resolves onto
         // the bar close while the mode stands, and back
         // to the conversation once it ends. The resolve
@@ -52347,7 +52348,7 @@ mod tests {
         // The labels are the painted controls' own:
         // a paused take offers resume, never pause.
         let label = |id: &str| {
-            entries.iter().find(|entry| entry.id == id).map(|entry| &*entry.label)
+            entries.iter().find(|entry| &*entry.id == id).map(|entry| &*entry.label)
         };
         assert_eq!(label("pinned-banner"), Some("Pinned: hello"));
         assert_eq!(label("recording-pause"), Some("Resume recording"));
@@ -52360,8 +52361,8 @@ mod tests {
             Locale::En,
         );
         assert!(!plain.iter().any(|entry| is_conversation_stop(&entry.id)
-            && entry.id != "conversation"
-            && entry.id != "composer"));
+            && &*entry.id != "conversation"
+            && &*entry.id != "composer"));
         // A column that does not paint registers no
         // accessory stop either, however the flags
         // stand.
