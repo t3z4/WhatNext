@@ -878,6 +878,13 @@ mod tests {
         assert!(photo_source(&wide).is_none());
         assert!(media_source(&wide).is_none());
         assert!(media_source(crate::model::DEMO_PHOTO_PNG).is_some());
+        // The labelled demo media thumbnails claim a
+        // media source whole: the sniffed JPEG format
+        // and the 600x400 canvas stand inside every
+        // decode bound, so the demo tiles paint pixels
+        // instead of falling back to the placeholder.
+        assert!(media_source(crate::model::DEMO_MEDIA_PHOTO_JPEG).is_some());
+        assert!(media_source(crate::model::DEMO_MEDIA_VIDEO_POSTER_JPEG).is_some());
         // A small canvas padded past the encoded cap
         // claims no source on either seat either: the
         // refusal lands before the copy into the

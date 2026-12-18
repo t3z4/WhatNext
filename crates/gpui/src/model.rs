@@ -39,6 +39,30 @@ pub const DEMO_PHOTO_PNG: &[u8] = &[
     174, 66, 96, 130,
 ];
 
+/// Procedurally generated 600x400 JPEG thumbnail for
+/// the labelled demo photo message: a soft golden-hour
+/// lake scene, no real place and no real person's
+/// picture. It rides the message in the same
+/// `media_bytes` field a live wire thumbnail lands in,
+/// so the demo bubble, drawer gallery and media
+/// gallery paint a photo tile the native way instead
+/// of standing on the undownloaded placeholder. The
+/// softness is deliberate: a wire thumbnail is a small
+/// blurred preview, and the fixture reads as one at
+/// tile measure.
+pub const DEMO_MEDIA_PHOTO_JPEG: &[u8] = include_bytes!("../assets/demo-photo.jpg");
+
+/// Procedurally generated 600x400 JPEG poster for the
+/// labelled demo video message: a soft morning coast
+/// scene, distinct from the demo photo so the two
+/// tiles never read as one picture twice. It rides
+/// the message in the same `media_bytes` poster field
+/// a live wire thumbnail lands in, under the native
+/// play disc and duration chip. No video bytes stand
+/// behind it; the demo fetch still refuses in test
+/// mode instead of faking playback.
+pub const DEMO_MEDIA_VIDEO_POSTER_JPEG: &[u8] = include_bytes!("../assets/demo-video-poster.jpg");
+
 // ---------------------------------------------------------------------------
 // Identifiers
 // ---------------------------------------------------------------------------
@@ -2314,22 +2338,24 @@ impl DemoModel {
             at(3, 18, 39),
         );
         photo.kind = MessageKind::Image;
-        // No demo media bytes: the only generated fixture
-        // is the 48x48 PNG, and stretching its
-        // cream disc across a media tile read as a coarse
-        // pixel circle, never a photo. With no bytes the
-        // bubble, drawer gallery, and media gallery stand
-        // on the native placeholder tile (theme tile rung,
-        // centred image mark, plain rung under the video
-        // play disc) until a live fetch
-        // lands real pixels in this same field.
-        // Labelled demo video: no poster stands behind
-        // it either, so the viewer fetch refuses in test
-        // mode instead of faking playback.
+        // The labelled demo thumbnail rides the message
+        // in the same field a live wire thumbnail lands
+        // in, so the bubble, drawer gallery and media
+        // gallery paint a photo tile the native way: a
+        // soft scenic preview at tile measure, never the
+        // undownloaded placeholder and never the 48x48
+        // cream disc stretched across the tile.
+        photo.media_bytes = Some(Arc::from(DEMO_MEDIA_PHOTO_JPEG));
+        // Labelled demo video: its poster fixture rides
+        // the same field under the play disc, and no
+        // video bytes stand behind it, so the viewer
+        // fetch refuses in test mode instead of faking
+        // playback.
         let mut video =
             Message::incoming(13, 1, "Emma Wilson", "the garden tour clip", at(3, 18, 41));
         video.kind = MessageKind::Video;
         video.video_secs = 65;
+        video.media_bytes = Some(Arc::from(DEMO_MEDIA_VIDEO_POSTER_JPEG));
         let mut voice = Message::incoming(9, 4, "Sofia Reyes", "", at(3, 9, 31));
         voice.kind = MessageKind::Voice;
         voice.voice_secs = 42;
@@ -5485,27 +5511,35 @@ mod tests {
     }
 
     #[test]
-    fn demo_media_stands_on_the_placeholder_and_view_once_never_paints() {
+    fn demo_media_carries_its_thumbnail_fixture_and_view_once_never_paints() {
         let model = DemoModel::demo();
         let photo = model
             .messages_for(ChatId(1))
             .into_iter()
             .find(|message| message.kind == MessageKind::Image)
             .expect("demo dataset carries a photo");
-        // No demo bytes ride the media messages: the
-        // generated fixture stretched over a tile was a
-        // coarse cream disc, so the demo photo message
-        // and video stand on the placeholder tile instead.
-        assert!(photo.media_bytes.is_none());
-        assert!(photo.paintable_media_bytes().is_none());
+        // The labelled thumbnail fixtures ride the media
+        // messages in the wire thumbnail field, so the
+        // demo photo and video paint scenic tiles the
+        // native way instead of the undownloaded
+        // placeholder, each its own picture.
+        assert_eq!(photo.media_bytes.as_deref(), Some(DEMO_MEDIA_PHOTO_JPEG));
+        assert_eq!(
+            photo.paintable_media_bytes().map(|bytes| &bytes[..]),
+            Some(DEMO_MEDIA_PHOTO_JPEG)
+        );
         assert!(!photo.view_once);
         let video = model
             .messages_for(ChatId(1))
             .into_iter()
             .find(|message| message.kind == MessageKind::Video)
             .expect("demo dataset carries a video");
-        assert!(video.media_bytes.is_none());
-        assert!(video.paintable_media_bytes().is_none());
+        assert_eq!(video.media_bytes.as_deref(), Some(DEMO_MEDIA_VIDEO_POSTER_JPEG));
+        assert_eq!(
+            video.paintable_media_bytes().map(|bytes| &bytes[..]),
+            Some(DEMO_MEDIA_VIDEO_POSTER_JPEG)
+        );
+        assert_ne!(DEMO_MEDIA_PHOTO_JPEG, DEMO_MEDIA_VIDEO_POSTER_JPEG);
         // Bytes the live adapter lands in the same field
         // paint through the one path.
         let mut landed = photo.clone();
