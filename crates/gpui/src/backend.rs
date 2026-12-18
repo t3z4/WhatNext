@@ -2249,6 +2249,22 @@ pub trait BackendPort {
     /// Messages of one chat, oldest first.
     fn messages(&self, chat_id: ChatId) -> BackendResult<Vec<Message>>;
 
+    /// Every cached message of the roster chats, the
+    /// snapshot assembly read: grouped by roster
+    /// order, oldest first inside a chat, messages
+    /// of a chat off the roster left out. The
+    /// default asks chat by chat; a backend whose
+    /// per-chat read scans its whole cache answers
+    /// in one cache pass instead, or assembly pays
+    /// roster-times-cache before the clone it
+    /// feeds even starts.
+    fn all_messages(&self, chats: &[Chat]) -> Vec<Message> {
+        chats
+            .iter()
+            .flat_map(|chat| self.messages(chat.id).unwrap_or_default())
+            .collect()
+    }
+
     /// Pages one chat's whole archived history into the
     /// cache, the egui `page_chat_fully`: a jump target
     /// outside the loaded rows (a global search hit, an
@@ -4435,8 +4451,7 @@ pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(
     now: Option<i64>,
 ) -> DemoModel {
     let chats = backend.roster_chats();
-    let messages: Vec<Message> =
-        chats.iter().flat_map(|chat| backend.messages(chat.id).unwrap_or_default()).collect();
+    let messages: Vec<Message> = backend.all_messages(&chats);
     let statuses = backend.statuses();
     let channels = backend.channels();
     let communities = backend.communities();

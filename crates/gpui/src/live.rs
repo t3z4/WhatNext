@@ -15015,6 +15015,42 @@ impl BackendPort for LiveBackend {
         Ok(messages)
     }
 
+    /// One pass over the message cache for the
+    /// whole roster: the per-chat read above scans
+    /// every cached message, so assembling a
+    /// snapshot chat by chat paid roster-times-cache
+    /// comparisons (2,000 chats over 120,000
+    /// messages at the batch 127 load fixture)
+    /// before cloning a single row. The answer
+    /// keeps the assembly order whole: roster
+    /// order, oldest first inside a chat, and a
+    /// cached message whose chat stands off the
+    /// roster stays out, the per-chat rule.
+    fn all_messages(&self, chats: &[Chat]) -> Vec<Message> {
+        let mut roster_at: HashMap<ChatId, usize> = HashMap::with_capacity(chats.len());
+        for (at, chat) in chats.iter().enumerate() {
+            if roster_at.insert(chat.id, at).is_some() {
+                // A roster naming one chat twice
+                // duplicates its messages in the
+                // per-chat assembly; keep that answer
+                // whole rather than dedupe it away.
+                return chats
+                    .iter()
+                    .flat_map(|chat| self.messages(chat.id).unwrap_or_default())
+                    .collect();
+            }
+        }
+        let mut grouped: Vec<(usize, Message)> = self
+            .messages
+            .values()
+            .filter_map(|message| {
+                roster_at.get(&message.chat_id).map(|at| (*at, message.clone()))
+            })
+            .collect();
+        grouped.sort_by_key(|(at, message)| (*at, message.sent_at, message.id));
+        grouped.into_iter().map(|(_, message)| message).collect()
+    }
+
     fn page_chat_fully(&mut self, chat_id: ChatId) -> bool {
         self.poll();
         // Between log-out and the relink the page
@@ -39328,6 +39364,78 @@ mod tests {
         // Wall-clock minutes, far past the 2023 fixture rows.
         assert!(snapshot.now_minutes() > 1_700_000_300 / 60);
         assert_eq!(snapshot.selected_chat(), None);
+    }
+
+    #[test]
+    fn all_messages_answers_the_per_chat_assembly_in_one_pass() {
+        // The oracle is the assembly this replaced:
+        // ask every roster chat in roster order and
+        // concatenate. The one-pass answer must name
+        // the same messages in the same order, and a
+        // cached message whose chat stands off the
+        // roster stays out of both.
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Garden Club",
+            LiveChatKind::Group,
+            1_700_000_400,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "g2",
+            GROUP,
+            Some("Ben Carter".to_owned()),
+            "second in the group",
+            1_700_000_500,
+            false,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "g1",
+            GROUP,
+            Some("Ben Carter".to_owned()),
+            "first in the group",
+            1_700_000_450,
+            false,
+        )));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m2",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "later in the direct chat",
+            1_700_000_600,
+            false,
+        )));
+        // An orphan cache row: filed under a chat the
+        // roster does not name.
+        let mut orphan = live.messages.values().next().unwrap().clone();
+        orphan.chat_id = ChatId(999_999);
+        live.messages
+            .insert(("orphan@s.whatsapp.net".to_owned(), "o1".to_owned()), orphan);
+
+        let chats = live.roster_chats();
+        assert_eq!(chats.len(), 2);
+        let oracle: Vec<Message> = chats
+            .iter()
+            .flat_map(|chat| live.messages(chat.id).unwrap_or_default())
+            .collect();
+        let assembled = live.all_messages(&chats);
+        assert_eq!(assembled, oracle);
+        assert_eq!(assembled.len(), 4);
+        assert!(assembled.iter().all(|message| message.chat_id != ChatId(999_999)));
+        // Roster order groups the rows: the direct
+        // chat the seed filed first stands before the
+        // group, oldest first inside each.
+        let bodies: Vec<&str> = assembled.iter().map(|message| message.body.as_str()).collect();
+        assert_eq!(
+            bodies,
+            [
+                "Sure, I will send the notes",
+                "later in the direct chat",
+                "first in the group",
+                "second in the group",
+            ]
+        );
+        assert_eq!(assembled[0].chat_id, chat_id);
     }
 
     #[test]
