@@ -40627,3 +40627,45 @@ threshold and claim no parity; no parity item
 rises. No new UI wording, so the i18n pins stand.
 Still UNVERIFIED: light scheme, a real GPU
 window, and Windows and macOS.
+
+## Settings mobile anatomy lane (batch 110)
+
+The anatomy split rerun on the batch 109 capture
+(head 75d893672) read the settings root at total
+9.19 percent, anatomy 1.94 percent, worst anatomy
+band row2 at 2.91 percent and seat checks 5 of 7:
+the name ink top stood 12 pt low against the
+landing frame 05 and the bubble text centre 3 pt
+left. The scrolled pair read total 7.53, anatomy
+2.15 and seat checks 0 of 9, every row 10 to
+11.5 pt low and the collapsed title ink 6.5 pt
+right of the scrolled frame 04. Pixel measurement
+also stood the doodle ground ending at 176 pt
+where the frame ends it near 166 pt.
+
+The mobile root now lifts the name line 26 pt over
+the disc spacer so its ink top lands on the frame
+seat, stands the username line 6 pt under it,
+ends the doodle band at 166 pt, seats the
+collapsed title ink at 61.5 pt, and stands the
+scrolled capture offset at 536.5 pt. The row pitch
+stands whole at 78 pt: a 77.7 pt pitch measured
+off the frame title tops centred the scrolled
+seats but pushed every root row seat 1 to 2 pt
+high and raised root anatomy to 2.02, so it was
+reverted before this lane shipped.
+
+The recapture on the worker box (810x1440, dark,
+English, the mobile root seat and row order tests
+passing) reads the root at total 8.99, anatomy
+1.94, worst band row2 at 2.91 and seat checks 6
+of 7 with the name top on the frame seat; the
+bubble text centre stays 3 pt left, the demo
+About against the frame line inside the same pill
+seat. The scrolled pair reads total 5.73, anatomy
+1.44 and seat checks 9 of 9. The proposed anatomy
+gate stands unadopted and both totals stay above
+the 2 percent threshold, so no parity item rises.
+No new UI wording, so the i18n pins stand. Still
+UNVERIFIED: light scheme, a real GPU window, and
+Windows and macOS.
