@@ -554,7 +554,7 @@ impl Icon {
             Icon::BroadcastMessage => IconSource::WdsSvg {
                 stem: "wds-ic-broadcast-message",
                 filled_stem: "wds-ic-broadcast-message-fill",
-            }
+            },
             // Material glyphs: upstream names from the egui
             // glyph() table comments.
             Icon::Chat => material("chat_bubble"),
