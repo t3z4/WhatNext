@@ -338,14 +338,14 @@ fn mobile_chat_row_glyph(icon: Icon) -> f32 {
 /// and lands a fifth short of the frame ink, so
 /// the silhouette is the frame construction, both
 /// real registry outlines and no traced path.
-/// The glyph box rests 1.9 pt short of
-/// the trailing pad seat and 2.1 pt above the
+/// The glyph box rests 0.9 pt short of
+/// the trailing pad seat and 1.6 pt above the
 /// title line, so the badge ink lands on the
 /// frame seat beside the title ink.
 pub const MOBILE_CHAT_BADGE_INK_W: f32 = 18.0;
 pub const MOBILE_CHAT_BADGE_STAR_INK_W: f32 = 7.0;
-pub const MOBILE_CHAT_BADGE_MR: f32 = 1.9;
-pub const MOBILE_CHAT_BADGE_MT: f32 = -2.1;
+pub const MOBILE_CHAT_BADGE_MR: f32 = 0.9;
+pub const MOBILE_CHAT_BADGE_MT: f32 = -1.6;
 
 /// Mobile switch thumb seat: the frame stands the
 /// 26 pt thumb inside a 4.5 pt inset at either
@@ -12933,14 +12933,14 @@ fn row_inner<T: 'static>(
             // title ink in the frame, so the seat
             // pulls up past the row pad.
             Some(mark) => {
-                // The smiley ink centre rests 1.5 pt
-                // low of the other marks at the
-                // standing pull-up, so its seat drops
-                // a point onto the frame centre.
+                // The smiley ink centre rests low
+                // of the other marks at the standing
+                // pull-up, so its seat drops half a
+                // point onto the frame centre.
                 let (glyph, pull_up) = match mark {
                     RowMark::Vector(icon) => (
                         mobile_chat_row_glyph(icon),
-                        if icon == Icon::Smile { -3.0 } else { -4.0 },
+                        if icon == Icon::Smile { -3.5 } else { -4.0 },
                     ),
                     RowMark::Letter(_) => (MOBILE_ICON_SIZE, -4.0),
                 };
@@ -13688,6 +13688,22 @@ fn mobile_switch_grey(theme: Theme) -> Color {
     }
 }
 
+/// The mobile switch off track fill: in the
+/// dark construction the frozen frame's
+/// measured #13181C (19, 24, 28) inside the
+/// grey outline, a step under the panel
+/// ground the capture left showing through.
+/// The same native dark guard as the measured
+/// green and grey stands: a custom accent and
+/// light keep the panel ground whole.
+fn mobile_switch_off_fill(theme: Theme) -> Color {
+    if theme.is_dark() && theme.colors.accent.hex == 0x21_c063 {
+        Color::opaque(0x13_181c)
+    } else {
+        theme.colors.bg_panel
+    }
+}
+
 /// The mobile switch the frozen chat settings
 /// frame paints: a 56 by 34 capsule, the
 /// measured green track with a dark check
@@ -13730,7 +13746,10 @@ fn mobile_switch(theme: Theme, on: bool) -> Div {
         .when(on, |track| track.justify_end())
         .when(on, |track| track.bg(green.gpui()))
         .when(!on, |track| {
-            track.border_2().border_color(grey.gpui())
+            track
+                .bg(mobile_switch_off_fill(theme).gpui())
+                .border_2()
+                .border_color(grey.gpui())
         })
         .child(thumb)
 }
@@ -13813,8 +13832,8 @@ mod tests {
             assert!((painted - ink_w).abs() < 0.01, "{icon:?} ink {painted}");
         }
         assert_eq!(mobile_chat_row_glyph(Icon::Update), MOBILE_ICON_SIZE);
-        assert_eq!(MOBILE_CHAT_BADGE_MR, 1.9);
-        assert_eq!(MOBILE_CHAT_BADGE_MT, -2.1);
+        assert_eq!(MOBILE_CHAT_BADGE_MR, 0.9);
+        assert_eq!(MOBILE_CHAT_BADGE_MT, -1.6);
         // The switch thumb stands the same inset
         // at either end: the on pad is the inset
         // whole and the off pad plus its outline
@@ -13855,6 +13874,15 @@ mod tests {
         custom.colors.accent = Color::opaque(0x11_2233);
         assert_eq!(mobile_switch_green(custom), Color::opaque(0x11_2233));
         assert_eq!(mobile_switch_grey(custom), custom.colors.text_faint);
+        assert_eq!(
+            mobile_switch_off_fill(Theme::dark()),
+            Color::opaque(0x13_181c)
+        );
+        assert_eq!(
+            mobile_switch_off_fill(Theme::light()),
+            Theme::light().colors.bg_panel
+        );
+        assert_eq!(mobile_switch_off_fill(custom), custom.colors.bg_panel);
     }
 
     #[test]
