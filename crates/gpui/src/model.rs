@@ -2217,6 +2217,15 @@ impl Default for DemoModel {
     }
 }
 
+/// Whether one chat's unread messages count toward the
+/// Chats tab badge, the one predicate the model badge
+/// and the live adapter badge both read, so the two
+/// totals cannot drift apart on archived, muted, locked
+/// or channel rows.
+pub(crate) fn unread_badge_chat(chat: &Chat) -> bool {
+    !chat.archived && !chat.muted && !chat.locked && !chat.is_channel()
+}
+
 impl DemoModel {
     /// The empty model: no chats, messages, statuses,
     /// channels, communities, calls or labels, with
@@ -3172,17 +3181,25 @@ impl DemoModel {
         hits
     }
 
-    /// Badge count: unread messages outside the archive, muted chats,
-    /// locked chats and channels excluded, matching the native rail
-    /// badge: channel unread posts belong to the Channels surface,
-    /// and a locked chat's unread stays behind the folder gate
-    /// instead of leaking its count onto the rail, the egui
-    /// roster-total rule.
+    /// Badge count: unread messages, not unread chats,
+    /// matching the native Chats tab badge and its
+    /// accessible wording. The Unread filter chip counts
+    /// chats instead, so the two numbers name different
+    /// units and need not agree. Archived, muted and
+    /// locked chats and channels stay out: channel unread
+    /// posts belong to the Channels surface, and a locked
+    /// chat's unread stays behind the folder gate instead
+    /// of leaking its count onto the rail, the egui
+    /// roster-total rule. Every surface that paints this
+    /// count reads it from the one render snapshot, so
+    /// the rail, the bottom bar, the tray and the account
+    /// switcher can never name different totals in one
+    /// frame.
     #[must_use]
     pub fn unread_badge_count(&self) -> u32 {
         self.chats
             .iter()
-            .filter(|chat| !chat.archived && !chat.muted && !chat.locked && !chat.is_channel())
+            .filter(|chat| unread_badge_chat(chat))
             .fold(0_u32, |total, chat| total.saturating_add(chat.unread_count))
     }
 
@@ -5224,7 +5241,7 @@ mod tests {
     #[test]
     fn badge_excludes_archived_muted_and_locked() {
         let mut model = DemoModel::demo();
-        // Emma 2 + Studio 5 + Sofia 1; Family and Ava are muted.
+        // Emma 2 + Weekend Hikers 5 + Sofia 1; Family and Ava are muted.
         assert_eq!(model.unread_badge_count(), 8);
         assert!(model.set_muted(ChatId(1), true));
         assert_eq!(model.unread_badge_count(), 6);

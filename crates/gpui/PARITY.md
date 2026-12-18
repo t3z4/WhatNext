@@ -38340,3 +38340,58 @@ framing native capture in light and dark, a real GPU
 window, and Windows and macOS all stand unproven. The
 parity map chat list item stands unchecked; this lane
 claims no 1:1 surface.
+
+## Chats badge count sync lane
+
+Audit over base `c587163f3` against the capture
+`ec789284`: the mobile bottom bar named 6 unread on
+Chats, the desktop rail named 5, and the Unread chip
+named 4, three numbers for one roster. The units
+differ by design and only one of the three was stale.
+The Chats tab badge counts unread messages, the
+native badge language its accessible wording already
+names, while the Unread chip counts unread chats,
+muted rows included, and each row badge counts that
+chat's messages. Behind the demo shell's opening
+transition, which opens Emma and marks her read, the
+seed names the mobile frame whole: Weekend Hikers 5
+plus Sofia 1 is the badge 6, and Weekend Hikers,
+Sofia, Family and Ava are the chip's 4 chats, the
+muted Family and Ava rows standing in the chip and
+out of the badge.
+
+The root cause was two sources in one frame. The
+rows and the chips paint from the shell render
+snapshot, but the rail and bottom bar marker, the
+tray count and the account switcher read the badge
+from the backend roster behind that snapshot, so a
+backend mark-read the drain had not settled into the
+snapshot yet moved the desktop rail to 5 while the
+list beside it still named the standing rows and
+chip. The live adapter also carried its own copy of
+the badge predicate, keyed on the wire kind, beside
+the model predicate keyed on the chat kind.
+
+Every painted badge surface now reads the one render
+snapshot the rows and chips paint from, and the
+model and live adapter share the one
+`unread_badge_chat` predicate over archived, muted,
+locked and channel rows, so the rail, the bottom
+bar, the tray, the account switcher and the row
+badges name one total in one frame and the backend
+total names the same chats behind it. The demo seed
+stands unchanged; its numbers are the consistent
+ones above once the opening transition lands.
+
+Tests pin the demo frame behind that transition:
+Emma first and read, the badge at 6 messages, the
+Unread chip at 4 chats, the unmuted row badges
+summing to the badge, and the rail and bottom bar
+markers both naming Count(6). No new UI wording, so
+the i18n pins stand. Still UNVERIFIED: this lane ran
+no build, test, clippy, check or capture by
+instruction, so the new test, the synced badge
+against a same framing native capture in light and
+dark, a real GPU window, and Windows and macOS all
+stand unproven. The parity map chat list item stands
+unchecked; this lane claims no 1:1 surface.
