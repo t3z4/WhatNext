@@ -4535,7 +4535,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2027, "central catalog key count");
+            assert_eq!(table.len(), 2029, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4597,7 +4597,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2263, "1482 egui keys plus 781 GPUI-only");
+        assert_eq!(seen.len(), 2265, "1483 egui keys plus 782 GPUI-only");
     }
 
     #[test]
@@ -5022,7 +5022,7 @@ mod tests {
                 egui.push((key, en, id));
             }
         }
-        assert_eq!(egui.len(), 1482, "egui catalog key count");
+        assert_eq!(egui.len(), 1483, "egui catalog key count");
         let tables = all_tables();
         let resolve = |key: &str| -> Option<(&str, &str)> {
             tables.iter().find_map(|(_, en, id)| {
