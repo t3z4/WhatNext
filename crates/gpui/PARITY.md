@@ -38998,3 +38998,29 @@ capture in light and dark with focus visible, a real
 GPU window, and Windows and macOS. The parity map
 shell item stands unchecked; this lane claims no 1:1
 surface.
+
+## Mobile home search hint lane
+
+The mobile home search pill painted the web
+placeholder, "Search or start new chat", where the
+frozen Android home frame words it "Ask Meta AI or
+search". The pill now resolves its hint through a
+helper that names the new GPUI-only catalog key
+`chats.search_hint_mobile` on the mobile panel and
+keeps the web wording on `chats.search_hint` on the
+desktop panel, so no other search surface moves.
+The Indonesian table carries the English mobile
+line as the fallback until a native Indonesian
+placeholder is measured; no translation is
+invented. Tests pin both wordings in both locales
+at the helper. The i18n pins are recounted over the
+standing tables: the central catalog stands at 1987
+keys and 2223 across all five tables, the lookup
+inventory at 3214, the literal inventory at 8175,
+and the value hash repinned, the count and hash
+pins having stood two catalog rows stale since the
+viewer transport lane. Still UNVERIFIED: the mobile
+pill against a same framing native capture in light
+and dark, a real GPU window, and Windows and macOS.
+The parity map chat list item stands unchecked;
+this lane claims no 1:1 surface.

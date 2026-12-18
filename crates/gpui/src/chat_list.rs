@@ -2024,6 +2024,19 @@ fn search_glyph_ink(theme: Theme, focused: bool) -> Color {
     }
 }
 
+/// The search pill placeholder: the frozen Android home
+/// frame words it "Ask Meta AI or search", while the
+/// desktop panel keeps the web wording. Only the mobile
+/// home pill swaps; every other search surface keeps
+/// its own hint.
+fn search_hint(mobile: bool, locale: Locale) -> &'static str {
+    if mobile {
+        i18n::t("chats.search_hint_mobile", locale)
+    } else {
+        i18n::t("chats.search_hint", locale)
+    }
+}
+
 fn search_pill<T: 'static>(
     theme: Theme,
     query: &str,
@@ -2036,7 +2049,7 @@ fn search_pill<T: 'static>(
     let mobile = mobile_panel(theme);
     let searching = !query.is_empty();
     let focused = focused_stop == Some(FOCUS_SEARCH);
-    let hint = i18n::t("chats.search_hint", locale);
+    let hint = search_hint(mobile, locale);
     let text = if searching { query.to_owned() } else { hint.to_owned() };
     // The mobile dark placeholder rests on the faint
     // rung: the frozen frame measures it near #94979C
@@ -5541,6 +5554,15 @@ mod tests {
             assert_eq!(chip_measures(mobile), (MOBILE_CHIP_H, MOBILE_CHIP_PAD_X));
             assert_eq!((MOBILE_CHIP_H, MOBILE_CHIP_PAD_X), (32.0, 14.0));
         }
+        // The mobile home pill words its placeholder the
+        // Android way; the desktop pill keeps the web
+        // wording, in both locales (the mobile line
+        // falls back to English in Indonesian).
+        for locale in [Locale::En, Locale::Id] {
+            assert_eq!(search_hint(true, locale), "Ask Meta AI or search");
+        }
+        assert_eq!(search_hint(false, Locale::En), "Search or start new chat");
+        assert_eq!(search_hint(false, Locale::Id), "Cari atau mulai obrolan baru");
         let mut dark = Theme::dark();
         dark.layout.chat_list = 405.0;
         assert_eq!(chip_selected_ink(dark).hex, 0xaa_c6af);

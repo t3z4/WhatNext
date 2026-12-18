@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1984 keys) and the module tables in
+//! this central catalog (1987 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 738 keys only
+//! keys resolves in both locales, plus 741 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -104,6 +104,14 @@
 //! beside the refusals and the voice failures
 //! resolving through keys the catalogs already
 //! carried.
+//!
+//! The mobile home search hint
+//! (`chats.search_hint_mobile`) is GPUI-only too: its
+//! English is the frozen Android placeholder, and the
+//! Indonesian table carries that English wording as the
+//! fallback until a native Indonesian line is measured,
+//! never an invented translation. The desktop pill keeps
+//! the web wording on `chats.search_hint`.
 //!
 //! Both tables are sorted by key and searched by binary
 //! search; lookups borrow, so a label costs no allocation.
@@ -997,6 +1005,7 @@ pub const EN: &[(&str, &str)] = &[
     ("chats.save_name_required", "Enter a first name to save the contact."),
     ("chats.saving_contact", "Saving the contact..."),
     ("chats.search_hint", "Search or start new chat"),
+    ("chats.search_hint_mobile", "Ask Meta AI or search"),
     ("chats.search_name_number_username", "Search name, number, or @username"),
     ("chats.select_chats", "Select chats"),
     ("chats.select_country", "Select country"),
@@ -3001,6 +3010,7 @@ pub const ID: &[(&str, &str)] = &[
     ("chats.save_name_required", "Masukkan nama depan untuk menyimpan kontak."),
     ("chats.saving_contact", "Menyimpan kontak..."),
     ("chats.search_hint", "Cari atau mulai obrolan baru"),
+    ("chats.search_hint_mobile", "Ask Meta AI or search"),
     ("chats.search_name_number_username", "Cari nama, nomor, atau @namapengguna"),
     ("chats.select_chats", "Pilih chat"),
     ("chats.select_country", "Pilih negara"),
@@ -4411,7 +4421,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1984, "central catalog key count");
+            assert_eq!(table.len(), 1987, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4444,7 +4454,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (738), with no key in two tables: a duplicate would
+        // (741), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4464,7 +4474,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2220, "1482 egui keys plus 738 GPUI-only");
+        assert_eq!(seen.len(), 2223, "1482 egui keys plus 741 GPUI-only");
     }
 
     #[test]
@@ -5719,8 +5729,12 @@ mod tests {
         // or removed. 3213 at the media placeholder
         // lane: the undownloaded photo tile drops its
         // kind label, retiring that lookup site (-1),
-        // no catalog row added or removed.
-        assert_eq!(checked, 3213, "statically named lookup keys scanned");
+        // no catalog row added or removed. 3214 at the
+        // mobile search hint lane: the mobile home pill
+        // names its Android placeholder key at the
+        // search hint helper site (+1), one catalog row
+        // added.
+        assert_eq!(checked, 3214, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18283,8 +18297,11 @@ mod tests {
         // media placeholder lane: the undownloaded
         // photo tile drops its kind label, retiring
         // that literal site (-1), no catalog row added
-        // or removed.
-        assert_eq!(checked, 8172, "key-shaped literal sites scanned");
+        // or removed. 8175 at the mobile search hint
+        // lane: the new catalog row stands in both
+        // tables (+2) and the search hint helper names
+        // its key (+1).
+        assert_eq!(checked, 8175, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -18898,7 +18915,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 738 GPUI-only keys have no file to lock
+        // keys; the 741 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -18922,6 +18939,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x1852_3c35_d829_ebd4, "a table value changed; see the test note");
+        assert_eq!(hash, 0x5772_1b04_d04c_61ec, "a table value changed; see the test note");
     }
 }
