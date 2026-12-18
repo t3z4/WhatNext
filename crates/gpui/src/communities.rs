@@ -190,12 +190,15 @@ const MOBILE_TILE: f32 = 52.0;
 /// the box stands 34 pt over the desktop share.
 const MOBILE_TILE_GLYPH: f32 = 34.0;
 /// Mobile plus badge diameter on the tile corner:
-/// the anatomy measures the tile and badge assembly
-/// 60 by 58.5 pt at the capture scale, 55.2 by
-/// 53.8 pt at the portrait panel, so a 22 pt badge
-/// overhangs the 52 pt tile 4 pt right and 2 pt
-/// below in a 56 by 54 pt assembly.
-const MOBILE_BADGE: f32 = 22.0;
+/// the frozen frame's green disc measures 23 pt
+/// across inside a 1 pt panel ring, so a 25 pt
+/// badge overhangs the 52 pt tile 4 pt right and
+/// 2 pt below in the standing 56 by 54 pt
+/// assembly, its right and bottom edges on the
+/// assembly edges. The 22 pt badge with a 2 pt
+/// ring painted an 18 pt green disc, 5 pt under
+/// the frame (batch 107 region measure).
+const MOBILE_BADGE: f32 = 25.0;
 /// Mobile New community row seat under the header:
 /// the anatomy measures the title baseline to tile
 /// top gap at 41 pt at the capture scale, 37.7 pt
@@ -275,6 +278,22 @@ fn new_community_tile_pair(theme: Theme) -> (Color, Color) {
         (pair.disc, pair.glyph)
     } else {
         (theme.colors.accent, theme.colors.on_accent)
+    }
+}
+
+/// The mobile plus badge fill: the frozen frame's
+/// bright green disc, measured #66CF72
+/// (102, 207, 114), over the dark badge token
+/// #21C063 the capture painted. The same guard as
+/// the tile pair: only the native dark accent
+/// takes the measured fill, a custom accent and
+/// light keep the badge token, and no light phone
+/// frame stands to measure against.
+fn mobile_badge_fill(theme: Theme) -> Color {
+    if mobile_panel(theme) && theme.is_dark() && theme.colors.accent.hex == 0x21_c063 {
+        Color::opaque(0x66_cf72)
+    } else {
+        theme.colors.badge_bg
     }
 }
 
@@ -3829,9 +3848,9 @@ fn new_community_row<T: 'static>(
                     .top(px(MOBILE_TILE + 2.0 - MOBILE_BADGE))
                     .size(px(MOBILE_BADGE))
                     .rounded_full()
-                    .border_2()
+                    .border_1()
                     .border_color(colors.bg_panel.gpui())
-                    .bg(colors.badge_bg.gpui())
+                    .bg(mobile_badge_fill(theme).gpui())
                     .flex()
                     .items_center()
                     .justify_center()
@@ -3867,7 +3886,15 @@ fn new_community_row<T: 'static>(
                 .whitespace_nowrap()
                 .text_size(px(theme.type_scale.body))
                 .line_height(px(theme.type_scale.leading_body))
-                .font_weight(FontWeight::MEDIUM)
+                // The frozen frame's label stands at
+                // regular weight (3 px median stem at
+                // the capture scale); medium painted
+                // 4 px stems. Desktop keeps medium.
+                .font_weight(if mobile {
+                    FontWeight::NORMAL
+                } else {
+                    FontWeight::MEDIUM
+                })
                 .text_color(colors.text_primary.gpui())
                 .child(label),
         )
@@ -6377,7 +6404,13 @@ fn panel_header<T: 'static>(
                         .truncate()
                         .whitespace_nowrap()
                         .text_size(px(theme.type_scale.dialog_title))
-                        .font_weight(FontWeight::SEMIBOLD)
+                        // Regular, as the frozen frame
+                        // stands (3 px median stem);
+                        // semibold painted 5 px stems.
+                        // The chat list brand title is
+                        // the bold exception, not this
+                        // destination title.
+                        .font_weight(FontWeight::NORMAL)
                         .text_color(colors.text_primary.gpui())
                         .child(s("communities.title", locale).to_owned()),
                 );
@@ -6729,7 +6762,9 @@ mod tests {
         assert_eq!(panel_width(mobile), 405.0);
         assert_eq!(overview_tile(mobile), 52.0);
         assert_eq!(MOBILE_TILE_GLYPH, 34.0);
-        assert_eq!(MOBILE_BADGE, 22.0);
+        assert_eq!(MOBILE_BADGE, 25.0);
+        assert_eq!(mobile_badge_fill(mobile).hex, 0x66_cf72);
+        assert_eq!(mobile_badge_fill(desktop), desktop.colors.badge_bg);
         assert_eq!(MOBILE_TILE + 4.0, 56.0, "the badge assembly width");
         assert_eq!(MOBILE_TILE + 2.0, 54.0, "the badge assembly height");
         assert_eq!(MOBILE_HEADER_H + MOBILE_NEW_ROW_TOP, 69.0, "the tile top seat");
@@ -6795,7 +6830,8 @@ mod tests {
             .nth(1)
             .and_then(|rest| rest.split("fn overview_child_width").next())
             .expect("the New community row stands in this file");
-        assert!(row.contains("colors.badge_bg"), "the green plus badge");
+        assert!(row.contains("mobile_badge_fill(theme)"), "the green plus badge");
+        assert!(row.contains("FontWeight::NORMAL"), "the regular label weight");
         assert!(row.contains("Icon::Plus"), "the badge plus glyph");
         assert!(row.contains("new_community_tile_pair(theme)"), "the tile pair seam");
     }
