@@ -41610,3 +41610,79 @@ stands unadopted and no parity item rises. No
 new UI wording, so the i18n pins stand. Still
 UNVERIFIED: light scheme, a real GPU window,
 and Windows and macOS.
+
+## Settings mobile mask and username measure lane (batch 118)
+
+The owner adopted the anatomy gate on 18 Dec
+2026: anatomy at most 2.00 percent, worst band
+at most 4 percent, seat checks at least 90
+percent within 2 pt with none over 4 pt, and
+mask coverage at most 50 percent of scope. The
+settings surface stood at anatomy 1.71 percent
+with 7 of 7 seat zones inside 2 pt and total
+8.70 percent against the frozen frame 05, its
+only failing check the mask at 51.38 percent of
+the 0 to 720 pt scope. The zones were
+re-measured against the frame with the scope
+unchanged. The doodle pattern band now ends at
+166 pt, where the doodle ground ends in both
+the frame and the capture, instead of 180 pt
+over 14 pt of plain background. The avatar
+disc interior insets the whole 128 pt disc to
+222 pt instead of cutting at 195 pt and
+counting photo against silhouette interior as
+anatomy. The name and row text zones tighten
+to their ink union plus about 2 pt of pad
+instead of row pitch bands masking the
+background spacing between rows. The header
+pattern zone splits around the QR glyph box,
+carved out like the back, search and edit
+glyphs already were, where the QR mark stood
+masked as content. On the batch 116 capture
+the re-measured zones alone read mask 47.77
+percent, anatomy 1.64 percent and worst band
+1.33 percent at row7 against 2.29 at row2.
+
+The wider measured anatomy also stood the name
+zone seat bottom 33 pt short of the frame: the
+frame stands a reserved username line under
+the name and the capture painted none. The
+account block reserved the username leading on
+top of the 32 pt name line, so a username
+landing stood the block 20 pt taller and pushed
+every root row a leading below its frame seat,
+where the username flow under the lifted name
+line sums to the same 32 pt measure. The block
+now reserves the name measure whole whether
+the username stands or not, the labelled demo
+identity seeds its reserved username in the
+field the backend read-back fills, and the
+settings capture hands that username to the
+panel the way the shell does. No desktop
+measure changes.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile root row seat tests
+passing, the archived, chat settings and
+settings scrolled surfaces byte-identical to
+the batch 117 capture, the profile surface
+moving only by its reserved username row and
+still unpaired) rests the username ink under
+the name with the name zone seat bottom 1 pt
+short of the frame against 33 before and every
+row seat unmoved. Settings reads total 8.74
+percent against 8.70 before, the username ink
+standing as demo content against the frame
+line, anatomy 1.64 percent against 1.71,
+0.70 percent strict48 against 0.80, mask
+coverage 47.77 percent against 51.38, worst
+band 1.33 percent and 7 of 7 seat zones inside
+2 pt, passing the adopted anatomy gate whole.
+The scrolled list stands unchanged at total
+5.48 percent, anatomy 0.99 percent, mask 45.21
+percent and 9 of 9 seats, also passing. The
+total stays above the 2 percent threshold on
+demo language and inventory and no parity item
+rises. No new UI wording, so the i18n pins
+stand. Still UNVERIFIED: light scheme, a real
+GPU window, and Windows and macOS.

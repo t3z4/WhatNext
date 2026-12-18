@@ -7368,6 +7368,23 @@ fn account_block_height_for(avatar_d: f32, bottom_pad: f32, name_h: f32) -> f32 
         + bottom_pad
 }
 
+/// The name measure the account block reserves: the
+/// mobile name line whole, whether the reserved
+/// username stands under it or not. The username
+/// flow (its 6 pt gap and body2 leading under the
+/// 32 pt name line lifted 26 pt over the disc
+/// spacer) sums to the same 32 pt, so the line
+/// paints inside the reserved measure and the rows
+/// below keep their seats either way. Reserving the
+/// leading on top of the name line stood the block
+/// 20 pt taller the moment a username landed and
+/// pushed every root row a leading below its frame
+/// seat. The desktop panel carries the name in the
+/// header title and reserves nothing.
+fn account_block_name_h(mobile: bool) -> f32 {
+    if mobile { MOBILE_ROOT_NAME_H } else { 0.0 }
+}
+
 fn account_block<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -7394,12 +7411,7 @@ fn account_block<T: 'static>(
     let mobile = mobile_panel(theme);
     let avatar_d = if mobile { MOBILE_ROOT_AVATAR_D } else { ROOT_AVATAR_D };
     let username = props.username.map(str::trim).filter(|name| !name.is_empty());
-    let name_h = if mobile {
-        MOBILE_ROOT_NAME_H
-            + if username.is_some() { theme.type_scale.leading_body2 } else { 0.0 }
-    } else {
-        0.0
-    };
+    let name_h = account_block_name_h(mobile);
     let dot_big = avatar_d * 0.15;
     let dot_small = avatar_d * 0.075;
     let block_h = account_block_height_for(avatar_d, theme.spacing.s3, name_h);
@@ -16501,6 +16513,19 @@ mod tests {
         // at 61.5 pt on the scrolled frame.
         assert_eq!(MOBILE_ROOT_NAME_LIFT, 26.0);
         assert_eq!(MOBILE_ROOT_USERNAME_GAP, 6.0);
+        // The username flow sums to the reserved name
+        // measure, so the block stands the same height
+        // with the line painted or absent and the row
+        // seats below never move.
+        assert_eq!(
+            -MOBILE_ROOT_NAME_LIFT
+                + MOBILE_ROOT_NAME_H
+                + MOBILE_ROOT_USERNAME_GAP
+                + mobile.type_scale.leading_body2,
+            MOBILE_ROOT_NAME_H
+        );
+        assert_eq!(account_block_name_h(true), MOBILE_ROOT_NAME_H);
+        assert_eq!(account_block_name_h(false), 0.0);
         assert!((MOBILE_ROOT_SEAT_EDGE + 40.0 + MOBILE_ROOT_TITLE_ML - 61.5).abs() < 0.01);
         assert_eq!(MOBILE_ROOT_SCROLLED_OFFSET, 536.5);
         assert_eq!(MOBILE_ROOT_GLYPH, 24.0);
