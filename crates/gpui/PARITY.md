@@ -43524,5 +43524,24 @@ so no surface regressed. Stated remainders: a live
 carousel watched on the paired account stays
 UNVERIFIED, and a card whose header media carries
 no words at all still paints no tile, because no
-honest label stands for it. No parity item rises
-on this lane; checked parity stays 6 of 110.
+honest label stands for it.
+
+The gpui live adapter already carried the label
+onto the model whole, so a live card whose header
+states an image now paints the batch 131 image
+tile with the real label over its title, body and
+buttons. Proof on the worker box at the second
+lane's head: the backend carousel tests pass 2 of
+2, the wire header label test and the template
+carousel test among them, and the gpui carousel,
+demo interactive and live interactive answer
+tests pass 3 of 3, the live card's image label
+standing on the model whole; where the two lanes
+read a video header differently, the wider read
+stands, a video naming its accessibility label,
+caption, subtitle and URL like an image, and a
+bare thumbnail named by its subtitle alone. The
+tile still paints a labelled placeholder, never
+the image bytes, because the contract carries no
+bytes. No parity item rises on this lane; checked
+parity stays 6 of 110.

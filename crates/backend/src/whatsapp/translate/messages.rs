@@ -2092,8 +2092,9 @@ fn classify_unwrapped(msg: &whatsapp_rust::prelude::wa::Message) -> (LiveMessage
 }
 
 /// The carousel kind of an interactive message, when the
-/// message is a carousel: the cards with their titles, bodies
-/// and button labels, under the message's own body text.
+/// message is a carousel: the cards with their titles, bodies,
+/// image labels and button labels, under the message's own
+/// body text.
 /// Shared by the interactive arm and the template arm, because
 /// a template can wrap an interactive message of exactly this
 /// shape.
