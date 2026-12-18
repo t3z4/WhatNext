@@ -39623,3 +39623,45 @@ seats against a same framing native capture in light
 and dark, a real GPU window, and Windows and macOS
 all stand unproven. The parity map chat list item
 stands unchecked; this lane claims no 1:1 surface.
+
+## Mobile chat list margin lane (batch 100)
+
+Audit over base `6f0b820a2` against the batch 99
+anatomy of the mobile home capture and the frozen
+Android chat list frame, the chat row side insets
+only. The mobile row measures already read from
+the panel edges, a 48 pt avatar seated 12 pt in,
+the text column at 72 pt and a 16 pt right seat,
+but the row list rested inside the panel's 16 pt
+side pad, so the pad counted twice: the capture
+put the avatar 29 pt from the left edge against
+the frame's 12.75 pt, the time 34.5 pt short of
+the right edge against 18 pt and the badge 34 pt
+against 17 pt, the title carried the same pad
+right of its seat.
+
+Below the native panel width the row list alone
+now pulls out of the pad, left by the pad and
+right by the pad and the panel's right border,
+and stands at the full panel width, so the row
+measures read absolute with the row's own 1 pt
+border inside them: the avatar stands 13 pt in,
+the title at 73 pt, and the time and badge close
+17 pt short of the right edge. The header,
+search pill, chips and Archived entry above keep
+the pad and their measured absolute seats whole;
+no chrome seat moves. At the native width both
+margins stand at zero and the desktop 440 pt
+list keeps its seat inside the pad byte for
+byte. Tests pin both margins, the absolute
+avatar, title and right seats on the mobile
+side, the zero desktop margins, and the pull
+riding the row list alone over the standing
+panel pad. No new UI wording, so the i18n pins
+stand. Still UNVERIFIED: this lane ran no build,
+test, clippy, check or capture by instruction,
+so the new pins, the margins against a same
+framing native capture in light and dark, a real
+GPU window, and Windows and macOS all stand
+unproven. The parity map chat list item stands
+unchecked; this lane claims no 1:1 surface.

@@ -36,7 +36,13 @@
 //! at 72 pt, a 16 pt right seat for the time and badge,
 //! the preview in the frame's grey ink and the unread
 //! time and badge in its lighter green, with no divider
-//! between rows. Filter `Archived` is a destination,
+//! between rows. Those row measures read from the panel
+//! edges themselves, so the row list alone pulls out of
+//! the panel's 16 pt side pad to the full panel width
+//! below the native width; the header, search pill,
+//! chips and Archived entry above it keep the pad seats
+//! they were measured on, untouched. Filter `Archived`
+//! is a destination,
 //! not a chip:
 //! the header swaps to the filtered back row (28 pt back disc,
 //! medium 15 title, the egui back-row measures), the search pill
@@ -465,6 +471,36 @@ fn row_measures(theme: Theme) -> (f32, f32, f32, f32) {
         (MOBILE_ROW_H, MOBILE_AVATAR, MOBILE_TEXT_X, MOBILE_ROW_PAD_RIGHT)
     } else {
         (ROW_H, theme.layout.avatar_list, TEXT_X, theme.spacing.s1_5)
+    }
+}
+
+/// The row list's side margins for the panel's
+/// construction, one seam for the list painter and
+/// its tests. The mobile row measures above read
+/// from the panel edges themselves, the frozen
+/// frame's seats, but the list rested inside the
+/// panel's 16 pt side pad, so the pad counted
+/// twice: the batch 99 anatomy measured the avatar
+/// 29 pt from the left edge against the frame's
+/// 12.75 pt, the time 34.5 pt from the right edge
+/// against 18 pt and the badge 34 pt against
+/// 17 pt, the title carried the same pad right.
+/// Below the native width the list alone pulls out
+/// of the pad, left by the pad and right by the
+/// pad and the panel's right border, so the rows
+/// stand at the full panel width and their
+/// measures read absolute, the row's own 1 pt
+/// border inside them. The header, search pill,
+/// chips and Archived entry above keep the pad
+/// seats they were measured on; no chrome seat
+/// moves. At the native width both margins stand
+/// at zero and the desktop list keeps its seat
+/// inside the pad byte for byte.
+fn row_list_margins(theme: Theme) -> (f32, f32) {
+    if mobile_panel(theme) {
+        (-theme.spacing.s4, -theme.spacing.s4 - 1.0)
+    } else {
+        (0.0, 0.0)
     }
 }
 
@@ -4508,6 +4544,7 @@ fn row_list<T: 'static>(
     let weak = cx.entity().downgrade();
     let row_bottoms = state.row_bottoms.clone();
     let rows_top = state.rows_top.clone();
+    let (row_ml, row_mr) = row_list_margins(theme);
     div()
         .relative()
         .flex_1()
@@ -4522,6 +4559,20 @@ fn row_list<T: 'static>(
         .w_full()
         .pt(px(theme.spacing.s1))
         .pb(px(theme.spacing.s2))
+        // Below the native width the list pulls out
+        // of the panel side pad to the panel edges
+        // themselves, its measured row seats reading
+        // absolute there; the width stands at the
+        // panel measure whole, over the full width
+        // of the padded seat, so the right seat
+        // expands to the edge instead of shifting
+        // left with the avatar. The chrome above
+        // keeps its pad seats, and at the native
+        // width both margins stand at zero over the
+        // desktop full width.
+        .ml(px(row_ml))
+        .mr(px(row_mr))
+        .when(mobile, |list| list.w(px(theme.layout.chat_list)))
         .child(
             canvas(
                 move |bounds, _window, _cx| {
@@ -8880,6 +8931,7 @@ mod tests {
                 row_measures(theme),
                 (ROW_H, theme.layout.avatar_list, TEXT_X, theme.spacing.s1_5)
             );
+            assert_eq!(row_list_margins(theme), (0.0, 0.0));
             assert_eq!(preview_ink(theme), theme.colors.text_secondary);
             assert_eq!(unread_badge_colors(theme, false).0, theme.colors.badge_bg);
             let mut mobile = theme;
@@ -8887,9 +8939,33 @@ mod tests {
             assert_eq!(row_measures(mobile), (76.0, 48.0, 72.0, 16.0));
             // The avatar's left edge and the gap past it
             // read off the seat whole.
-            let (_, avatar, text_x, _) = row_measures(mobile);
+            let (_, avatar, text_x, pad_right) = row_measures(mobile);
             assert_eq!((text_x - avatar) / 2.0, 12.0);
             assert_eq!(text_x - ((text_x - avatar) / 2.0 + avatar), 12.0);
+            // The list pulls out of the panel side pad
+            // whole, left by the pad and right by the
+            // pad and the panel border, so the seats
+            // read from the panel edges: the batch 99
+            // anatomy rested the avatar 29 pt in
+            // against the frame's 12.75 pt, the time
+            // 34.5 pt short of the right edge against
+            // 18 pt and the badge 34 pt against 17 pt,
+            // the pad counted twice. Past the pull
+            // the avatar stands 13 pt in and the title
+            // at 73 pt, the row's own border inside
+            // the measured seats, and the time and
+            // badge close 17 pt short of the edge,
+            // the right seat and that border.
+            assert_eq!(row_list_margins(mobile), (-16.0, -17.0));
+            let (row_ml, row_mr) = row_list_margins(mobile);
+            assert_eq!(mobile.spacing.s4 + row_ml, 0.0);
+            assert_eq!(mobile.spacing.s4 + 1.0 + row_mr, 0.0);
+            assert_eq!(
+                mobile.spacing.s4 + row_ml + 1.0 + (text_x - avatar) / 2.0,
+                13.0
+            );
+            assert_eq!(mobile.spacing.s4 + row_ml + 1.0 + text_x, 73.0);
+            assert_eq!(pad_right + 1.0, 17.0);
         }
         // In mobile dark the preview wears the measured
         // grey and the unread badge the measured green;
@@ -8919,6 +8995,30 @@ mod tests {
             .expect("the row painter stands in this file");
         assert!(!row.contains("border_b"), "no row divider paints");
         assert!(row.contains("row.height(mobile_panel(theme))"));
+        // The pull rides the row list alone: the
+        // painter reads the margins seam and stands
+        // at the panel measure below the native
+        // width, while the panel keeps its side pad
+        // whole for the header, search pill, chips
+        // and Archived entry seats above, whose
+        // measured absolute seats do not move.
+        let list = source
+            .split("fn row_list<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn row_description").next())
+            .expect("the row list painter stands in this file");
+        assert!(list.contains("let (row_ml, row_mr) = row_list_margins(theme);"));
+        assert!(list.contains(".ml(px(row_ml))"));
+        assert!(list.contains(".mr(px(row_mr))"));
+        assert!(list.contains(".when(mobile, |list| list.w(px(theme.layout.chat_list)))"));
+        // The one panel pad in the painters above
+        // the tests: this pin's own literal is the
+        // second match in the file.
+        assert_eq!(
+            source.matches(".px(px(theme.spacing.s4))").count(),
+            2,
+            "the panel side pad stands whole"
+        );
     }
 
     #[test]
