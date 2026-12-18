@@ -39226,3 +39226,81 @@ capture in light and dark, a real GPU window, and
 Windows and macOS all stand unproven. The parity map
 chat list item stands unchecked; this lane claims no
 1:1 surface.
+
+## Mobile chip row chevron disc lane (batch 94)
+
+Audit over base `33dd55b0a` against the frozen Android
+chat list frame, the mobile chip row only. The capture
+rested a chevron disc after the Groups chip where the
+frame paints none: its chip row scrolls sideways with
+the next chip resting cut at the right edge, no disc
+closing the row. This shell rode the desktop lists
+chevron at the mobile strip's own end, so the disc
+stood in the row exactly where the frame cuts the
+next chip.
+
+Below the native panel width the row now paints no
+lists chevron disc at all. The strip keeps its
+sideways scroll across the panel's whole inner width,
+the right edge fade in the panel ground over the chip
+resting cut at that edge, and the trailing pad at
+least the fade's width so the last chip scrolls whole
+clear of the fade. The standing label chip rides the
+same strip behind the four, cut and faded at the edge
+like any next chip until scrolled in, and its focus
+landing still reveals it. The chevron stop leaves the
+mobile focus registry with the disc, and a standing
+chevron stop answers no Enter or Space on mobile, the
+camera seat's mirror rule on desktop, so a resize
+across the native panel width fires no invisible
+control. At the native width the desktop row stands
+whole: the 28 pt lists chevron disc fixed at the
+row's right end outside the strip, its stop, label
+and dropdown action unchanged. No new UI wording, so
+the i18n pins stand. Still UNVERIFIED: this lane ran
+no build, test, clippy, check or capture by
+instruction, so the new pins, the row against a same
+framing native capture in light and dark, a real GPU
+window, and Windows and macOS all stand unproven. The
+parity map chat list item stands unchecked; this lane
+claims no 1:1 surface.
+## Mobile home floating button shape lane
+
+Audit over base `33dd55b0a` against the capture of
+that head and the Android button, the mobile home
+floating button only. The green button stood, but
+its silhouette carried a round bump at the top
+centre and its mark read as a small boxed compose
+outline. The bump was the shared large preset
+shadow: its halo rises past the flat top edge,
+thickest over the middle of that edge and thinner
+at the corners, so the top read raised in the
+middle. The focus ring was checked and stands as a
+border inside the square, past no edge, and no
+badge seat rides the button; the counts stay on
+the rows and the navigation bar. The small mark
+was the resting WDS new-chat outline at the 24 pt
+header glyph step.
+
+The button now paints the clean rounded square
+alone: 56 pt on the 13 pt corner, seated 16 pt
+from the right and bottom panel edges, clipped to
+its own shape, with no preset shadow under it. The
+fill stands as measured, #5CBD6C in dark through
+the unread rule, the accent token in light and
+under a custom accent. The mark is the filled WDS
+chat-plus bubble on a 28 pt box, centred on its
+ink, in the on-accent ink, near-black in dark, so
+the large dark bubble the Android button carries
+stands in place of the boxed outline. The stop,
+label, action, hover step and inside focus ring
+stand as they stood, and the desktop header disc
+at the native width is untouched. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED:
+this lane ran no build, test, clippy, check or
+capture by instruction, so the clean silhouette
+and the filled mark against a same framing native
+capture in light and dark, a real GPU window, and
+Windows and macOS all stand unproven. The parity
+map chat list item stands unchecked; this lane
+claims no 1:1 surface.

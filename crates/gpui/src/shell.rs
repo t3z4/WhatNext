@@ -27573,7 +27573,11 @@ impl Shell {
                 self.focus_stop.as_deref().and_then(chat_list::control_action).or(empty_link_action)
             {
                 if self.focus_stop.as_deref().is_some_and(|stop| {
-                    chat_list_control_answers(stop, self.model().filter() == ChatFilter::Archived)
+                    chat_list_control_answers(
+                        stop,
+                        self.model().filter() == ChatFilter::Archived,
+                        chat_list_mobile_panel(self.platform.mode, self.platform.window.width),
+                    )
                 }) {
                     self.on_chat_list_action(action, cx);
                     cx.stop_propagation();
@@ -36761,23 +36765,25 @@ fn chat_list_panel_painted(
 /// Whether a painted chat-list control answers its
 /// focus stop: the back chevron answers only in the
 /// Archived destination whose header paints it, the
-/// kebab, new-chat disc, camera seat, chips, label
-/// chip, lists chevron and Archived entry only on
-/// the plain list that paints them, and the selection
-/// bar in either, as painted. The stop decides, not
-/// the action: the back chevron and the All chip ask
-/// for the same
+/// kebab, new-chat disc, chips, label chip and
+/// Archived entry only on the plain list that paints
+/// them, the camera seat only on the mobile plain
+/// list and the lists chevron only on the desktop
+/// plain list, each construction painting one and
+/// not the other, and the selection bar in either,
+/// as painted. The stop decides, not the action: the
+/// back chevron and the All chip ask for the same
 /// filter from opposite headers.
-fn chat_list_control_answers(stop: &str, archived: bool) -> bool {
+fn chat_list_control_answers(stop: &str, archived: bool, mobile_panel: bool) -> bool {
     match stop {
         chat_list::FOCUS_BACK => archived,
+        chat_list::FOCUS_CAMERA => !archived && mobile_panel,
+        chat_list::FOCUS_FILTER_CHEVRON => !archived && !mobile_panel,
         chat_list::FOCUS_KEBAB
         | chat_list::FOCUS_NEW_CHAT
-        | chat_list::FOCUS_CAMERA
         | chat_list::FOCUS_SEARCH
         | chat_list::FOCUS_SEARCH_CLEAR
         | chat_list::FOCUS_LABEL_CHIP
-        | chat_list::FOCUS_FILTER_CHEVRON
         | chat_list::FOCUS_ARCHIVED_ENTRY => !archived,
         _ if chat_list::chip_focus_stop(ChatFilter::All) == Some(stop)
             || chat_list::chip_focus_stop(ChatFilter::Unread) == Some(stop)
@@ -38939,10 +38945,11 @@ fn focus_entries(
         // in their painted order), the
         // selection bar, the search pill and its clear
         // disc, then the filter chips,
-        // the standing label chip, the lists chevron, the
-        // Archived entry and the empty-state link, so
-        // searching, filtering and every header door run
-        // keyboard alone, the egui doors. Their labels are
+        // the standing label chip, the desktop lists
+        // chevron, the Archived entry and the
+        // empty-state link, so searching, filtering and
+        // every header door run keyboard alone, the egui
+        // doors. Their labels are
         // the painted controls' own. The Archived
         // destination paints no search pill, chip row or
         // entry, so none of those stops register there.
@@ -39099,14 +39106,20 @@ fn focus_entries(
                             -10,
                         ));
                     }
-                    entries.push(literal_stop(
-                        standing,
-                        &mut scan,
-                        chat_list::FOCUS_FILTER_CHEVRON,
-                        i18n::t("lists.filter_by_list", locale),
-                        FocusGroup::ChatList,
-                        -9,
-                    ));
+                    // The lists chevron disc stands on
+                    // desktop alone: the mobile chip row
+                    // paints no disc, so no stop tabs
+                    // where no control paints.
+                    if !controls.mobile_panel {
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
+                            chat_list::FOCUS_FILTER_CHEVRON,
+                            i18n::t("lists.filter_by_list", locale),
+                            FocusGroup::ChatList,
+                            -9,
+                        ));
+                    }
                     if let Some(label) = controls.archived_entry {
                         entries.push(words_stop(
                             standing,
@@ -50301,25 +50314,35 @@ mod tests {
         // chevron and no chip row; the back chevron
         // answers only there, and the selection bar
         // answers in either, as painted.
-        assert!(!chat_list_control_answers(chat_list::FOCUS_KEBAB, true));
-        assert!(chat_list_control_answers(chat_list::FOCUS_KEBAB, false));
-        assert!(chat_list_control_answers(chat_list::FOCUS_BACK, true));
-        assert!(!chat_list_control_answers(chat_list::FOCUS_BACK, false));
+        assert!(!chat_list_control_answers(chat_list::FOCUS_KEBAB, true, false));
+        assert!(chat_list_control_answers(chat_list::FOCUS_KEBAB, false, false));
+        assert!(chat_list_control_answers(chat_list::FOCUS_BACK, true, false));
+        assert!(!chat_list_control_answers(chat_list::FOCUS_BACK, false, false));
         for stop in [
             chat_list::FOCUS_NEW_CHAT,
-            chat_list::FOCUS_CAMERA,
             chat_list::FOCUS_SEARCH,
             chat_list::FOCUS_SEARCH_CLEAR,
             chat_list::FOCUS_LABEL_CHIP,
-            chat_list::FOCUS_FILTER_CHEVRON,
             chat_list::FOCUS_ARCHIVED_ENTRY,
             chat_list::chip_focus_stop(ChatFilter::All).unwrap(),
             chat_list::chip_focus_stop(ChatFilter::Groups).unwrap(),
         ] {
-            assert!(chat_list_control_answers(stop, false), "{stop} on the plain list");
-            assert!(!chat_list_control_answers(stop, true), "{stop} shut in Archived");
+            assert!(chat_list_control_answers(stop, false, false), "{stop} on the plain list");
+            assert!(chat_list_control_answers(stop, false, true), "{stop} on the mobile list");
+            assert!(!chat_list_control_answers(stop, true, false), "{stop} shut in Archived");
         }
-        assert!(chat_list_control_answers(chat_list::FOCUS_SELECTION_CLOSE, true));
+        // The camera seat paints on mobile alone and
+        // the lists chevron disc on desktop alone, so
+        // a standing stop from the other construction
+        // answers nothing after a resize across the
+        // native panel width.
+        assert!(chat_list_control_answers(chat_list::FOCUS_CAMERA, false, true));
+        assert!(!chat_list_control_answers(chat_list::FOCUS_CAMERA, false, false));
+        assert!(!chat_list_control_answers(chat_list::FOCUS_CAMERA, true, true));
+        assert!(chat_list_control_answers(chat_list::FOCUS_FILTER_CHEVRON, false, false));
+        assert!(!chat_list_control_answers(chat_list::FOCUS_FILTER_CHEVRON, false, true));
+        assert!(!chat_list_control_answers(chat_list::FOCUS_FILTER_CHEVRON, true, false));
+        assert!(chat_list_control_answers(chat_list::FOCUS_SELECTION_CLOSE, true, false));
     }
 
     #[test]
@@ -51913,6 +51936,13 @@ mod tests {
             narrow.iter().filter(|id| *id == chat_list::FOCUS_NEW_CHAT).count(),
             1,
             "one new-chat stop stands on the mobile home"
+        );
+        // The mobile chip row paints no lists chevron
+        // disc, so its stop never tabs on mobile; the
+        // desktop list above keeps it in painted order.
+        assert!(
+            !narrow.iter().any(|id| id == chat_list::FOCUS_FILTER_CHEVRON),
+            "no lists chevron stop stands on the mobile home"
         );
         // Select chats owns the picks and Archived owns
         // its back row: neither paints the floating
