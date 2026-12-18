@@ -40855,3 +40855,60 @@ proposed anatomy gate stands unadopted, and no
 parity item rises. No new UI wording, so the
 i18n pins stand. Still UNVERIFIED: light scheme,
 a real GPU window, and Windows and macOS.
+
+## Chat settings mobile seat lane (batch 111)
+
+The chat settings anatomy split stood the worst
+of the batch 110 surfaces at 5.39 percent with
+6 of 10 seat zones inside 2 pt, total 9.17
+percent against the frozen frame 03. Measuring
+the batch 110 capture against the frame at the
+405 pt measure showed the font size title 6 pt
+low and the reactions, archived section and
+keep titles 5 pt high: the frame stands 11.5 pt
+of group space over the reactions and backup
+icon rows and 9 pt over each group divider,
+where a plain row pitch left both icon groups
+12 pt high, and its rows stand 65 pt title-only,
+68.5 pt with one subtitle line and 84 pt with
+two, where the capture stood 68, 70 and 89 pt.
+The section ink also stood 3.5 pt high, every
+switch 1.5 pt right of the frame seat with a
+28 pt thumb painted to the track edge against
+the frame 26 pt disc in a 4.5 pt inset, the
+off thumb and outline in the portrait faint ink
+43 units brighter than the frame measured
+#6D7578, and the reactions trailing star
+resting where the frame stands a filled badge.
+The mobile chat rows now stand those measured
+heights on a 19 pt title line and 15.5 pt
+subtitle line, the section ink 28.5 pt under
+the header or divider over a 43 pt label box,
+the trailing pad 17.5 pt, the switch thumb
+26 pt with 18 pt check and minus glyphs and
+the measured off grey in dark behind the
+native accent guard, and the star filled. The
+desktop panel rows keep their centred
+construction whole. The frame right-edge
+scrollbar is a transient Android overlay, not
+the client construction, so no scrollbar is
+painted for it and it stays counted in the
+diff.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile chat seat test
+passing) reads total 7.96 percent, 6.51 percent
+strict48 and mean absolute channel error 8.64,
+the anatomy split 3.78 percent with 10 of 10
+seat zones inside 2 pt and the chrome pair
+standing whole at 1.90 percent. The worst
+anatomy regions stay in the right column: the
+frame scrollbar, the filled star against the
+frame badge glyph the icon set does not stand,
+and the remaining switch interior. Both numbers
+stay above the 2 percent threshold and claim no
+parity; the proposed anatomy gate stands
+unadopted and no parity item rises. No new UI
+wording, so the i18n pins stand. Still
+UNVERIFIED: light scheme, a real GPU window,
+and Windows and macOS.
