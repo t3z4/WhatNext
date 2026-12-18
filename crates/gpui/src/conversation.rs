@@ -6204,7 +6204,7 @@ fn reaction_pill_surface(theme: Theme, reactions: &[(String, u32)]) -> Div {
     let colors = theme.colors;
     let (label, emoji_ranges) = reaction_tally_text(reactions);
     let family = SharedString::from(crate::emoji_font::emoji_family());
-    let overrides = emoji_ranges.into_iter().map(|range| (range, family.clone())).collect();
+    let overrides: Vec<_> = emoji_ranges.into_iter().map(|range| (range, family.clone())).collect();
     let mut pill = div()
         .px(px(6.0))
         .py(px(2.0))
