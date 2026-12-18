@@ -1090,6 +1090,7 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
                     outer walls; includes detergent tank and two nozzles."
                     .to_owned(),
                 image: None,
+                thumbnail: None,
                 buttons: vec!["Reserve this item for next weekend".to_owned()],
             },
             crate::LiveCard {
@@ -1098,6 +1099,7 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
                     ropes, and a repair kit are in the bag."
                     .to_owned(),
                 image: None,
+                thumbnail: None,
                 buttons: vec!["Check availability".to_owned(), "See the setup guide".to_owned()],
             },
         ],

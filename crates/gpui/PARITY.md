@@ -43627,3 +43627,64 @@ light, 15 and 67 on the live window archive and
 unarchive restart, 42 on a paired profile frame
 with desktop and light, and 60 on a real
 community. Checked parity stays 6 of 110.
+
+## Carousel card image bytes (batch 133)
+
+The batch 132 remainder closes: a carousel card
+tile now paints the picture itself when the wire
+header carried one, instead of the labelled
+placeholder standing for every card. The contract
+carries the header media thumbnail bytes beside
+the image label, filled by the wire adapter from
+the header whole: an image or video header's own
+JPEG thumbnail, a product header's product image
+thumbnail, and a bare JPEG thumbnail header's
+bytes themselves, under the same bound as every
+other wire thumbnail, so empty bytes and anything
+past a thumbnail's size carry nothing and a
+document or location header, a media-less header
+and a header-less card stand byte-less. The GPUI
+model carries the bytes beside the label, and the
+tile paints them cover-cropped at the card's head
+the way a quoted photo's thumbnail paints, over
+the tile ground while they decode; bytes no known
+format claims, bytes past the decode bound and a
+decode that fails fall back to the labelled
+placeholder batch 131 built, a card with bytes but
+no words still paints its picture, and a card
+with neither paints no tile, the card anatomy
+unchanged. The demo carousel stands in English
+with both tile forms whole: the first row's cards
+carry thumbnail bytes in the same field a live
+wire header thumbnail lands in and paint their
+pictures, and the second row stands label-only on
+the placeholder. No fetch stands behind this: the
+header media's download reference is not archived
+per card, so bytes the sender did not embed never
+arrive, and the label names those cards instead.
+
+Proof on the worker box at this lane's head: the
+backend carousel filter passes 5 of 5, the new
+header thumbnail test covering the image, video,
+product and bare thumbnail headers and the empty,
+oversize, document, media-less and header-less
+cards carrying none; clippy on the backend
+all-targets and the GPUI library is clean; the
+GPUI carousel geometry, demo interactive and live
+interactive answer tests pass, the tile painting
+for bytes without a label and falling back to the
+placeholder for bytes no format claims, and the
+wire card's thumbnail bytes standing on the model
+whole. The core capture painted the carousel
+shots in light and dark at the desktop and mobile
+framings before the run stopped on the shared
+box's disk, and the dark mobile frame was
+inspected whole: the first row paints its
+pictures and the second row its labelled
+placeholders. Stated remainders: a live carousel
+watched on the paired account stays UNVERIFIED,
+a card whose header carried no thumbnail still
+paints no picture because no per-card fetch path
+stands, and the full core capture set did not
+finish on this box. No parity item rises on this
+lane; checked parity stays 6 of 110.

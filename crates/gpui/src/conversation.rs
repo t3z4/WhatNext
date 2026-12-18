@@ -305,10 +305,9 @@ pub fn carousel_choice_index(
 }
 
 /// The image label a carousel card paints its tile
-/// for, trimmed: the contract carries a description
-/// or URL label and no image bytes, so a present
-/// non-blank label stands the tile and a blank one
-/// paints nothing instead of an empty tile.
+/// for, trimmed: a present non-blank label names the
+/// tile, and a blank one names nothing instead of
+/// painting an empty description.
 #[must_use]
 pub fn carousel_image_label(image: Option<&str>) -> Option<&str> {
     image.map(str::trim).filter(|label| !label.is_empty())
@@ -328,6 +327,96 @@ pub fn carousel_image_tile_size(card_w: f32) -> (f32, f32) {
     }
     let w = (card_w - 16.0).clamp(0.0, CAROUSEL_CARD_W - 16.0);
     (w, w * MEDIA_H / MEDIA_W)
+}
+
+/// The labelled placeholder a carousel card tile
+/// stands on when no picture paints: the image mark
+/// over the trimmed label on the tile rung, the
+/// location tile's form, never a fake photo. The
+/// label truncates to the tile, so a long URL label
+/// never widens the card.
+fn carousel_tile_placeholder(theme: Theme, label: &str, tile_w: f32) -> Div {
+    let colors = theme.colors;
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(theme.spacing.s1))
+        .px(px(theme.spacing.s2))
+        .child(icons::element_resting(Icon::Image, icons::SIZE_LARGE, colors.text_faint))
+        .child(
+            div()
+                .max_w(px((tile_w - 16.0).max(0.0)))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.caption))
+                .line_height(px(theme.type_scale.leading_caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(label.to_owned()),
+        )
+}
+
+/// One carousel card's image tile at the card's
+/// head, or `None` when the card carries neither a
+/// picture nor a label to name one. Thumbnail bytes
+/// the header carried paint as the picture itself,
+/// cover-cropped into the tile the way a quoted
+/// photo's thumbnail paints, over the tile ground
+/// while they decode; bytes no known format claims,
+/// bytes past the decode bound, and a decode that
+/// fails all fall back to the labelled placeholder,
+/// and a card with bytes but no words still paints
+/// its picture. The tile takes the card's inner
+/// width at the media fallback proportion, so it
+/// yields with a narrow pane the way the card does.
+fn carousel_image_tile(
+    theme: Theme,
+    image: Option<&str>,
+    thumbnail: Option<&[u8]>,
+    card_w: f32,
+) -> Option<Div> {
+    let label = carousel_image_label(image);
+    let source = thumbnail.and_then(crate::avatar::media_source);
+    if source.is_none() && label.is_none() {
+        return None;
+    }
+    let (tile_w, tile_h) = carousel_image_tile_size(card_w);
+    let ground = theme.colors.bg_tile;
+    let mut tile = div()
+        .relative()
+        .w(px(tile_w))
+        .h(px(tile_h))
+        .flex_none()
+        .rounded(px(theme.radius.micro))
+        .overflow_hidden()
+        .bg(ground.gpui());
+    tile = match source {
+        Some(source) => {
+            let fallback_label = label.map(str::to_owned);
+            tile.child(
+                img(source)
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .with_loading(move || div().size_full().bg(ground.gpui()).into_any_element())
+                    .with_fallback(move || match &fallback_label {
+                        Some(label) => {
+                            carousel_tile_placeholder(theme, label, tile_w).into_any_element()
+                        }
+                        None => div().size_full().bg(ground.gpui()).into_any_element(),
+                    }),
+            )
+        }
+        None => tile.child(carousel_tile_placeholder(
+            theme,
+            label.expect("a tile without a picture stands on its label"),
+            tile_w,
+        )),
+    };
+    Some(tile)
 }
 
 /// The stream room one row paints in: the side
@@ -5956,47 +6045,12 @@ fn interactive_body<T: 'static>(
                         .py(px(theme.spacing.s1_5))
                         .flex()
                         .flex_col();
-                    if let Some(label) = carousel_image_label(card.image.as_deref()) {
-                        // The card image tile at the
-                        // card's head: the contract
-                        // carries a description label
-                        // and no bytes, so the tile is
-                        // the labelled placeholder the
-                        // location tile stands on, the
-                        // image mark over the label on
-                        // the tile rung, never a fake
-                        // photo. The label truncates to
-                        // the tile, so a long URL label
-                        // never widens the card.
-                        let (tile_w, tile_h) = carousel_image_tile_size(one_card_w);
-                        let mut tile = div()
-                            .w(px(tile_w))
-                            .h(px(tile_h))
-                            .flex_none()
-                            .rounded(px(theme.radius.micro))
-                            .overflow_hidden()
-                            .bg(colors.bg_tile.gpui())
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(theme.spacing.s1))
-                            .px(px(theme.spacing.s2))
-                            .child(icons::element_resting(
-                                Icon::Image,
-                                icons::SIZE_LARGE,
-                                colors.text_faint,
-                            ))
-                            .child(
-                                div()
-                                    .max_w(px((tile_w - 16.0).max(0.0)))
-                                    .overflow_hidden()
-                                    .truncate()
-                                    .text_size(px(theme.type_scale.caption))
-                                    .line_height(px(theme.type_scale.leading_caption))
-                                    .text_color(colors.text_secondary.gpui())
-                                    .child(label.to_owned()),
-                            );
+                    if let Some(mut tile) = carousel_image_tile(
+                        theme,
+                        card.image.as_deref(),
+                        card.thumbnail.as_deref(),
+                        one_card_w,
+                    ) {
                         if !card.title.is_empty()
                             || !card.body.is_empty()
                             || !card.buttons.is_empty()
@@ -8715,6 +8769,28 @@ mod tests {
             carousel_image_tile_size(400.0),
             (134.0, 134.0 * 200.0 / 300.0)
         );
+        // Thumbnail bytes paint the tile even with no
+        // label to name them, a label alone paints the
+        // labelled placeholder, and bytes no format
+        // claims fall back to that placeholder instead
+        // of a broken picture. Neither bytes nor a
+        // label paints no tile at all.
+        let theme = Theme::dark();
+        assert!(carousel_image_tile(
+            theme,
+            None,
+            Some(crate::model::DEMO_MEDIA_PHOTO_JPEG),
+            150.0
+        )
+        .is_some());
+        assert!(carousel_image_tile(theme, Some("Ridge at sunrise"), None, 150.0).is_some());
+        assert!(
+            carousel_image_tile(theme, Some("Ridge at sunrise"), Some(b"not an image"), 150.0)
+                .is_some()
+        );
+        assert!(carousel_image_tile(theme, None, Some(b"not an image"), 150.0).is_none());
+        assert!(carousel_image_tile(theme, None, None, 150.0).is_none());
+        assert!(carousel_image_tile(theme, Some("   "), None, 150.0).is_none());
     }
 
     #[test]

@@ -9947,7 +9947,10 @@ mod tests {
         let carousel = find(crate::model::MessageKind::Carousel);
         // Every seeded carousel card carries an
         // English image label, so each card paints
-        // its image tile in the demo.
+        // its image tile in the demo; the first row
+        // carries thumbnail bytes too, so its tiles
+        // paint the picture, and the second row
+        // stands label-only on the placeholder.
         let carousel_message = backend.model().message(carousel).unwrap();
         let Some(crate::model::InteractiveMessage::Carousel { cards }) =
             &carousel_message.interactive
@@ -9962,6 +9965,17 @@ mod tests {
                 Some("Lake in shade"),
                 Some("Pines by the stream"),
                 Some("Summit above the clouds"),
+            ]
+        );
+        let thumbnails: Vec<Option<&[u8]>> =
+            cards.iter().map(|card| card.thumbnail.as_deref()).collect();
+        assert_eq!(
+            thumbnails,
+            [
+                Some(crate::model::DEMO_MEDIA_PHOTO_JPEG),
+                Some(crate::model::DEMO_MEDIA_VIDEO_POSTER_JPEG),
+                None,
+                None,
             ]
         );
         let echo = backend.answer_interactive(buttons, 0).unwrap();
