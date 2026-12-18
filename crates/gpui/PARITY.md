@@ -38258,3 +38258,45 @@ strip against a same framing native capture in light
 and dark, a real GPU window, and Windows and macOS
 all stand unproven. The parity map chat list item
 stands unchecked; this lane claims no 1:1 surface.
+
+## Chat list label pill lane
+
+Audit over base `b7b8ade26` against the frozen mobile
+reference and the WhatsApp Help Center label rules: the
+home rows for Emma, the studio group and Family painted
+a colored Work or Family pill inline ahead of the
+preview, up to two side by side, inherited from the egui
+row. That anatomy stands in neither native surface. A
+personal custom list surfaces in the filter chip strip
+alone, as the frozen Android chat list shows with its
+custom list chip behind Groups and plain rows below it.
+WhatsApp Business does paint a colored label tag on the
+chat row, but under the last message and stacked when a
+chat carries several, on Android and Web alike, never
+inline ahead of the preview. The demo Work and Family
+fixtures stand as custom lists, so the inline pill was
+custom furniture and it leaves the row whole: the
+snippet is ticks plus preview again, the row description
+speaks the preview alone, and the snapshot front, row
+key and model carry no per-row tag leg. Label membership
+itself stands untouched in the model and backend: the
+standing label chip in the filter strip, the labels
+pages and editor, assignment, and the bubble message
+tag strip all keep reading it where WhatsApp shows
+labels. A business account row tag under the preview
+stands as its own future anatomy behind an
+own-business gate the chat list does not carry today,
+not as this inline pill.
+
+Tests pin a labeled demo row speaking its preview alone
+in Select chats and off it, the studio row description
+standing as its preview whole despite its Work
+membership, and label membership plus the label filter
+standing whole in the model. No new UI wording, so the
+i18n pins stand. Still UNVERIFIED: this lane ran no
+build, test, clippy, check or capture by instruction,
+so the new tests, the plain home rows against a same
+framing native capture in light and dark, a real GPU
+window, and Windows and macOS all stand unproven. The
+parity map chat list item stands unchecked; this lane
+claims no 1:1 surface.

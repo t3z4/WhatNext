@@ -1527,8 +1527,10 @@ pub fn validation_error_text(key: &'static str, locale: Locale) -> &'static str 
 /// One label tag pill: a 20 pt pill in the label's
 /// tinted fill with its identity dot and name in the
 /// contrast-stepped ink, the egui `paint_label_tag`
-/// geometry whole. The chat row snippet line and the
-/// bubble tag strip paint this one construction; the
+/// geometry whole. The bubble tag strip paints this
+/// construction; the chat row paints no label pill,
+/// because a list surfaces in the filter chip strip
+/// alone in the native chat list. The
 /// name truncates inside a capped width so a long label
 /// never pushes its neighbours off the line.
 pub fn label_tag_pill(theme: Theme, name: &str, color_index: i32) -> Div {

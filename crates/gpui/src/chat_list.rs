@@ -78,11 +78,10 @@ use gpui::{
 };
 
 use crate::a11y;
-use crate::business::label_tag_pill;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{
-    civil_from_wall_minutes, format_clock, Chat, ChatFilter, ChatId, DemoModel, Label, Message,
+    civil_from_wall_minutes, format_clock, Chat, ChatFilter, ChatId, DemoModel, Message,
     MessageKind, MessageStatus, PhotoBytes, Sender,
 };
 use crate::rowmenu::{self, BulkAction, ChatSelection};
@@ -2993,9 +2992,6 @@ struct RowData {
     /// it is the community, not a subgroup of it.
     parent: Option<ParentData>,
     preview: String,
-    /// Up to two label tags (name, palette index) leading
-    /// the snippet line, in label-name order.
-    tags: Vec<(String, i32)>,
     /// Delivery ticks for an outgoing last message: icon plus
     /// whether it wears the read blue. A failed send wears the
     /// cancel icon instead of ticks.
@@ -3081,25 +3077,26 @@ fn parent_of(model: &DemoModel, chat: &Chat) -> Option<ParentData> {
 
 /// The model walks standing in front of the snapshot
 /// cache, answered once for the whole visible run:
-/// each row's last message, its first two label tags
-/// in label order, and its community parent line.
+/// each row's last message and its community parent
+/// line. Label membership paints no row furniture: a
+/// custom list stands in the filter chip strip alone,
+/// the native chat list anatomy, so no tag leg stands
+/// in front of the snapshot.
 /// The per-row reads these replace scanned the whole
-/// message run, re-sorted the label roster and walked
-/// every community's subgroup list for every row, on
-/// the cache hit's content pass and twice more on a
+/// message run and walked every community's subgroup
+/// list for every row, on the cache hit's content pass
+/// and twice more on a
 /// miss (the rebuild and the key), so the front walk
 /// stood rows-times-model in front of the key walk
 /// itself. One front now serves the content pass and,
 /// on a miss, the rebuild and the key together, each
 /// leg answering exactly the per-row read it replaces:
 /// the last message by the model's one-pass index,
-/// the tags in the sorted label order truncated to
-/// two, the parent from the first named community
+/// the parent from the first named community
 /// whose joined subgroups carry the group, its own
 /// announcement chat never carrying it.
 struct SnapshotFront<'a> {
     last: HashMap<ChatId, &'a Message>,
-    tags: HashMap<ChatId, Vec<&'a Label>>,
     parents: HashMap<ChatId, ParentData>,
 }
 
@@ -3110,23 +3107,6 @@ impl<'a> SnapshotFront<'a> {
         let visible_ids: HashSet<ChatId> = visible.iter().map(|chat| chat.id).collect();
         let mut last = model.last_messages_by_chat();
         last.retain(|id, _| visible_ids.contains(id));
-        let mut tags: HashMap<ChatId, Vec<&'a Label>> = HashMap::new();
-        for label in model.labels() {
-            for id in &label.chat_ids {
-                if !visible_ids.contains(id) {
-                    continue;
-                }
-                let standing = tags.entry(*id).or_default();
-                // One label files once per chat however
-                // often its association list repeats the
-                // id, the per-row filter's answer.
-                if standing.len() < 2
-                    && !standing.iter().any(|standing| std::ptr::eq(*standing, label))
-                {
-                    standing.push(label);
-                }
-            }
-        }
         let group_ids: HashSet<ChatId> = visible
             .iter()
             .filter(|chat| chat.is_group())
@@ -3176,7 +3156,7 @@ impl<'a> SnapshotFront<'a> {
                 }
             }
         }
-        Self { last, tags, parents }
+        Self { last, parents }
     }
 
     /// The front for one row alone, through the
@@ -3185,15 +3165,10 @@ impl<'a> SnapshotFront<'a> {
     fn single(model: &'a DemoModel, chat: &Chat) -> Self {
         let mut front = Self {
             last: HashMap::new(),
-            tags: HashMap::new(),
             parents: HashMap::new(),
         };
         if let Some(message) = model.last_message(chat.id) {
             front.last.insert(chat.id, message);
-        }
-        let tags = model.chat_tags(chat.id);
-        if !tags.is_empty() {
-            front.tags.insert(chat.id, tags);
         }
         if let Some(parent) = parent_of(model, chat) {
             front.parents.insert(chat.id, parent);
@@ -3203,10 +3178,6 @@ impl<'a> SnapshotFront<'a> {
 
     fn last(&self, id: ChatId) -> Option<&'a Message> {
         self.last.get(&id).copied()
-    }
-
-    fn tags(&self, id: ChatId) -> &[&'a Label] {
-        self.tags.get(&id).map_or(&[], Vec::as_slice)
     }
 
     fn parent(&self, chat: &Chat) -> Option<&ParentData> {
@@ -3257,7 +3228,7 @@ struct LastMessageKey {
 /// input the row derives from, in painted order. The
 /// chat legs stand whole, the parent line, the roster
 /// preview behind a missing cached message, the last
-/// message, the label tags, the draft, and the standing
+/// message, the draft, and the standing
 /// selection, hover and focus the row paints under.
 struct SnapshotRowKey {
     id: ChatId,
@@ -3274,7 +3245,6 @@ struct SnapshotRowKey {
     preview: String,
     preview_sender: Option<String>,
     last: Option<LastMessageKey>,
-    tags: Vec<(String, i32)>,
     typing: bool,
     draft: Option<String>,
     last_activity: i64,
@@ -3357,11 +3327,6 @@ fn snapshot_row_key(
             video_note: message.video_note,
             status: message.status,
         }),
-        tags: front
-            .tags(chat.id)
-            .iter()
-            .map(|label| (label.name.clone(), label.color))
-            .collect(),
         typing: chat.typing,
         draft: model.draft_preview(chat.id).map(str::to_owned),
         last_activity: chat.last_activity,
@@ -3502,7 +3467,7 @@ fn snapshot_cheap_matches(
 
 /// The snapshot key's content pass, behind the cheap
 /// legs: every string whole and the front legs (the
-/// parent line, the last message, the label tags)
+/// parent line and the last message)
 /// answered from the one front index instead of a
 /// model walk per row.
 fn snapshot_content_matches(
@@ -3561,19 +3526,7 @@ fn snapshot_content_matches(
             }
             _ => false,
         };
-        if !last {
-            return false;
-        }
-        let tags = front.tags(chat.id);
-        cached.tags.len() == tags.len()
-            && cached.tags.iter().zip(tags.iter()).all(|(cached, label)| {
-                cached.1 == label.color && cached.0.len() == label.name.len()
-            })
-            && cached
-                .tags
-                .iter()
-                .zip(tags.iter())
-                .all(|(cached, label)| cached.0 == label.name)
+        last
     })
 }
 
@@ -3752,17 +3705,12 @@ impl RowData {
             avatar_seed: chat.avatar_seed,
             parent: front.parent(chat).cloned(),
             preview,
-            tags: front
-                .tags(chat.id)
-                .iter()
-                .map(|label| (label.name.clone(), label.color))
-                .collect(),
             ticks,
             typing: chat.typing,
             // The model's draft-preview rule, the egui
             // `row_state_for` trim gate: a whitespace-only
             // composer is no draft row, so the preview,
-            // ticks and tags keep the snippet instead of
+            // ticks keep the snippet instead of
             // a blank line under the draft prefix. The
             // line flattens like the preview, so a
             // multi-line draft paints and speaks as the
@@ -3799,21 +3747,6 @@ impl RowData {
     /// channel, whose menu door is shut.
     fn shows_chevron(&self) -> bool {
         self.hovered && !self.selecting && !self.channel
-    }
-
-    /// The label tags the snippet line paints: they
-    /// lead the preview whenever no transient state
-    /// replaces it, Select chats included, because
-    /// the egui selection overlay only adds the check
-    /// disc and the picked wash over the painted row.
-    /// Typing and a standing draft replace the whole
-    /// snippet, tags with it, the egui row-state rule.
-    fn snippet_tags(&self) -> &[(String, i32)] {
-        if self.typing || self.draft.is_some() {
-            &[]
-        } else {
-            &self.tags
-        }
     }
 
     /// The row's painted height: the parent-line row stands
@@ -4011,8 +3944,8 @@ fn row_list<T: 'static>(
 /// The row's spoken description, following the painted
 /// snippet precedence whole: typing first, then the
 /// draft under its painted prefix with the draft text
-/// trimmed, the egui snippet label, then the label tags
-/// ahead of the preview. A draft read without its
+/// trimmed, the egui snippet label, then the preview
+/// whole. A draft read without its
 /// prefix announced as a received preview, so the
 /// prefix stands in speech exactly as it paints.
 fn row_description<'a>(row: &'a RowData, locale: Locale) -> std::borrow::Cow<'a, str> {
@@ -4020,14 +3953,6 @@ fn row_description<'a>(row: &'a RowData, locale: Locale) -> std::borrow::Cow<'a,
         std::borrow::Cow::Borrowed(i18n::t("chats.typing", locale))
     } else if let Some(draft) = &row.draft {
         std::borrow::Cow::Owned(format!("{} {}", i18n::t("chats.draft", locale), draft.trim()))
-    } else if !row.tags.is_empty() {
-        let names: Vec<&str> = row.tags.iter().map(|(name, _)| name.as_str()).collect();
-        std::borrow::Cow::Owned(format!(
-            "{}: {}. {}",
-            i18n::t("labels.title", locale),
-            names.join(", "),
-            row.preview
-        ))
     } else {
         std::borrow::Cow::Borrowed(&row.preview)
     }
@@ -4466,14 +4391,11 @@ fn snippet_line<T: 'static>(
             let ink = tick_ink(theme, read);
             line = line.child(icons::element_resting(icon, TICK_GLYPH_SIZE, ink));
         }
-        // Label tags lead the snippet line (up to two, in
-        // name order), ahead of the preview, which
-        // truncates into what is left, Select chats
-        // included: the egui selection overlay paints
-        // over the row, it never strips the snippet.
-        for (name, color_index) in row.snippet_tags() {
-            line = line.child(label_tag_pill(theme, name, *color_index));
-        }
+        // No label pill stands on the row: native lists
+        // surface in the filter chip strip alone and the
+        // snippet is ticks plus preview, Select chats
+        // included, because the selection overlay paints
+        // over the row and never strips the snippet.
         line = line.child(preview_text(theme, row.preview.clone(), query));
     }
     if row.shows_chevron() {
@@ -5232,7 +5154,6 @@ mod tests {
     fn snapshot_front_answers_the_per_row_reads() {
         // The one-pass front stands for the per-row
         // model walks whole: the same last message,
-        // the same first two tags in label order and
         // the same parent line for every visible row,
         // group and direct alike.
         let model = DemoModel::demo();
@@ -5245,17 +5166,6 @@ mod tests {
                 "last message for chat {}",
                 chat.id.0
             );
-            let front_tags: Vec<(&str, i32)> = front
-                .tags(chat.id)
-                .iter()
-                .map(|label| (label.name.as_str(), label.color))
-                .collect();
-            let row_tags: Vec<(&str, i32)> = model
-                .chat_tags(chat.id)
-                .iter()
-                .map(|label| (label.name.as_str(), label.color))
-                .collect();
-            assert_eq!(front_tags, row_tags, "tags for chat {}", chat.id.0);
             assert_eq!(
                 front.parent(chat),
                 parent_of(&model, chat).as_ref(),
@@ -5431,10 +5341,12 @@ mod tests {
         let rows = snapshot(&model, Locale::En, None, None, None);
         let studio = rows.iter().find(|row| row.id == ChatId(2)).unwrap();
         assert_eq!(studio.preview, "~Dani Jones: First line Second line with tabs");
-        assert_eq!(
-            row_description(studio, Locale::En),
-            format!("Labels: Work. {}", studio.preview)
-        );
+        // The studio chat stands on the demo Work list,
+        // yet the row speaks its preview alone: list
+        // membership paints no row pill and names no
+        // label in the snippet description, the native
+        // chat list anatomy.
+        assert_eq!(row_description(studio, Locale::En), studio.preview);
         let second = studio.preview.find("Second").unwrap();
         assert_eq!(highlight_ranges(&studio.preview, "second"), vec![second..second + 6]);
         let liam = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
@@ -5522,14 +5434,6 @@ mod tests {
         let mut plain = liam.clone();
         plain.draft = None;
         assert_eq!(row_description(&plain, Locale::En), preview);
-        // The draft also stands ahead of the label tags,
-        // which speak ahead of the preview only once no
-        // draft stands.
-        let mut tagged = liam.clone();
-        tagged.tags = vec![("Work".to_owned(), 2)];
-        assert_eq!(row_description(&tagged, Locale::En), "Draft: half typed");
-        tagged.draft = None;
-        assert_eq!(row_description(&tagged, Locale::En), format!("Labels: Work. {preview}"));
         // A multi-line draft flattens to the one snippet
         // line, breaks and whitespace runs collapsed, in
         // paint and speech alike; the parked draft keeps
@@ -5658,56 +5562,50 @@ mod tests {
     }
 
     #[test]
-    fn select_chats_row_keeps_its_tags_and_snippet_description() {
-        // The egui selection overlay only adds the check
-        // disc and the picked wash over the painted row:
-        // the label tags still lead the snippet and the
+    fn select_chats_row_keeps_its_snippet_description() {
+        // The selection overlay only adds the check disc
+        // and the picked wash over the painted row: the
         // row still speaks its snippet while Select
-        // chats stands, where this row dropped both.
+        // chats stands. Emma stands on the demo Work
+        // list, yet no label names itself in the row
+        // description, because a list surfaces in the
+        // filter chip strip alone, never as a row pill.
         let model = DemoModel::demo();
+        assert!(
+            model.labels().iter().any(|label| label.chat_ids.contains(&ChatId(1))),
+            "the demo row under test really carries a label"
+        );
         let mut selection = ChatSelection::new();
-        selection.toggle(ChatId(3));
-        let mut row = RowData::from_chat(
+        selection.toggle(ChatId(1));
+        let row = RowData::from_chat(
             &model,
-            model.chat(ChatId(3)).unwrap(),
+            model.chat(ChatId(1)).unwrap(),
             Locale::En,
             Some(&selection),
             None,
             None,
         );
         assert!(row.pickable() && row.picked);
-        row.tags = vec![("Work".to_owned(), 2)];
-        assert_eq!(row.snippet_tags(), [("Work".to_owned(), 2)].as_slice());
         let node = row_node(&row, Locale::En, 0, 7);
         assert_eq!(node.toggled, Some(a11y::TriState::On));
-        assert_eq!(
-            node.description.as_deref(),
-            Some(format!("Labels: Work. {}", row.preview).as_str())
-        );
+        assert_eq!(node.description.as_deref(), Some(row.preview.as_str()));
         // Off the mode the same row speaks the same
-        // snippet and paints the same tags; only the
-        // node shape changes.
+        // snippet; only the node shape changes.
         let mut plain = row.clone();
         plain.selecting = false;
         plain.picked = false;
-        assert_eq!(plain.snippet_tags(), row.snippet_tags());
         assert_eq!(row_node(&plain, Locale::En, 0, 7).description, node.description);
         // A transient state still replaces the whole
-        // snippet, tags with it, picked or not.
+        // snippet, picked or not.
         let mut draft = row.clone();
         draft.draft = Some("half typed".to_owned());
-        assert!(draft.snippet_tags().is_empty());
         assert_eq!(
             row_node(&draft, Locale::En, 0, 7).description.as_deref(),
             Some("Draft: half typed")
         );
-        let mut typing = row.clone();
-        typing.typing = true;
-        assert!(typing.snippet_tags().is_empty());
         // An empty snippet stands as no description on
         // the checkbox node, the plain row's rule.
         let mut bare = row;
-        bare.tags.clear();
         bare.preview = "  ".to_owned();
         assert_eq!(row_node(&bare, Locale::En, 0, 7).description, None);
     }

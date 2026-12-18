@@ -3038,17 +3038,6 @@ impl DemoModel {
         self.labels.iter().find(|label| label.id == id)
     }
 
-    /// Up to two tags for one chat, in label-name order,
-    /// for the chat row's snippet line (the egui
-    /// `chat_tags` rule).
-    #[must_use]
-    pub fn chat_tags(&self, chat_id: ChatId) -> Vec<&Label> {
-        let mut tags: Vec<&Label> =
-            self.labels().into_iter().filter(|label| label.chat_ids.contains(&chat_id)).collect();
-        tags.truncate(2);
-        tags
-    }
-
     /// Every tag for one message, in label-name order,
     /// for the bubble's strip line (the egui
     /// `message_tags` rule: no truncation, the strip wraps
@@ -5787,14 +5776,27 @@ mod tests {
     }
 
     #[test]
-    fn label_filter_narrows_the_list_and_tags_lead_in_name_order() {
+    fn label_filter_narrows_the_list() {
         let mut model = DemoModel::demo();
         // Work tags chats 1 and 2; Family tags chat 5.
-        let tags: Vec<&str> = model.chat_tags(ChatId(1)).iter().map(|l| l.name.as_str()).collect();
-        assert_eq!(tags, vec!["Work"]);
+        // Membership stays model state whole even though
+        // the chat row paints no label pill: the filter
+        // chip and the labels pages read it from here.
+        let names: Vec<&str> = model
+            .labels()
+            .into_iter()
+            .filter(|label| label.chat_ids.contains(&ChatId(1)))
+            .map(|label| label.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["Work"]);
         assert!(model.set_chat_label("demo-label-family", ChatId(1), true));
-        let tags: Vec<&str> = model.chat_tags(ChatId(1)).iter().map(|l| l.name.as_str()).collect();
-        assert_eq!(tags, vec!["Family", "Work"], "name order, capped at two");
+        let names: Vec<&str> = model
+            .labels()
+            .into_iter()
+            .filter(|label| label.chat_ids.contains(&ChatId(1)))
+            .map(|label| label.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["Family", "Work"], "name order");
         model.set_label_filter(Some("demo-label-work".to_owned()));
         let visible: Vec<u32> = model.visible_chats().iter().map(|chat| chat.id.0).collect();
         assert_eq!(visible.len(), 2);
