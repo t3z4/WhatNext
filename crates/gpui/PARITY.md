@@ -41791,3 +41791,60 @@ fixture did not. No parity item rises. No new
 UI wording, so the i18n pins stand. Still
 UNVERIFIED: a real GPU window, and Windows and
 macOS.
+
+## Full-scope anatomy lane (batch 120)
+
+The partial scopes extend as far as frozen-frame
+row correspondence honestly allows. The frames
+stand 851.5 pt tall after the status-bar crop
+against 720 pt captures, so home scores the full
+0 to 720 pt frame with rows top-aligned (avatar
+pitch phase identical through the fifth row) and
+the floating button and bottom bar bottom-aligned;
+communities scores the first block top-aligned,
+the second block against the frozen second
+community (the demo first community carries one
+fewer subrow), the empty tail, and the bottom
+bar bottom-aligned, with the y 595 to 633 pt
+inset and third-community inventory excluded;
+archived keeps 0 to 190 pt, below which the
+one-row demo inventory has no row correspondence
+against the many frozen rows (inventory diff
+12.02 percent, capture non-background 0.0
+percent, a clean empty list area).
+
+Full scope exposed three construction defects
+the partial scopes hid. The mobile list bottom
+pad clipped the last visible row 8 pt above the
+navigation divider (avatar and preview cut at
+625 pt against the 633 pt divider); the mobile
+list now runs tight to the bar. The centred row
+text column seated name and preview ink 2.5 to
+3 pt under the frame on every row below the
+first while the avatar seat was exact; the
+column lifts 2 pt below the native width. The
+unselected bottom-bar glyphs and labels painted
+the desktop secondary ink (median 176) against
+the phone's near-white glyphs (241) and 220 pt
+labels, over a divider at the desktop border
+token #262828 against the frame hairline near
+#12171b; dark takes the measured inks, light
+keeps its tokens.
+
+Recapture on the worker box (810x1440, dark,
+English, bottom-bar tests 5 of 5, settings-mobile
+capture whole, core capture stopped after the
+needed surfaces) reads home full-scope anatomy
+2.05 to 1.77 percent with seats 17 of 23 to 22
+of 23, communities 0.81 to 0.54 percent with
+seats 20 of 21, archived 0.55 percent with 5 of
+5 seats byte-identical. The worst band stays
+the bottom bar at 4.47 and 4.37 percent against
+the adopted 4 percent band gate, glyph shape and
+antialiasing against the frozen JPEG, so both
+surfaces still fail the anatomy gate on the band
+alone while passing anatomy, seat, token and
+mask. No parity item rises. No new UI wording,
+so the i18n pins stand. Still UNVERIFIED: light
+scheme, a real GPU window, and Windows and
+macOS.
