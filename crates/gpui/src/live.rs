@@ -4430,7 +4430,12 @@ impl LiveBackend {
     /// timer falls due. The archive-side pass rides
     /// a minute cadence beside it, deleting rows the
     /// cache no longer retains, which no mirror scan
-    /// can reach. Behind the log-out latch nothing
+    /// can reach. Either pass takes the expired
+    /// message's saved download and cached playback
+    /// file with its row, the egui rule: expiry that
+    /// left the plaintext file behind would not be
+    /// expiry, and a kept message's files stand with
+    /// the message. Behind the log-out latch nothing
     /// sweeps or announces: the ended account's rows
     /// are the next session's seed, the deletion
     /// rule whole. Answers whether anything left.
@@ -4474,6 +4479,7 @@ impl LiveBackend {
             };
             self.message_meta.remove(key);
             self.archive_delete_message(&key.0, &key.1);
+            self.remove_expired_download(key);
             self.forget_expired_message(key, message.id);
             self.pending.push(PortEvent::MessageDeleted {
                 chat_id: message.chat_id,
@@ -4506,6 +4512,14 @@ impl LiveBackend {
                 if self.messages.contains_key(key) {
                     continue;
                 }
+                // The archive-only row is gone whole, so
+                // its saved download and cached playback
+                // file go with it, as the cache pass
+                // above takes its own. A row the cache
+                // still holds never reaches here, so a
+                // kept message's files stand untouched
+                // on the archive's word alone.
+                self.remove_expired_download(key);
                 let known_id = self.ids().known_message(&key.0, &key.1);
                 if let Some(id) = known_id {
                     self.forget_expired_message(key, id);
@@ -4536,6 +4550,29 @@ impl LiveBackend {
             self.refresh_preview_after_expiry(&jid);
         }
         true
+    }
+
+    /// One expired message's saved download and
+    /// cached playback file out with its row, through
+    /// the backend's one removal rule: the stem it
+    /// matches by is the stem the download path wrote,
+    /// with the chat user part and the message id
+    /// folded filename-safe, so a crafted JID or id
+    /// carrying separators or parent references names
+    /// only a plain file inside the shared downloads
+    /// and video-cache folders, never a path outside
+    /// them, and only a regular file there goes. The
+    /// folders stand under the attached storage
+    /// roots, which every live spawn attaches; with
+    /// no roots attached nothing is guessed from the
+    /// ambient data directory, so a test or demo
+    /// sweep can never delete a real account's files.
+    /// Best-effort, the egui rule: a file that will
+    /// not delete never holds the sweep itself back.
+    fn remove_expired_download(&self, key: &(String, String)) {
+        if let Some(roots) = &self.storage_roots {
+            backend::remove_download_for_message(&roots.data_dir, &key.0, &key.1);
+        }
     }
 
     /// One expired message's per-message records out
@@ -32392,6 +32429,168 @@ mod tests {
         assert!(live.sweep_expired_messages(1_700_086_860));
         assert_eq!(live.messages(chat_id).unwrap().len(), 1);
         assert_eq!(live.chat(chat_id).unwrap().preview, "Sure, I will send the notes");
+    }
+
+    /// The batch 130 gap: a saved download is the
+    /// decrypted media in plaintext, so the in-session
+    /// expiry sweep takes it (and the cached playback
+    /// file) with the expired row, on the cache pass
+    /// and the archive-only pass alike, while a kept
+    /// message's files stand until an unkeep lets the
+    /// timer take the message whole. The removal keys
+    /// by the backend's filename-safe stem, so a
+    /// crafted chat or message id carrying parent
+    /// references names only a plain file inside the
+    /// shared folders, and a symlink planted under an
+    /// expired stem is neither followed nor removed.
+    #[test]
+    fn expiry_sweep_removes_saved_downloads_and_spares_kept_files() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-expiry-download-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let slot = dir.join("accounts").join("gpui");
+        std::fs::create_dir_all(&slot).unwrap();
+        std::fs::create_dir_all(dir.join("downloads")).unwrap();
+        std::fs::create_dir_all(dir.join("video-cache")).unwrap();
+        let user = "10000000001";
+        for name in [
+            format!("downloads/{user}-m2.jpg"),
+            format!("video-cache/{user}-m2.mp4"),
+            format!("downloads/{user}-m3.jpg"),
+            format!("video-cache/{user}-m3.mp4"),
+            // The archive-only id carries a dash: the
+            // current stem folds it, the legacy stem
+            // keeps it, and both files go.
+            format!("downloads/{user}-archive_only.jpg"),
+            format!("video-cache/{user}-archive-only.mp4"),
+            format!("downloads/{user}-m1.jpg"),
+            "downloads/10000000002-m2.jpg".to_owned(),
+        ] {
+            std::fs::write(dir.join(&name), b"media").unwrap();
+        }
+        // A traversal-shaped archive key: its stem is
+        // filename-safe, the file under that stem goes,
+        // and the sentinel outside the downloads folder
+        // stands.
+        let traversal_chat = "../../outside@s.whatsapp.net";
+        let traversal_id = "../../escape";
+        let traversal_stem = backend::downloaded_media_stem(traversal_chat, traversal_id);
+        assert!(!traversal_stem.contains('/') && !traversal_stem.contains('\\'));
+        std::fs::write(dir.join(format!("downloads/{traversal_stem}.jpg")), b"media").unwrap();
+        std::fs::write(dir.join("escape.jpg"), b"sentinel").unwrap();
+        // A symlink under a due message's stem points
+        // outside the folder: the sweep must not follow
+        // it to the target, nor remove the link itself.
+        #[cfg(unix)]
+        {
+            std::fs::write(dir.join("secret-target.jpg"), b"sentinel").unwrap();
+            std::os::unix::fs::symlink(
+                dir.join("secret-target.jpg"),
+                dir.join(format!("downloads/{user}-m4.jpg")),
+            )
+            .unwrap();
+        }
+        live = live.with_storage_roots(StorageRoots { data_dir: dir.clone(), slot_dir: slot });
+        live = live.with_expiry_archive(Arc::new(move |_now| {
+            vec![
+                (DM.to_owned(), "archive-only".to_owned()),
+                // The archive pass naming the kept row the
+                // cache still holds: its files stand on
+                // the cache's word, never the archive's.
+                (DM.to_owned(), "m3".to_owned()),
+                (traversal_chat.to_owned(), traversal_id.to_owned()),
+            ]
+        }));
+        let mut kept = LiveMessage::text(
+            "m3",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "kept secret",
+            1_700_000_500,
+            false,
+        );
+        kept.expires_at = 1_700_086_800;
+        live.apply_wire_event(WireEvent::MessageUpsert(kept));
+        live.apply_wire_event(WireEvent::MessageKept {
+            chat_jid: DM.to_owned(),
+            message_id: "m3".to_owned(),
+            kept: true,
+        });
+        for (id, body) in [("m2", "gone tomorrow"), ("m4", "linked media")] {
+            let mut due = LiveMessage::text(
+                id,
+                DM,
+                Some("Sarah Miller".to_owned()),
+                body,
+                1_700_000_600,
+                false,
+            );
+            due.expires_at = 1_700_086_800;
+            live.apply_wire_event(WireEvent::MessageUpsert(due));
+        }
+        std::mem::take(&mut live.pending);
+        // Ahead of the deadline the archive pass takes
+        // the archive-only row's files and the traversal
+        // stem's file; the kept and not-yet-due files
+        // stand, and nothing outside the folders moves.
+        assert!(live.sweep_expired_messages(1_700_086_799));
+        for name in [
+            format!("downloads/{user}-archive_only.jpg"),
+            format!("video-cache/{user}-archive-only.mp4"),
+            format!("downloads/{traversal_stem}.jpg"),
+        ] {
+            assert!(!dir.join(&name).exists(), "expired file {name} is gone");
+        }
+        for name in [
+            format!("downloads/{user}-m2.jpg"),
+            format!("video-cache/{user}-m2.mp4"),
+            format!("downloads/{user}-m3.jpg"),
+            format!("video-cache/{user}-m3.mp4"),
+        ] {
+            assert!(dir.join(&name).exists(), "standing file {name} survives");
+        }
+        assert!(dir.join("escape.jpg").exists(), "the sentinel outside stands");
+        // The expiry second takes the due messages and
+        // their files whole; the kept files, the plain
+        // neighbour and the other chat's file stand.
+        assert!(live.sweep_expired_messages(1_700_086_800));
+        for name in [format!("downloads/{user}-m2.jpg"), format!("video-cache/{user}-m2.mp4")] {
+            assert!(!dir.join(&name).exists(), "due file {name} is gone");
+        }
+        for name in [
+            format!("downloads/{user}-m3.jpg"),
+            format!("video-cache/{user}-m3.mp4"),
+            format!("downloads/{user}-m1.jpg"),
+            "downloads/10000000002-m2.jpg".to_owned(),
+        ] {
+            assert!(dir.join(&name).exists(), "standing file {name} survives");
+        }
+        #[cfg(unix)]
+        {
+            assert!(
+                dir.join(format!("downloads/{user}-m4.jpg"))
+                    .symlink_metadata()
+                    .is_ok_and(|meta| meta.file_type().is_symlink()),
+                "the planted symlink itself stands"
+            );
+            assert!(dir.join("secret-target.jpg").exists(), "its target stands");
+        }
+        // Unkeeping re-arms the timer, and the sweep
+        // past it takes the once-kept files with the
+        // message.
+        live.apply_wire_event(WireEvent::MessageKept {
+            chat_jid: DM.to_owned(),
+            message_id: "m3".to_owned(),
+            kept: false,
+        });
+        assert!(live.sweep_expired_messages(1_700_086_860));
+        assert_eq!(live.messages(chat_id).unwrap().len(), 1);
+        for name in [format!("downloads/{user}-m3.jpg"), format!("video-cache/{user}-m3.mp4")] {
+            assert!(!dir.join(&name).exists(), "unkept file {name} is gone");
+        }
+        assert!(dir.join(format!("downloads/{user}-m1.jpg")).exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
