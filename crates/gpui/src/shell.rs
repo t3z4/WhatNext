@@ -1205,11 +1205,29 @@ fn parse_place_results(body: &str) -> Result<Vec<media::PlaceResult>, ()> {
 
 /// The WhatsApp Help Center the settings Help row
 /// opens, the egui help page's address.
-/// The Portrait bottom bar's painted height: the 64 pt
-/// tab row over its 1 pt top border. The chat list
-/// viewport ends above it, so the Page step measures
-/// to there, not the window foot.
-const BOTTOM_BAR_H: f32 = 65.0;
+/// The Portrait bottom bar's painted height: the 86 pt
+/// tab row over its 1 pt top border, the measured
+/// 86.63 pt divider-to-foot height of the frozen phone
+/// frame at this width. The 65 pt row this replaces
+/// seated the pill 6 pt under the divider against the
+/// frame's 13.19 pt and left the label glyph 3 pt
+/// short. The chat list viewport ends above it, so the
+/// Page step measures to there, not the window foot.
+const BOTTOM_BAR_H: f32 = 87.0;
+/// The Portrait tab pill's measured seat: 67.72 by
+/// 34.3 pt in the frozen frame, its top 13.19 pt under
+/// the divider, so the nominal 68 by 34 pt pill stands
+/// 13 pt down the tab row. The label glyph top then
+/// lands near the frame's 57.72 pt under the divider
+/// over the 6 pt gap and the 16 pt label's 20 pt line.
+const BOTTOM_PILL_W: f32 = 68.0;
+const BOTTOM_PILL_H: f32 = 34.0;
+const BOTTOM_PILL_TOP: f32 = 13.0;
+/// The Portrait tab label's measured glyph height is
+/// 12.64 pt against the 9.62 pt the 12 pt caption
+/// painted, the 16 pt step at the same glyph ratio.
+const BOTTOM_LABEL_SIZE: f32 = 16.0;
+const BOTTOM_LABEL_LEADING: f32 = 20.0;
 
 const HELP_CENTER_URL: &str = "https://faq.whatsapp.com";
 /// The WhatsApp Privacy Policy the settings Help row
@@ -2178,6 +2196,25 @@ fn bottom_items() -> Vec<NavItem> {
         NAV_ITEMS.iter().filter(|item| item.bottom.is_some()).copied().collect();
     items.sort_by_key(|item| item.bottom);
     items
+}
+
+/// One Portrait tab glyph's box, sized per mark so its
+/// painted ink lands on the frozen frame's measure: at
+/// the shared 24 pt box the Chats ink stood 21.5 by
+/// 16 pt against the frame's 25.07 by 18.91, Updates
+/// 20 by 19.5 against 21.99 by 21.55, Communities 24
+/// by 15 against 29.46 by 17.15, and Calls 19.5 by 19
+/// against 19.35 by 19.79. Each box scales its mark's
+/// own ink ratio to the frame; no one box seats all
+/// four, and the rail keeps its 20 pt tab step whole.
+fn bottom_icon_size(icon: Icon) -> f32 {
+    match icon {
+        Icon::ChatLines => 28.0,
+        Icon::Status => 26.5,
+        Icon::Communities => 28.5,
+        Icon::Phone => 25.0,
+        _ => 24.0,
+    }
 }
 
 /// Whether a key press is keyboard navigation that makes
@@ -29869,14 +29906,14 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .justify_center()
-                    .gap(px(theme.spacing.half))
+                    .pt(px(BOTTOM_PILL_TOP))
+                    .gap(px(theme.spacing.s1_5))
                     .cursor_pointer()
                     .child(
                         div()
                             .relative()
-                            .w(px(64.0))
-                            .h(px(32.0))
+                            .w(px(BOTTOM_PILL_W))
+                            .h(px(BOTTOM_PILL_H))
                             .rounded_full()
                             .flex()
                             .items_center()
@@ -29907,23 +29944,28 @@ impl Shell {
                                         .border_color(colors.focus_ring.gpui()),
                                 )
                             })
-                            .child(icons::element(item.icon, 24.0, ink, active))
+                            .child(icons::element(
+                                item.icon,
+                                bottom_icon_size(item.icon),
+                                ink,
+                                active,
+                            ))
                             .when(matches!(marker, NavMarker::Count(_)), |pill| {
                                 let NavMarker::Count(count) = marker else { return pill };
                                 pill.child(
-                                    badge_disc(theme, count)
+                                    bottom_badge_disc(theme, count)
                                         .absolute()
-                                        .top(px(-4.0))
-                                        .right(px(7.0)),
+                                        .top(px(1.5))
+                                        .right(px(15.0)),
                                 )
                             })
                             .when(marker == NavMarker::Dot, |pill| {
                                 pill.child(
                                     div()
                                         .absolute()
-                                        .top(px(2.0))
-                                        .right(px(14.0))
-                                        .size(px(9.0))
+                                        .top(px(0.0))
+                                        .right(px(12.0))
+                                        .size(px(12.5))
                                         .rounded_full()
                                         .bg(colors.accent.gpui()),
                                 )
@@ -29931,7 +29973,8 @@ impl Shell {
                     )
                     .child(
                         div()
-                            .text_size(px(theme.type_scale.caption))
+                            .text_size(px(BOTTOM_LABEL_SIZE))
+                            .line_height(px(BOTTOM_LABEL_LEADING))
                             .when(active || ring, |label| {
                                 label.font_weight(FontWeight::SEMIBOLD)
                             })
@@ -39372,6 +39415,34 @@ fn badge_disc(theme: Theme, count: u32) -> Div {
         .text_color(theme.colors.badge_text.gpui())
         .text_size(px(theme.type_scale.caption))
         .line_height(px(theme.type_scale.leading_caption))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(if count > 99 { "99+".to_owned() } else { count.to_string() })
+}
+
+/// The Portrait tab count disc, measured off the frozen
+/// phone frame: a 14.95 pt circle whose centre stands
+/// 22.43 pt left of the pill's right edge and 8.79 pt
+/// under its top, where the shared 20 pt rail disc
+/// overhung the pill and read a third too large. The
+/// nominal 15 pt disc at the 1.5 pt top and 15 pt right
+/// anchors lands that centre; two digits and the capped
+/// form grow it leftward off the same right anchor. The
+/// 11 pt digit on its 13 pt line stands whole inside
+/// the 15 pt seat. The rail keeps the 20 pt disc whole.
+fn bottom_badge_disc(theme: Theme, count: u32) -> Div {
+    div()
+        .min_w(px(15.0))
+        .h(px(15.0))
+        .flex_none()
+        .px(px(theme.spacing.s1))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(theme.colors.badge_bg.gpui())
+        .text_color(theme.colors.badge_text.gpui())
+        .text_size(px(11.0))
+        .line_height(px(13.0))
         .font_weight(FontWeight::SEMIBOLD)
         .child(if count > 99 { "99+".to_owned() } else { count.to_string() })
 }
@@ -52956,6 +53027,64 @@ mod tests {
     }
 
     #[test]
+    fn bottom_bar_stands_at_the_measured_phone_anatomy() {
+        // Batch 99 anatomy, width-normalised pt against
+        // the frozen phone frame: the bar stood 65 pt
+        // against 86.63, the pill 64 by 32 at a 6 pt top
+        // offset against 67.72 by 34.3 at 13.19, the
+        // label glyph 9.62 against 12.64, the Chats disc
+        // 20 against 14.95 centred 17 pt left of the pill
+        // edge and 6 under its top against 22.43 and
+        // 8.79, and the Updates dot 9 against 12.31. The
+        // nominal seats land each measure inside the
+        // anatomy's 2 pt tolerance.
+        assert_eq!(BOTTOM_BAR_H, 87.0);
+        assert_eq!((BOTTOM_PILL_W, BOTTOM_PILL_H, BOTTOM_PILL_TOP), (68.0, 34.0, 13.0));
+        assert_eq!((BOTTOM_LABEL_SIZE, BOTTOM_LABEL_LEADING), (16.0, 20.0));
+        // The stack under the divider: pill top, pill,
+        // the 6 pt gap and the label line leave the
+        // frame's bottom breathing room inside the row.
+        let stack = BOTTOM_PILL_TOP + BOTTOM_PILL_H + 6.0 + BOTTOM_LABEL_LEADING;
+        assert_eq!(stack, 73.0);
+        assert_eq!(BOTTOM_BAR_H - 1.0 - stack, 13.0);
+        // Each glyph box scales its mark's capture ink
+        // ratio to the frame ink, inside tolerance.
+        for (icon, capture_w, frame_w) in [
+            (Icon::ChatLines, 21.5, 25.07),
+            (Icon::Status, 20.0, 21.99),
+            (Icon::Communities, 24.0, 29.46),
+            (Icon::Phone, 19.5, 19.35),
+        ] {
+            let ink = capture_w * bottom_icon_size(icon) / 24.0;
+            assert!((ink - frame_w).abs() < 2.0, "{icon:?} ink {ink} vs {frame_w}");
+        }
+        // The phone disc is its own 15 pt seat; the rail
+        // disc keeps the shared 20 pt family whole, and
+        // the rail glyph keeps the 20 pt tab step.
+        let source = include_str!("shell.rs");
+        let start = source.find("fn bottom_badge_disc").expect("phone disc paints");
+        let end = source[start..]
+            .find("#[cfg(test)]")
+            .map(|offset| start + offset)
+            .expect("tests follow the phone disc");
+        let disc = &source[start..end];
+        assert!(disc.contains(".min_w(px(15.0))"), "{disc}");
+        assert!(disc.contains(".h(px(15.0))"), "{disc}");
+        assert!(disc.contains(".text_size(px(11.0))"), "{disc}");
+        assert!(disc.contains(".line_height(px(13.0))"), "{disc}");
+        let start = source.find("fn nav_button").expect("rail button paints");
+        let end = source[start..]
+            .find("fn bottom_bar")
+            .map(|offset| start + offset)
+            .expect("bottom bar follows the rail button");
+        let button = &source[start..end];
+        assert!(button.contains("badge_disc(theme, count)"), "{button}");
+        assert!(button.contains("icons::SIZE_TAB"), "{button}");
+        assert!(!button.contains("bottom_badge_disc"), "{button}");
+        assert!(!button.contains("bottom_icon_size"), "{button}");
+    }
+
+    #[test]
     fn bottom_bar_active_pill_is_filled_and_rings_only_when_focus_visible() {
         // The ring truth table: the seeded or clicked
         // stop paints no ring at rest, so the active pill
@@ -53012,13 +53141,14 @@ mod tests {
             .find(".border_color(colors.focus_ring.gpui())")
             .expect("focus ring paints");
         let glyph = bar.find("icons::element(item.icon").expect("tab glyph paints");
-        let badge = bar.find("badge_disc(theme, count)").expect("tab badge paints");
+        let badge = bar.find("bottom_badge_disc(theme, count)").expect("tab badge paints");
         assert!(ring_at < glyph && glyph < badge, "ring under glyph and badge: {bar}");
         assert!(bar.contains(".size_full()"), "{bar}");
-        assert!(bar.contains(".top(px(-4.0))"), "{bar}");
-        assert!(bar.contains(".right(px(7.0))"), "{bar}");
-        assert!(bar.contains(".top(px(2.0))"), "{bar}");
-        assert!(bar.contains(".right(px(14.0))"), "{bar}");
+        assert!(bar.contains(".top(px(1.5))"), "{bar}");
+        assert!(bar.contains(".right(px(15.0))"), "{bar}");
+        assert!(bar.contains(".top(px(0.0))"), "{bar}");
+        assert!(bar.contains(".right(px(12.0))"), "{bar}");
+        assert!(bar.contains(".size(px(12.5))"), "{bar}");
     }
 
     #[test]
