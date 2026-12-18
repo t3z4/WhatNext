@@ -77,7 +77,7 @@ use crate::latex;
 use crate::model::{
     civil_from_wall_minutes, format_clock, format_day_label, voice_duration_label, Chat, ChatKind,
     EventMessage, EventRsvp, Message, MessageId, MessageKind, MessageStatus, NoticeKind,
-    PhotoBytes, PollMessage, Sender,
+    ButtonAction, InteractiveMessage, PhotoBytes, PollMessage, Sender,
 };
 use crate::msginfo::MessageSelection;
 use crate::rich_text;
@@ -459,6 +459,12 @@ pub enum ConversationAction {
     /// A poll option row tapped: cast, move or retract
     /// my vote, the egui option click.
     PollVote(MessageId, usize),
+    /// An interactive choice row tapped: a button, a
+    /// list row or a carousel label at its flat
+    /// index, the egui choice click. The owner
+    /// performs an action button itself and answers
+    /// the rest through the port.
+    InteractiveChoice(MessageId, usize),
     /// The poll's View votes row tapped: expand or
     /// collapse the voter rows.
     TogglePollVotes(MessageId),
@@ -1561,6 +1567,9 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                     | MessageKind::Poll
                     | MessageKind::Event
                     | MessageKind::Order
+                    | MessageKind::Buttons
+                    | MessageKind::ListMsg
+                    | MessageKind::Carousel
                     | MessageKind::Unavailable
                     | MessageKind::Notice => None,
                 };
@@ -4164,6 +4173,9 @@ fn message_body<T: 'static>(
         MessageKind::Poll => poll_body(theme, row, locale, room, weak, on_action),
         MessageKind::Event => event_body(theme, row, locale, room, weak, on_action),
         MessageKind::Order => order_body(theme, row, locale, room, weak, on_action),
+        MessageKind::Buttons | MessageKind::ListMsg | MessageKind::Carousel => {
+            interactive_body(theme, row, locale, room, weak, on_action)
+        }
         // Notices paint their own rows in
         // `message_row` and never reach the bubble
         // body; the text fallback keeps the match
@@ -5483,6 +5495,245 @@ fn order_body<T: 'static>(
                 });
             }),
     )
+}
+
+
+/// Interactive body, the egui anatomy whole: the
+/// body text, the footer or description under it,
+/// then one hairline action row per button with
+/// its icon and label centred in the accent. List
+/// sections paint their rows inline under their
+/// titles (the selection sheet is a stated
+/// remainder); carousel cards stack with their
+/// labels as rows. On a received message the rows
+/// are the answer control; on my own they are
+/// static labels, because there is nothing to
+/// answer. A kind with no standing paints its body
+/// alone, never invented choices.
+fn interactive_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    room: StreamRoom,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let message = &row.message;
+    let Some(interactive) = &message.interactive else {
+        return text_body(theme, row, weak, on_action, None, room.search_term);
+    };
+    let card_w = card_width_for_pane(POLL_W, room.pane_width, room.extra);
+    let mut body = div()
+        .w(px(card_w))
+        .flex()
+        .flex_col()
+        .child(text_body(theme, row, weak, on_action, None, room.search_term));
+    let faint_line = |text: &str| {
+        div()
+            .pt(px(4.0))
+            .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
+            .text_color(colors.text_faint.gpui())
+            .child(text.to_owned())
+    };
+    match interactive {
+        InteractiveMessage::Buttons { footer, buttons, .. } => {
+            if !footer.is_empty() {
+                body = body.child(faint_line(footer));
+            }
+            for (index, button) in buttons.iter().enumerate() {
+                let icon = match &button.action {
+                    None => Icon::Reply,
+                    Some(ButtonAction::Url(_)) => Icon::OpenInNew,
+                    Some(ButtonAction::Call(_)) => Icon::Phone,
+                    Some(ButtonAction::CopyCode(_)) => Icon::Copy,
+                };
+                body = body.child(interactive_choice_row(
+                    theme, row, index, icon, &button.text, "", weak, on_action,
+                ));
+            }
+        }
+        InteractiveMessage::List { description, button_label, footer, sections } => {
+            if !description.is_empty() {
+                body = body.child(
+                    div()
+                        .pt(px(4.0))
+                        .text_size(px(theme.type_scale.caption))
+                        .line_height(px(theme.type_scale.leading_caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(description.clone()),
+                );
+            }
+            if !footer.is_empty() {
+                body = body.child(faint_line(footer));
+            }
+            if !button_label.is_empty() {
+                body = body.child(
+                    div()
+                        .pt(px(6.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(theme.spacing.s1_5))
+                        .child(icons::element_resting(
+                            Icon::ListBulleted,
+                            icons::SIZE_ROW,
+                            colors.text_secondary,
+                        ))
+                        .child(
+                            div()
+                                .text_size(px(theme.type_scale.caption))
+                                .text_color(colors.text_secondary.gpui())
+                                .child(button_label.clone()),
+                        ),
+                );
+            }
+            let mut index = 0;
+            for section in sections {
+                if !section.title.is_empty() {
+                    body = body.child(
+                        div()
+                            .pt(px(theme.spacing.s2))
+                            .text_size(px(theme.type_scale.caption))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.text_secondary.gpui())
+                            .child(section.title.clone()),
+                    );
+                }
+                for list_row in &section.rows {
+                    body = body.child(interactive_choice_row(
+                        theme,
+                        row,
+                        index,
+                        Icon::ListBulleted,
+                        &list_row.title,
+                        &list_row.description,
+                        weak,
+                        on_action,
+                    ));
+                    index += 1;
+                }
+            }
+        }
+        InteractiveMessage::Carousel { cards } => {
+            let mut index = 0;
+            for card in cards {
+                let mut card_el = div()
+                    .mt(px(theme.spacing.s2))
+                    .rounded(px(theme.radius.micro))
+                    .bg(inner_fill(theme, message.is_outgoing()).gpui())
+                    .px(px(theme.spacing.s2))
+                    .py(px(theme.spacing.s1_5))
+                    .flex()
+                    .flex_col();
+                if !card.title.is_empty() {
+                    card_el = card_el.child(
+                        div()
+                            .text_size(px(theme.type_scale.body2))
+                            .line_height(px(theme.type_scale.leading_body2))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(card.title.clone()),
+                    );
+                }
+                if !card.body.is_empty() {
+                    card_el = card_el.child(
+                        div()
+                            .text_size(px(theme.type_scale.caption))
+                            .line_height(px(theme.type_scale.leading_caption))
+                            .text_color(colors.text_secondary.gpui())
+                            .child(card.body.clone()),
+                    );
+                }
+                for label in &card.buttons {
+                    card_el = card_el.child(interactive_choice_row(
+                        theme, row, index, Icon::Reply, label, "", weak, on_action,
+                    ));
+                    index += 1;
+                }
+                body = body.child(card_el);
+            }
+        }
+    }
+    let _ = locale;
+    body
+}
+
+/// One interactive choice row: a hairline over a
+/// full-width row, icon and label centred in the
+/// accent on a received message, static secondary
+/// ink on my own, the egui action row. A list row
+/// carries its description under the title. The
+/// click never opens the bubble menu over the
+/// answer, the poll row rule.
+#[allow(clippy::too_many_arguments)]
+fn interactive_choice_row<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    index: usize,
+    icon: Icon,
+    label: &str,
+    description: &str,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> AnyElement {
+    let colors = theme.colors;
+    let message = &row.message;
+    let live = !message.is_outgoing() && !message.deleted;
+    let ink = if live { colors.accent } else { colors.text_secondary };
+    let inner = div()
+        .min_h(px(38.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(theme.spacing.s1_5))
+        .child(icons::element_resting(icon, icons::SIZE_ROW, ink))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .text_color(ink.gpui())
+                        .child(label.to_owned()),
+                )
+                .when(!description.is_empty(), |col| {
+                    col.child(
+                        div()
+                            .text_size(px(theme.type_scale.caption))
+                            .text_color(colors.text_secondary.gpui())
+                            .child(description.to_owned()),
+                    )
+                }),
+        );
+    let inner: AnyElement = if live {
+        let id = message.id;
+        let weak_click = weak.clone();
+        a11y::button(label.to_owned())
+            .apply(
+                inner
+                    .id(("interactive-choice", (id.0 as usize).saturating_mul(32).saturating_add(index)))
+                    .cursor_pointer(),
+            )
+            .on_click(move |_event, _window, app| {
+                let _ = weak_click.update(app, |this, cx| {
+                    cx.stop_propagation();
+                    on_action(this, ConversationAction::InteractiveChoice(id, index), cx);
+                });
+            })
+            .into_any_element()
+    } else {
+        inner.into_any_element()
+    };
+    div()
+        .mt(px(6.0))
+        .flex()
+        .flex_col()
+        .child(div().h(px(1.0)).bg(colors.border.gpui()))
+        .child(inner)
+        .into_any_element()
 }
 
 /// Poll body, the egui card anatomy whole: semibold

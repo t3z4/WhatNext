@@ -12262,6 +12262,7 @@ impl Shell {
                 | ConversationAction::VoiceSeek(..)
                 | ConversationAction::DownloadMedia(_)
                 | ConversationAction::PollVote(..)
+                | ConversationAction::InteractiveChoice(..)
                 | ConversationAction::TogglePollVotes(_)
                 | ConversationAction::ContactMessage(_)
                 | ConversationAction::ContactAdd(_)
@@ -12333,6 +12334,48 @@ impl Shell {
                     self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             },
+            ConversationAction::InteractiveChoice(id, choice) => {
+                // An action button does its action, the
+                // egui click whole: a URL button opens
+                // web schemes only (a sender's tel: or
+                // other scheme never reaches a handler
+                // through this arm), a call button hands
+                // its number over, a copy button copies
+                // its code. A plain choice answers
+                // through the port.
+                let action = self.open_message(id).and_then(|message| match message.interactive {
+                    Some(crate::model::InteractiveMessage::Buttons { buttons, .. }) => {
+                        buttons.into_iter().nth(choice).and_then(|button| button.action)
+                    }
+                    _ => None,
+                });
+                match action {
+                    Some(crate::model::ButtonAction::Url(url)) => {
+                        let web = url.split_once(':').is_some_and(|(scheme, _)| {
+                            matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+                        });
+                        if web {
+                            platform::open_external_target(&url);
+                        }
+                    }
+                    Some(crate::model::ButtonAction::Call(number)) => {
+                        platform::open_external_target(&format!("tel:{number}"));
+                    }
+                    Some(crate::model::ButtonAction::CopyCode(code)) => {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(code));
+                    }
+                    None => match self.backend.answer_interactive(id, choice) {
+                        Ok(_) => {
+                            self.drain_backend_events();
+                            self.refresh_rows(RowsRefresh::Remeasure);
+                            cx.notify();
+                        }
+                        Err(error) => {
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
+                        }
+                    },
+                }
+            }
             ConversationAction::ContactMessage(id) => self.contact_card_message(id, cx),
             ConversationAction::ContactAdd(id) => self.contact_card_add(id, cx),
             ConversationAction::TogglePollVotes(id) => {
@@ -36796,7 +36839,13 @@ fn hit_kind(message: &crate::model::Message) -> search::HitKind {
         {
             search::HitKind::Link
         }
-        MessageKind::Text | MessageKind::Order | MessageKind::Unavailable | MessageKind::Notice => {
+        MessageKind::Text
+        | MessageKind::Order
+        | MessageKind::Buttons
+        | MessageKind::ListMsg
+        | MessageKind::Carousel
+        | MessageKind::Unavailable
+        | MessageKind::Notice => {
             search::HitKind::Text
         }
     }

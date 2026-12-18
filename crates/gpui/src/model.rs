@@ -427,6 +427,22 @@ pub enum MessageKind {
     /// whole. The card opens the order details, the
     /// egui order bubble.
     Order,
+    /// A quick-reply buttons message; the standing
+    /// rides [`Message::interactive`], the core
+    /// `Buttons` kind whole. A received message's
+    /// plain buttons answer by wire id.
+    Buttons,
+    /// An interactive list message; the standing
+    /// rides [`Message::interactive`], the core
+    /// `ListMsg` kind whole. A received message's
+    /// rows answer by wire id.
+    ListMsg,
+    /// A carousel template message; the standing
+    /// rides [`Message::interactive`], the core
+    /// `Carousel` kind whole. Its card buttons carry
+    /// labels only, no wire id, so a tap falls back
+    /// to sending the label as text.
+    Carousel,
     /// A message whose content this client cannot
     /// render (a live location share above all): one
     /// quiet centered system line carrying the
@@ -629,6 +645,126 @@ pub struct OrderMessage {
     pub currency: String,
     /// Order status, wire spelling; empty when unstated.
     pub status: String,
+}
+
+
+/// Which wire family a [`MessageKind::Buttons`]
+/// message arrived as, the core `ButtonsFlavor`
+/// whole: the answer proto differs per family, so
+/// the flavor travels with the message to the send
+/// path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ButtonsFlavor {
+    /// A `buttonsMessage`: answered with a buttons response.
+    #[default]
+    Buttons,
+    /// A hydrated template message: answered with a
+    /// template button reply naming the button index.
+    Template,
+    /// An `interactiveMessage` native-flow button
+    /// set: answered with an interactive response.
+    Interactive,
+}
+
+/// What activating an [`InteractiveButton`] does
+/// when it is more than a quick reply, the core
+/// `ButtonAction` whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ButtonAction {
+    /// Open this URL with the system handler.
+    Url(String),
+    /// Hand this phone number to the system handler.
+    Call(String),
+    /// Copy this code to the clipboard.
+    CopyCode(String),
+}
+
+/// One button of a [`MessageKind::Buttons`]
+/// message, the wire `LiveButton` whole: the id an
+/// answer names, the label, the wire index a
+/// template answer names, and the action payload
+/// when the button carries one instead of a plain
+/// quick reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractiveButton {
+    pub id: String,
+    pub text: String,
+    pub index: u32,
+    pub action: Option<ButtonAction>,
+}
+
+/// One pickable row of a list section: the wire id
+/// an answer names, its title and description.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractiveListRow {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+}
+
+/// One section of a [`MessageKind::ListMsg`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractiveListSection {
+    pub title: String,
+    pub rows: Vec<InteractiveListRow>,
+}
+
+/// One card of a [`MessageKind::Carousel`]. Its
+/// buttons are labels only: the wire card carries
+/// no button id, so no answer proto can name one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractiveCard {
+    pub title: String,
+    pub body: String,
+    pub image: Option<String>,
+    pub buttons: Vec<String>,
+}
+
+/// An interactive message's standing, the wire
+/// buttons, list and carousel kinds whole. The
+/// message body carries the buttons body, the list
+/// title or the carousel body, for previews,
+/// quotes and search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InteractiveMessage {
+    Buttons {
+        footer: String,
+        flavor: ButtonsFlavor,
+        buttons: Vec<InteractiveButton>,
+    },
+    List {
+        description: String,
+        button_label: String,
+        footer: String,
+        sections: Vec<InteractiveListSection>,
+    },
+    Carousel {
+        cards: Vec<InteractiveCard>,
+    },
+}
+
+impl InteractiveMessage {
+    /// The choice a tap on button or row `choice`
+    /// (a flat index across buttons, or across list
+    /// rows in section order) names: whether it is a
+    /// list row, its wire id, its label, the buttons
+    /// flavor and the wire button index. `None` when
+    /// the index names no choice, and for a carousel,
+    /// whose labels carry no id to answer with.
+    #[must_use]
+    pub fn choice(&self, choice: usize) -> Option<(bool, &str, &str, ButtonsFlavor, u32)> {
+        match self {
+            Self::Buttons { flavor, buttons, .. } => buttons
+                .get(choice)
+                .map(|button| (false, button.id.as_str(), button.text.as_str(), *flavor, button.index)),
+            Self::List { sections, .. } => sections
+                .iter()
+                .flat_map(|section| &section.rows)
+                .nth(choice)
+                .map(|row| (true, row.id.as_str(), row.title.as_str(), ButtonsFlavor::Buttons, 0)),
+            Self::Carousel { .. } => None,
+        }
+    }
 }
 
 /// One resolved mention standing in a display body: the
@@ -847,6 +983,10 @@ pub struct Message {
     /// The order standing; `Some` exactly for
     /// [`MessageKind::Order`].
     pub order: Option<OrderMessage>,
+    /// The interactive standing; `Some` exactly for
+    /// [`MessageKind::Buttons`], [`MessageKind::ListMsg`]
+    /// and [`MessageKind::Carousel`].
+    pub interactive: Option<InteractiveMessage>,
     /// The link preview the sender attached, when
     /// the wire carried one; `None` paints the body
     /// alone and nothing is fetched to fill it.
@@ -900,7 +1040,9 @@ impl Message {
             contact: None,
             event: None,
             order: None,
+            interactive: None,
             link_preview: None,
+            interactive: None,
             notice: None,
         }
     }
@@ -962,6 +1104,9 @@ impl Message {
             MessageKind::Text
             | MessageKind::Image
             | MessageKind::Video
+            | MessageKind::Buttons
+            | MessageKind::ListMsg
+            | MessageKind::Carousel
             | MessageKind::Unsupported => Some(&self.body),
             MessageKind::Document => self.document_name.as_deref().filter(|name| !name.is_empty()),
             MessageKind::Voice
@@ -1031,6 +1176,9 @@ impl Message {
                 | MessageKind::Poll
                 | MessageKind::Event
                 | MessageKind::Order
+                | MessageKind::Buttons
+                | MessageKind::ListMsg
+                | MessageKind::Carousel
                 | MessageKind::Unavailable
                 | MessageKind::Notice => label("view_once.label").to_owned(),
             };
@@ -1069,6 +1217,9 @@ impl Message {
             | MessageKind::Poll
             | MessageKind::Event
             | MessageKind::Order
+            | MessageKind::Buttons
+            | MessageKind::ListMsg
+            | MessageKind::Carousel
             | MessageKind::Unavailable
             | MessageKind::Notice => painted,
         }
@@ -2566,6 +2717,79 @@ impl DemoModel {
             not_going: 0,
         });
 
+        // Labelled demo interactive messages in the
+        // same standing the live adapter fills from
+        // the wire kinds, so the button, list and
+        // carousel rows paint and answer demo and
+        // live through one path.
+        let mut buttons = Message::incoming(
+            16,
+            2,
+            "Liam Carter",
+            "Shall I book the trailhead parking?",
+            at(3, 17, 4),
+        );
+        buttons.kind = MessageKind::Buttons;
+        buttons.interactive = Some(InteractiveMessage::Buttons {
+            footer: "Parking fills up by nine.".to_owned(),
+            flavor: ButtonsFlavor::Buttons,
+            buttons: vec![
+                InteractiveButton {
+                    id: "book-parking".to_owned(),
+                    text: "Book it".to_owned(),
+                    index: 0,
+                    action: None,
+                },
+                InteractiveButton {
+                    id: "skip-parking".to_owned(),
+                    text: "Skip it".to_owned(),
+                    index: 1,
+                    action: None,
+                },
+            ],
+        });
+        let mut list = Message::incoming(17, 2, "Liam Carter", "Pick a trail", at(3, 17, 4));
+        list.kind = MessageKind::ListMsg;
+        list.interactive = Some(InteractiveMessage::List {
+            description: "Three loops from the trailhead.".to_owned(),
+            button_label: "View trails".to_owned(),
+            footer: String::new(),
+            sections: vec![InteractiveListSection {
+                title: "Loops".to_owned(),
+                rows: vec![
+                    InteractiveListRow {
+                        id: "ridge-loop".to_owned(),
+                        title: "Ridge loop".to_owned(),
+                        description: "6 km, steady climb".to_owned(),
+                    },
+                    InteractiveListRow {
+                        id: "lake-loop".to_owned(),
+                        title: "Lake loop".to_owned(),
+                        description: "4 km, mostly flat".to_owned(),
+                    },
+                ],
+            }],
+        });
+        let mut carousel =
+            Message::incoming(18, 2, "Liam Carter", "Trail cards", at(3, 17, 4));
+        carousel.kind = MessageKind::Carousel;
+        carousel.interactive = Some(InteractiveMessage::Carousel {
+            cards: vec![
+                InteractiveCard {
+                    title: "Ridge loop".to_owned(),
+                    body: "Views over the valley.".to_owned(),
+                    image: None,
+                    buttons: vec!["Ridge loop".to_owned()],
+                },
+                InteractiveCard {
+                    title: "Lake loop".to_owned(),
+                    body: "Shade most of the way.".to_owned(),
+                    image: None,
+                    buttons: vec!["Lake loop".to_owned()],
+                },
+            ],
+        });
+
         let messages = vec![
             Message::incoming(
                 1,
@@ -2588,6 +2812,9 @@ impl DemoModel {
             ),
             poll,
             event,
+            buttons,
+            list,
+            carousel,
             Message::incoming(
                 7,
                 2,
@@ -3937,6 +4164,7 @@ impl DemoModel {
             voters: Vec::new(),
         });
         let contact = original.contact.clone();
+        let interactive = original.interactive.clone();
         let event = original.event.as_ref().map(|event| EventMessage {
             canceled: false,
             my_rsvp: None,
@@ -3957,6 +4185,7 @@ impl DemoModel {
             copy.poll = poll;
             copy.contact = contact;
             copy.event = event;
+            copy.interactive = interactive;
             copy.forwarded = true;
             copy.forwarding_score = forwarding_score;
         }
@@ -4127,6 +4356,7 @@ impl DemoModel {
                 message.deleted = true;
                 message.body.clear();
                 message.contact = None;
+                message.interactive = None;
                 message.media_bytes = None;
                 message.video_source = None;
                 message.reactions.clear();

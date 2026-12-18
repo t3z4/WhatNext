@@ -2438,6 +2438,34 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("vote poll"))
     }
 
+    /// Answers a received buttons, list or carousel
+    /// message with the choice at flat index `choice`
+    /// (buttons in wire order, list rows in section
+    /// order, carousel labels card by card). Live
+    /// dispatches the wire `SendInteractiveResponse`
+    /// naming the choice's wire id, the message's
+    /// flavor and the button's wire index, and files
+    /// the minted `Sending` echo as text carrying the
+    /// label and quoting the original, the egui
+    /// answer whole; `MessageSent` settles it and
+    /// `MessageSendFailed` marks it Failed, its retry
+    /// re-dispatching the answer from the retained
+    /// record. A choice carrying no wire id (a
+    /// carousel label, an id-less button or row)
+    /// falls back to a plain text send of the label
+    /// quoting the original, never an invented id.
+    /// An action button (link, call, copy) is the
+    /// shell's to perform and refuses here. The
+    /// demo files the same echo at once. Returns the
+    /// echo's id. The default refuses.
+    fn answer_interactive(
+        &mut self,
+        _id: MessageId,
+        _choice: usize,
+    ) -> BackendResult<MessageId> {
+        Err(BackendError::Unsupported("answer interactive"))
+    }
+
     /// Answers an event, or updates my extra-guest
     /// count with a Going answer (the wire carries the
     /// count with the response; there is no separate
@@ -5517,6 +5545,52 @@ impl BackendPort for DemoBackend {
         }
         self.events.push(BackendEvent::MessageChanged { chat_id, message_id: id });
         Ok(())
+    }
+
+    fn answer_interactive(&mut self, id: MessageId, choice: usize) -> BackendResult<MessageId> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        let chat_id = message.chat_id;
+        if message.deleted || message.is_outgoing() {
+            return Err(BackendError::Invalid("backend.interactive_not_answerable"));
+        }
+        // The label the echo carries: the chosen
+        // button or row, or a carousel card label,
+        // which has no wire id to answer with and so
+        // rides the text fallback in demo as live.
+        let label = match &message.interactive {
+            Some(crate::model::InteractiveMessage::Buttons { buttons, .. }) => {
+                let button = buttons
+                    .get(choice)
+                    .ok_or(BackendError::Invalid("backend.interactive_not_answerable"))?;
+                if button.action.is_some() {
+                    return Err(BackendError::Invalid("backend.interactive_not_answerable"));
+                }
+                button.text.clone()
+            }
+            Some(interactive) => match interactive.choice(choice) {
+                Some((_, _, label, _, _)) => label.to_owned(),
+                None => match interactive {
+                    crate::model::InteractiveMessage::Carousel { cards } => cards
+                        .iter()
+                        .flat_map(|card| &card.buttons)
+                        .nth(choice)
+                        .cloned()
+                        .ok_or(BackendError::Invalid("backend.interactive_not_answerable"))?,
+                    _ => return Err(BackendError::Invalid("backend.interactive_not_answerable")),
+                },
+            },
+            None => return Err(BackendError::Invalid("backend.interactive_not_answerable")),
+        };
+        if label.trim().is_empty() {
+            return Err(BackendError::Invalid("backend.interactive_not_answerable"));
+        }
+        let echo = self
+            .model
+            .send_reply_to(chat_id, &label, Some(id))
+            .ok_or(BackendError::Invalid("backend.interactive_not_answerable"))?;
+        self.events.push(BackendEvent::MessageSent { chat_id, message_id: echo });
+        self.push_chat_upsert(chat_id);
+        Ok(echo)
     }
 
     fn respond_event(
@@ -9476,6 +9550,37 @@ mod tests {
         backend.set_local_sticker_favorite(3, true).unwrap();
         assert_eq!(backend.local_sticker_favorites(), vec![3]);
         assert!(backend.synced_sticker_favorites().is_empty());
+    }
+
+    #[test]
+    fn demo_interactive_choices_answer_with_quoted_echo() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // The seeded buttons, list and carousel stand
+        // in chat 2 with their choice ids whole.
+        let messages = backend.model().messages_for(ChatId(2));
+        let find = |kind| {
+            messages
+                .iter()
+                .find(|message| message.kind == kind)
+                .map(|message| message.id)
+                .unwrap()
+        };
+        let buttons = find(crate::model::MessageKind::Buttons);
+        let list = find(crate::model::MessageKind::ListMsg);
+        let carousel = find(crate::model::MessageKind::Carousel);
+        let echo = backend.answer_interactive(buttons, 0).unwrap();
+        let echo_row = backend.model().message(echo).unwrap();
+        assert_eq!(echo_row.body, "Book it");
+        assert_eq!(echo_row.reply_to, Some(buttons));
+        let echo = backend.answer_interactive(list, 1).unwrap();
+        assert_eq!(backend.model().message(echo).unwrap().body, "Lake loop");
+        let echo = backend.answer_interactive(carousel, 0).unwrap();
+        assert_eq!(backend.model().message(echo).unwrap().body, "Ridge loop");
+        assert!(matches!(
+            backend.answer_interactive(buttons, 9),
+            Err(BackendError::Invalid(_))
+        ));
     }
 
     #[test]

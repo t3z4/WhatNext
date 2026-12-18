@@ -432,6 +432,7 @@ mod tests {
             event: None,
             order: None,
             link_preview: None,
+            interactive: None,
             notice: None,
         }
     }
