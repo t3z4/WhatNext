@@ -4448,10 +4448,20 @@ impl LiveBackend {
         // next deadline read off what remains in the
         // same scan.
         let mut due: Vec<(String, String)> = Vec::new();
+        let mut kept_keys: Vec<(String, String)> = Vec::new();
         let mut next_expiry_at = i64::MAX;
         for (key, message) in &self.messages {
             if message.is_expired(now) {
                 due.push(key.clone());
+            } else if message.kept && message.expires_at > 0 {
+                // The archive pass below trusts the
+                // archive's kept bit, so the cache's
+                // kept rows re-assert theirs ahead of
+                // it: a flag write lost earlier never
+                // costs a kept row its archive seat.
+                if archive_due {
+                    kept_keys.push(key.clone());
+                }
             } else if !message.kept && message.expires_at > 0 {
                 next_expiry_at = next_expiry_at.min(message.expires_at);
             }
@@ -4479,6 +4489,9 @@ impl LiveBackend {
         let mut archive_removed: Vec<(String, String)> = Vec::new();
         if archive_due {
             self.last_archive_expiry_sweep = now;
+            for key in &kept_keys {
+                self.archive_message_flag(&key.0, &key.1, ARCHIVE_FLAG_KEPT, true);
+            }
             self.flush_archive_writes();
             if let Some(sweeper) = &self.archive_expiry {
                 archive_removed = sweeper(now);
@@ -32278,12 +32291,21 @@ mod tests {
         let (mut live, _cmd_rx, chat_id) = seeded();
         let deleted: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
         let deleted_capture = deleted.clone();
+        let kept_flags: Arc<Mutex<Vec<(String, String, i64, bool)>>> =
+            Arc::new(Mutex::new(Vec::new()));
+        let kept_capture = kept_flags.clone();
         live = live.with_archive(ArchiveAccess {
             delete_message: Arc::new(move |chat_jid, message_id| {
                 deleted_capture
                     .lock()
                     .unwrap()
                     .push((chat_jid.to_owned(), message_id.to_owned()));
+            }),
+            save_message_flag: Arc::new(move |chat_jid, message_id, bit, on| {
+                kept_capture
+                    .lock()
+                    .unwrap()
+                    .push((chat_jid.to_owned(), message_id.to_owned(), bit, on));
             }),
             ..archive_access()
         });
@@ -32329,6 +32351,16 @@ mod tests {
         assert!(live.sweep_expired_messages(1_700_086_799));
         assert_eq!(live.messages(chat_id).unwrap().len(), 3);
         assert_eq!(archive_calls.lock().unwrap().len(), 1);
+        // The kept row re-asserted its archive kept
+        // bit ahead of the archive pass, so a lost
+        // flag write never costs it the archive seat.
+        assert!(
+            kept_flags
+                .lock()
+                .unwrap()
+                .contains(&(DM.to_owned(), "m3".to_owned(), ARCHIVE_FLAG_KEPT, true)),
+            "the kept archive bit stands re-asserted"
+        );
         // Inside the minute cadence and ahead of the
         // deadline the sweep is the deadline alone:
         // no scan, no archive pass, no event.

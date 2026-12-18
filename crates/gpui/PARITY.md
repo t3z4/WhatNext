@@ -43177,14 +43177,30 @@ pickers, choices and menus naming the message close
 with it. The archive-side pass for rows the cache
 no longer retains rides a minute cadence through
 the store's own expired-row delete, kept rows
-standing there too. Demo answers over its labelled
+standing there too, the cache's kept rows
+re-asserting their archive kept bit ahead of that
+pass so a lost flag write never costs a kept row
+its archive seat. Demo answers over its labelled
 disappearing message, a send into a disappearing
 chat stamps the timer on the wall clock, and a
 deadline-armed idle wake (a minute cap while no
 deadline stands near) sweeps a due message without
 input, where live already wakes on its poll. Behind
 the app gate the drain halts and the sweep waits
-with it, the egui lock rule. What stands unproven:
+with it, the egui lock rule. Time tests pin the
+rule at the model (before the deadline, the due
+second, kept standing, unkeep re-arming, preview
+recompute), the demo backend (deadline gate, kept
+standing, deletion and chat events, a stamped send)
+and live (cache and archive removal, the minute
+cadence answering from the deadline alone, kept
+standing, unkeep re-arming); box runs at this lane's
+head pass the expiry filter 8 of 8, model 54 of 54
+with 1 ignored, backend 55 of 55 and keep 75 of 75,
+and the archive-feature all-targets check is clean,
+while two live and three shell tests fail the same
+way on the base head, so they stand pre-existing and
+outside this lane. What stands unproven:
 a live expiry watched on the paired account stays
 UNVERIFIED, and a saved download file of an expired
 message is not removed by this lane, where the egui
