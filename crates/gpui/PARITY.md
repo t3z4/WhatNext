@@ -41463,3 +41463,56 @@ gate stands unadopted, and no parity item rises.
 No new UI wording, so the i18n pins stand. Still
 UNVERIFIED: light scheme, a real GPU window, and
 Windows and macOS.
+
+## Settings mobile broadcasts and subscription
+marks lane (batch 115)
+
+The settings anatomy split stood at 1.71
+percent with 7 of 7 seat zones inside 2 pt and
+mask coverage 51.38 percent of scope, total
+8.70 percent against the frozen frame 05, and
+the scrolled list at 1.06 percent with 9 of 9
+seats, total 5.52 against frame 04. Two root
+row marks stood short of their frames. The
+broadcasts row painted the single chat bubble
+at 15 pt ink shifted 3.5 pt left of the shared
+seat, the sound arcs past the bubble carrying
+no glyph in the registry, where the frame
+stands the whole broadcast message, bubble,
+dot and arcs, at 22.5 pt on the seat. The
+subscription row painted the plain diamond at
+21 pt where the frame centres a filled star
+inside a 20.5 pt diamond outline. The WDS
+broadcast message glyph now stands registered
+in both its outline and fill arms and paints
+whole on the shared seat with no offset, and
+the subscription mark paints the diamond at
+its measured ink width with the filled star
+glyph over its centre, both real registry
+outlines and no traced path. No desktop
+measure changes.
+
+The recapture on the worker box (810x1440,
+dark, English, the two mobile root row seat
+tests passing, archived and profile
+byte-identical to the batch 114 capture, the
+chat settings surface carrying the merged
+switch lane) reads settings total 8.70
+percent as before, 3.85 percent strict48
+against 3.86, the anatomy split 1.71 percent
+with mask coverage 51.38 and 7 of 7 seat
+zones inside 2 pt, its worst anatomy band at
+row2 with 2.29 percent. The scrolled list
+reads total 5.48 percent against 5.52, the
+anatomy split 0.99 percent against 1.06,
+0.64 percent strict48 against 0.73 and 9 of 9
+seat zones inside 2 pt, its worst anatomy
+band at row0 with 2.41 percent and the
+broadcasts row region out of the worst
+regions. Both totals stay above the 2 percent
+threshold on demo language and inventory, the
+proposed anatomy gate stands unadopted, and
+no parity item rises. No new UI wording, so
+the i18n pins stand. Still UNVERIFIED: light
+scheme, a real GPU window, and Windows and
+macOS.
