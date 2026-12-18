@@ -72,7 +72,7 @@ use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::platform::{LayoutMode, WindowSize};
 use crate::primitives::{contains_lowercased, starts_lowercased};
-use crate::theme::{Scheme, Theme};
+use crate::theme::{Color, Scheme, Theme};
 
 /// Key context every composer binding is scoped to. The root
 /// element declares it; a mismatch here is silent, so it lives in
@@ -587,21 +587,89 @@ pub fn composer_seat(theme: Theme) -> f32 {
     if seat.is_finite() { seat.clamp(0.0, 1_024.0) } else { 0.0 }
 }
 
+/// The pill's hairline edge, the `border_1` the render
+/// row paints. It stands in layout, so every pill
+/// measure counts it: padding alone once stood the
+/// one-line pill at 50, not the measured 48.
+pub const COMPOSER_PILL_BORDER: f32 = 1.0;
+
+/// The pill's horizontal padding inside its border: the
+/// 12 inner margin less the hairline, 11 at the native
+/// scale, so margin and border together keep 12.
+#[must_use]
+pub fn composer_pill_pad_x(theme: Theme) -> f32 {
+    let margin = if theme.spacing.s3.is_finite() {
+        theme.spacing.s3.clamp(0.0, 1_024.0)
+    } else {
+        0.0
+    };
+    (margin - COMPOSER_PILL_BORDER).max(0.0)
+}
+
+/// The pill's vertical padding inside its border: the 6
+/// inner margin less the hairline, 5 at the native
+/// scale, so margin and border together keep 6.
+#[must_use]
+pub fn composer_pill_pad_y(theme: Theme) -> f32 {
+    let margin = if theme.spacing.s1_5.is_finite() {
+        theme.spacing.s1_5.clamp(0.0, 1_024.0)
+    } else {
+        0.0
+    };
+    (margin - COMPOSER_PILL_BORDER).max(0.0)
+}
+
+/// The send glyph ink over the accent disc: white only
+/// while the accent stands at the scheme's native
+/// value, the egui morph over the native green. A
+/// custom accent takes the theme's `on_accent` ink
+/// instead, so the custom token is never bypassed by a
+/// hardcoded white.
+#[must_use]
+pub fn composer_send_glyph(theme: Theme) -> Color {
+    if theme.colors.accent == Theme::for_scheme(theme.scheme).colors.accent {
+        Color::opaque(0xff_ffff)
+    } else {
+        theme.colors.on_accent
+    }
+}
+
 /// The field's standing height inside the pill for a draft
 /// of `line_count` lines: one leading per line plus the
 /// field's own vertical padding, never below the control
 /// seat and capped at [`COMPOSER_MAX_LINES`] lines, past
 /// which the field scrolls instead of growing. One line
 /// rests at the 36 seat, three lines stand 84, five lines
-/// 132; with the pill's own vertical padding the pill
-/// stands 48, 96 and 144, the egui one-line pill and its
-/// growth whole.
+/// 132; with the pill padding and border counted in
+/// [`composer_pill_height`] the pill stands 48, 96 and
+/// 144, the egui one-line pill and its growth whole.
 #[must_use]
 pub fn composer_field_height(theme: Theme, line_count: usize) -> f32 {
     let lines = line_count.clamp(1, COMPOSER_MAX_LINES) as f32;
     let clean = |value: f32| if value.is_finite() { value.clamp(0.0, 1_024.0) } else { 0.0 };
     let height = lines * clean(theme.type_scale.leading_body) + clean(theme.spacing.s3);
     height.max(composer_seat(theme)).min(16_384.0)
+}
+
+/// The whole pill height for a draft of `line_count`
+/// lines, border counted: the field plus the vertical
+/// padding and the hairline on both sides, 36 plus 5
+/// plus 1 twice over at one line, so 48, and 96 and 144
+/// at three and five lines.
+#[must_use]
+pub fn composer_pill_height(theme: Theme, line_count: usize) -> f32 {
+    (composer_field_height(theme, line_count)
+        + (composer_pill_pad_y(theme) + COMPOSER_PILL_BORDER) * 2.0)
+        .min(16_384.0)
+}
+
+/// The pill corner radius: half the one-line pill
+/// height, border counted, 24 at the native scale, so
+/// the one-line pill keeps its round ends however the
+/// tokens stand. A grown pill keeps this radius.
+#[must_use]
+pub fn composer_pill_radius(theme: Theme) -> f32 {
+    composer_pill_height(theme, 1) / 2.0
 }
 
 /// How far above the composer root's bottom edge a
@@ -619,15 +687,11 @@ pub fn composer_popup_bottom(theme: Theme, line_count: usize) -> f32 {
     } else {
         0.0
     };
-    // The pill's own vertical padding rides between the
-    // field and the popup seat, so the popup clears the
-    // whole pill, not only the field inside it.
-    let pill_pad = if theme.spacing.s3.is_finite() {
-        theme.spacing.s3.clamp(0.0, 1_024.0)
-    } else {
-        0.0
-    };
-    (composer_field_height(theme, line_count) + pill_pad + gap).min(16_384.0)
+    // The whole pill, padding and border counted,
+    // rides below the popup seat, so the gap above the
+    // painted pill is the full 8, never the 6 a
+    // border-blind seat left over a 50 pill.
+    (composer_pill_height(theme, line_count) + gap).min(16_384.0)
 }
 
 /// Candidates matching the active mention query, best
@@ -2651,8 +2715,9 @@ impl ComposerView {
         // the row's end alignment. The mic is a bare
         // secondary glyph on the pill, no disc, the
         // desktop native shape; the green disc is the
-        // send face alone, with the white plane glyph
-        // the egui morph paints over the accent.
+        // send face alone, its plane glyph white only
+        // on the native accent and the on-accent ink on
+        // a custom accent.
         .size(px(composer_seat(theme)))
         .flex_none()
         .rounded_full()
@@ -2665,7 +2730,7 @@ impl ComposerView {
             if send { Icon::Send } else { Icon::Mic },
             icons::SIZE_CONTROL,
             if send {
-                crate::theme::Color::opaque(0xff_ffff)
+                composer_send_glyph(theme)
             } else {
                 colors.text_secondary
             },
@@ -2799,18 +2864,19 @@ impl Render for ComposerView {
             .child(
                 // The one solid pill: emoji, attach, the
                 // field and the mic/send slot inside one
-                // surface, 12 by 6 inner margins and the
-                // tight 4 gap the egui cluster keeps, on
-                // the measured composer rung with its
-                // hairline edge. Focus rings the whole
-                // pill, never the field alone.
+                // surface, 12 by 6 inner margins counting
+                // the 1 hairline, so 11 by 5 padding
+                // inside it, and the tight 4 gap the egui
+                // cluster keeps, on the measured composer
+                // rung. Focus rings the whole pill, never
+                // the field alone.
                 div()
                     .flex()
                     .items_end()
                     .gap(px(theme.spacing.s1))
-                    .px(px(theme.spacing.s3))
-                    .py(px(theme.spacing.s1_5))
-                    .rounded(px(theme.radius.sheet))
+                    .px(px(composer_pill_pad_x(theme)))
+                    .py(px(composer_pill_pad_y(theme)))
+                    .rounded(px(composer_pill_radius(theme)))
                     .bg(theme.colors.bg_panel_alt.gpui())
                     .border_1()
                     .border_color(
@@ -3070,6 +3136,14 @@ mod tests {
         assert_eq!(composer_popup_bottom(theme, 5), 152.0);
         assert_eq!(composer_popup_bottom(theme, 20), 152.0);
         assert_eq!(composer_popup_bottom(Theme::light(), 3), 104.0);
+        // The gap over the painted pill, border counted,
+        // is the full 8 at every height.
+        for lines in [1, 3, 5] {
+            assert_eq!(
+                composer_popup_bottom(theme, lines) - composer_pill_height(theme, lines),
+                8.0
+            );
+        }
     }
 
     #[test]
@@ -3087,11 +3161,31 @@ mod tests {
             assert_eq!(composer_field_height(theme, 5), 132.0);
             assert_eq!(composer_field_height(theme, 6), 132.0);
             assert_eq!(composer_field_height(theme, 20), 132.0);
-            // With the pill padding the whole pill keeps
-            // the egui heights at one, three, five lines.
-            assert_eq!(composer_field_height(theme, 1) + theme.spacing.s3, 48.0);
-            assert_eq!(composer_field_height(theme, 3) + theme.spacing.s3, 96.0);
-            assert_eq!(composer_field_height(theme, 5) + theme.spacing.s3, 144.0);
+            // Padding inside the hairline is 11 by 5, so
+            // the 12 by 6 margins and the border together
+            // keep the whole pill at the egui heights,
+            // never 50 at one line, and the radius is
+            // half the one-line pill.
+            assert_eq!(composer_pill_pad_x(theme), 11.0);
+            assert_eq!(composer_pill_pad_y(theme), 5.0);
+            assert_eq!(composer_pill_height(theme, 1), 48.0);
+            assert_eq!(composer_pill_height(theme, 3), 96.0);
+            assert_eq!(composer_pill_height(theme, 5), 144.0);
+            assert_eq!(composer_pill_radius(theme), 24.0);
+            assert_eq!(composer_pill_radius(theme) * 2.0, composer_pill_height(theme, 1));
+        }
+    }
+
+    #[test]
+    fn send_glyph_is_white_only_on_the_native_accent() {
+        // The egui white plane over the native green in
+        // both schemes; a custom accent takes the
+        // on-accent ink, never the hardcoded white.
+        for theme in [Theme::dark(), Theme::light()] {
+            assert_eq!(composer_send_glyph(theme), Color::opaque(0xff_ffff));
+            let mut custom = theme;
+            custom.colors.accent = Color::opaque(0x3d_9bf5);
+            assert_eq!(composer_send_glyph(custom), custom.colors.on_accent);
         }
     }
 
