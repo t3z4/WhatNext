@@ -1669,8 +1669,15 @@ impl ActiveCall {
         if self.action_pending || self.phase != CallPhase::Active {
             return None;
         }
-        let next =
-            if self.my_reaction.as_deref() == Some(emoji) { None } else { Some(emoji.to_owned()) };
+        let next = if self
+            .my_reaction
+            .as_deref()
+            .is_some_and(|mine| crate::model::same_reaction(mine, emoji))
+        {
+            None
+        } else {
+            Some(emoji.to_owned())
+        };
         self.reaction_queue.push(self.my_reaction.clone());
         self.my_reaction = next.clone();
         self.note_control_send(ControlKind::Reaction);
@@ -7919,7 +7926,10 @@ fn stage_reactions<T: 'static>(
                     emoji,
                     CallsAction::SendReaction(emoji.to_owned()),
                 );
-            let mine = call.my_reaction.as_deref() == Some(emoji);
+            let mine = call
+                .my_reaction
+                .as_deref()
+                .is_some_and(|mine| crate::model::same_reaction(mine, emoji));
             let node = a11y::toggle_button(emoji.to_owned(), mine).with_disabled(pending);
             // The painted disc dims toward the stage ground
             // while pending, the control discs' rule; the

@@ -109,10 +109,10 @@ use std::fmt;
 use crate::avatar::AvatarPhotoBytes;
 use crate::i18n::{self, Locale};
 use crate::model::{
-    Call, Channel, ChannelId, ChannelInfo, ChannelPost, ChannelRole, Chat, ChatFilter, ChatId,
-    ChatKind, Community, CommunityId, DemoModel, EventMessage, EventRsvp, Label, Message,
-    MessageId, MessageReceipt, MessageStatus, PhotoBytes, PinDuration, ReceiptKind, Sender,
-    Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusUpdate,
+    same_reaction, Call, Channel, ChannelId, ChannelInfo, ChannelPost, ChannelRole, Chat,
+    ChatFilter, ChatId, ChatKind, Community, CommunityId, DemoModel, EventMessage, EventRsvp,
+    Label, Message, MessageId, MessageReceipt, MessageStatus, PhotoBytes, PinDuration, ReceiptKind,
+    Sender, Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusUpdate,
     MAX_PINNED_CHATS,
 };
 use crate::storage::{ClearOutcome, StorageClear, StorageReport};
@@ -6111,7 +6111,10 @@ impl BackendPort for DemoBackend {
         if message.deleted {
             return Err(BackendError::Invalid("backend.deleted_message_not_reactable"));
         }
-        if message.my_reaction.as_deref() == reaction {
+        if match (message.my_reaction.as_deref(), reaction) {
+            (Some(mine), Some(next)) => same_reaction(mine, next),
+            (mine, next) => mine == next,
+        } {
             return Ok(());
         }
         let chat_id = message.chat_id;
@@ -6636,7 +6639,11 @@ impl BackendPort for DemoBackend {
             // reactor; my reaction folds into it instead
             // of replacing it, the live accounting.
             if let Some(mine) = &post.my_reaction {
-                match post.reactions.iter_mut().find(|(emoji, _)| emoji == mine) {
+                match post
+                    .reactions
+                    .iter_mut()
+                    .find(|(emoji, _)| same_reaction(emoji, mine))
+                {
                     Some((_, count)) => *count = count.saturating_add(1),
                     None => post.reactions.push((mine.clone(), 1)),
                 }

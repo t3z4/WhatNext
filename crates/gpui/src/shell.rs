@@ -193,7 +193,7 @@ use crate::model::{
     ChannelId, ChannelPostKind, ChannelRole, ChatFilter, ChatId, ChatKind, CommunityId, DemoModel,
     MessageId, MessageKind, PhotoBytes, PinDuration, ReceiptKind, Sender, StatusAudienceMode,
     StatusId, StatusKind as ModelStatusKind, StatusMediaFetch as ModelStatusFetch, StatusUpdate,
-    StatusVideoSource, QUICK_REACTIONS,
+    same_reaction, StatusVideoSource, QUICK_REACTIONS,
 };
 use crate::msginfo::{self, MessageSelection};
 use crate::msgmenu::{self, MessageMenuContext, MessageMenuRow};
@@ -5284,7 +5284,11 @@ impl Shell {
             return;
         }
         let current = message.my_reaction.clone();
-        let next = if current.as_deref() == Some(emoji) { None } else { Some(emoji) };
+        let next = if current.as_deref().is_some_and(|mine| same_reaction(mine, emoji)) {
+            None
+        } else {
+            Some(emoji)
+        };
         // One route out of the shell: the adapter
         // delegates a newsletter post to the channel
         // settlement verb keyed by (channel JID, server
@@ -18342,7 +18346,10 @@ impl Shell {
                         .into_iter()
                         .find(|post| post.id == post_id)
                         .and_then(|post| post.my_reaction);
-                    let next = if standing.as_deref() == Some(emoji.as_str()) {
+                    let next = if standing
+                        .as_deref()
+                        .is_some_and(|mine| same_reaction(mine, &emoji))
+                    {
                         ""
                     } else {
                         emoji.as_str()
@@ -32533,7 +32540,8 @@ impl Shell {
             .enumerate()
             .map(|(index, emoji)| {
                 let emoji = (*emoji).to_owned();
-                let standing = mine.as_deref() == Some(emoji.as_str());
+                let standing =
+                    mine.as_deref().is_some_and(|mine| same_reaction(mine, &emoji));
                 a11y::toggle_button(format!("{react_label} {emoji}"), standing)
                     .apply(div().id(("shell-reaction-strip", index)))
                     .w(px(32.0))
@@ -33793,7 +33801,8 @@ impl Shell {
             .into_iter()
             .enumerate()
             .map(|(index, glyph)| {
-                let standing = mine.as_deref() == Some(glyph.as_str());
+                let standing =
+                    mine.as_deref().is_some_and(|mine| same_reaction(mine, &glyph));
                 a11y::toggle_button(format!("{react_label} {glyph}"), standing)
                     .apply(div().id(("shell-reaction-picker", index)))
                     .w(px(40.0))

@@ -1001,7 +1001,8 @@ use crate::backend::{
     StatusContactInfo, SyncedSticker, SyncedStickers,
 };
 use crate::model::{
-    apply_actor_reaction, apply_my_reaction, format_clock, is_meta_ai_jid, unread_badge_chat, Call,
+    apply_actor_reaction, apply_my_reaction, format_clock, is_meta_ai_jid, same_reaction,
+    unread_badge_chat, Call,
     CallDirection, CallId, CallKind, Channel, ChannelId, ChannelInfo, ChannelPoll,
     ChannelPollOption, ChannelPost, ChannelPostKind, ChannelRole, Chat, ChatFilter, ChatId,
     ChatKind, Community, CommunityId, CommunityMember, CommunityOtherGroup, ContactMessage,
@@ -15006,7 +15007,10 @@ impl LiveBackend {
             }
         };
         let next = (!emoji.is_empty()).then(|| emoji.to_owned());
-        if previous == next {
+        if match (previous.as_deref(), next.as_deref()) {
+            (Some(mine), Some(standing)) => same_reaction(mine, standing),
+            (mine, standing) => mine == standing,
+        } {
             return Ok(());
         }
         self.send(WireCommand::ReactToChannelUpdate {
@@ -18004,7 +18008,10 @@ impl BackendPort for LiveBackend {
         if self.messages[&key].deleted {
             return Err(BackendError::Invalid("backend.deleted_message_not_reactable"));
         }
-        if self.messages[&key].my_reaction.as_deref() == reaction {
+        if match (self.messages[&key].my_reaction.as_deref(), reaction) {
+            (Some(mine), Some(next)) => same_reaction(mine, next),
+            (mine, next) => mine == next,
+        } {
             return Ok(());
         }
         // A channel post reacts through the channel route

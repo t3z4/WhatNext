@@ -370,6 +370,22 @@ pub fn poll_percents(options: &[(String, u32)]) -> Vec<u32> {
     options.iter().map(|(_, v)| ((u64::from(*v) * 100 + total / 2) / total) as u32).collect()
 }
 
+/// Whether two reaction glyphs are the one reaction:
+/// the variation selector (U+FE0F) is presentation,
+/// not identity, so the bare heart some clients send
+/// (U+2764) and the emoji-presentation heart the quick
+/// strip sends (U+2764 U+FE0F) toggle, highlight and
+/// tally as one, the fold the tally paint already
+/// applies. A glyph of selectors alone names no
+/// reaction and matches nothing.
+#[must_use]
+pub fn same_reaction(a: &str, b: &str) -> bool {
+    a.chars().any(|c| c != '\u{fe0f}')
+        && a.chars()
+            .filter(|c| *c != '\u{fe0f}')
+            .eq(b.chars().filter(|c| *c != '\u{fe0f}'))
+}
+
 /// Applies tapping `tapped` in the reaction picker, given my
 /// current reaction (`None` = none). Returns the new aggregate
 /// counts and my new reaction. Tapping my current reaction removes
@@ -382,13 +398,13 @@ pub fn apply_my_reaction(
 ) -> (Vec<(String, u32)>, Option<String>) {
     let mut out: Vec<(String, u32)> = reactions.to_vec();
     let adjust = |emoji: &str, delta: i64, out: &mut Vec<(String, u32)>| {
-        if let Some(entry) = out.iter_mut().find(|(e, _)| e == emoji) {
+        if let Some(entry) = out.iter_mut().find(|(e, _)| same_reaction(e, emoji)) {
             entry.1 = (i64::from(entry.1) + delta).clamp(0, i64::from(u32::MAX)) as u32;
         } else if delta > 0 {
             out.push((emoji.to_string(), delta as u32));
         }
     };
-    if current_mine == Some(tapped) {
+    if current_mine.is_some_and(|mine| same_reaction(mine, tapped)) {
         adjust(tapped, -1, &mut out);
         out.retain(|(_, n)| *n > 0);
         return (out, None);
