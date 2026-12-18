@@ -6994,10 +6994,7 @@ mod tests {
         // without bound: past the offset edge the
         // standing holds until the scroll nears the
         // row's own top.
-        assert_eq!(
-            older_history_scroll(0, OLDER_HISTORY_TRIGGER_OFFSET + 0.5),
-            Hold
-        );
+        assert_eq!(older_history_scroll(0, OLDER_HISTORY_TRIGGER_OFFSET + 0.5), Hold);
         assert_eq!(older_history_scroll(2, 400.0), Hold);
         // Between the zones the latch holds, so jitter
         // neither re-arms nor re-asks.
