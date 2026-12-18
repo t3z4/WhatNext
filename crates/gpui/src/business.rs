@@ -4232,9 +4232,6 @@ fn header<T: 'static>(
             bar.child(
                 div()
                     .id("business-cart-open")
-                    .when(cart_focused, |button| {
-                        button.border_2().border_color(theme.colors.focus_ring.gpui())
-                    })
                     .role(Role::Button)
                     .aria_label(text("business.cart_title", props.locale, "Cart"))
                     .size(px(theme.layout.hit_target_min))
@@ -4246,6 +4243,29 @@ fn header<T: 'static>(
                     .justify_center()
                     .cursor_pointer()
                     .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+                    // The focus ring paints as the first child,
+                    // never as the seat border, the rail stop
+                    // construction: GPUI paints an element
+                    // border after its children, so a bordered
+                    // seat laid its ring over the count badge
+                    // where the digit crosses the ring band.
+                    // As a child the ring lands under the glyph,
+                    // the badge and its digit, and the badge
+                    // anchor keeps its flush corner seat,
+                    // focused or not, instead of shifting in
+                    // by the border width.
+                    .when(cart_focused, |button| {
+                        button.child(
+                            div()
+                                .absolute()
+                                .top(px(0.0))
+                                .left(px(0.0))
+                                .size_full()
+                                .rounded_full()
+                                .border_2()
+                                .border_color(theme.colors.focus_ring.gpui()),
+                        )
+                    })
                     .child(icons::element_resting(
                         Icon::Storefront,
                         icons::SIZE_MENU,
@@ -9573,6 +9593,40 @@ mod tests {
         let open = product_row_tap("7", false);
         assert_eq!(open.action, BusinessAction::OpenProduct("7".to_owned()));
         assert!(!open.stop_propagation);
+    }
+
+    #[test]
+    fn cart_badge_digit_paints_over_the_focus_ring() {
+        // The cart seat carries the rail stop construction:
+        // the focus ring is its first child overlay under
+        // the glyph, the count badge and its digit, never
+        // the seat border. GPUI paints an element border
+        // after its children, so the bordered seat laid the
+        // ring band over the digit where it crosses the
+        // seat edge. The borderless seat also keeps the
+        // badge anchor at its flush corner seat, focused
+        // or not, instead of shifting in by the border
+        // width.
+        let source = include_str!(concat!("business", ".rs"));
+        let start = source.find("\"business-cart-open\"").expect("cart seat paints");
+        let end = source[start..]
+            .find("pub fn render<")
+            .map(|offset| start + offset)
+            .expect("render follows the header");
+        let seat = &source[start..end];
+        assert!(
+            !seat.contains("button.border_2()"),
+            "no border on the seat itself: {seat}"
+        );
+        let ring = seat
+            .find(".border_color(theme.colors.focus_ring.gpui())")
+            .expect("focus ring paints");
+        let glyph = seat.find("Icon::Storefront").expect("cart glyph paints");
+        let badge = seat.find("count.to_string()").expect("count badge paints");
+        assert!(ring < glyph && glyph < badge, "ring under glyph and badge: {seat}");
+        assert!(seat.contains(".size_full()"), "{seat}");
+        assert!(seat.contains(".top(px(0.0))"), "{seat}");
+        assert!(seat.contains(".right(px(0.0))"), "{seat}");
     }
 
     #[test]
