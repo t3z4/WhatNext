@@ -676,6 +676,7 @@ pub const EN: &[(&str, &str)] = &[
     ("backend.message_already_deleted", "This message was already deleted."),
     ("backend.message_deleted", "This message was deleted."),
     ("backend.message_not_commentable", "This message cannot be commented on."),
+    ("backend.message_not_disappearing", "Only a disappearing message can be kept."),
     ("backend.message_not_resendable", "This message cannot be resent."),
     ("backend.message_not_video", "That message is not a video."),
     ("backend.nothing_to_save", "Nothing to save."),
@@ -1588,6 +1589,7 @@ pub const EN: &[(&str, &str)] = &[
     ("menu.delivered_to", "Delivered to"),
     ("menu.downloading", "Downloading\u{2026}"),
     ("menu.forward", "Forward…"),
+    ("menu.keep", "Keep"),
     ("menu.message_info", "Message info"),
     ("menu.message_info_live_only", "Detailed receipt events appear here in live mode."),
     ("menu.pin_24h", "Pin for 24 hours"),
@@ -1611,6 +1613,7 @@ pub const EN: &[(&str, &str)] = &[
     ("menu.status_sending", "Sending…"),
     ("menu.status_sent", "Sent"),
     ("menu.this_contact", "this contact"),
+    ("menu.unkeep", "Unkeep"),
     ("menu.unpin_message", "Unpin message"),
     ("menu.unstar", "Unstar"),
     ("message.audio_file", "Audio file"),
@@ -2724,6 +2727,7 @@ pub const ID: &[(&str, &str)] = &[
     ("backend.message_already_deleted", "Pesan ini sudah dihapus."),
     ("backend.message_deleted", "Pesan ini telah dihapus."),
     ("backend.message_not_commentable", "Pesan ini tidak dapat dikomentari."),
+    ("backend.message_not_disappearing", "Hanya pesan sementara yang dapat disimpan."),
     ("backend.message_not_resendable", "Pesan ini tidak dapat dikirim ulang."),
     ("backend.message_not_video", "Pesan itu bukan video."),
     ("backend.nothing_to_save", "Tidak ada yang perlu disimpan."),
@@ -3636,6 +3640,7 @@ pub const ID: &[(&str, &str)] = &[
     ("menu.delivered_to", "Terkirim ke"),
     ("menu.downloading", "Mengunduh\u{2026}"),
     ("menu.forward", "Teruskan…"),
+    ("menu.keep", "Simpan"),
     ("menu.message_info", "Info pesan"),
     ("menu.message_info_live_only", "Peristiwa laporan terperinci muncul di sini dalam mode live."),
     ("menu.pin_24h", "Sematkan selama 24 jam"),
@@ -3659,6 +3664,7 @@ pub const ID: &[(&str, &str)] = &[
     ("menu.status_sending", "Mengirim…"),
     ("menu.status_sent", "Terkirim"),
     ("menu.this_contact", "kontak ini"),
+    ("menu.unkeep", "Batal simpan"),
     ("menu.unpin_message", "Lepas sematan pesan"),
     ("menu.unstar", "Batalkan bintang"),
     ("message.audio_file", "File audio"),
@@ -4525,7 +4531,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2023, "central catalog key count");
+            assert_eq!(table.len(), 2027, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4567,7 +4573,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (777), with no key in two tables: a duplicate would
+        // (781), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4587,7 +4593,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2259, "1482 egui keys plus 777 GPUI-only");
+        assert_eq!(seen.len(), 2263, "1482 egui keys plus 781 GPUI-only");
     }
 
     #[test]
@@ -19102,7 +19108,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 777 GPUI-only keys have no file to lock
+        // keys; the 781 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -19126,6 +19132,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xbebd_8f2a_cb81_df83, "a table value changed; see the test note");
+        assert_eq!(hash, 0xfe87_532b_2fa7_7e56, "a table value changed; see the test note");
     }
 }

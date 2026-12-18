@@ -30,6 +30,7 @@
 //! | [`StatusUpdate`] | `LiveStatus` (own updates apart from the feed, `own_statuses`) |
 //! | draft | parked per-chat composer text, the egui `chat_drafts` map; no wire command |
 //! | star / reaction write | wire `StarMessage` / `React`, optimistic with failure rollback |
+//! | keep write | wire `KeepMessage` on a disappearing message, optimistic with `KeepFailed` rollback; `MessageKept` from any device settles the model and the archive kept bit |
 //! | clear / delete chat | wire `ClearChat` / `DeleteChat`, applied only on the confirming event |
 //! | leave group | wire `LeaveGroup`, optimistic archive with failure rollback |
 //! | status reaction | wire `React` to the status broadcast, optimistic with rollback |
@@ -383,6 +384,11 @@ pub enum BackendEvent {
     /// confirmed back from the wire (`MessagePinChanged`),
     /// or rolled back (`PinFailed`).
     MessagePinChanged { chat_id: ChatId, message_id: MessageId, pinned: bool },
+    /// A disappearing message's kept standing changed,
+    /// by this shell's write, confirmed back from the
+    /// wire (`MessageKept`), or rolled back
+    /// (`KeepFailed`).
+    MessageKeepChanged { chat_id: ChatId, message_id: MessageId, kept: bool },
     /// A message was deleted for everyone: the tombstone
     /// stands (the wire `MessageRevoked`, or this shell's
     /// optimistic revoke). A refused revoke answers
@@ -2807,6 +2813,22 @@ pub trait BackendPort {
     /// landed; both shipped backends implement it.
     fn set_message_starred(&mut self, _id: MessageId, _starred: bool) -> BackendResult<()> {
         Err(BackendError::Unsupported("star write"))
+    }
+
+    /// Keeps or un-keeps a disappearing message. The
+    /// live adapter sends the wire `KeepMessage`
+    /// command exactly as the egui app builds it (the
+    /// group author named, my own and direct-chat
+    /// targets unnamed) and applies the write
+    /// optimistically; a wire `KeepFailed` rolls it
+    /// back to the last confirmed value and speaks
+    /// through `ActionFailed`. A message carrying no
+    /// expiry, or view-once media, refuses: there is
+    /// nothing for a keep to exempt. Setting the
+    /// standing value is a no-op. The default refuses;
+    /// both shipped backends implement it.
+    fn set_message_kept(&mut self, _id: MessageId, _kept: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("keep write"))
     }
 
     /// Sets or clears (`None`) my reaction on a message.
@@ -5971,6 +5993,20 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn set_message_kept(&mut self, id: MessageId, kept: bool) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if message.expires_at == 0 || message.view_once {
+            return Err(BackendError::Invalid("backend.message_not_disappearing"));
+        }
+        if message.kept == kept {
+            return Ok(());
+        }
+        let chat_id = message.chat_id;
+        self.model.set_kept(id, kept);
+        self.events.push(BackendEvent::MessageKeepChanged { chat_id, message_id: id, kept });
+        Ok(())
+    }
+
     fn set_message_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if message.deleted {
@@ -8169,6 +8205,42 @@ mod tests {
         assert_eq!(post.reactions, vec![("\u{2764}".to_owned(), 1)]);
         backend.set_channel_reaction(channel_id, &post_id, "").unwrap();
         assert_eq!(backend.channel_posts(channel_id)[0].my_reaction, None);
+    }
+
+    #[test]
+    fn keep_write_mutates_the_disappearing_demo_message_only() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // Message 5 is the demo disappearing message.
+        backend.set_message_kept(MessageId(5), true).unwrap();
+        assert_eq!(
+            backend.drain_events(),
+            vec![BackendEvent::MessageKeepChanged {
+                chat_id: ChatId(1),
+                message_id: MessageId(5),
+                kept: true,
+            }]
+        );
+        let kept = backend
+            .messages(ChatId(1))
+            .unwrap()
+            .into_iter()
+            .find(|message| message.id == MessageId(5))
+            .unwrap();
+        assert!(kept.kept && kept.expires_at != 0);
+        // Same value again: no mutation, no event.
+        backend.set_message_kept(MessageId(5), true).unwrap();
+        assert!(backend.drain_events().is_empty());
+        backend.set_message_kept(MessageId(5), false).unwrap();
+        // A message with no expiry refuses honestly.
+        assert_eq!(
+            backend.set_message_kept(MessageId(1), true),
+            Err(BackendError::Invalid("backend.message_not_disappearing"))
+        );
+        assert_eq!(
+            backend.set_message_kept(MessageId(99), true),
+            Err(BackendError::UnknownMessage(MessageId(99)))
+        );
     }
 
     #[test]
