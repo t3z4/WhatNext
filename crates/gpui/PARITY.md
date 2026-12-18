@@ -43545,3 +43545,46 @@ tile still paints a labelled placeholder, never
 the image bytes, because the contract carries no
 bytes. No parity item rises on this lane; checked
 parity stays 6 of 110.
+
+## Reaction heart presentation forms (batch 133)
+
+The surfaces outside the batch 132 clean set were
+re-audited (media viewer, voice note, sticker picker,
+reactions, forwarding, group info, business, payments
+toast, settings deep remainder). The most impactful
+real defect stood in reactions: the tally paint already
+folds the bare heart some clients send (U+2764) and the
+emoji-presentation heart the quick strip sends
+(U+2764 U+FE0F) into one tally, but every identity
+check compared the glyphs exactly. A standing bare
+heart therefore painted no washed strip cell, and
+tapping the strip heart re-set the reaction instead of
+clearing it, so the heart could never be toggled off
+from the strip, the full picker, a channel post pill
+or the call reaction strip, and joining a bare-heart
+tally split it into two heart entries. One
+`same_reaction` reading now stands in the GPUI model
+and its core twin: the variation selector is
+presentation, not identity, and a glyph of selectors
+alone matches nothing. The model and core tally
+accounting, the message and channel pick doors, the
+strip and picker standing washes, the channel pill,
+the call strip and the demo and live set guards all
+read it, so a set in the other presentation form is
+the standing reaction, never a silent toggle beside
+the wire command. No new UI wording stands, so the
+i18n pins stand and the demo copy stays English.
+
+Proof on the worker box at this lane's head: the core
+reaction filter passes 4 of 4 and the GPUI reaction
+filter passes 23 of 23, the new heart presentation
+tests in both accountings among them, covering the
+bare heart clearing under the strip heart, joining a
+bare-heart tally into its one entry, and an actor
+moving between the two forms standing still. Stated
+remainders: a live bare-heart reaction watched on the
+paired account stays UNVERIFIED, and the other audited
+surfaces showed no defect of this weight in this pass,
+which is an audit result, not a parity claim. No
+parity item rises on this lane; checked parity stays
+6 of 110.

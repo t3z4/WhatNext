@@ -1281,8 +1281,24 @@ pub enum PinDuration {
 pub const QUICK_REACTIONS: [&str; 6] =
     ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f602}", "\u{1f62e}", "\u{1f622}", "\u{1f64f}"];
 
+/// Whether two reaction glyphs are the one reaction:
+/// the variation selector (U+FE0F) is presentation,
+/// not identity, so the bare heart some clients send
+/// (U+2764) and the emoji-presentation heart the quick
+/// strip sends (U+2764 U+FE0F) toggle, highlight and
+/// tally as one, the fold the tally paint already
+/// applies. A glyph of selectors alone names no
+/// reaction and matches nothing.
+#[must_use]
+pub fn same_reaction(a: &str, b: &str) -> bool {
+    a.chars().any(|c| c != '\u{fe0f}')
+        && a.chars()
+            .filter(|c| *c != '\u{fe0f}')
+            .eq(b.chars().filter(|c| *c != '\u{fe0f}'))
+}
+
 fn adjust_tally(out: &mut Vec<(String, u32)>, emoji: &str, delta: i64) {
-    if let Some(entry) = out.iter_mut().find(|(e, _)| e == emoji) {
+    if let Some(entry) = out.iter_mut().find(|(e, _)| same_reaction(e, emoji)) {
         entry.1 = i64::from(entry.1).saturating_add(delta).clamp(0, i64::from(u32::MAX)) as u32;
     } else if delta > 0 {
         out.push((emoji.to_owned(), delta.min(i64::from(u32::MAX)) as u32));
@@ -1301,7 +1317,7 @@ pub fn apply_my_reaction(
     tapped: &str,
 ) -> (Vec<(String, u32)>, Option<String>) {
     let mut out: Vec<(String, u32)> = reactions.to_vec();
-    if current_mine == Some(tapped) {
+    if current_mine.is_some_and(|mine| same_reaction(mine, tapped)) {
         adjust_tally(&mut out, tapped, -1);
         return (out, None);
     }
@@ -1327,7 +1343,7 @@ pub fn apply_actor_reaction(
     next: &str,
 ) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = reactions.to_vec();
-    if previous == Some(next) {
+    if previous.is_some_and(|old| same_reaction(old, next)) {
         return out;
     }
     if let Some(old) = previous {
@@ -4361,7 +4377,12 @@ impl DemoModel {
                 // beside it: clear, set and move all run
                 // through the one accounting.
                 let (tally, mine) = match reaction {
-                    Some(emoji) if message.my_reaction.as_deref() != Some(emoji) => {
+                    Some(emoji)
+                        if !message
+                            .my_reaction
+                            .as_deref()
+                            .is_some_and(|mine| same_reaction(mine, emoji)) =>
+                    {
                         apply_my_reaction(&message.reactions, message.my_reaction.as_deref(), emoji)
                     }
                     Some(emoji) => (message.reactions.clone(), Some(emoji.to_owned())),
@@ -6468,6 +6489,30 @@ mod tests {
         let cleared = apply_actor_reaction(&moved, Some("\u{1f602}"), "");
         assert_eq!(cleared, vec![("\u{1f44d}".to_owned(), 1)]);
         assert_eq!(apply_actor_reaction(&tally, Some("\u{1f44d}"), "\u{1f44d}"), tally);
+    }
+
+    #[test]
+    fn heart_presentation_forms_are_one_reaction() {
+        // The bare heart some clients send and the
+        // emoji-presentation heart the quick strip sends
+        // are one reaction: tapping the strip heart over
+        // a standing bare heart clears it instead of
+        // re-setting it, and the tally never splits into
+        // two heart entries.
+        assert!(same_reaction("\u{2764}", "\u{2764}\u{fe0f}"));
+        assert!(!same_reaction("\u{2764}", "\u{1f44d}"));
+        assert!(!same_reaction("\u{fe0f}", ""));
+        let tally = vec![("\u{2764}".to_owned(), 2)];
+        let (cleared, mine) = apply_my_reaction(&tally, Some("\u{2764}"), "\u{2764}\u{fe0f}");
+        assert_eq!(cleared, vec![("\u{2764}".to_owned(), 1)]);
+        assert_eq!(mine, None);
+        let (joined, mine) = apply_my_reaction(&tally, None, "\u{2764}\u{fe0f}");
+        assert_eq!(joined, vec![("\u{2764}".to_owned(), 3)]);
+        assert_eq!(mine.as_deref(), Some("\u{2764}\u{fe0f}"));
+        assert_eq!(
+            apply_actor_reaction(&tally, Some("\u{2764}\u{fe0f}"), "\u{2764}"),
+            tally
+        );
     }
 
     #[test]

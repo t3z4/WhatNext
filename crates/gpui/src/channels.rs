@@ -5059,7 +5059,8 @@ fn reaction_pill<T: 'static>(
     on_action: ChannelsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    let mine = post.my_reaction.as_deref() == Some(emoji);
+    let mine =
+        post.my_reaction.as_deref().is_some_and(|mine| crate::model::same_reaction(mine, emoji));
     let (label, emoji_range) = reaction_pill_label(emoji, count);
     let focused = register_focus_stop(
         &format!("channels-reaction-{}-{index}", post.id),
@@ -6899,7 +6900,10 @@ pub fn render_sheet<T: 'static>(
                 .iter()
                 .enumerate()
                 .map(|(index, emoji)| {
-                    let mine = post.my_reaction.as_deref() == Some(*emoji);
+                    let mine = post
+                        .my_reaction
+                        .as_deref()
+                        .is_some_and(|mine| crate::model::same_reaction(mine, emoji));
                     let focused = register_focus_stop(
                         &format!("channels-quick-reaction-{index}"),
                         emoji,
