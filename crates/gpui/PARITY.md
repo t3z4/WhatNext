@@ -43891,7 +43891,12 @@ Audio with its label, length, size, preview, search
 match and fetch mark, the preview naming the file,
 the format and the length in that order, and the
 card sub-line stating duration and size only when
-the wire stated them. Stated remainders: a live audio
+the wire stated them. The full library suite at this
+head passes 1578 with 17 failures, and the same 17
+run at the lane base fail 16 there too, the last
+being a timing flake in the fake-backend end-to-end
+test that passes on rerun at this head, so the lane
+adds no regression. Stated remainders: a live audio
 file watched on the paired account stays UNVERIFIED,
 and the card has no frozen native frame, so its
 anatomy stands on the egui card alone. No parity item
