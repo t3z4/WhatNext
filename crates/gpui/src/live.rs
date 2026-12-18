@@ -4431,16 +4431,24 @@ impl LiveBackend {
                     // every queued event before reporting
                     // the closure, so nothing the backend
                     // said behind its LoggedOut is lost.
-                    self.events_closed = true;
-                    // A by-reference fetch in flight at
-                    // the run's end never settles: clear
-                    // the in-flight marks so a restarted
-                    // run re-asks, the egui session-end
-                    // rule. Landed bytes and settled
-                    // failures stand.
-                    if !self.synced_sticker_fetching.is_empty() {
-                        self.synced_sticker_fetching.clear();
-                        self.pending.push(PortEvent::SyncedStickersChanged);
+                    // The settle below stands on the
+                    // closure transition alone: every
+                    // later poll reports the same closure,
+                    // and clearing again would wipe marks
+                    // a restarted run has since made and
+                    // re-ask the whole fetch budget.
+                    if !self.events_closed {
+                        self.events_closed = true;
+                        // A by-reference fetch in flight at
+                        // the run's end never settles: clear
+                        // the in-flight marks so a restarted
+                        // run re-asks, the egui session-end
+                        // rule. Landed bytes and settled
+                        // failures stand.
+                        if !self.synced_sticker_fetching.is_empty() {
+                            self.synced_sticker_fetching.clear();
+                            self.pending.push(PortEvent::SyncedStickersChanged);
+                        }
                     }
                     break;
                 }
