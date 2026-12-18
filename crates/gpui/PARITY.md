@@ -39382,3 +39382,38 @@ a real GPU window, and Windows and macOS all
 stand unproven. The parity map chat list item
 stands unchecked; this lane claims no 1:1
 surface.
+## Mobile home header seat lane (batch 96)
+
+Audit over base `b61c913e9` against the frozen Android
+chat list frame, the mobile home header seats only.
+The camera and kebab stood in their doors from the
+camera seat lane, but both rested left of the frame:
+the capture put the kebab ink 34.5 pt from the right
+panel edge against the frame's 21.5 pt, the camera
+centre 15.5 pt left of the frame's, and the two
+centres 48 pt apart against the frame's 45.5 pt,
+the 40 pt seats over the header row's 8 pt gap
+inside the panel's 16 pt side pad.
+
+Below the native panel width the header row now
+rides 13 pt right into that pad on a negative right
+margin widening this row alone, and the seat gap
+stands 5.5 pt, so the kebab centre rests 23 pt from
+the panel edge with its disc closing 3 pt short of
+it, the centres pitch at the frame's 45.5 pt, and
+the camera lands the measured 15.5 pt right of
+where it stood. The title keeps its left seat, the
+glyphs, stops, labels and actions did not move, and
+at the native width the desktop header stands byte
+for byte, kebab left of the green new-chat disc on
+its own gap with no negative margin. Tests pin the
+gap, the shift, the 45.5 pt pitch, the kebab centre
+seat and the camera's 15.5 pt carry, and that the
+shift rides the mobile row alone. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED:
+this lane ran no build, test, clippy, check or
+capture by instruction, so the new pins, the seats
+against a same framing native capture in light and
+dark, a real GPU window, and Windows and macOS all
+stand unproven. The parity map chat list item stands
+unchecked; this lane claims no 1:1 surface.

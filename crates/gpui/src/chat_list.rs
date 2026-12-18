@@ -203,6 +203,22 @@ const MOBILE_CHIP_PAD_X: f32 = 14.0;
 /// camera and kebab glyphs stand near 24 pt, over
 /// the desktop menu step.
 const MOBILE_HEADER_GLYPH: f32 = 24.0;
+/// Mobile header seat gap between the camera and
+/// kebab seats: the capture pitched their centres
+/// 48 pt apart, the 40 pt seats over the 8 pt row
+/// gap, where the frozen frame pitches them 45.5 pt,
+/// so the seats stand 5.5 pt apart.
+const MOBILE_HEADER_SEAT_GAP: f32 = 5.5;
+/// Mobile header seat shift toward the right edge:
+/// the capture rested the kebab ink 34.5 pt from
+/// the panel edge where the frozen frame rests it
+/// 21.5 pt, and the camera centre 15.5 pt left of
+/// the frame's, so the header row rides 13 pt into
+/// the panel's 16 pt side pad and the tighter seat
+/// gap carries the camera the remaining 2.5 pt. The
+/// kebab disc then closes 3 pt from the panel edge
+/// and its centre stands 23 pt in, the frame's seat.
+const MOBILE_HEADER_SEAT_SHIFT: f32 = 13.0;
 /// Mobile chat row height: the frozen frame's avatar
 /// tops stand 186 px apart at its measure, a 76 pt
 /// pitch, over the desktop 72 pt row.
@@ -2052,12 +2068,16 @@ fn header<T: 'static>(
         // floating button below the list; the camera
         // seat opens the capture dialog the attach
         // Camera row opens, so the glyph and its door
-        // agree.
+        // agree. The seats ride right into the panel
+        // pad at the frame's pitch, the negative right
+        // margin widening this row alone, so the title
+        // keeps its left seat and no other row moves.
         return div()
             .h(px(MOBILE_HEADER_H))
+            .mr(px(-MOBILE_HEADER_SEAT_SHIFT))
             .flex()
             .items_center()
-            .gap(px(theme.spacing.s2))
+            .gap(px(MOBILE_HEADER_SEAT_GAP))
             .child(div().flex_1().min_w(px(0.0)).child(title))
             .child(icon_disc(
                 theme,
@@ -5779,6 +5799,33 @@ mod tests {
         assert_eq!(MOBILE_SEARCH_PAD_X, 24.0);
         assert_eq!(MOBILE_CHIP_TOP_GAP, 26.0);
         assert_eq!(MOBILE_HEADER_GLYPH, 24.0);
+        // The camera and kebab seats stand at the
+        // frame's pitch and right seat: centres 45.5 pt
+        // apart over the 40 pt seats, the kebab centre
+        // 23 pt from the panel edge where the capture
+        // rested its ink 34.5 pt in against the frame's
+        // 21.5 pt, and the camera carried 15.5 pt right
+        // by the shift and the tighter gap together.
+        assert_eq!(MOBILE_HEADER_SEAT_GAP, 5.5);
+        assert_eq!(MOBILE_HEADER_SEAT_SHIFT, 13.0);
+        assert_eq!(HEADER_DISC + MOBILE_HEADER_SEAT_GAP, 45.5);
+        assert_eq!(Theme::dark().spacing.s4 - MOBILE_HEADER_SEAT_SHIFT + HEADER_DISC / 2.0, 23.0);
+        assert_eq!(
+            MOBILE_HEADER_SEAT_SHIFT + (Theme::dark().spacing.s2 - MOBILE_HEADER_SEAT_GAP),
+            15.5
+        );
+        // The shift and gap ride the mobile header row
+        // alone; the desktop header keeps its own gap
+        // and no negative margin.
+        let source = include_str!(concat!("chat_list", ".rs"));
+        let header = source
+            .split("fn header<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn header_title").next())
+            .expect("the header painter stands in this file");
+        assert_eq!(header.matches(".mr(px(-MOBILE_HEADER_SEAT_SHIFT))").count(), 1);
+        assert_eq!(header.matches(".gap(px(MOBILE_HEADER_SEAT_GAP))").count(), 1);
+        assert!(header.contains(".gap(px(theme.spacing.s1))"), "desktop gap stands");
         // The brand title stands bold at the headline
         // step on the mobile header, over the desktop
         // panel's semibold heading, and the camera seat
