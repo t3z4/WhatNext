@@ -10,10 +10,14 @@
 //! the web counted labels); below that width the mobile
 //! construction measured against the frozen Android chat
 //! list frame: bold 24 title, plain 40 pt header seats
-//! with the kebab at the right edge and no green disc, a
-//! 48 pt search pill and one 32 pt chip row (All plain,
-//! Unread and Groups counted, Favorites plain, the
-//! Android counted labels) scrolling
+//! with the camera and the kebab at the right edge and
+//! no green disc, the green 56 pt new-chat floating
+//! button seated 16 pt from the right and bottom edges
+//! over the rows (in portrait the panel ends above the
+//! bottom navigation bar, so the button floats over
+//! that bar), a 48 pt search pill and one 32 pt chip
+//! row (All plain, Unread and Groups counted, Favorites
+//! plain, the Android counted labels) scrolling
 //! sideways, the lists chevron fixed at its right end at
 //! the native panel width and riding the strip's own end
 //! below it, with a right edge fade and a trailing pad
@@ -168,6 +172,26 @@ const MOBILE_TEXT_X: f32 = 72.0;
 /// 16 pt at this measure, over the desktop 6 pt pad
 /// that left the trailing cluster hugging the edge.
 const MOBILE_ROW_PAD_RIGHT: f32 = 16.0;
+/// Mobile new-chat floating button side: measured
+/// 137 px on the frozen frame, the 56 pt phone button
+/// at this panel's measure, over the desktop header's
+/// 40 pt green disc.
+const MOBILE_FAB_SIZE: f32 = 56.0;
+/// Mobile floating button corner radius: the frame's
+/// green shape leaves its flat top edge about 32 px
+/// short of each side, a 13 pt circular corner at this
+/// measure, never the desktop disc's full round.
+const MOBILE_FAB_RADIUS: f32 = 13.0;
+/// Mobile floating button seat from the panel's right
+/// and bottom edges: measured near 39 px on the frozen
+/// frame, 16 pt at this measure. In portrait the panel
+/// ends above the bottom navigation bar, so the seat
+/// floats the button over that bar.
+const MOBILE_FAB_INSET: f32 = 16.0;
+/// Mobile floating button glyph size: the frame's
+/// black chat-plus mark stands near 51 px wide inside
+/// the green shape, the 24 pt header glyph step.
+const MOBILE_FAB_GLYPH: f32 = 24.0;
 /// Lists chevron disc diameter: the egui dropdown
 /// button's 28 pt disc at the chip row's right end.
 const CHEVRON_DISC: f32 = 28.0;
@@ -354,7 +378,8 @@ pub const CHEVRON_RESERVE: f32 = 38.0;
 /// keyboard activation cannot disagree about identity.
 /// Every painted control the egui list makes focusable
 /// stands here: the back chevron, the kebab, the new-chat
-/// disc, the mobile header camera seat, the search
+/// disc and its mobile floating-button form, the mobile
+/// header camera seat, the search
 /// editor and its clear disc, the four
 /// chips, the standing label chip, the lists chevron, the
 /// Archived entry and the empty-state link, beside the
@@ -362,7 +387,10 @@ pub const CHEVRON_RESERVE: f32 = 38.0;
 pub const FOCUS_BACK: &str = "chat-list-back";
 /// The header kebab's stop.
 pub const FOCUS_KEBAB: &str = "chat-list-menu";
-/// The green new-chat disc's stop.
+/// The green new-chat disc's stop, shared by the
+/// mobile floating button that replaces the disc
+/// below the native panel width, so the label, the
+/// keyboard door and the action name one control.
 pub const FOCUS_NEW_CHAT: &str = "chat-list-new-chat";
 /// The mobile header camera seat's stop.
 pub const FOCUS_CAMERA: &str = "chat-list-camera";
@@ -1604,7 +1632,8 @@ pub enum ChatListAction {
     OpenLabelFilter,
     /// Enter the Archived destination from the entry row.
     OpenArchived,
-    /// The green new-chat disc.
+    /// The green new-chat disc, or the mobile
+    /// floating button in its place.
     NewChat,
     /// The mobile header camera seat: the capture
     /// dialog, the frozen Android frame's door beside
@@ -1790,7 +1819,7 @@ pub fn render_localized<T: 'static>(
         // frame left the scroll.
         state.reveal_focused_row(focused_stop, &[]);
     }
-    if rows.is_empty() && loading_stands(loading, model) {
+    let panel = if rows.is_empty() && loading_stands(loading, model) {
         // Loading, not empty: the spinner stands where
         // the empty state would, and no empty link is
         // registered or answers behind it.
@@ -1809,7 +1838,90 @@ pub fn render_localized<T: 'static>(
             cx,
             on_action,
         ))
+    };
+    if mobile_fab_stands(theme, archived, selection.is_some()) {
+        // The floating button seats against the panel
+        // edges themselves, so it paints over a plain
+        // relative wrapper at the panel measure rather
+        // than inside the panel's padded column, where
+        // its inset would read off the padding box.
+        // The wrapper stands only while the button
+        // does: the desktop panel paints byte for byte
+        // as it stood, green disc in the header.
+        div()
+            .relative()
+            .w(px(theme.layout.chat_list))
+            .h_full()
+            .child(panel)
+            .child(new_chat_fab(theme, locale, focused_stop, cx, on_action))
+    } else {
+        panel
     }
+}
+
+/// Whether the mobile new-chat floating button
+/// stands: the mobile construction on the plain home
+/// list, never in the Archived destination, whose
+/// header is a back row, and never while Select chats
+/// stands, whose bar owns the picks. The shell focus
+/// registry reads the same three legs off its painted
+/// panel flag, so the stop registers exactly where
+/// the button paints.
+fn mobile_fab_stands(theme: Theme, archived: bool, selecting: bool) -> bool {
+    mobile_panel(theme) && !archived && !selecting
+}
+
+/// The mobile new-chat floating button whole, measured
+/// against the frozen Android frame: a green 56 pt
+/// rounded square seated 16 pt from the right and
+/// bottom panel edges over the rows, the black
+/// chat-plus compose mark centred in it, lifted on
+/// the shared large shadow. In portrait the panel
+/// ends above the bottom navigation bar, so the
+/// bottom seat floats the button over that bar. The
+/// fill is the frame's measured mobile green in dark
+/// through [`unread_green`], the accent token in
+/// light and under a custom accent; the mark and the
+/// focus ring take the on-accent ink, the green disc
+/// rule, so neither paints green on green. The stop,
+/// label and action are the desktop disc's own.
+fn new_chat_fab<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    focused_stop: Option<&str>,
+    cx: &mut Context<T>,
+    on_action: ChatListHandler<T>,
+) -> Stateful<Div> {
+    let fill = unread_green(theme, theme.colors.accent);
+    a11y::button(i18n::t("chats.new_chat", locale).to_owned())
+        .with_accessibility_id(FOCUS_NEW_CHAT)
+        .apply(
+            div()
+                .id(FOCUS_NEW_CHAT)
+                .absolute()
+                .right(px(MOBILE_FAB_INSET))
+                .bottom(px(MOBILE_FAB_INSET))
+                .size(px(MOBILE_FAB_SIZE))
+                .rounded(px(MOBILE_FAB_RADIUS))
+                .bg(fill.gpui())
+                .shadow_lg()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .when(focused_stop == Some(FOCUS_NEW_CHAT), |fab| {
+                    fab.border_2().border_color(theme.colors.on_accent.gpui())
+                })
+                .hover(move |style| style.bg(fill.hover_step().gpui()))
+                .child(icons::element_resting(
+                    Icon::ChatPlus,
+                    MOBILE_FAB_GLYPH,
+                    theme.colors.on_accent,
+                )),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, ChatListAction::NewChat, cx)
+        }))
 }
 
 // ----------------------------------------------------------------
@@ -1872,12 +1984,10 @@ fn header<T: 'static>(
         // with the kebab at the right edge, and no
         // green disc. The frame's right seats are the
         // camera and the kebab, with new chat on the
-        // floating button below; the camera seat opens
-        // the capture dialog the attach Camera row
-        // opens, so the glyph and its door agree. This
-        // shell paints no floating button yet, so new
-        // chat leaves the mobile header for that future
-        // anatomy, recorded in PARITY.md.
+        // floating button below the list; the camera
+        // seat opens the capture dialog the attach
+        // Camera row opens, so the glyph and its door
+        // agree.
         return div()
             .h(px(MOBILE_HEADER_H))
             .flex()
@@ -5625,6 +5735,49 @@ mod tests {
             Theme::light().portrait_ground().colors.chip_active,
             Theme::light().colors.chip_active
         );
+    }
+
+    #[test]
+    fn mobile_new_chat_fab_keeps_the_measured_anatomy() {
+        // The frozen Android frame's floating button
+        // whole: a green 56 pt rounded square seated
+        // 16 pt from the right and bottom panel edges,
+        // the chat-plus mark at the 24 pt glyph step,
+        // never the desktop header's 40 pt disc. It
+        // stands on the mobile home list alone: the
+        // native width keeps its header disc, Archived
+        // keeps its back row, and Select chats keeps
+        // its bar, none of them painting the button.
+        assert_eq!(MOBILE_FAB_SIZE, 56.0);
+        assert_eq!(MOBILE_FAB_RADIUS, 13.0);
+        assert_eq!(MOBILE_FAB_INSET, 16.0);
+        assert_eq!(MOBILE_FAB_GLYPH, MOBILE_HEADER_GLYPH);
+        for theme in [Theme::dark(), Theme::light()] {
+            assert!(!mobile_fab_stands(theme, false, false), "no button at the native width");
+            let mut mobile = theme;
+            mobile.layout.chat_list = 405.0;
+            assert!(mobile_fab_stands(mobile, false, false));
+            assert!(!mobile_fab_stands(mobile, true, false), "no button in Archived");
+            assert!(!mobile_fab_stands(mobile, false, true), "no button while selecting");
+        }
+        // The dark fill is the frame's measured mobile
+        // green through the unread rule, the mark and
+        // ring in the near-black on-accent ink; light
+        // keeps the accent token and its white ink, and
+        // a custom accent stands in either scheme.
+        let mut dark = Theme::dark();
+        dark.layout.chat_list = 405.0;
+        assert_eq!(unread_green(dark, dark.colors.accent).hex, 0x5c_bd6c);
+        assert_eq!(dark.colors.on_accent.hex, 0x0a_1014);
+        dark.colors.accent = Color::opaque(0x53_bdeb);
+        assert_eq!(unread_green(dark, dark.colors.accent), dark.colors.accent);
+        let mut light = Theme::light();
+        light.layout.chat_list = 405.0;
+        assert_eq!(unread_green(light, light.colors.accent), light.colors.accent);
+        // The button shares the desktop disc's stop,
+        // label door and action, so keyboard and
+        // screen reader name the one new-chat control.
+        assert_eq!(control_action(FOCUS_NEW_CHAT), Some(ChatListAction::NewChat));
     }
 
     #[test]

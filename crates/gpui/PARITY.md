@@ -39024,6 +39024,7 @@ pill against a same framing native capture in light
 and dark, a real GPU window, and Windows and macOS.
 The parity map chat list item stands unchecked;
 this lane claims no 1:1 surface.
+
 ## Mobile home header camera seat lane
 
 Audit over base `f1208494a` against the frozen Android
@@ -39183,3 +39184,45 @@ backend fallback, italic, a real GPU window, and
 Windows and macOS all stand unproven until the next
 capture and gate on a worker box. The parity map items
 stand unchecked; this lane claims no 1:1 surface.
+## Mobile home new-chat floating button lane
+
+Audit over base `f5899eccd` against the frozen Android
+chat list frame, the mobile home only. The camera seat
+lane left new chat with no mobile door: the frame seats
+the camera and the kebab in the header and puts new
+chat on a floating button below the list, and this
+shell painted no floating button. Measured on that
+frame: a green rounded square 137 px on a side, its
+right edge near 39 px from the panel edge and its
+bottom edge the same seat above the bottom navigation
+bar, the flat top edge ending about 32 px short of
+each side, the fill at #5CBD6C, and a black chat-plus
+mark near 51 px wide centred in it.
+
+Below the native panel width the plain home list now
+paints that button whole: 56 pt on a 13 pt corner,
+seated 16 pt from the right and bottom panel edges
+over the rows, which in portrait floats it over the
+bottom navigation bar the panel ends above, lifted on
+the shared large shadow. The fill is the measured
+mobile green in dark through the unread rule, the
+accent token in light and under a custom accent; the
+24 pt chat-plus compose mark, the hover step and the
+focus ring follow the green disc rule in the
+on-accent ink. The button shares the desktop disc's
+stop, label and action, so pointer, Enter and Space
+and the screen reader all open the same new-chat
+picker, and its stop tabs behind the row list it
+floats over. It stands on the mobile home alone: the
+Archived destination keeps its back row with no
+button, Select chats keeps its bar with no button,
+and at the native width the desktop header, disc and
+rail stand byte for byte. No new UI wording, the
+label reuses the new-chat string, so the i18n pins
+stand. Still UNVERIFIED: this lane ran no build, test,
+clippy, check or capture by instruction, so the new
+pins, the button against a same framing native
+capture in light and dark, a real GPU window, and
+Windows and macOS all stand unproven. The parity map
+chat list item stands unchecked; this lane claims no
+1:1 surface.

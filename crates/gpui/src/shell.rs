@@ -37641,7 +37641,9 @@ struct ChatListControls<'a> {
     archived: bool,
     /// The panel paints the mobile construction, so
     /// the header seats the plain camera left of the
-    /// kebab and the registry tabs them in that order.
+    /// kebab, new chat rides the floating button
+    /// behind the row list, and the registry tabs
+    /// them in that painted order.
     mobile_panel: bool,
     selection_count: Option<usize>,
     all_archived: bool,
@@ -38944,6 +38946,9 @@ fn focus_entries(
         // the painted controls' own. The Archived
         // destination paints no search pill, chip row or
         // entry, so none of those stops register there.
+        // The mobile new-chat floating button floats over
+        // the rows at the panel foot, so its stop tabs
+        // behind the row list below, in painted order.
         if destination == Destination::Chats {
             if let Some(controls) = chat_controls {
                 if controls.archived {
@@ -38960,10 +38965,12 @@ fn focus_entries(
                     // seats the kebab left of the green
                     // new-chat disc, the mobile header
                     // seats the plain camera left of the
-                    // kebab at the right edge. The flag
-                    // reads the painted panel width, so a
-                    // narrow non-portrait panel tabs in
-                    // its mobile painted order too.
+                    // kebab at the right edge, new chat
+                    // riding the floating button behind
+                    // the row list. The flag reads the
+                    // painted panel width, so a narrow
+                    // non-portrait panel tabs in its
+                    // mobile painted order too.
                     let header_stops = if controls.mobile_panel {
                         [
                             (chat_list::FOCUS_CAMERA, "attach.camera"),
@@ -39124,6 +39131,28 @@ fn focus_entries(
             }
         }
         entries.push(literal_stop(standing, &mut scan, panel_id, panel_label, panel_group, 0));
+        // The mobile floating button's stop, behind the
+        // row list it floats over: the same three legs
+        // the paint reads (mobile panel, plain home
+        // list, no Select chats bar), the desktop
+        // disc's own stop and label, so Enter and Space
+        // open the same new-chat picker the disc opens
+        // and no invisible stop tabs where no button
+        // paints.
+        if destination == Destination::Chats
+            && chat_controls.is_some_and(|controls| {
+                controls.mobile_panel && !controls.archived && controls.selection_count.is_none()
+            })
+        {
+            entries.push(literal_stop(
+                standing,
+                &mut scan,
+                chat_list::FOCUS_NEW_CHAT,
+                i18n::t("chats.new_chat", locale),
+                FocusGroup::ChatList,
+                1,
+            ));
+        }
     }
     let conversation_painted =
         conversation_column_painted(destination, mode, mobile_page, chat_open, drawer_open);
@@ -51863,8 +51892,9 @@ mod tests {
         // header, the plain camera left of the kebab, so
         // the registry tabs that order off the mobile
         // flag alone, the layout mode here still
-        // two-pane. The desktop new-chat disc stands in
-        // no mobile header.
+        // two-pane. New chat stands on no mobile header
+        // seat: its stop rides the floating button
+        // behind the row list it floats over, once.
         let narrow = entries(controls(false, None, true));
         let header: Vec<&str> = narrow
             .iter()
@@ -51872,7 +51902,25 @@ mod tests {
             .filter(|id| *id == chat_list::FOCUS_KEBAB || *id == chat_list::FOCUS_CAMERA)
             .collect();
         assert_eq!(header, [chat_list::FOCUS_CAMERA, chat_list::FOCUS_KEBAB]);
-        assert!(!narrow.iter().any(|id| id == chat_list::FOCUS_NEW_CHAT));
+        let painted: Vec<&str> =
+            narrow.iter().map(String::as_str).filter(|id| id.starts_with("chat-list")).collect();
+        assert_eq!(
+            painted.last(),
+            Some(&chat_list::FOCUS_NEW_CHAT),
+            "the floating button tabs behind the row list"
+        );
+        assert_eq!(
+            narrow.iter().filter(|id| *id == chat_list::FOCUS_NEW_CHAT).count(),
+            1,
+            "one new-chat stop stands on the mobile home"
+        );
+        // Select chats owns the picks and Archived owns
+        // its back row: neither paints the floating
+        // button, so neither registers its stop.
+        let selecting_mobile = entries(controls(false, Some(2), true));
+        assert!(!selecting_mobile.iter().any(|id| id == chat_list::FOCUS_NEW_CHAT));
+        let archived_mobile = entries(controls(true, None, true));
+        assert!(!archived_mobile.iter().any(|id| id == chat_list::FOCUS_NEW_CHAT));
         // Select chats with picks: close and the four
         // bulk buttons tab in painted order before the
         // list, so the mode runs keyboard-only.
