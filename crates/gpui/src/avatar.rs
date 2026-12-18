@@ -272,7 +272,8 @@ fn seeded_state_mark(
                 .object_fit(ObjectFit::Cover)
                 .with_loading(move || loading_disc(theme, kind, size).into_any_element())
                 .with_fallback(move || {
-                    default_mark_at(theme, &fallback_name, kind, size, seed, mark).into_any_element()
+                    default_mark_at(theme, &fallback_name, kind, size, seed, mark)
+                        .into_any_element()
                 })
                 .into_any_element()
         }
