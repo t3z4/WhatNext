@@ -39912,3 +39912,71 @@ macOS stand unproven, and the profile capture pairs
 against a settings landing frame, not its own
 surface. The parity map settings item stands
 unchecked; this lane claims no 1:1 surface.
+
+## Settings mobile chrome lane (batch 104)
+
+The batch 104 settings-mobile-dark diff over base
+`c8d4e6ef7` reads 39.80 percent at delta 16, 5.65
+percent strict at delta 48, mean absolute channel
+error 24.50, worst region row 1 col 1 at 79.87
+percent with only 1.57 percent strict. Most of that
+number is a mask and framing artifact, not anatomy:
+the mask keeps only the top 15 percent, where the
+capture stands at the root head (account title,
+search pill, thought bubble, avatar disc) while the
+frozen Android settings frame stands scrolled
+mid-list under its name header with back, search,
+QR and edit seats, so the kept band compares two
+different constructions and the strict number shows
+the bulk is a uniform token step, not misplaced
+ink. No header, search or disc change is claimed
+from that band; the frame carries no root head to
+measure them against.
+
+Measured at the 405 pt measure, capture against
+frame, the real defects stood in the rows and the
+tokens. The frame stands its two-line settings rows
+77.8 pt apart, icon glyph centred 38.5 pt from the
+left edge, text seat at 78 pt, no divider, title
+cap height 12.3 pt and subtitle band 13.6 pt. The
+capture stood the desktop panel rows whole: 56 pt
+pitch, icon centre 28 pt, text seat 57 pt, title
+cap height 12 pt and subtitle band 13.5 pt, so the
+type already matched and the seats did not. The
+capture also painted the desktop tokens, panel
+`#161717`, search fill `#2E2F2F`, primary
+`#EDEDED` and secondary `#B0B0B0`, against the
+frame ground `#0B1014` and its blue-grey secondary
+ink near `#8F9498`, while the shell and communities
+mobile captures already painted the portrait
+ground. Two causes: the settings mobile capture set
+painted the desktop panel theme in a 405 pt window
+instead of the mobile framing the communities set
+stands in, and the shell handed the settings panel
+a theme whose list measure stayed at the 440 pt
+desktop width in portrait mode, so the panel could
+never stand its mobile construction.
+
+The settings family capture set now stands in the
+mobile framing (portrait ground, 405 pt list
+measure), the shell hands the settings destinations
+the same yielded list measure it hands the chat
+list and communities, and the settings root rows
+and the sync-paused row stand the measured mobile
+construction below the native panel width: 78 pt
+pitch, 46 pt icon seat, 24 pt glyph, text seat at
+78 pt and glyph centre at 39 pt. The desktop panel
+stands unchanged at 56 pt rows with the 57 pt seat.
+Tests pin both constructions and the portrait
+tokens. No new UI wording, so the i18n pins stand.
+A fresh mobile capture on the worker box paints
+the portrait ground `#0B1014`, the search fill
+`#24282C` and the measured inks, with row bands
+78 pt apart, the icon glyph centred at 38.75 pt
+and the text seat at 79 pt. Still UNVERIFIED: no
+fresh numeric diff has run over this lane yet, the
+drilled settings pages keep
+the panel row pitch on the mobile construction,
+light scheme, a real GPU window, and Windows and
+macOS stand unproven. The parity map settings item
+stands unchecked; this lane claims no 1:1 surface.

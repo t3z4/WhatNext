@@ -4410,7 +4410,11 @@ mod driver {
     /// against. The core set paints these at the 440 pt
     /// panel framing only, which cannot answer how the
     /// anatomy stands at phone width, so this set stands
-    /// beside it without changing the core count.
+    /// beside it without changing the core count. Each
+    /// shot stands in the mobile framing the shell
+    /// hands the panel in portrait mode, the portrait
+    /// ground under the 405 pt list measure, never the
+    /// desktop panel theme in a phone-sized window.
     pub fn capture_settings_mobile_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
         let mut reports = Vec::new();
@@ -4425,7 +4429,7 @@ mod driver {
                 &format!("{slug}-dark-mobile"),
                 405.0,
                 720.0,
-                move |_, cx| cx.new(|cx| ShotView::new(kind, Scheme::Dark, cx)),
+                move |_, cx| cx.new(|cx| ShotView::mobile(kind, Scheme::Dark, cx)),
             )?);
         }
         Ok(reports)
