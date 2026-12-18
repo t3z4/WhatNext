@@ -227,10 +227,11 @@ fn primary_family_from(device_family: Option<&str>) -> String {
 #[must_use]
 pub fn emoji_styled_text(label: String, emoji_ranges: Vec<std::ops::Range<usize>>) -> StyledText {
     let family = SharedString::from(emoji_family());
-    let highlights = emoji_ranges
+    let highlights: Vec<_> = emoji_ranges
         .iter()
         .cloned()
-        .map(|range| (range, HighlightStyle::default()));
+        .map(|range| (range, HighlightStyle::default()))
+        .collect();
     let overrides = emoji_ranges.into_iter().map(|range| (range, family.clone()));
     StyledText::new(label)
         .with_highlights(highlights)
