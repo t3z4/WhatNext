@@ -153,6 +153,21 @@ pub const MOBILE_ROOT_DISC_TOP: f32 = 35.5;
 /// longer About inside it, where the desktop panel
 /// bubble stretches with its line.
 pub const MOBILE_ROOT_BUBBLE_MAX_W: f32 = 132.0;
+/// Mobile root thought bubble height, lift and text:
+/// the frozen landing frame stands its pill near
+/// 38 pt tall with its top near 62.5 pt and its
+/// bottom near 100.5 pt, where the desktop pill
+/// stands 34 pt from the block top at 64 pt. The
+/// mobile pill lifts 1.5 pt over the block top and
+/// the tail dot below it tucks 2.5 pt further so
+/// the disc spacer, name and rows keep their seats.
+/// Its line stands at the caption measure inside
+/// 16 pt side pads, filling the 132 pt cap to the
+/// frame's 100 pt ink width, where the desktop
+/// body2 line inside 18 pt pads truncated short
+/// and centred 3 pt left of the frame ink.
+pub const MOBILE_ROOT_BUBBLE_H: f32 = 38.0;
+pub const MOBILE_ROOT_BUBBLE_LIFT: f32 = 1.5;
 /// Mobile root header glyph edge and seats: the
 /// frame's back, search, QR and edit ink centres
 /// stand near x 25.8, 275.6, 327.3 and 379.3 pt
@@ -7269,22 +7284,37 @@ fn account_block<T: 'static>(
         .child(
             div()
                 .max_w_full()
-                .when(mobile, |el| el.max_w(px(MOBILE_ROOT_BUBBLE_MAX_W)))
+                .when(mobile, |el| {
+                    el.max_w(px(MOBILE_ROOT_BUBBLE_MAX_W))
+                        .mt(px(-MOBILE_ROOT_BUBBLE_LIFT))
+                })
                 .flex_none()
-                .h(px(ROOT_BUBBLE_H))
-                .px(px(theme.spacing.s4_5))
+                .h(px(if mobile {
+                    MOBILE_ROOT_BUBBLE_H
+                } else {
+                    ROOT_BUBBLE_H
+                }))
+                .px(px(if mobile {
+                    theme.spacing.s4
+                } else {
+                    theme.spacing.s4_5
+                }))
                 .rounded_full()
                 .flex()
                 .items_center()
                 .overflow_hidden()
                 .bg(theme.colors.bg_search.gpui())
                 .text_color(theme.colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.body2))
+                .text_size(px(if mobile {
+                    theme.type_scale.caption
+                } else {
+                    theme.type_scale.body2
+                }))
                 .child(div().min_w(px(0.0)).overflow_hidden().truncate().child(bubble)),
         )
         .child(
             div()
-                .mt(px(if mobile { -12.0 } else { -dot_big * 0.225 }))
+                .mt(px(if mobile { -14.5 } else { -dot_big * 0.225 }))
                 .size(px(dot_big))
                 .flex_none()
                 .rounded_full()
@@ -16127,6 +16157,20 @@ mod tests {
         assert_eq!(mobile.layout.header + MOBILE_ROOT_DOODLE_H, 166.0);
         assert_eq!(mobile.layout.header + MOBILE_ROOT_DISC_TOP, 99.5);
         assert_eq!(MOBILE_ROOT_BUBBLE_MAX_W, 132.0);
+        // The mobile bubble stands the frame pill:
+        // 38 pt tall lifted 1.5 pt over the block top
+        // under the 64 pt header, so its top stands
+        // near 62.5 pt and its bottom near 100.5 pt,
+        // and its caption line inside 16 pt pads
+        // fills the cap to the frame ink width.
+        assert_eq!(MOBILE_ROOT_BUBBLE_H, 38.0);
+        assert_eq!(mobile.layout.header - MOBILE_ROOT_BUBBLE_LIFT, 62.5);
+        assert_eq!(
+            mobile.layout.header - MOBILE_ROOT_BUBBLE_LIFT + MOBILE_ROOT_BUBBLE_H,
+            100.5
+        );
+        assert_eq!(MOBILE_ROOT_BUBBLE_MAX_W - 2.0 * mobile.spacing.s4, 100.0);
+        assert_eq!(mobile.type_scale.caption, 12.0);
         // The name ink seat measured off the landing
         // frame: the name line lifts 26 pt over the
         // disc spacer and the username stands 6 pt

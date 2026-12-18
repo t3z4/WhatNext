@@ -41000,3 +41000,43 @@ anatomy gate stands unadopted and no parity
 item rises. No new UI wording, so the i18n pins
 stand. Still UNVERIFIED: light scheme, a real
 GPU window, and Windows and macOS.
+## Settings mobile bubble seat lane (batch 112)
+
+The one failing seat check on the settings root
+after batch 111 was the thought bubble text:
+its ink centre stood 3 pt left of the frozen
+landing frame 05 and its ink top 2 pt high, at
+total 8.95 and anatomy 1.93 with seat checks
+6 of 7. Measuring the capture against the frame
+at the 405 pt measure showed the mobile pill
+painting the desktop construction whole: 34 pt
+tall from the block top at 64 pt, its body2 line
+inside 18 pt side pads truncating short of the
+132 pt width cap. The frame pill stands near
+38 pt tall with its top near 62.5 pt and its
+bottom near 100.5 pt, and its line fills the cap
+to a 100 pt ink width inside 16 pt pads at the
+caption measure. The mobile root now stands that
+pill, lifted 1.5 pt over the block top with the
+tail dot tucking 2.5 pt further so the disc
+spacer, name and rows keep their measured seats;
+the desktop panel keeps its 34 pt pill, body2
+line and 18 pt pads whole.
+
+The recapture on the worker box (810x1440, dark,
+English, the root head and mobile root row tests
+passing) stands the bubble ink centre 1.2 pt left
+of the frame and its top 0.5 pt high, inside the
+2 pt seat tolerance: seat checks 7 of 7, total
+8.88 against 8.95 before, anatomy 1.93 unchanged
+and worst band row2 at 2.91. The scrolled,
+chat settings, archived and profile captures
+stand byte-identical to the batch 111 combined
+capture, so the scrolled pair keeps total 5.68,
+anatomy 1.35 and seat checks 9 of 9. The proposed
+anatomy gate still fails on mask coverage alone
+at 51.38 percent of scope, the doodle pattern
+zone, and the total stays above the 2 percent
+threshold, so no parity item rises. Still
+UNVERIFIED: light scheme, a real GPU window, and
+Windows and macOS.
