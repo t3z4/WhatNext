@@ -42835,3 +42835,48 @@ because the composer poll builder and the message
 edit route into them. No parity item rises on this
 lane; live counters on a real channel stay
 UNVERIFIED until a followed channel moves while open.
+
+## Snapshot clone, roster scale (batch 128)
+
+The batch 127 remainder, the full model clone on
+the snapshot refresh path, is closed. Re-measured
+on the aarch64 box with the same brutal fixture
+(2,000 chats, 120,000 cached messages, median of
+30 release runs), the clone stood at 53.13 ms:
+every refresh deep-copied every chat and cached
+message before the first row painted. The model's
+heavy collections (chats, messages, statuses, own
+statuses, channels, communities, calls, labels
+and drafts) now stand behind shared ownership, so
+a clone bumps counts and the first edit behind a
+shared collection copies that one collection whole
+through `Rc::make_mut`. A standing snapshot never
+moves under the surface painting it, and an edit
+never leaks into it; a test pins the sharing and
+both isolation directions. After: the clone median
+reads below 0.001 ms, worst run 0.028 ms, and the
+other fixture phases stand where batch 127 left
+them (rare-token search 6.64 ms, resting roster
+0.025 ms, media scan 3.43 ms).
+
+The live assembly leg of the same path paid a
+second, larger tax: assembling a snapshot asked
+every roster chat for its messages, and the live
+per-chat read scans the whole message cache, so
+assembly cost roster-times-cache comparisons
+before cloning a row. The port now carries an
+`all_messages` assembly read, defaulting to the
+per-chat answer, and the live adapter answers it
+in one cache pass, keeping the assembly order
+whole: roster order, oldest first inside a chat,
+a cached message whose chat stands off the roster
+left out, and a roster naming one chat twice
+keeping the duplicated per-chat answer. A test
+holds the one-pass answer against the per-chat
+oracle. The honest remainder: live assembly still
+clones each cached message once into the snapshot,
+and the first edit behind a shared collection
+copies that collection; neither is measured here
+as a frame cost. No surface, wording or demo copy
+changed, so the i18n pins stand and parity does
+not move: 6 of 110.

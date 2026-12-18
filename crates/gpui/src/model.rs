@@ -13,6 +13,7 @@
 //! tests fully deterministic.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 pub const MAX_PINNED_CHATS: usize = 3;
@@ -2247,21 +2248,32 @@ pub struct DemoModel {
     /// leaves them out: the chats name them.
     chip_counts: [usize; 4],
     archived_total: usize,
-    chats: Vec<Chat>,
-    messages: Vec<Message>,
-    statuses: Vec<StatusUpdate>,
-    own_statuses: Vec<StatusUpdate>,
+    /// The heavy collections stand behind shared
+    /// ownership: a model clone, the snapshot a
+    /// refresh takes, bumps counts instead of
+    /// deep-copying every chat and cached message
+    /// (53 ms at 2,000 chats and 120,000 messages,
+    /// batch 127 load fixture), and the first edit
+    /// behind a shared collection copies that one
+    /// collection whole through `Rc::make_mut`, so
+    /// a snapshot never moves under the surface
+    /// painting it and an edit never leaks into a
+    /// standing snapshot.
+    chats: Rc<Vec<Chat>>,
+    messages: Rc<Vec<Message>>,
+    statuses: Rc<Vec<StatusUpdate>>,
+    own_statuses: Rc<Vec<StatusUpdate>>,
     status_audience: StatusAudience,
-    channels: Vec<Channel>,
-    communities: Vec<Community>,
-    calls: Vec<Call>,
-    labels: Vec<Label>,
+    channels: Rc<Vec<Channel>>,
+    communities: Rc<Vec<Community>>,
+    calls: Rc<Vec<Call>>,
+    labels: Rc<Vec<Label>>,
     pub settings: Settings,
     selected_chat: Option<ChatId>,
     search_query: String,
     filter: ChatFilter,
     label_filter: Option<String>,
-    drafts: BTreeMap<ChatId, String>,
+    drafts: Rc<BTreeMap<ChatId, String>>,
     now_minutes: i64,
     next_message_id: u64,
 }
@@ -2315,8 +2327,8 @@ fn roster_counts(chats: &[Chat]) -> ([usize; 4], usize) {
 
 impl PartialEq for DemoModel {
     fn eq(&self, other: &Self) -> bool {
-        self.chats == other.chats
-            && self.messages == other.messages
+        (Rc::ptr_eq(&self.chats, &other.chats) || self.chats == other.chats)
+            && (Rc::ptr_eq(&self.messages, &other.messages) || self.messages == other.messages)
             && self.statuses == other.statuses
             && self.own_statuses == other.own_statuses
             && self.status_audience == other.status_audience
@@ -2888,15 +2900,15 @@ impl DemoModel {
             roster_stamp: mint_roster_stamp(),
             chip_counts,
             archived_total,
-            chats,
-            messages,
-            statuses,
-            own_statuses,
+            chats: Rc::new(chats),
+            messages: Rc::new(messages),
+            statuses: Rc::new(statuses),
+            own_statuses: Rc::new(own_statuses),
             status_audience: StatusAudience::default(),
-            channels,
-            communities,
-            calls,
-            labels,
+            channels: Rc::new(channels),
+            communities: Rc::new(communities),
+            calls: Rc::new(calls),
+            labels: Rc::new(labels),
             // The labelled demo identity, seeded here and
             // nowhere else: the settings default carries
             // no name or About, so only this explicit
@@ -2916,7 +2928,7 @@ impl DemoModel {
             search_query: String::new(),
             filter: ChatFilter::All,
             label_filter: None,
-            drafts: BTreeMap::new(),
+            drafts: Rc::new(BTreeMap::new()),
             now_minutes: DEMO_NOW_MINUTES,
             next_message_id,
         }
@@ -2951,24 +2963,60 @@ impl DemoModel {
             roster_stamp: mint_roster_stamp(),
             chip_counts,
             archived_total,
-            chats,
-            messages,
-            statuses,
-            own_statuses,
+            chats: Rc::new(chats),
+            messages: Rc::new(messages),
+            statuses: Rc::new(statuses),
+            own_statuses: Rc::new(own_statuses),
             status_audience: StatusAudience::default(),
-            channels,
-            communities,
-            calls,
-            labels,
+            channels: Rc::new(channels),
+            communities: Rc::new(communities),
+            calls: Rc::new(calls),
+            labels: Rc::new(labels),
             settings,
             selected_chat: None,
             search_query: String::new(),
             filter: ChatFilter::All,
             label_filter: None,
-            drafts: drafts.into_iter().filter(|(_, draft)| !draft.is_empty()).collect(),
+            drafts: Rc::new(drafts.into_iter().filter(|(_, draft)| !draft.is_empty()).collect()),
             now_minutes,
             next_message_id,
         }
+    }
+
+    // -- shared collections --------------------------------------------
+    //
+    // The one write door per heavy collection:
+    // `Rc::make_mut` copies the collection only
+    // while a snapshot still shares it, so reads
+    // and clones stay count bumps and the copy
+    // lands on the first edit that needs it.
+
+    fn chats_mut(&mut self) -> &mut Vec<Chat> {
+        Rc::make_mut(&mut self.chats)
+    }
+
+    fn messages_mut(&mut self) -> &mut Vec<Message> {
+        Rc::make_mut(&mut self.messages)
+    }
+
+    fn statuses_mut(&mut self) -> &mut Vec<StatusUpdate> {
+        Rc::make_mut(&mut self.statuses)
+    }
+
+    fn own_statuses_mut(&mut self) -> &mut Vec<StatusUpdate> {
+        Rc::make_mut(&mut self.own_statuses)
+    }
+
+    fn communities_mut(&mut self) -> &mut Vec<Community> {
+        Rc::make_mut(&mut self.communities)
+    }
+
+    fn labels_mut(&mut self) -> &mut Vec<Label> {
+        Rc::make_mut(&mut self.labels)
+    }
+
+    fn drafts_mut(&mut self) -> &mut BTreeMap<ChatId, String> {
+        Rc::make_mut(&mut self.drafts)
     }
 
     // -- clock -------------------------------------------------------------
@@ -3053,7 +3101,7 @@ impl DemoModel {
     fn push_chat(&mut self, chat: Chat) {
         let seats = chat_count_seats(&chat);
         let eligible = !chat.locked && !chat.is_channel();
-        self.chats.push(chat);
+        self.chats_mut().push(chat);
         self.settle_count_seats(seats, eligible, true);
     }
 
@@ -3064,7 +3112,7 @@ impl DemoModel {
     /// stamp where a counted row does.
     fn remove_chats(&mut self, id: ChatId) {
         let mut leaving: Vec<(([bool; 4], bool), bool)> = Vec::new();
-        self.chats.retain(|chat| {
+        self.chats_mut().retain(|chat| {
             if chat.id == id {
                 leaving.push((
                     chat_count_seats(chat),
@@ -3107,7 +3155,7 @@ impl DemoModel {
         let before = chat_count_seats(&self.chats[at]);
         let eligible_before = !self.chats[at].locked && !self.chats[at].is_channel();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            edit(&mut self.chats[at])
+            edit(&mut self.chats_mut()[at])
         }));
         let after = chat_count_seats(&self.chats[at]);
         let eligible_after = !self.chats[at].locked && !self.chats[at].is_channel();
@@ -3370,7 +3418,7 @@ impl DemoModel {
             return waiting;
         }
         let mut messaged = HashSet::new();
-        for message in &self.messages {
+        for message in self.messages.iter() {
             if waiting.remove(&message.chat_id) {
                 messaged.insert(message.chat_id);
                 if waiting.is_empty() {
@@ -3396,7 +3444,7 @@ impl DemoModel {
         // mask in hand; the map is touched only when
         // the run changes, never per message.
         let mut run: Option<(ChatId, u64)> = None;
-        for message in &self.messages {
+        for message in self.messages.iter() {
             if message.deleted || message.view_once {
                 continue;
             }
@@ -3500,7 +3548,7 @@ impl DemoModel {
             return false;
         }
         for message in self
-            .messages
+            .messages_mut()
             .iter_mut()
             .filter(|message| message.chat_id == id && !message.is_outgoing())
         {
@@ -3630,7 +3678,7 @@ impl DemoModel {
         // message in hand; the map is touched only
         // when the run changes.
         let mut run: Option<&Message> = None;
-        for message in &self.messages {
+        for message in self.messages.iter() {
             let standing = match run {
                 Some(standing) if standing.chat_id == message.chat_id => Some(standing),
                 _ => {
@@ -3694,9 +3742,9 @@ impl DemoModel {
     /// map only ever holds real text.
     pub fn set_draft(&mut self, chat_id: ChatId, draft: &str) {
         if draft.is_empty() {
-            self.drafts.remove(&chat_id);
+            self.drafts_mut().remove(&chat_id);
         } else {
-            self.drafts.insert(chat_id, draft.to_owned());
+            self.drafts_mut().insert(chat_id, draft.to_owned());
         }
     }
 
@@ -3756,7 +3804,7 @@ impl DemoModel {
         };
         let id = self.send_typed_to(chat_id, MessageKind::Text, body, None, false)?;
         if let (Some((target, sender, excerpt)), Some(message)) =
-            (quote, self.messages.iter_mut().find(|m| m.id == id))
+            (quote, self.messages_mut().iter_mut().find(|m| m.id == id))
         {
             message.reply_to = Some(target);
             message.quoted_sender = Some(sender);
@@ -3797,7 +3845,7 @@ impl DemoModel {
             return None;
         }
         let id = self.send_typed_to(chat_id, MessageKind::Text, body, None, false)?;
-        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+        if let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) {
             message.comment_parent = Some(parent);
         }
         Some(id)
@@ -3834,8 +3882,8 @@ impl DemoModel {
         // own preview names no sender, the egui send
         // settlement.
         let preview = message.preview();
-        self.messages.push(message);
-        self.drafts.remove(&chat_id);
+        self.messages_mut().push(message);
+        self.drafts_mut().remove(&chat_id);
         self.edit_chat(chat_id, |chat| {
             chat.last_activity = sent_at;
             chat.set_unread_count(0);
@@ -3899,7 +3947,7 @@ impl DemoModel {
             ..event.clone()
         });
         let id = self.send_typed_to(target, kind, &body, bytes, false)?;
-        if let Some(copy) = self.messages.iter_mut().find(|m| m.id == id) {
+        if let Some(copy) = self.messages_mut().iter_mut().find(|m| m.id == id) {
             copy.voice_secs = secs;
             copy.voice_waveform = waveform;
             copy.video_secs = video.0;
@@ -3925,7 +3973,7 @@ impl DemoModel {
     pub fn forward_status_to(&mut self, id: StatusId, target: ChatId) -> Option<MessageId> {
         self.chat(target)?;
         let status =
-            self.statuses.iter().chain(&self.own_statuses).find(|status| status.id == id)?;
+            self.statuses.iter().chain(self.own_statuses.iter()).find(|status| status.id == id)?;
         let (kind, secs) = match status.kind {
             StatusKind::Text { .. } => (MessageKind::Text, 0),
             StatusKind::Photo => (MessageKind::Image, 0),
@@ -3937,7 +3985,7 @@ impl DemoModel {
         let bytes = status.media_bytes.clone().or_else(|| status.thumbnail.clone());
         let source = status.video_source.clone();
         let id = self.send_typed_to(target, kind, &body, bytes, false)?;
-        if let Some(copy) = self.messages.iter_mut().find(|m| m.id == id) {
+        if let Some(copy) = self.messages_mut().iter_mut().find(|m| m.id == id) {
             copy.voice_secs = secs;
             copy.video_secs = secs;
             copy.video_source = source;
@@ -3967,7 +4015,7 @@ impl DemoModel {
             message.status = MessageStatus::Read;
         }
         let preview = message.preview();
-        self.messages.push(message);
+        self.messages_mut().push(message);
         let keep_archived = self.settings.keep_chats_archived;
         self.edit_chat(chat_id, |chat| {
             chat.last_activity = sent_at;
@@ -3993,14 +4041,14 @@ impl DemoModel {
     /// facts onto a filed message (a sent video's local
     /// source and length).
     pub fn message_mut(&mut self, id: MessageId) -> Option<&mut Message> {
-        self.messages.iter_mut().find(|message| message.id == id)
+        self.messages_mut().iter_mut().find(|message| message.id == id)
     }
 
     /// Stars or unstars a message, the write the port's
     /// star vocabulary carries. Returns `false` for an
     /// unknown id and leaves state untouched.
     pub fn set_starred(&mut self, id: MessageId, starred: bool) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
             Some(message) => {
                 message.starred = starred;
                 true
@@ -4021,7 +4069,7 @@ impl DemoModel {
     /// carries (the wire `React` command's empty emoji).
     /// Returns `false` for an unknown id.
     pub fn set_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
             Some(message) => {
                 // The tally moves with my standing, never
                 // beside it: clear, set and move all run
@@ -4046,7 +4094,7 @@ impl DemoModel {
 
     /// Sets a reaction, or clears it when the same one is chosen again.
     pub fn toggle_reaction(&mut self, id: MessageId, reaction: &str) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
             Some(message) => {
                 let (tally, mine) =
                     apply_my_reaction(&message.reactions, message.my_reaction.as_deref(), reaction);
@@ -4061,7 +4109,7 @@ impl DemoModel {
     /// Pins or unpins a message in its chat. Returns
     /// `false` for an unknown id.
     pub fn set_pinned(&mut self, id: MessageId, pinned: bool) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
             Some(message) => {
                 message.pinned = pinned;
                 true
@@ -4074,7 +4122,7 @@ impl DemoModel {
     /// stands with body, media and reactions gone, the
     /// egui local apply. `false` for an unknown id.
     pub fn delete_for_everyone(&mut self, id: MessageId) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
             Some(message) => {
                 message.deleted = true;
                 message.body.clear();
@@ -4093,7 +4141,7 @@ impl DemoModel {
     /// the edited mark land together, the egui local
     /// apply. `false` for an unknown id.
     pub fn edit_message(&mut self, id: MessageId, new_body: &str) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
             Some(message) => {
                 message.body = new_body.to_owned();
                 message.edited = true;
@@ -4113,7 +4161,7 @@ impl DemoModel {
         phone: &str,
     ) -> Option<MessageId> {
         let id = self.send_typed_to(chat_id, MessageKind::Contact, name.trim(), None, false)?;
-        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+        if let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) {
             message.contact =
                 Some(ContactMessage { name: name.trim().to_owned(), phone: phone.to_owned() });
         }
@@ -4130,7 +4178,7 @@ impl DemoModel {
         multiple: bool,
     ) -> Option<MessageId> {
         let id = self.send_typed_to(chat_id, MessageKind::Poll, question.trim(), None, false)?;
-        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+        if let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) {
             message.poll = Some(PollMessage {
                 question: question.trim().to_owned(),
                 options: options.iter().map(|label| (label.clone(), 0)).collect(),
@@ -4147,7 +4195,7 @@ impl DemoModel {
     /// demo send; the body carries the name.
     pub fn send_event_to(&mut self, chat_id: ChatId, event: EventMessage) -> Option<MessageId> {
         let id = self.send_typed_to(chat_id, MessageKind::Event, &event.name, None, false)?;
-        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+        if let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) {
             message.event = Some(event);
         }
         Some(id)
@@ -4159,7 +4207,7 @@ impl DemoModel {
     /// unknown id, a non-poll, or an option the poll
     /// does not carry.
     pub fn vote_poll(&mut self, id: MessageId, option: usize) -> bool {
-        let Some(message) = self.messages.iter_mut().find(|m| m.id == id) else {
+        let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) else {
             return false;
         };
         let Some(poll) = &mut message.poll else {
@@ -4180,7 +4228,7 @@ impl DemoModel {
     /// the new one joins, the egui local apply. `false`
     /// for an unknown id or a non-event.
     pub fn respond_event(&mut self, id: MessageId, response: EventRsvp, guests: i32) -> bool {
-        let Some(message) = self.messages.iter_mut().find(|m| m.id == id) else {
+        let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) else {
             return false;
         };
         let Some(event) = &mut message.event else {
@@ -4213,7 +4261,7 @@ impl DemoModel {
     /// `apply_event_edit` keep rule. `false` for an
     /// unknown id or a non-event.
     pub fn edit_event(&mut self, id: MessageId, fields: EventMessage) -> bool {
-        let Some(message) = self.messages.iter_mut().find(|m| m.id == id) else {
+        let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) else {
             return false;
         };
         let Some(event) = &mut message.event else {
@@ -4229,7 +4277,7 @@ impl DemoModel {
     /// Records an incoming voice note as played here.
     /// `false` for an unknown id.
     pub fn mark_voice_played(&mut self, id: MessageId) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
             Some(message) => {
                 message.voice_played = true;
                 true
@@ -4247,7 +4295,7 @@ impl DemoModel {
         waveform: Option<Arc<[u8]>>,
     ) -> Option<MessageId> {
         let id = self.send_typed_to(chat_id, MessageKind::Voice, "", None, false)?;
-        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+        if let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) {
             message.voice_secs = secs;
             message.voice_waveform = waveform;
         }
@@ -4261,7 +4309,7 @@ impl DemoModel {
             return false;
         };
         let chat_id = self.messages[position].chat_id;
-        self.messages.remove(position);
+        self.messages_mut().remove(position);
         // Activity and the roster preview recompute
         // from what remains, so neither points at the
         // deleted ghost; nothing remaining clears the
@@ -4298,7 +4346,7 @@ impl DemoModel {
         if self.chat(id).is_none() {
             return false;
         }
-        self.messages.retain(|m| m.chat_id != id || (keep_starred && m.starred));
+        self.messages_mut().retain(|m| m.chat_id != id || (keep_starred && m.starred));
         // The roster preview leaves with the cleared
         // messages, the egui demo clear settlement,
         // even when a starred survivor stays.
@@ -4318,9 +4366,9 @@ impl DemoModel {
         let gone: Vec<MessageId> =
             self.messages.iter().filter(|m| m.chat_id == id).map(|m| m.id).collect();
         self.remove_chats(id);
-        self.messages.retain(|m| m.chat_id != id);
-        self.drafts.remove(&id);
-        for label in &mut self.labels {
+        self.messages_mut().retain(|m| m.chat_id != id);
+        self.drafts_mut().remove(&id);
+        for label in self.labels_mut() {
             label.chat_ids.retain(|chat_id| *chat_id != id);
             label.message_ids.retain(|message_id| !gone.contains(message_id));
         }
@@ -4400,7 +4448,7 @@ impl DemoModel {
     }
 
     pub fn mark_status_seen(&mut self, id: StatusId) -> bool {
-        match self.statuses.iter_mut().find(|s| s.id == id) {
+        match self.statuses_mut().iter_mut().find(|s| s.id == id) {
             Some(status) => {
                 status.seen = true;
                 true
@@ -4416,7 +4464,7 @@ impl DemoModel {
     /// `false` for an unknown id or an own update, which
     /// native never reacts to.
     pub fn set_status_reaction(&mut self, id: StatusId, reaction: Option<char>) -> bool {
-        match self.statuses.iter_mut().find(|status| status.id == id) {
+        match self.statuses_mut().iter_mut().find(|status| status.id == id) {
             Some(status) => {
                 status.my_reaction = reaction;
                 true
@@ -4490,7 +4538,7 @@ impl DemoModel {
     /// mute nobody stands behind.
     pub fn set_status_author_muted(&mut self, author_address: &str, muted: bool) -> bool {
         let mut known = false;
-        for status in &mut self.statuses {
+        for status in self.statuses_mut() {
             if status.author_address == author_address {
                 status.author_muted = muted;
                 known = true;
@@ -4513,7 +4561,7 @@ impl DemoModel {
         let id = self
             .statuses
             .iter()
-            .chain(&self.own_statuses)
+            .chain(self.own_statuses.iter())
             .map(|status| status.id.0)
             .max()
             .unwrap_or(0)
@@ -4543,7 +4591,7 @@ impl DemoModel {
             own: true,
             my_reaction: None,
         };
-        self.own_statuses.push(status.clone());
+        self.own_statuses_mut().push(status.clone());
         status
     }
 
@@ -4552,7 +4600,7 @@ impl DemoModel {
     /// never deletable here.
     pub fn delete_own_status(&mut self, id: StatusId) -> bool {
         let before = self.own_statuses.len();
-        self.own_statuses.retain(|status| status.id != id);
+        self.own_statuses_mut().retain(|status| status.id != id);
         self.own_statuses.len() != before
     }
 
@@ -4575,7 +4623,7 @@ impl DemoModel {
     }
 
     pub fn mark_channel_read(&mut self, id: ChannelId) -> bool {
-        match self.channels.iter_mut().find(|c| c.id == id) {
+        match self.channels_mut().iter_mut().find(|c| c.id == id) {
             Some(channel) => {
                 channel.unread_count = 0;
                 true
@@ -4585,7 +4633,7 @@ impl DemoModel {
     }
 
     pub fn toggle_channel_muted(&mut self, id: ChannelId) -> bool {
-        match self.channels.iter_mut().find(|c| c.id == id) {
+        match self.channels_mut().iter_mut().find(|c| c.id == id) {
             Some(channel) => {
                 channel.muted = !channel.muted;
                 true
@@ -4598,7 +4646,7 @@ impl DemoModel {
     /// Follows or unfollows one channel. `false` for an
     /// unknown id.
     pub fn set_channel_following(&mut self, id: ChannelId, following: bool) -> bool {
-        match self.channels.iter_mut().find(|channel| channel.id == id) {
+        match self.channels_mut().iter_mut().find(|channel| channel.id == id) {
             Some(channel) => {
                 channel.following = following;
                 // Admin and owner standings survive a follow
@@ -4615,8 +4663,8 @@ impl DemoModel {
 
     /// Mutable channel rows, for the backend adapter
     /// applying a confirmed channel write to its model.
-    pub fn channels_mut(&mut self) -> &mut [Channel] {
-        &mut self.channels
+    pub fn channels_mut(&mut self) -> &mut Vec<Channel> {
+        Rc::make_mut(&mut self.channels)
     }
 
     /// The channel's standing posts. The demo model
@@ -4662,7 +4710,7 @@ impl DemoModel {
         }
         let id = ChannelId(self.channels.iter().map(|channel| channel.id.0).max().unwrap_or(0) + 1);
         let at = self.tick();
-        self.channels.insert(
+        self.channels_mut().insert(
             0,
             Channel {
                 id,
@@ -4692,7 +4740,7 @@ impl DemoModel {
     /// demo counterpart of the wire `EditChannelUpdate`.
     /// `false` for an unknown channel or post.
     pub fn edit_channel_post(&mut self, id: ChannelId, post_id: &str, text: &str) -> bool {
-        match self.channels.iter_mut().find(|channel| channel.id == id) {
+        match self.channels_mut().iter_mut().find(|channel| channel.id == id) {
             Some(channel)
                 if !channel.last_post.is_empty() && post_id == format!("{}-post", channel.id.0) =>
             {
@@ -4707,7 +4755,7 @@ impl DemoModel {
     /// (the id [`DemoModel::channel_posts`] minted).
     /// `false` for an unknown channel or post.
     pub fn delete_channel_post(&mut self, id: ChannelId, post_id: &str) -> bool {
-        match self.channels.iter_mut().find(|channel| channel.id == id) {
+        match self.channels_mut().iter_mut().find(|channel| channel.id == id) {
             Some(channel)
                 if !channel.last_post.is_empty() && post_id == format!("{}-post", channel.id.0) =>
             {
@@ -4723,7 +4771,7 @@ impl DemoModel {
     }
 
     pub fn mark_community_read(&mut self, id: CommunityId) -> bool {
-        match self.communities.iter_mut().find(|c| c.id == id) {
+        match self.communities_mut().iter_mut().find(|c| c.id == id) {
             Some(community) => {
                 community.unread_count = 0;
                 true
@@ -4733,7 +4781,7 @@ impl DemoModel {
     }
 
     fn community_mut(&mut self, id: CommunityId) -> Option<&mut Community> {
-        self.communities.iter_mut().find(|c| c.id == id)
+        self.communities_mut().iter_mut().find(|c| c.id == id)
     }
 
     fn next_chat_id(&self) -> ChatId {
@@ -4776,7 +4824,7 @@ impl DemoModel {
         community.announcement_chat = Some(chat_id);
         community.own_admin = true;
         community.last_activity = at;
-        self.communities.insert(0, community);
+        self.communities_mut().insert(0, community);
         Some(id)
     }
 
@@ -4935,10 +4983,10 @@ impl DemoModel {
         let Some(at) = self.communities.iter().position(|community| community.id == id) else {
             return false;
         };
-        let community = self.communities.remove(at);
+        let community = self.communities_mut().remove(at);
         if let Some(chat_id) = community.announcement_chat {
             self.remove_chats(chat_id);
-            self.messages.retain(|message| message.chat_id != chat_id);
+            self.messages_mut().retain(|message| message.chat_id != chat_id);
             if self.selected_chat == Some(chat_id) {
                 self.selected_chat = None;
             }
@@ -4953,7 +5001,7 @@ impl DemoModel {
         let Some(at) = self.communities.iter().position(|community| community.id == id) else {
             return false;
         };
-        let community = self.communities.remove(at);
+        let community = self.communities_mut().remove(at);
         if let Some(chat_id) = community.announcement_chat {
             let _ = self.set_archived(chat_id, true);
         }
@@ -4994,12 +5042,12 @@ impl DemoModel {
     /// untouched. An existing id edits in place; a new id
     /// files with no chats yet.
     pub fn save_label(&mut self, id: &str, name: &str, color: i32) {
-        match self.labels.iter_mut().find(|label| label.id == id) {
+        match self.labels_mut().iter_mut().find(|label| label.id == id) {
             Some(label) => {
                 label.name = name.to_owned();
                 label.color = color;
             }
-            None => self.labels.push(Label {
+            None => self.labels_mut().push(Label {
                 id: id.to_owned(),
                 name: name.to_owned(),
                 color,
@@ -5016,7 +5064,7 @@ impl DemoModel {
     /// carries no kind, so the created entry says so
     /// itself until a sync echo classifies it.
     pub fn stamp_custom_list(&mut self, id: &str) {
-        if let Some(label) = self.labels.iter_mut().find(|label| label.id == id) {
+        if let Some(label) = self.labels_mut().iter_mut().find(|label| label.id == id) {
             label.list_type = Some(5);
         }
     }
@@ -5025,7 +5073,7 @@ impl DemoModel {
     /// keep existing. `false` for an unknown id.
     pub fn delete_label(&mut self, id: &str) -> bool {
         let before = self.labels.len();
-        self.labels.retain(|label| label.id != id);
+        self.labels_mut().retain(|label| label.id != id);
         if self.label_filter.as_deref() == Some(id) {
             self.label_filter = None;
         }
@@ -5039,7 +5087,7 @@ impl DemoModel {
         if self.chat(chat_id).is_none() {
             return false;
         }
-        let Some(label) = self.labels.iter_mut().find(|label| label.id == label_id) else {
+        let Some(label) = self.labels_mut().iter_mut().find(|label| label.id == label_id) else {
             return false;
         };
         if labeled {
@@ -5064,7 +5112,7 @@ impl DemoModel {
         if self.message(message_id).is_none() {
             return false;
         }
-        let Some(label) = self.labels.iter_mut().find(|label| label.id == label_id) else {
+        let Some(label) = self.labels_mut().iter_mut().find(|label| label.id == label_id) else {
             return false;
         };
         if labeled {
@@ -5164,7 +5212,7 @@ mod tests {
             );
             row.preview = "See you at the garden market".to_owned();
             row.unread_count = chat % 3;
-            model.chats.push(row);
+            model.chats_mut().push(row);
             for index in 0..50 {
                 let needle = if chat % 500 == 0 && index == 25 { " needleword" } else { "" };
                 let mut message = Message::outgoing(
@@ -5181,12 +5229,12 @@ mod tests {
                     message.media_bytes = Some(photo.clone());
                 }
                 next_id += 1;
-                model.messages.push(message);
+                model.messages_mut().push(message);
             }
         }
-        model.chats.push(Chat::new(9_999, "Long Chat", ChatKind::Group, "many", 999_999));
+        model.chats_mut().push(Chat::new(9_999, "Long Chat", ChatKind::Group, "many", 999_999));
         for index in 0..20_000_i64 {
-            model.messages.push(Message::outgoing(
+            model.messages_mut().push(Message::outgoing(
                 next_id,
                 9_999,
                 "A long conversation line about the garden market plan",
@@ -5239,6 +5287,34 @@ mod tests {
                 .sum()
         });
         median_ms("unread badge count", 30, || model.unread_badge_count() as usize);
+    }
+
+
+    #[test]
+    fn model_clone_shares_collections_until_an_edit() {
+        // The snapshot contract behind the shared
+        // collections: a clone stands on the same
+        // chats, messages and drafts, an edit on
+        // either side copies only its collection,
+        // and neither side ever sees the other move.
+        let mut model = DemoModel::demo();
+        let chat_id = model.chats()[0].id;
+        let mut snapshot = model.clone();
+        assert!(Rc::ptr_eq(&model.chats, &snapshot.chats));
+        assert!(Rc::ptr_eq(&model.messages, &snapshot.messages));
+        assert!(Rc::ptr_eq(&model.drafts, &snapshot.drafts));
+        assert_eq!(model, snapshot);
+
+        let sent = snapshot.send_message_to(chat_id, "snapshot only").unwrap();
+        assert!(snapshot.message(sent).is_some());
+        assert!(model.message(sent).is_none(), "the edit stays on its side");
+        assert!(!Rc::ptr_eq(&model.messages, &snapshot.messages));
+        assert!(!Rc::ptr_eq(&model.chats, &snapshot.chats), "send edits the row too");
+
+        model.set_draft(chat_id, "original only");
+        assert_eq!(model.draft(chat_id), "original only");
+        assert_eq!(snapshot.draft(chat_id), "", "the draft stays on its side");
+        assert!(!Rc::ptr_eq(&model.drafts, &snapshot.drafts));
     }
 
     #[test]
@@ -5331,8 +5407,8 @@ mod tests {
     #[test]
     fn search_past_the_mask_width_still_answers() {
         let mut model = DemoModel::empty();
-        model.chats.push(Chat::new(1, "Contact", ChatKind::Direct, "online", 10));
-        model.messages.push(Message::outgoing(1, 1, "the garden plan", 10));
+        model.chats_mut().push(Chat::new(1, "Contact", ChatKind::Direct, "online", 10));
+        model.messages_mut().push(Message::outgoing(1, 1, "the garden plan", 10));
         model.set_search_query(&"garden ".repeat(65));
         assert_eq!(visible_ids(&model), vec![1]);
         model.set_search_query(&format!("{} absentword", "garden ".repeat(64)));
@@ -5566,11 +5642,11 @@ mod tests {
         // Sealed content never matches: a deleted or
         // view-once body is not a search field.
         let mut sealed = DemoModel::demo();
-        let photo = sealed.messages.iter_mut().find(|m| m.id == MessageId(4)).unwrap();
+        let photo = sealed.messages_mut().iter_mut().find(|m| m.id == MessageId(4)).unwrap();
         photo.view_once = true;
         sealed.set_search_query("table is all set");
         assert!(sealed.visible_chats().is_empty(), "view-once caption stays sealed");
-        let reply = sealed.messages.iter_mut().find(|m| m.id == MessageId(5)).unwrap();
+        let reply = sealed.messages_mut().iter_mut().find(|m| m.id == MessageId(5)).unwrap();
         reply.deleted = true;
         sealed.set_search_query("bring dessert");
         assert!(sealed.visible_chats().is_empty(), "deleted body never matches");
@@ -5602,7 +5678,7 @@ mod tests {
         for signal in ["unread", "pinned", "favorite", "meta", "preview", "message"] {
             let mut model = model.clone();
             if signal == "message" {
-                model.messages.push(Message::incoming(
+                model.messages_mut().push(Message::incoming(
                     900,
                     40,
                     "Never Messaged",
@@ -6081,18 +6157,18 @@ mod tests {
         assert_eq!(model.channel_unread_count(), 2);
         // An archived channel keeps its unread out of
         // the badge the shell paints, the egui rule.
-        model.channels[0].archived = true;
+        model.channels_mut()[0].archived = true;
         assert_eq!(model.channel_unread_count(), 0);
-        model.channels[0].archived = false;
+        model.channels_mut()[0].archived = false;
         // Wire counts saturate the badge instead of
         // overflowing it, the core total rule.
-        model.channels[0].unread_count = u32::MAX;
-        model.channels[1].muted = false;
-        model.channels[1].unread_count = 1;
+        model.channels_mut()[0].unread_count = u32::MAX;
+        model.channels_mut()[1].muted = false;
+        model.channels_mut()[1].unread_count = 1;
         assert_eq!(model.channel_unread_count(), u32::MAX);
-        model.channels[0].unread_count = 2;
-        model.channels[1].muted = true;
-        model.channels[1].unread_count = 0;
+        model.channels_mut()[0].unread_count = 2;
+        model.channels_mut()[1].muted = true;
+        model.channels_mut()[1].unread_count = 0;
         assert!(model.toggle_channel_muted(ChannelId(1)));
         assert_eq!(model.channel_unread_count(), 0);
         assert!(model.mark_channel_read(ChannelId(1)));
@@ -6163,7 +6239,7 @@ mod tests {
         let reset = model.fetch_community_invite(CommunityId(1), true).unwrap();
         assert_ne!(reset, first);
         model
-            .communities
+            .communities_mut()
             .iter_mut()
             .find(|community| community.id == CommunityId(1))
             .unwrap()
@@ -6362,7 +6438,7 @@ mod tests {
     fn event_rsvp_tally_saturates_at_the_ceiling() {
         let mut model = DemoModel::demo();
         let event = model
-            .messages
+            .messages_mut()
             .iter_mut()
             .find(|message| message.id == MessageId(15))
             .and_then(|message| message.event.as_mut())
@@ -6395,7 +6471,7 @@ mod tests {
         // uncanceled event: the copy is a new event,
         // not the canceled one reposted.
         if let Some(original) =
-            model.messages.iter_mut().find(|m| m.id == MessageId(15)).and_then(|m| m.event.as_mut())
+            model.messages_mut().iter_mut().find(|m| m.id == MessageId(15)).and_then(|m| m.event.as_mut())
         {
             original.canceled = true;
         }
@@ -6421,7 +6497,7 @@ mod tests {
         // The demo forward joins the chain: the copy is
         // marked forwarded and counts one more hop.
         let mut model = DemoModel::demo();
-        if let Some(original) = model.messages.iter_mut().find(|m| m.id == MessageId(14)) {
+        if let Some(original) = model.messages_mut().iter_mut().find(|m| m.id == MessageId(14)) {
             original.forwarded = true;
             original.forwarding_score = FORWARDED_MANY_TIMES_THRESHOLD - 1;
         }
