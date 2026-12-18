@@ -809,7 +809,7 @@ pub struct MessageRow {
     /// still override them with caller-resolved full
     /// pixels. Shared behind the model's `Arc`, so the
     /// row snapshot clone is a refcount, never a copy of
-    /// the picture. `None` paints the labelled
+    /// the picture. `None` paints the undownloaded
     /// placeholder tile, and view-once rows always stand
     /// there.
     pub photo: Option<PhotoBytes>,
@@ -4297,9 +4297,11 @@ fn view_once_body(theme: Theme, message: &Message, locale: Locale) -> Option<Div
 /// into the tile at its fixed measure (loading and failed
 /// decode stand on the tile rung, so layout never shifts);
 /// until they resolve, or when no known format claims them,
-/// the tile is an honest labelled placeholder at the native
-/// fallback proportion, never a fake photo: the vector image
-/// mark over a plain "Photo" label on the tile rung.
+/// the tile is the native undownloaded placeholder at the
+/// fallback proportion, never a fake photo and never a
+/// kind label: the vector image mark alone on the tile
+/// rung, the way the reference client stands a photo it
+/// holds no thumbnail for.
 fn media_body<T: 'static>(
     theme: Theme,
     row: &MessageRow,
@@ -4331,10 +4333,10 @@ fn media_body<T: 'static>(
                         .bg(loading.colors.bg_tile.gpui())
                         .into_any_element()
                 })
-                .with_fallback(move || photo_placeholder(fallback, locale).into_any_element())
+                .with_fallback(move || photo_placeholder(fallback).into_any_element())
                 .into_any_element()
         }
-        None => photo_placeholder(theme, locale).into_any_element(),
+        None => photo_placeholder(theme).into_any_element(),
     };
     let mut tile = div()
         .relative()
@@ -4362,12 +4364,15 @@ fn media_body<T: 'static>(
     }
 }
 
-/// The labelled placeholder a photo tile stands on until
-/// pixels resolve: the vector image mark over a plain
-/// "Photo" label, centred on the theme tile rung at the
-/// tile measure and the media tile radius, the
-/// `tile_placeholder` anatomy from the media gallery.
-fn photo_placeholder(theme: Theme, locale: Locale) -> Div {
+/// The placeholder a photo tile stands on until pixels
+/// resolve: the vector image mark alone, centred on the
+/// theme tile rung at the tile measure and the media
+/// tile radius. No kind label stands under the mark:
+/// the reference client never captions an undownloaded
+/// photo tile with its kind, and the video placeholder
+/// beside it carries no label either, so the two
+/// undownloaded tiles read as one anatomy.
+fn photo_placeholder(theme: Theme) -> Div {
     let colors = theme.colors;
     div()
         .w(px(MEDIA_W))
@@ -4375,18 +4380,9 @@ fn photo_placeholder(theme: Theme, locale: Locale) -> Div {
         .rounded(px(theme.radius.micro))
         .bg(colors.bg_tile.gpui())
         .flex()
-        .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(theme.spacing.s2))
         .child(icons::element_resting(Icon::Image, icons::SIZE_LARGE, colors.text_faint))
-        .child(
-            div()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.caption))
-                .line_height(px(theme.type_scale.leading_caption))
-                .child(i18n::t("message.photo", locale)),
-        )
 }
 
 /// The meta cluster over a captionless photo: time and ticks
@@ -5225,8 +5221,7 @@ fn location_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
 /// until its map snapshot resolves: the pin mark over
 /// the plain location label, centred on the theme tile
 /// rung at the tile measure and the media tile radius,
-/// the photo and video placeholder anatomy and the
-/// egui banner fallback. The pin rests in the faint
+/// the egui banner fallback. The pin rests in the faint
 /// placeholder ink, never the danger ink a failed
 /// state wears, and no streets are invented under it.
 fn location_placeholder(theme: Theme, locale: Locale) -> Div {
@@ -7743,16 +7738,28 @@ mod tests {
     }
 
     #[test]
-    fn demo_media_rows_stand_on_the_placeholder_tile() {
+    fn demo_media_rows_carry_their_thumbnail_fixtures() {
         let (_model, rows) = demo_rows();
         for row in &rows {
             if let ConversationRow::Message(row) = row {
-                // No demo bytes ride any row: the demo
-                // photo and video paint the placeholder
-                // tile, never the stretched profile
-                // fixture, and only a live fetch landing
-                // bytes on the message changes that.
-                assert!(row.photo.is_none(), "demo rows carry no media bytes");
+                // The labelled thumbnail fixtures ride the
+                // demo media rows in the wire thumbnail
+                // field, so the photo and video tiles
+                // paint scenic previews the native way,
+                // never the undownloaded placeholder and
+                // never the stretched profile fixture.
+                // Every other row carries no media bytes.
+                match row.message.kind {
+                    MessageKind::Image => assert_eq!(
+                        row.photo.as_deref(),
+                        Some(crate::model::DEMO_MEDIA_PHOTO_JPEG)
+                    ),
+                    MessageKind::Video => assert_eq!(
+                        row.photo.as_deref(),
+                        Some(crate::model::DEMO_MEDIA_VIDEO_POSTER_JPEG)
+                    ),
+                    _ => assert!(row.photo.is_none(), "only media rows carry bytes"),
+                }
             }
         }
         // The shown-row fetch asks about exactly the
@@ -7812,8 +7819,11 @@ mod tests {
                 } else if row.message.kind == MessageKind::Video {
                     // The photo override never replaces a
                     // video's poster: the demo video keeps
-                    // standing on its placeholder tile.
-                    assert!(row.photo.is_none());
+                    // its poster fixture whole.
+                    assert_eq!(
+                        row.photo.as_deref(),
+                        Some(crate::model::DEMO_MEDIA_VIDEO_POSTER_JPEG)
+                    );
                 } else {
                     assert!(row.photo.is_none(), "only image rows take the override");
                 }

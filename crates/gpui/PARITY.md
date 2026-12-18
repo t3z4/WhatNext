@@ -38136,3 +38136,35 @@ behind the recent mark rather than by send order,
 and the books still stand in memory alone for the
 session. Still UNVERIFIED: no build, test, clippy,
 check or capture ran in this lane.
+
+## Media placeholder lane
+
+The demo photo and video bubbles stood on the plain
+grey undownloaded placeholder, the photo tile
+captioned with its kind label under the image mark,
+where the reference client paints the blurred wire
+thumbnail a photo or video arrives with and never
+captions an undownloaded tile with its kind. The
+labelled demo media now carries procedurally
+generated scenic thumbnail fixtures, a golden-hour
+lake for the photo and a morning coast for the video
+poster, in the same `media_bytes` field a live wire
+thumbnail lands in, so the bubble, drawer gallery
+and media gallery paint soft scenic previews at tile
+measure through the one live path. No video bytes
+stand behind the poster; the demo fetch still
+refuses in test mode instead of faking playback.
+The undownloaded photo placeholder itself drops the
+kind label and stands as the image mark alone on the
+tile rung, one anatomy with the label-free video
+placeholder beside it.
+
+Tests lock the fixtures riding the demo messages and
+rows each as its own picture, the thumbnail standing
+whole across a demo fetch ask, the view-once gate
+still refusing paint, and both fixtures claiming a
+media source inside the decode bounds. The retired
+kind-label lookup moves the i18n pins to 3213 and
+8172, no catalog row added or removed. Still
+UNVERIFIED: no build, test, clippy, check or capture
+ran in this lane.

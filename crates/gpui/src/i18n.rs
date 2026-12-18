@@ -5716,8 +5716,11 @@ mod tests {
         // wording from the joined label the registry
         // holds, retiring the second lookup of the copy
         // key that row named (-1), no catalog row added
-        // or removed.
-        assert_eq!(checked, 3214, "statically named lookup keys scanned");
+        // or removed. 3213 at the media placeholder
+        // lane: the undownloaded photo tile drops its
+        // kind label, retiring that lookup site (-1),
+        // no catalog row added or removed.
+        assert_eq!(checked, 3213, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18276,8 +18279,12 @@ mod tests {
         // once, at the joined label site, the second
         // literal that named it for the accessible
         // wording retiring with that wording read (-1),
-        // no catalog row added or removed.
-        assert_eq!(checked, 8173, "key-shaped literal sites scanned");
+        // no catalog row added or removed. 8172 at the
+        // media placeholder lane: the undownloaded
+        // photo tile drops its kind label, retiring
+        // that literal site (-1), no catalog row added
+        // or removed.
+        assert_eq!(checked, 8172, "key-shaped literal sites scanned");
     }
 
     #[test]
