@@ -15,7 +15,7 @@ Checks, all derived from the files themselves:
      release app builds only from a version tag. There is no
      nightly workflow. gpui-release.yml, the GPUI rehearsal
      lane, is manual dispatch only, builds gpui-app in the
-     release profile with the whatsapp feature on the three
+     release profile with the whatsapp feature on the four
      release platforms, and publishes nothing. Any widening
      fails here before it can ship quietly.
   2. Wiring. The ci.yml fmt job runs the gate script's format
@@ -29,8 +29,8 @@ Checks, all derived from the files themselves:
      The gate job needs every leg.
      No ci.yml job builds the release app and no leg is
      informational (continue-on-error).
-     build.yml calls the shared binary-name guard in all three
-     build jobs, the shared Linux deps script in its Linux job,
+     build.yml calls the shared binary-name guard in all four
+     build jobs, the shared Linux deps script in its Linux jobs,
      and the shared Linux packaging script there.
   3. Script contents. gate.sh carries the workspace form of
      the ci.yml fmt, clippy, check, and tests legs;
@@ -197,8 +197,8 @@ else:
                  f"dispatch only, never a tag or push)")
     if gpui_release.count(
             "cargo build --locked --release -p gpui-app "
-            "--features whatsapp") != 3:
-        fail("gpui-release.yml: each of the three platform "
+            "--features whatsapp") != 4:
+        fail("gpui-release.yml: each of the four platform "
              "jobs must build gpui-app in the release "
              "profile with --features whatsapp")
     for needle in ("scripts/ci/package-gpui-linux.sh",
@@ -307,7 +307,8 @@ for label, text in (("ci.yml", ci), ("build.yml", build)):
     for job in jobs:
         if "timeout-minutes:" not in job_block(text, job):
             fail(f"{label}: job {job} has no timeout-minutes")
-for job in ("linux-x86_64", "windows-x86_64", "macos-arm64"):
+for job in ("linux-x86_64", "linux-arm64", "windows-x86_64",
+            "macos-arm64"):
     if "needs: validate" not in job_block(build, job):
         fail(f"build.yml: job {job} does not need validate")
 if "scripts/check-version.sh" not in job_block(build, "validate"):
@@ -315,9 +316,9 @@ if "scripts/check-version.sh" not in job_block(build, "validate"):
 if "queue: max" not in build:
     fail("build.yml: same-tag runs must queue, not race")
 
-if build.count("scripts/ci/verify-binary-name.sh") != 3:
+if build.count("scripts/ci/verify-binary-name.sh") != 4:
     fail("build.yml: expected the shared binary-name guard in "
-         "all three build jobs")
+         "all four build jobs")
 if "scripts/ci/linux-deps.sh --release" not in build:
     fail("build.yml: Linux job does not call linux-deps.sh --release")
 if "scripts/ci/package-linux.sh" not in build:

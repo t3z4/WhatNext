@@ -42597,3 +42597,54 @@ self-registration still claims the scheme at runtime, and
 the three platform legs on the real binary are UNVERIFIED
 until the first manual dispatch. No parity item rises; the
 count stands 6 of 110.
+
+## Updater Linux arm64 asset lane (batch 126)
+
+The promotion contract dry run carried one measured
+warning: the updater resolves (linux, aarch64) to
+`whatnext-linux-arm64`, but no release job published
+that name, so a Linux arm64 client found no update
+asset on a stable release. The audit says publishing
+is the correct side to fix, not retiring the lookup:
+the rehearsal already maps an arm64 Linux host to
+that asset name, the Arch packaging already declares
+aarch64, and ci.yml already builds and tests this
+tree on an arm64 runner (ubuntu-24.04-arm). Only the
+release matrix was missing the platform.
+
+build.yml gains a linux-arm64 job on that same
+runner: plain release profile like the Windows and
+macOS jobs (the PGO script stays the Linux x86_64
+recipe), raw binary staged as the exact lowercase
+`whatnext-linux-arm64` the updater expects, and the
+release job downloads it, stages it and its legacy
+`whatNext-linux-arm64` alias in the canonical
+release-assets.txt order, and covers both in
+SHA256SUMS and the published asset array.
+gpui-release.yml gains the matching linux-arm64
+rehearsal job staging `whatnext-gpui-linux-arm64`,
+so the rehearsal matrix covers every platform the
+tag lane publishes an updater asset for. The RPM,
+.deb, and AppImage stay x86_64; arm64 ships the raw
+binary, like macOS.
+
+The guards move with it: the promotion checker no
+longer warns about a measured exception and fails if
+any updater-resolved name leaves the publish list or
+build.yml stops publishing the arm64 asset, and the
+CI parity checker pins four build jobs, four
+binary-name guards, and four GPUI rehearsal builds.
+The rehearsal stages each Linux binary name only
+when this host built it, now that both names stand
+in the canonical order. README, docs/INSTALL.md, and
+RELEASE.md name the arm64 asset. No UI wording
+changes, the demo copy stays English, no parity item
+rises, and the count stands 6 of 110. The lane also
+repairs one red updater test found on the box: the
+lowercase rename changed the signed SUMS bytes in
+the signature fixture without re-signing, so the
+fixture keypair rotates and the lowercase sums line
+carries a real signature again. The new
+workflow jobs themselves stay UNVERIFIED until the
+first tag build and the first manual GPUI rehearsal
+dispatch run them.

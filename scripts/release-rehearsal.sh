@@ -85,7 +85,8 @@ case "$os/$arch" in
     Darwin/arm64) host_asset="whatnext-macos-arm64" ;;
     *)
         echo "rehearsal: no release asset is defined for $os/$arch;" >&2
-        echo "the stable set is Linux x86_64, Windows x86_64, and macOS arm64," >&2
+        echo "the stable set is Linux x86_64, Linux arm64, Windows x86_64," >&2
+        echo "and macOS arm64," >&2
         echo "and this script covers the Linux and macOS host legs." >&2
         exit 2
         ;;
@@ -188,16 +189,11 @@ while IFS= read -r name; do
     case "$name" in ''|'#'*) continue ;; esac
     name="$(printf '%s' "$name" | sed "s/@VERSION@/$version/")"
     case "$name" in
-        whatnext-linux-x86_64)
-            # The Linux binary slot in the canonical order:
-            # on an arm64 host the arm64 asset name
-            # takes this slot (the stable set has no Linux
-            # arm64 asset; see the report note).
-            if [ "$host_asset" = "whatnext-linux-arm64" ]; then
-                sums_order="$sums_order $host_asset"
-            elif [ -f "$out/release/$name" ]; then
-                sums_order="$sums_order $name"
-            fi ;;
+        whatnext-linux-x86_64|whatnext-linux-arm64)
+            # The two Linux binary slots in the canonical
+            # order: this host stages only its own arch, so
+            # each name enters the sums only when staged.
+            [ -f "$out/release/$name" ] && sums_order="$sums_order $name" ;;
         whatnext-linux-x86_64.rpm|whatnext_*_amd64.deb|whatnext-linux-x86_64.AppImage)
             [ -f "$out/release/$name" ] && sums_order="$sums_order $name" ;;
         whatnext-Setup.exe|whatnext-macos-arm64*)
@@ -300,10 +296,10 @@ echo "negative controls pass: tampered sums and a wrong-key signature are both r
     echo "- The throwaway private key was deleted when the script exited."
     echo "- Nothing was tagged, published, or dispatched by this rehearsal."
     if [ "$host_asset" = "whatnext-linux-arm64" ]; then
-        echo "- Note: the stable release set has no Linux arm64 asset;"
-        echo "  this host leg rehearses the Linux arm64"
-        echo "  asset name, and the canonical stable order is still"
-        echo "  the order SHA256SUMS was generated in."
+        echo "- Note: this host leg staged the Linux arm64 asset"
+        echo "  (whatnext-linux-arm64 plus its legacy alias), the"
+        echo "  name the updater resolves for (linux, aarch64);"
+        echo "  the x86_64 Linux assets are not staged here."
     fi
 } > "$out/REHEARSAL-REPORT.md"
 cat "$out/REHEARSAL-REPORT.md"

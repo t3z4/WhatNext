@@ -33,10 +33,11 @@ the path to that day, not a claim that it has arrived.
   is the rehearsal lane: `workflow_dispatch` only, never a
   tag, never a published release. It builds
   `whatnext-gpui` in the release profile with
-  `--features whatsapp` on Linux x86_64, Windows x86_64,
-  and macOS arm64, packages it side by side with the
-  shipped app under the `whatnext-gpui` name (below), and
-  uploads each job's files with a per-artifact
+  `--features whatsapp` on Linux x86_64, Linux arm64,
+  Windows x86_64, and macOS arm64, packages it side by
+  side with the shipped app under the `whatnext-gpui`
+  name (below), and uploads each job's files with a
+  per-artifact
   `SHA256SUMS` as a workflow artifact. Artifacts from it
   are for verification, not distribution.
 - The release profile in the root `Cargo.toml` applies to
@@ -133,12 +134,16 @@ one quietly. Nothing here is done.
   makes it the only one.
 - Updater continuity is an asset-name contract.
   `scripts/ci/release-assets.txt` is the canonical
-  publish order: `install.sh`, the Linux binary, RPM,
-  .deb and AppImage, `whatnext-Setup.exe`, the macOS
-  binary and DMG, then the legacy `whatNext-*`
+  publish order: `install.sh`, the Linux x86_64 binary,
+  RPM, .deb and AppImage, the Linux arm64 binary
+  (`whatnext-linux-arm64`, built by the linux-arm64 job
+  in build.yml on an arm64 runner), `whatnext-Setup.exe`,
+  the macOS binary and DMG, then the legacy `whatNext-*`
   aliases that clients at 0.2.0 and older look up.
   `crates/core/src/update.rs` resolves the same
-  lowercase names per platform. Promotion must keep
+  lowercase names per platform, including
+  (linux, aarch64) to `whatnext-linux-arm64`, so every
+  name the updater can resolve is a published name. Promotion must keep
   every name byte-identical or installed clients stop
   seeing updates, and the legacy aliases stay until
   their retirement is its own decision.
@@ -173,14 +178,16 @@ one quietly. Nothing here is done.
   broke each package build at the license copy step
   until batch 126), updater asset names against
   `release-assets.txt` including the legacy aliases,
-  both release lanes, and the rehearsal contract. It builds and stages nothing, runs inside
-  the CI parity check, and reports one measured gap
-  as a warning: the updater resolves
-  `whatnext-linux-arm64`, which the canonical publish
-  list does not stage, so a Linux arm64 client finds
-  no such asset on a stable release today. Promotion
-  must either publish that asset or retire the lookup
-  in the same change set.
+  both release lanes, and the rehearsal contract. It
+  builds and stages nothing and runs inside the CI
+  parity check. The gap it once reported as a warning
+  is closed: `whatnext-linux-arm64`, the asset the
+  updater resolves for (linux, aarch64), is in the
+  canonical publish list with its legacy alias and
+  build.yml publishes it from its linux-arm64 job, and
+  the checker now fails if any updater-resolved name
+  leaves the publish list. Promotion keeps that name
+  byte-identical like the rest.
 
 ## Promotion checklist: replacing egui
 
@@ -248,7 +255,7 @@ Then the release swap, in one change set:
       docs, and the release notes say GPUI ships, with
       known limits named.
 - [ ] Release rehearsal passes on the GPUI binary, then
-      a version tag builds all three platforms and the
+      a version tag builds all four platforms and the
       published `SHA256SUMS` verifies against the
       downloaded assets.
 

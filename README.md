@@ -127,10 +127,12 @@ WhatNext runs on Windows, macOS, and Linux. Pick your platform:
 | Debian, Ubuntu (x86_64) | `whatnext_<version>_amd64.deb` | Install with your package manager |
 | Fedora, RHEL (x86_64) | `whatnext-linux-x86_64.rpm` | Or the one-line installer below |
 | Any Linux (x86_64) | `whatnext-linux-x86_64.AppImage` | No installation, no administrator rights |
+| Any Linux (arm64) | `whatnext-linux-arm64` | Bare binary, no installer |
 | Arch Linux | `PKGBUILD` | In `packaging/arch`, build with `makepkg -si` |
 
 Linux and macOS releases also include a bare binary
-(`whatnext-linux-x86_64` and `whatnext-macos-arm64`) for
+(`whatnext-linux-x86_64`, `whatnext-linux-arm64`, and
+`whatnext-macos-arm64`) for
 people who prefer to manage the file themselves. Every
 release includes `SHA256SUMS` and its signature
 `SHA256SUMS.sig` so downloads can be verified before

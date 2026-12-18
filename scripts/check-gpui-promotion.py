@@ -23,15 +23,15 @@ surfaces can drift silently in either direction:
      names in scripts/ci/release-assets.txt, and every
      canonical `whatnext-*` asset except the .deb keeps its
      legacy `whatNext-*` alias for clients at 0.2.0 and
-     older. The one measured exception is reported as a
-     warning, not hidden: the updater also resolves
-     `whatnext-linux-arm64`, which the canonical publish
-     list does not stage, so a Linux arm64 client finds no
-     such asset on a stable release today.
+     older. That includes `whatnext-linux-arm64`, the
+     asset the updater resolves for (linux, aarch64):
+     build.yml publishes it from its linux-arm64 job, so
+     every name the updater can resolve is a published
+     name, with no measured exception.
   4. Release lanes. build.yml (the tag lane) builds the egui
      crate and never gpui-app; gpui-release.yml is manual
      dispatch only, read only, builds gpui-app with the
-     whatsapp feature on the three release platforms, and
+     whatsapp feature on the four release platforms, and
      stages only `whatnext-gpui-*` rehearsal artifacts.
   5. Rehearsal. scripts/release-rehearsal.sh accepts a named
      `--binary` (the GPUI rehearsal path), its dry run
@@ -49,8 +49,8 @@ surfaces can drift silently in either direction:
 
 This is a dry run of the contract, not a promotion and not
 evidence that GPUI ships. Exit code 0 means the contract
-holds as measured (warnings allowed); the summary line
-counts every check so a shrinking surface is visible.
+holds as measured; the summary line counts every check so
+a shrinking surface is visible.
 
 Usage: check-gpui-promotion.py [--root DIR]
 """
@@ -67,7 +67,6 @@ ROOT = Path(args.root)
 
 checks = 0
 failures = []
-warnings = []
 
 
 def read(rel):
@@ -153,17 +152,8 @@ check(len(assets) == len(set(assets)),
 update = read("crates/core/src/update.rs")
 updater_assets = set(re.findall(r'"(whatnext-[^"]+)"', update))
 for name in sorted(updater_assets):
-    if name == "whatnext-linux-arm64":
-        warnings.append(
-            "updater resolves whatnext-linux-arm64 but "
-            "release-assets.txt does not publish it; Linux "
-            "arm64 clients find no stable asset today")
-        check(name not in assets,
-              "whatnext-linux-arm64 staging changed; update "
-              "this checker and RELEASE.md in the same change")
-    else:
-        check(name in assets,
-              f"updater asset {name} is not in release-assets.txt")
+    check(name in assets,
+          f"updater asset {name} is not in release-assets.txt")
 
 for name in assets:
     if name.startswith("whatnext-"):
@@ -176,6 +166,11 @@ for name in assets:
 # --- 4. release lanes ------------------------------------------
 
 build = read(".github/workflows/build.yml")
+check("whatnext-linux-arm64" in build
+      and "ubuntu-24.04-arm" in build,
+      "build.yml must publish whatnext-linux-arm64 from an "
+      "arm64 runner, the asset the updater resolves for "
+      "(linux, aarch64)")
 check("gpui-app" not in build,
       "build.yml must not build gpui-app before promotion")
 check("-p app" in build,
@@ -190,10 +185,11 @@ for bad in ("tags:", "branches:", "contents: write",
           f"gpui-release.yml must not contain {bad!r}")
 check(gpui_release.count(
     "cargo build --locked --release -p gpui-app "
-    "--features whatsapp") == 3,
+    "--features whatsapp") == 4,
     "gpui-release.yml must build gpui-app with whatsapp on "
-    "all three platforms")
+    "all four platforms")
 for artifact in ("whatnext-gpui-linux-x86_64",
+                 "whatnext-gpui-linux-arm64",
                  "whatnext-gpui-windows-x86_64.exe",
                  "whatnext-gpui-macos-arm64"):
     check(artifact in gpui_release,
@@ -271,16 +267,13 @@ for rel, _ in PACKAGING + REHEARSAL_PACKAGING + [
               f"{rel} names {named}, which does not exist")
 
 
-for msg in warnings:
-    print(f"warning (measured gap): {msg}")
 if failures:
     for msg in failures:
         print(f"PROMOTION CONTRACT FAILURE: {msg}")
     print(f"gpui promotion contract: {checks} checks, "
-          f"{len(failures)} failures, {len(warnings)} warnings")
+          f"{len(failures)} failures")
     sys.exit(1)
 print(f"gpui promotion contract: ok, {checks} checks, "
       f"{len(PACKAGING)} packaging surfaces, "
-      f"{len(assets)} canonical assets, "
-      f"{len(warnings)} warnings; GPUI is not shipped and "
-      f"nothing was built, staged, or published")
+      f"{len(assets)} canonical assets; GPUI is not shipped "
+      f"and nothing was built, staged, or published")

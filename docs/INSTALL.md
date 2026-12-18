@@ -11,7 +11,10 @@ image (`whatnext-macos-arm64.dmg`) and a bare binary
 (`whatnext-linux-x86_64.rpm`), a `.deb`
 (`whatnext_<version>_amd64.deb`), an AppImage
 (`whatnext-linux-x86_64.AppImage`), and a bare binary
-(`whatnext-linux-x86_64`). Arch Linux builds from the
+(`whatnext-linux-x86_64`). Linux (arm64) ships the bare
+binary `whatnext-linux-arm64`, which is also the asset
+the in-app updater downloads on that platform. Arch
+Linux builds from the
 `PKGBUILD` in this repository. Each release also carries
 legacy `whatNext-*` aliases, byte-identical duplicates of
 the `whatnext-*` assets covered by the same `SHA256SUMS`,
@@ -100,7 +103,8 @@ replace the old file, or let the in-app updater handle it.
 
 ## Linux and macOS (bare binary)
 
-The bare binary (`whatnext-linux-x86_64` on Linux,
+The bare binary (`whatnext-linux-x86_64` on Linux
+x86_64, `whatnext-linux-arm64` on Linux arm64,
 `whatnext-macos-arm64` on macOS) is the app with no
 installer and no desktop integration. Download it, make
 it executable, and run it:
@@ -110,8 +114,8 @@ chmod +x whatnext-linux-x86_64
 ./whatnext-linux-x86_64
 ```
 
-Use the same two commands with `whatnext-macos-arm64` on
-macOS. The packaged options above are the better default:
+Use the same two commands with `whatnext-linux-arm64` on
+Linux arm64 and `whatnext-macos-arm64` on macOS. The packaged options above are the better default:
 they add the desktop entry or app bundle and update
 through the normal path.
 
