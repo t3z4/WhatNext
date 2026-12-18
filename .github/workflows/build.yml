@@ -13,7 +13,10 @@ name: Build
 # allows runs from main and from version tags.
 #
 # Windows ships only the installer (whatnext-Setup.exe);
-# Linux ships the raw binary, RPM, .deb, and AppImage.
+# Linux x86_64 ships the raw binary, RPM, .deb, and
+# AppImage, and Linux arm64 ships the raw binary
+# (whatnext-linux-arm64), the asset the updater resolves
+# for (linux, aarch64) in crates/core/src/update.rs.
 # The release job stages the release assets plus the legacy
 # whatNext-* aliases (byte-identical duplicates of the
 # whatnext-* assets, so clients at 0.2.0 and older, whose
@@ -49,7 +52,7 @@ concurrency:
   queue: max
 
 jobs:
-  # Prove the tag before paying for three platform builds:
+  # Prove the tag before paying for four platform builds:
   # well-formed, present on the remote, and naming the same
   # version the tagged tree declares everywhere. The release
   # job re-validates the tag before publishing; this job
@@ -174,6 +177,78 @@ jobs:
             dist/whatnext-linux-x86_64.rpm
             dist/whatnext_*_amd64.deb
             dist/whatnext-linux-x86_64.AppImage
+
+  linux-arm64:
+    name: linux-arm64
+    # The updater resolves (linux, aarch64) to
+    # whatnext-linux-arm64 (asset_name_for in
+    # crates/core/src/update.rs), so the release must
+    # publish that exact lowercase name or a Linux arm64
+    # client finds no update asset. ubuntu-24.04-arm is
+    # the same arm64 runner the ci.yml linux-arm job
+    # already builds and tests this tree on. Raw binary
+    # only, like the macOS asset: the RPM, .deb, and
+    # AppImage packaging stays x86_64, and the plain
+    # release profile matches the Windows and macOS jobs
+    # (the PGO script is the Linux x86_64 job's recipe).
+    needs: validate
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+
+      # Same CI script staging as the Linux x86_64 job:
+      # the scripts come from the launching ref, not from
+      # the checked-out tree, which may predate scripts/ci.
+      - name: Check out CI scripts (launching ref)
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.ref }}
+          path: .ci
+
+      - name: Stage CI scripts into the checkout
+        run: |
+          mkdir -p scripts/ci
+          cp -p .ci/scripts/ci/*.sh scripts/ci/
+
+      # Same guard as the other build jobs: refuse a
+      # checkout whose app crate builds a differently
+      # named binary instead of failing obscurely below.
+      - name: Verify the checkout builds the whatnext binary
+        run: scripts/ci/verify-binary-name.sh
+
+      - name: System dependencies
+        run: scripts/ci/linux-deps.sh
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --locked --release -p app
+
+      - name: Package (raw binary)
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # The raw binary is the updater asset. Its name
+          # is fixed by asset_name_for in
+          # crates/core/src/update.rs; do not rename it.
+          install -m 0755 target/release/whatnext dist/whatnext-linux-arm64
+          ls -la dist
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: whatnext-linux-arm64
+          path: |
+            dist/whatnext-linux-arm64
 
   windows-x86_64:
     name: windows-x86_64
@@ -539,7 +614,7 @@ jobs:
   release:
     name: release
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-    needs: [linux-x86_64, windows-x86_64, macos-arm64]
+    needs: [linux-x86_64, linux-arm64, windows-x86_64, macos-arm64]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Serialize release jobs across runs: the publish step
@@ -600,6 +675,12 @@ jobs:
           name: whatnext-linux-x86_64
           path: artifacts/linux
 
+      - name: Download Linux arm64 artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: whatnext-linux-arm64
+          path: artifacts/linux-arm64
+
       - name: Download Windows artifact
         uses: actions/download-artifact@v4
         with:
@@ -636,7 +717,8 @@ jobs:
           mkdir -p release
           for f in whatnext-linux-x86_64 whatnext-linux-x86_64.rpm \
               "whatnext_${TAG#v}_amd64.deb" \
-              whatnext-linux-x86_64.AppImage whatnext-Setup.exe \
+              whatnext-linux-x86_64.AppImage whatnext-linux-arm64 \
+              whatnext-Setup.exe \
               whatnext-macos-arm64 whatnext-macos-arm64.dmg; do
             src="$(find artifacts -name "$f" -type f | head -n 1)"
             test -n "$src"
@@ -656,19 +738,20 @@ jobs:
           # changed, so it needs no alias.
           for f in whatnext-linux-x86_64 \
               whatnext-linux-x86_64.rpm \
-              whatnext-linux-x86_64.AppImage whatnext-Setup.exe \
+              whatnext-linux-x86_64.AppImage whatnext-linux-arm64 \
+              whatnext-Setup.exe \
               whatnext-macos-arm64 whatnext-macos-arm64.dmg; do
             cp "release/$f" "release/whatNext-${f#whatnext-}"
           done
           ls -la release
           (cd release && sha256sum install.sh whatnext-linux-x86_64 \
             whatnext-linux-x86_64.rpm "whatnext_${TAG#v}_amd64.deb" \
-            whatnext-linux-x86_64.AppImage \
+            whatnext-linux-x86_64.AppImage whatnext-linux-arm64 \
             whatnext-Setup.exe whatnext-macos-arm64 \
             whatnext-macos-arm64.dmg \
             whatNext-linux-x86_64 \
             whatNext-linux-x86_64.rpm \
-            whatNext-linux-x86_64.AppImage \
+            whatNext-linux-x86_64.AppImage whatNext-linux-arm64 \
             whatNext-Setup.exe whatNext-macos-arm64 \
             whatNext-macos-arm64.dmg \
             > SHA256SUMS)
@@ -756,11 +839,12 @@ jobs:
           assets=(release/install.sh release/whatnext-linux-x86_64 \
             release/whatnext-linux-x86_64.rpm \
             "release/whatnext_${TAG#v}_amd64.deb" \
-            release/whatnext-linux-x86_64.AppImage release/whatnext-Setup.exe \
+            release/whatnext-linux-x86_64.AppImage release/whatnext-linux-arm64 \
+            release/whatnext-Setup.exe \
             release/whatnext-macos-arm64 release/whatnext-macos-arm64.dmg \
             release/whatNext-linux-x86_64 \
             release/whatNext-linux-x86_64.rpm \
-            release/whatNext-linux-x86_64.AppImage \
+            release/whatNext-linux-x86_64.AppImage release/whatNext-linux-arm64 \
             release/whatNext-Setup.exe release/whatNext-macos-arm64 \
             release/whatNext-macos-arm64.dmg \
             release/SHA256SUMS release/SHA256SUMS.sig)

@@ -4,7 +4,7 @@ name: GPUI release rehearsal
 # whatnext-gpui binary in the release profile with the
 # whatsapp feature (the real session plus its archive; a
 # build without it refuses a live launch and is demo only)
-# on the three release platforms and uploads each binary
+# on the four release platforms and uploads each binary
 # with a per-artifact SHA256SUMS for verification.
 #
 # This workflow never publishes anything. It runs only on
@@ -63,6 +63,49 @@ jobs:
           name: whatnext-gpui-linux-x86_64
           path: |
             dist/whatnext-gpui-linux-x86_64
+            dist/SHA256SUMS
+
+  linux-arm64:
+    name: linux-arm64
+    # Same arm64 runner as the ci.yml linux-arm job and
+    # the build.yml linux-arm64 release job, so the
+    # rehearsal matrix covers every platform the tag
+    # lane publishes an updater asset for.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: System dependencies
+        run: scripts/ci/linux-deps.sh
+
+      - name: Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build (release profile, whatsapp feature)
+        run: cargo build --locked --release -p gpui-app --features whatsapp
+
+      - name: Stage artifact and checksum
+        run: |
+          set -eu
+          test -x target/release/whatnext-gpui
+          mkdir -p dist
+          install -m 0755 target/release/whatnext-gpui \
+            dist/whatnext-gpui-linux-arm64
+          cd dist && sha256sum whatnext-gpui-linux-arm64 > SHA256SUMS
+          sha256sum -c SHA256SUMS
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: whatnext-gpui-linux-arm64
+          path: |
+            dist/whatnext-gpui-linux-arm64
             dist/SHA256SUMS
 
   windows-x86_64:

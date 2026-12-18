@@ -245,18 +245,21 @@ fn release_with_untrusted_asset_url_is_rejected() {
 #[test]
 fn sums_signature_verifies_against_a_real_key() {
     // A test-only Ed25519 keypair generated for this
-    // fixture; the signature below is real and verifies
+    // fixture (rotated when the lowercase rename changed
+    // the signed SUMS bytes below, which invalidated the
+    // previous fixture signature); the signature below
+    // is real and verifies
     // over these exact bytes through the same ring code
     // the release path uses, with the test key standing in
     // for the embedded release key.
     const TEST_PUBKEY: [u8; 32] = [
-        44, 87, 136, 251, 215, 53, 177, 232, 169, 55, 172, 0, 244, 5, 150, 1, 69, 173, 19, 30, 95,
-        191, 216, 86, 107, 129, 194, 136, 216, 98, 53, 68,
+        129, 54, 198, 219, 87, 169, 3, 74, 254, 49, 182, 109, 110, 51, 160, 204, 230, 200, 77,
+        177, 237, 57, 232, 28, 45, 100, 132, 30, 132, 136, 167, 124,
     ];
     const SUMS: &[u8] =
         b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  whatnext-linux-x86_64\n";
     const SIG: &str =
-        "MZrRMhdpwNW6i3tPzwH2Kw0HpcoZTQk1Twj1UygS2gCNqDyv+/SeHYgLtwSDwtl2v02vvEpu5Dig++vLK1BtBw==";
+        "RvF4qBjyaiNHDaG0pJH4898L+qMjQNrREUtu9NoIxFCivrEn62DM9/hKMaGUsOWjkWMpEwN04Z6tMZ6tZBsPDQ==";
     assert!(verify_sums_signature_with_key(SUMS, SIG, &TEST_PUBKEY));
     // Any change to the signed bytes, or a malformed signature,
     // fails closed.

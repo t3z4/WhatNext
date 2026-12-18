@@ -9,12 +9,14 @@ whatnext-linux-x86_64
 whatnext-linux-x86_64.rpm
 whatnext_@VERSION@_amd64.deb
 whatnext-linux-x86_64.AppImage
+whatnext-linux-arm64
 whatnext-Setup.exe
 whatnext-macos-arm64
 whatnext-macos-arm64.dmg
 whatNext-linux-x86_64
 whatNext-linux-x86_64.rpm
 whatNext-linux-x86_64.AppImage
+whatNext-linux-arm64
 whatNext-Setup.exe
 whatNext-macos-arm64
 whatNext-macos-arm64.dmg
