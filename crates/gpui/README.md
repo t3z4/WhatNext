@@ -7,7 +7,9 @@ member: plain `cargo build` still builds the shipping app
 `-p gpui-app`. WhatNext is the display name; `whatnext` and
 `whatnext-gpui` are the build and asset names. The GPUI app is
 not shipped yet and does not replace the shipping app until
-parity is proven in PARITY.md.
+parity is proven in PARITY.md. The release path, the manual
+rehearsal workflow, and the egui replacement checklist live
+in RELEASE.md.
 
 Modules: shell entity, chat list, conversation with Meta AI
 typeset math, composer with IME

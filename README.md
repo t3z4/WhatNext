@@ -211,7 +211,10 @@ supervised, and restricted to approved test numbers. The
 packages above ship the current desktop app (binary
 `whatnext`); the GPUI rewrite (binary `whatnext-gpui`, in
 `crates/gpui`) is not shipped yet and is not what the
-installers contain. The full guide is in
+installers contain. Its release path and the checklist for
+replacing the current app are in
+[crates/gpui/RELEASE.md](crates/gpui/RELEASE.md). The full
+guide is in
 [FOR_YOUR_AGENT.md](FOR_YOUR_AGENT.md), and building from
 source is covered in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
