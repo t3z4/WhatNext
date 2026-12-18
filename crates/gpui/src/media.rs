@@ -6203,6 +6203,17 @@ impl std::fmt::Debug for GifItem {
     }
 }
 
+/// The index of the pack holding sticker `item_id`,
+/// when a pack on this device holds it: the one
+/// honest link between a tapped sticker and a local
+/// pack, since the wire carries no pack id for a
+/// received sticker. `None` opens the favorites and
+/// recents seat instead of an invented pack.
+#[must_use]
+pub fn sticker_pack_index_for_item(packs: &[StickerPack], item_id: u64) -> Option<usize> {
+    packs.iter().position(|pack| pack.stickers.iter().any(|sticker| sticker.id == item_id))
+}
+
 /// Stable id for one file on this device (a sticker pack
 /// file, a local GIF): FNV-1a over the path, so favorites
 /// and recents keep naming the same file across rescans
@@ -13531,6 +13542,32 @@ mod tests {
             },
         ];
         assert_eq!(picker.visible_gifs(&gifs)[0].id, 2, "local recents first");
+    }
+
+    #[test]
+    fn sticker_pack_index_names_the_holding_pack_only() {
+        let pack = |id: u64, items: &[u64]| StickerPack {
+            id,
+            name: format!("Pack {id}"),
+            stickers: items
+                .iter()
+                .map(|item| StickerItem {
+                    id: *item,
+                    label: format!("sticker {item}"),
+                    thumb: None,
+                    favorite: false,
+                    recent: false,
+                })
+                .collect(),
+        };
+        let packs = vec![pack(1, &[10, 11]), pack(2, &[20])];
+        assert_eq!(sticker_pack_index_for_item(&packs, 10), Some(0));
+        assert_eq!(sticker_pack_index_for_item(&packs, 20), Some(1));
+        // A sticker no local pack holds names no pack:
+        // the tap opens the favorites seat, never an
+        // invented pack.
+        assert_eq!(sticker_pack_index_for_item(&packs, 99), None);
+        assert_eq!(sticker_pack_index_for_item(&[], 10), None);
     }
 
     #[test]
