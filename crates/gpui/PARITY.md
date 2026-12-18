@@ -41835,11 +41835,12 @@ Recapture on the worker box (810x1440, dark,
 English, bottom-bar tests 5 of 5, settings-mobile
 capture whole, core capture stopped after the
 needed surfaces) reads home full-scope anatomy
-2.05 to 1.77 percent with seats 17 of 23 to 22
-of 23, communities 0.81 to 0.54 percent with
+2.05 to 1.74 percent with seats 17 of 23 to 22
+of 23, communities 0.81 to 0.50 percent with
 seats 20 of 21, archived 0.55 percent with 5 of
 5 seats byte-identical. The worst band stays
-the bottom bar at 4.47 and 4.37 percent against
+the home floating-button band at 4.44 and the
+communities bottom bar at 4.07 percent against
 the adopted 4 percent band gate, glyph shape and
 antialiasing against the frozen JPEG, so both
 surfaces still fail the anatomy gate on the band
