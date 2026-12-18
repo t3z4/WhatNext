@@ -33,8 +33,9 @@
 //! Below that width the rows take the same frame's
 //! measured anatomy too: an 82 pt pitch, a 51.5 pt avatar
 //! seated 12 pt from the left edge with the text column
-//! at 79 pt and the preview pulled up under the title
-//! to the frame's ink gap, a 16 pt right seat for the
+//! at 76.5 pt and the preview pulled up under the title
+//! to the frame's ink gap, no selected or hover wash
+//! on the plain ground, a 16 pt right seat for the
 //! time and badge,
 //! the preview in the frame's grey ink and the unread
 //! time and badge in its lighter green, with no divider
@@ -272,23 +273,28 @@ const MOBILE_AVATAR: f32 = 51.5;
 /// off its measured seat the way centring it in
 /// the text column seat did.
 const MOBILE_AVATAR_LEFT: f32 = 12.0;
-/// Mobile text column offset: the anatomy puts the
-/// gap past the avatar's right edge 3.29 pt wider
-/// than the capture's 12 pt, so with the 51.5 pt
-/// avatar on its 12 pt seat the name and preview
-/// ink starts at 79 pt, a 15.5 pt gap past the
-/// avatar against the measured 15.29 pt.
-const MOBILE_TEXT_X: f32 = 79.0;
-/// Mobile preview pull under the title: the anatomy
-/// measures the title-to-preview ink gap at 5.72 pt
-/// against the capture's 13 pt, the desktop line
-/// boxes and column gap painting far looser than
-/// the phone frame. The snippet line alone pulls
-/// up 7.5 pt below the native width, landing the
-/// ink gap near 5.5 pt with the title and preview
-/// sizes and line heights standing whole; the pin
-/// and badge ride the preview line up with it.
-const MOBILE_SNIPPET_PULL: f32 = -7.5;
+/// Mobile text column offset: the batch 103 anatomy
+/// of the 0cf08f11 capture against the frozen frame,
+/// both read at pt = px / 2 after the frame scales
+/// to the capture width, rests the name and preview
+/// ink at 80.5 pt against the frame's 77.5 pt, the
+/// avatar closing at 64.5 pt against 65 pt. The
+/// column therefore stands 2.5 pt left of the batch
+/// 102 seat, so the ink lands on the frame's seat
+/// past the row border and the gap past the avatar
+/// stands 13 pt against the measured 12.5 pt.
+const MOBILE_TEXT_X: f32 = 76.5;
+/// Mobile preview pull under the title: the batch
+/// 103 anatomy measures the title-to-preview ink
+/// gap at 5.5 pt on the 0cf08f11 capture against
+/// the frozen frame's 9.5 pt, the batch 102 pull
+/// overshooting the frame. The snippet line alone
+/// pulls up 3.5 pt below the native width, landing
+/// the ink gap near 9.5 pt with the title and
+/// preview sizes and line heights standing whole;
+/// the centred column reseats the title 2 pt up
+/// and the pin and badge ride the preview line.
+const MOBILE_SNIPPET_PULL: f32 = -3.5;
 /// Mobile right seat: the frame's time, badge and
 /// preview ink ends 38 px short of the right edge,
 /// 16 pt at this measure, over the desktop 6 pt pad
@@ -506,8 +512,8 @@ fn row_measures(theme: Theme) -> (f32, f32, f32, f32) {
 /// centred in the seat, its left edge at half the
 /// slack, byte for byte. Below it the avatar holds
 /// its measured 12 pt seat while the text column
-/// stands wider past it, so the batch 101 gap past
-/// the avatar widens without the avatar itself
+/// stands wider past it, so the measured gap past
+/// the avatar stands without the avatar itself
 /// drifting right off the frame's seat.
 fn avatar_left(theme: Theme) -> f32 {
     if mobile_panel(theme) {
@@ -4734,26 +4740,39 @@ fn chat_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let (hover, selected_fill) = row_washes(theme);
-    let hover = if row.selected { selected_fill.mix(colors.text_primary, 0.05) } else { hover };
+    // Below the native width the frozen frame rests
+    // every row on the plain ground: the open chat
+    // carries no selected wash and no hover wash
+    // stands, the phone list's own construction.
+    // The picked wash in Select chats still paints,
+    // over the ground there, and the spoken selected
+    // state stands whole in both constructions.
+    let mobile = mobile_panel(theme);
+    let selected_paint = row.selected && !mobile;
+    let hover = if selected_paint {
+        selected_fill.mix(colors.text_primary, 0.05)
+    } else {
+        hover
+    };
     let id = row.id;
     let selecting = row.selecting;
     let pickable = row.pickable();
     let channel = row.channel;
-    let selected = row.selected;
     let node = row_node(row, locale, index, count);
     // The surface the row stands on, for the composite
     // avatar's ring and the hover chevron's seat: the
     // picked wash over the selected fill, the hover wash
     // while the pointer stands, else the panel.
     let surface = if row.picked {
-        picked_wash(theme, selected)
-    } else if row.selected {
+        picked_wash(theme, selected_paint)
+    } else if selected_paint {
         selected_fill
-    } else if row.hovered {
+    } else if row.hovered && !mobile {
         hover
     } else {
         colors.bg_panel
     };
+    let hover = if mobile { surface } else { hover };
     let captured_bottoms = row_bottoms.clone();
     node.apply(
         div()
@@ -4774,8 +4793,8 @@ fn chat_row<T: 'static>(
             .rounded(px(theme.radius.small))
             .border_1()
             .border_color(if row.focused { colors.accent } else { colors.bg_panel }.gpui())
-            .when(row.selected, |row| row.bg(selected_fill.gpui()))
-            .when(row.picked, |div| div.bg(picked_wash(theme, selected).gpui()))
+            .when(selected_paint, |row| row.bg(selected_fill.gpui()))
+            .when(row.picked, |div| div.bg(picked_wash(theme, selected_paint).gpui()))
             .hover(move |style| style.bg(hover.gpui()))
             .child(
                 canvas(
@@ -8988,19 +9007,19 @@ mod tests {
     fn mobile_chat_row_keeps_the_measured_anatomy() {
         // Below the native panel width the row takes the
         // frozen Android frame's measures as the batch
-        // 101 anatomy scaled them to this panel: an
-        // 81.88 pt pitch against the capture's 76 pt, a
-        // 51.45 pt avatar against 48 pt, the gap past
-        // the avatar 3.29 pt wider than the capture's
-        // 12 pt and the title-to-preview ink gap at
-        // 5.72 pt against 13 pt, over the standing
-        // 16 pt right seat. The nominal measures land
-        // each inside half a point of the anatomy. At
-        // the native width every desktop measure
-        // stands, in both schemes.
+        // 103 anatomy read them off the 0cf08f11
+        // capture at pt = px / 2: the 82 pt pitch and
+        // 51.5 pt avatar already land on the frame's
+        // 82 pt and 52 pt, the text ink rested 3 pt
+        // right of the frame's seat and the
+        // title-to-preview ink gap 4 pt tight, over
+        // the standing 16 pt right seat. The nominal
+        // measures land each inside half a point of
+        // the anatomy. At the native width every
+        // desktop measure stands, in both schemes.
         assert_eq!(row_h(false), ROW_H);
         assert_eq!(row_h(true), 82.0);
-        assert!((row_h(true) - 81.88).abs() < 0.5);
+        assert!((row_h(true) - 82.0).abs() < 0.5);
         for theme in [Theme::dark(), Theme::light()] {
             assert_eq!(
                 row_measures(theme),
@@ -9017,20 +9036,24 @@ mod tests {
             assert_eq!(unread_badge_colors(theme, false).0, theme.colors.badge_bg);
             let mut mobile = theme;
             mobile.layout.chat_list = 405.0;
-            assert_eq!(row_measures(mobile), (82.0, 51.5, 79.0, 16.0));
-            // The avatar holds its 12 pt left seat while
-            // the wider avatar and the wider gap past it
-            // carry the text column to 79 pt: the gap
-            // stands 15.5 pt against the measured
-            // 15.29 pt, and the preview pull lands the
-            // ink gap near 5.5 pt against 5.72 pt.
+            assert_eq!(row_measures(mobile), (82.0, 51.5, 76.5, 16.0));
+            // The avatar holds its 12 pt left seat and
+            // the text column stands at 76.5 pt: the
+            // batch 103 anatomy rests the capture ink
+            // at 80.5 pt against the frame's 77.5 pt
+            // with the avatar closing at 64.5 pt
+            // against 65 pt, so the gap past the
+            // avatar stands 13 pt against the measured
+            // 12.5 pt, and the preview pull lands the
+            // ink gap near 9.5 pt against the frame's
+            // 9.5 pt, up from the capture's 5.5 pt.
             let (_, avatar, text_x, pad_right) = row_measures(mobile);
-            assert!((avatar - 51.45).abs() < 0.5);
+            assert!((avatar - 52.0).abs() < 0.5);
             assert_eq!(avatar_left(mobile), 12.0);
-            assert_eq!(text_x - (avatar_left(mobile) + avatar), 15.5);
-            assert!((text_x - (avatar_left(mobile) + avatar) - 15.29).abs() < 0.5);
-            assert_eq!(snippet_top_margin(mobile), -7.5);
-            assert!((13.0 + snippet_top_margin(mobile) - 5.72).abs() < 0.5);
+            assert_eq!(text_x - (avatar_left(mobile) + avatar), 13.0);
+            assert!((text_x - (avatar_left(mobile) + avatar) - 12.5).abs() < 0.5);
+            assert_eq!(snippet_top_margin(mobile), -3.5);
+            assert!((13.0 + snippet_top_margin(mobile) - 9.5).abs() < 0.5);
             // The list pulls out of the panel side pad
             // whole, left by the pad and right by the
             // pad and the panel border, so the seats
@@ -9054,7 +9077,7 @@ mod tests {
                 mobile.spacing.s4 + row_ml + 1.0 + avatar_left(mobile),
                 13.0
             );
-            assert_eq!(mobile.spacing.s4 + row_ml + 1.0 + text_x, 80.0);
+            assert_eq!(mobile.spacing.s4 + row_ml + 1.0 + text_x, 77.5);
             assert_eq!(pad_right + 1.0, 17.0);
         }
         // In mobile dark the preview wears the measured
@@ -9085,6 +9108,15 @@ mod tests {
             .expect("the row painter stands in this file");
         assert!(!row.contains("border_b"), "no row divider paints");
         assert!(row.contains("row.height(mobile_panel(theme))"));
+        // The selected wash paints at the native width
+        // alone: below it the open chat rests on the
+        // plain ground the frozen frame paints, the
+        // picked wash rides that ground, and the hover
+        // wash collapses onto the row surface.
+        assert!(row.contains("let selected_paint = row.selected && !mobile;"));
+        assert!(row.contains(".when(selected_paint, |row| row.bg(selected_fill.gpui()))"));
+        assert!(row.contains("picked_wash(theme, selected_paint)"));
+        assert!(row.contains("let hover = if mobile { surface } else { hover };"));
         // The avatar seat and the preview pull ride
         // their seams alone: the seat pads to the
         // avatar's left measure instead of centring
