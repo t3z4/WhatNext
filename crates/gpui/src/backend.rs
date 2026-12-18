@@ -7379,7 +7379,7 @@ mod tests {
     #[test]
     fn demo_common_groups_read_the_seeded_member_records() {
         let mut backend = DemoBackend::demo();
-        // Emma stands in Studio Slicing by the seeded
+        // Emma stands in Weekend Hikers by the seeded
         // first-name record, with its member line whole.
         assert_eq!(
             backend.common_groups(ChatId(1)),
@@ -7493,7 +7493,7 @@ mod tests {
         assert_eq!(chat_ids(&backend.chats(ChatFilter::Groups, "")), vec![2, 5]);
         // Name search and message-body search, case-insensitive.
         assert_eq!(chat_ids(&backend.chats(ChatFilter::All, " EMMA ")), vec![1]);
-        assert_eq!(chat_ids(&backend.chats(ChatFilter::All, "virtual list")), vec![2]);
+        assert_eq!(chat_ids(&backend.chats(ChatFilter::All, "shaded route")), vec![2]);
         assert!(backend.chats(ChatFilter::All, "no such text").is_empty());
         // A read never disturbs the model's own filter or query.
         assert_eq!(backend.model().filter(), ChatFilter::All);
@@ -8095,7 +8095,7 @@ mod tests {
     #[test]
     fn search_hits_carry_chat_context() {
         let backend = DemoBackend::demo();
-        let hits = backend.search_messages("studio");
+        let hits = backend.search_messages("market");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].chat_id, ChatId(6));
         assert_eq!(hits[0].chat_name, "Noah Brooks");
@@ -8584,8 +8584,8 @@ mod tests {
         assert!(day_hits.iter().all(|hit| hit.message.sent_at.div_euclid(24 * 60) == today));
         assert!(backend.search_messages_on("", Some(today - 30)).is_empty());
         assert!(backend.search_messages_on("", None).is_empty());
-        let all = backend.search_messages("slice");
-        let narrowed = backend.search_messages_on("slice", Some(today));
+        let all = backend.search_messages("garden");
+        let narrowed = backend.search_messages_on("garden", Some(today));
         assert!(narrowed.len() <= all.len());
         assert!(narrowed.iter().all(|hit| hit.message.sent_at.div_euclid(24 * 60) == today));
     }
@@ -8708,7 +8708,7 @@ mod tests {
         // as my sent copy carrying its words.
         backend.forward_status(StatusId(1), ChatId(2)).unwrap();
         let landed = backend.messages(ChatId(2)).unwrap();
-        assert_eq!(landed.last().unwrap().body, "Studio light, no filter");
+        assert_eq!(landed.last().unwrap().body, "Morning light, no filter");
         assert!(backend
             .drain_events()
             .iter()

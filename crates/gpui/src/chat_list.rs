@@ -5298,7 +5298,7 @@ mod tests {
         let model = DemoModel::demo();
         let rows = snapshot(&model, Locale::En, None, None, None);
         let ids: Vec<u32> = rows.iter().map(|row| row.id.0).collect();
-        // The model's visible order: pinned Emma, Studio, then by
+        // The model's visible order: pinned Emma, Weekend Hikers, then by
         // activity; archived Noah stays behind the entry row.
         assert_eq!(ids, vec![1, 2, 8, 3, 4, 5, 7]);
         assert!(rows[0].pinned && rows[0].selected);
@@ -5310,8 +5310,8 @@ mod tests {
     fn group_preview_names_the_sender_and_outgoing_wears_ticks() {
         let model = DemoModel::demo();
         let rows = snapshot(&model, Locale::En, None, None, None);
-        let studio = rows.iter().find(|row| row.id == ChatId(2)).unwrap();
-        assert_eq!(studio.preview, "Sofia Reyes: Virtual list holds at ten thousand rows.");
+        let hikers = rows.iter().find(|row| row.id == ChatId(2)).unwrap();
+        assert_eq!(hikers.preview, "Sofia Reyes: I found a shaded route for Saturday.");
         let liam = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
         assert_eq!(liam.ticks, Some((Icon::DoneAll, true)));
         assert_eq!(liam.preview, "That sounds good, thanks.");
@@ -7538,7 +7538,7 @@ mod tests {
     fn snapshot_carries_the_avatar_kind_fact() {
         let model = DemoModel::demo();
         let rows = snapshot(&model, Locale::En, None, None, None);
-        // Studio Slicing and Family are the demo groups;
+        // Weekend Hikers and Family are the demo groups;
         // every other visible row is a direct chat, so the
         // facade paints the group glyph only where native
         // does.
@@ -7559,7 +7559,7 @@ mod tests {
     fn snapshot_carries_the_community_parent_line() {
         let model = DemoModel::demo();
         let rows = snapshot(&model, Locale::En, None, None, None);
-        // Studio Slicing stands in the Computer Science 26
+        // Weekend Hikers stands in the Outdoor Club
         // community's joined subgroups, so its row alone
         // carries the parent line and the taller height;
         // Family is a group outside any community and
@@ -7568,7 +7568,7 @@ mod tests {
             .iter()
             .filter_map(|row| row.parent.as_ref().map(|parent| (row.id.0, parent.name.as_str())))
             .collect();
-        assert_eq!(parents, vec![(2, "Computer Science 26")]);
+        assert_eq!(parents, vec![(2, "Outdoor Club")]);
         for row in rows.iter() {
             let want = if row.id.0 == 2 { PARENT_ROW_H } else { ROW_H };
             assert_eq!(row.height(), want, "row {} height", row.id.0);
@@ -7581,20 +7581,20 @@ mod tests {
         // The egui row highlight: case-folded, every
         // query word marked in text order on the title
         // and on the preview, nothing marked at rest.
-        assert_eq!(highlight_ranges("Studio Slicing", "slicing studio"), vec![0..6, 7..14]);
-        assert_eq!(highlight_ranges("Sofia Reyes: Virtual list holds.", "VIRTUAL"), vec![13..20]);
-        assert!(highlight_ranges("Studio Slicing", "").is_empty());
-        assert!(highlight_ranges("Studio Slicing", "  ").is_empty());
-        assert!(highlight_ranges("Studio Slicing", "zzz").is_empty());
+        assert_eq!(highlight_ranges("Weekend Hikers", "hikers weekend"), vec![0..7, 8..14]);
+        assert_eq!(highlight_ranges("Sofia Reyes: I found a shaded route.", "SHADED"), vec![23..29]);
+        assert!(highlight_ranges("Weekend Hikers", "").is_empty());
+        assert!(highlight_ranges("Weekend Hikers", "  ").is_empty());
+        assert!(highlight_ranges("Weekend Hikers", "zzz").is_empty());
         // A query that surfaces a demo row by its
         // preview marks that preview, the row the
         // search pill narrowed to.
         let mut model = DemoModel::demo();
-        model.set_search_query("virtual");
+        model.set_search_query("shaded");
         let rows = snapshot(&model, Locale::En, None, None, None);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id, ChatId(2));
-        assert_eq!(highlight_ranges(&rows[0].preview, model.search_query()), vec![13..20]);
+        assert_eq!(highlight_ranges(&rows[0].preview, model.search_query()), vec![23..29]);
         assert!(highlight_ranges(&rows[0].name, model.search_query()).is_empty());
     }
 

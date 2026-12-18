@@ -5065,7 +5065,7 @@ mod tests {
         let emma = model.chat(crate::model::ChatId(1)).unwrap();
         let contact = Contact::from_chat(emma);
         assert_eq!(contact.name, "Emma Wilson");
-        assert_eq!(contact.about, "Slicing interfaces, one panel at a time.");
+        assert_eq!(contact.about, "Coffee first, then the garden.");
         assert_eq!(contact.chat_id, Some(crate::model::ChatId(1)));
         // The avatar facts ride the same mapping: photo,
         // loading flag and tint seed, never dropped to a

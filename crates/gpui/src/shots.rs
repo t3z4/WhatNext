@@ -2998,7 +2998,7 @@ mod driver {
                 .collect();
             // The community section paints from the demo
             // standings, the shell rule whole: the first
-            // demo group stands in Computer Science 26.
+            // demo group stands in Outdoor Club.
             let community_owned = info_dock::community_standing(
                 self.model.communities(),
                 self.model.chats(),
