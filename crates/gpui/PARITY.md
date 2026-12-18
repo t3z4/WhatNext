@@ -43275,3 +43275,47 @@ UNVERIFIED, and a saved download file of an expired
 message is not removed by this lane, where the egui
 sweep removes it. No parity item rises; checked
 parity stays 6 of 110.
+## Older history trigger zone (batch 130)
+
+The batch 129 trigger asked only with the first row
+standing at the stream top, one row unit wide however
+tall that row stood, so the page was asked at the hard
+top and the reader waited there for it. The trigger is
+now a threshold zone in the units the list reports: the
+top standing on one of the first three rows and within
+240 pt of that row's own top asks, the rows below the
+zone hold the latch, and six rows down re-arms. One tall
+media or text row at the top holds until the scroll
+nears its top, so it never widens the zone without
+bound, and a stray offset never moves the latch. The
+anti-spam latch stands as batch 129 left it: opening
+arms once, a dispatch disarms whole, a landed page
+disarms until the prepend splice stands the top below
+the arm row or the reader scrolls away and back, and
+the adapter fetching and exhausted latches refuse a
+second ask behind the shell one. The anti-jump anchor
+stands too: the prepend reckoning moved into a tested
+pure helper with the same net rule, a pure page above
+the standing first message splices at the top and any
+other shape resets whole. The demo backend still holds
+its whole history and asks nothing, in English, so demo
+surfaces paint neither top row. Proof on the worker box
+at this head: the older-history tests pass 2 of 2, the
+zone edges, the latch sequence and the prepend reckoning
+in the conversation test and the dispatch and settlement
+latches in the live test; the conversation suite reads
+56 passed with the same 2 failures the clean base
+carries on the same box, bubble geometry and the poll
+and event card cap, proven pre-existing at the base
+head. The near items 10, 11, 12, 13, 15, 42, 60 and 67
+were re-audited for evidence that needs no owner frame
+and no live account, and no item rises: the batch 124
+and 128 readings still stand, and what each lacks is
+unchanged, real touch and GPU for 10, desktop and light
+native diffs and live profile photos for 11 to 13, the
+live window archive, restart and unarchive for 15 and
+67, a paired profile frame and live save read back for
+42, and a real community for 60. Checked parity stays
+6 of 110, and a real phone page landing while the reader
+scrolls up through the zone stays UNVERIFIED until
+watched on the paired account.

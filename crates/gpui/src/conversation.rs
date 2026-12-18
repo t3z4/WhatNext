@@ -1766,52 +1766,101 @@ pub fn should_show_scroll_pill(state: &ListState) -> bool {
 }
 
 /// What the stream's scroll standing asks of the
-/// older-history trigger, the egui section 22 latch in
-/// row units: the virtualized list reports its top as
-/// a row index plus an offset inside that row, never a
-/// pixel distance from the stream top, so the egui
-/// zones (resting within 24 pt of the top triggers,
-/// scrolling past 240 pt re-arms) read here as the
-/// first row standing at the top, and a top row well
-/// down the stream re-arming.
+/// older-history trigger, the egui section 22 latch
+/// read in the units the virtualized list reports: a
+/// top row index plus an offset inside that row, never
+/// a pixel distance from the stream top. The trigger
+/// zone is a threshold band near the top, not the
+/// first row alone, so the page is asked while a few
+/// rows still stand above the reading position and
+/// can land before the scroll hits the hard top; the
+/// arm zone stands well below it, and the rows
+/// between hold the latch, so jitter around either
+/// edge neither re-arms nor re-asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OlderHistoryScroll {
     /// The stream stands well away from its top: arm
-    /// the trigger, so the next arrival at the top
-    /// asks once.
+    /// the trigger, so the next arrival in the trigger
+    /// zone asks once.
     Arm,
-    /// The stream rests at its top: ask, if armed.
+    /// The stream top stands inside the threshold
+    /// zone: ask, if armed.
     Trigger,
-    /// Between the zones: hold the latch as it stands,
-    /// so jitter around either edge neither re-arms
-    /// nor re-asks.
+    /// Between the zones: hold the latch as it stands.
     Hold,
 }
 
+/// The last row index inside the trigger zone: the
+/// stream top standing on one of the first three rows
+/// asks, a few bubbles of headroom for the page to
+/// land in.
+pub const OLDER_HISTORY_TRIGGER_ROW: usize = 2;
+
+/// The deepest offset inside the top row that still
+/// stands in the trigger zone, in points: the egui
+/// 240 pt travel measure. A top row taller than the
+/// zone, a media bubble or a long text, holds until
+/// the scroll stands within this much of its top, so
+/// one tall row never widens the zone without bound.
+pub const OLDER_HISTORY_TRIGGER_OFFSET: f32 = 240.0;
+
 /// Rows from the top the stream must scroll past
 /// before the trigger re-arms: several bubbles of
-/// travel, the egui 240 pt zone in row units.
+/// travel below the trigger zone, the hysteresis band
+/// the rows between the zones hold.
 pub const OLDER_HISTORY_ARM_ROW: usize = 6;
 
 /// The trigger standing for a scroll top at row
 /// `top_item_ix`, offset `offset_in_item` points into
-/// it. The first row at the top triggers however far
-/// into it the stream rests: its own height is the
-/// egui top zone's measure here, and a taller first
-/// row only widens the zone the phone page answers
-/// from. A non-finite offset holds.
+/// it. Inside the first
+/// [`OLDER_HISTORY_TRIGGER_ROW`] rows and within
+/// [`OLDER_HISTORY_TRIGGER_OFFSET`] points of the top
+/// row's own top the standing triggers; at or past
+/// [`OLDER_HISTORY_ARM_ROW`] it arms; between the
+/// zones it holds. A stray offset, non-finite or
+/// negative, holds and never moves the latch.
 #[must_use]
 pub fn older_history_scroll(top_item_ix: usize, offset_in_item: f32) -> OlderHistoryScroll {
-    if !offset_in_item.is_finite() {
+    if !offset_in_item.is_finite() || offset_in_item < 0.0 {
         return OlderHistoryScroll::Hold;
     }
     if top_item_ix >= OLDER_HISTORY_ARM_ROW {
         OlderHistoryScroll::Arm
-    } else if top_item_ix == 0 {
+    } else if top_item_ix <= OLDER_HISTORY_TRIGGER_ROW
+        && offset_in_item <= OLDER_HISTORY_TRIGGER_OFFSET
+    {
         OlderHistoryScroll::Trigger
     } else {
         OlderHistoryScroll::Hold
     }
+}
+
+/// The rows an older page filed above the standing
+/// first message, when the row rebuild is a pure
+/// prepend: the first message's row moved down by
+/// exactly the net rows the stream gained, and
+/// nothing left it. The shell splices that many rows
+/// at the top instead of resetting the list, so the
+/// scroll standing keeps its row and the reading
+/// position does not jump; any other shape, a chat
+/// switch, an append, a deletion, a divider moving,
+/// answers `None` and resets whole. The net reckoning
+/// already absorbs the stream-top standings: a
+/// loading row retiring as the page lands moves the
+/// first message and the row count by the same one.
+#[must_use]
+pub fn prepended_row_delta(
+    old_len: usize,
+    new_len: usize,
+    old_first_at: usize,
+    new_first_at: usize,
+) -> Option<usize> {
+    if new_len <= old_len {
+        return None;
+    }
+    new_first_at
+        .checked_sub(old_first_at)
+        .filter(|delta| *delta > 0 && *delta == new_len - old_len)
 }
 
 /// The history-boundary pill's label for a loaded
@@ -7045,21 +7094,88 @@ mod tests {
     #[test]
     fn older_history_scroll_arms_away_and_triggers_at_the_top() {
         use OlderHistoryScroll::{Arm, Hold, Trigger};
-        // Resting on the first row triggers, however
-        // far into that row the stream stands.
-        assert_eq!(older_history_scroll(0, 0.0), Trigger);
-        assert_eq!(older_history_scroll(0, 400.0), Trigger);
+        // The threshold zone: the top standing on any
+        // of the first three rows triggers, so the page
+        // is asked with rows still above the reading
+        // position instead of at the hard top.
+        for row in 0..=OLDER_HISTORY_TRIGGER_ROW {
+            assert_eq!(older_history_scroll(row, 0.0), Trigger, "row {row}");
+            assert_eq!(
+                older_history_scroll(row, OLDER_HISTORY_TRIGGER_OFFSET),
+                Trigger,
+                "row {row} at the offset edge"
+            );
+        }
+        // One tall top row never widens the zone
+        // without bound: past the offset edge the
+        // standing holds until the scroll nears the
+        // row's own top.
+        assert_eq!(older_history_scroll(0, OLDER_HISTORY_TRIGGER_OFFSET + 0.5), Hold);
+        assert_eq!(older_history_scroll(2, 400.0), Hold);
         // Between the zones the latch holds, so jitter
         // neither re-arms nor re-asks.
-        for row in 1..OLDER_HISTORY_ARM_ROW {
+        for row in (OLDER_HISTORY_TRIGGER_ROW + 1)..OLDER_HISTORY_ARM_ROW {
             assert_eq!(older_history_scroll(row, 0.0), Hold, "row {row}");
         }
-        // Well away from the top the trigger re-arms.
+        // Well away from the top the trigger re-arms,
+        // whatever the offset inside that row.
         assert_eq!(older_history_scroll(OLDER_HISTORY_ARM_ROW, 0.0), Arm);
         assert_eq!(older_history_scroll(500, 12.0), Arm);
+        assert_eq!(older_history_scroll(500, 400.0), Arm);
         // A stray offset never moves the latch.
         assert_eq!(older_history_scroll(0, f32::NAN), Hold);
         assert_eq!(older_history_scroll(500, f32::INFINITY), Hold);
+        assert_eq!(older_history_scroll(0, -1.0), Hold);
+        // The latch sequence the shell runs over these
+        // standings: opening arms, the zone asks once
+        // and disarms, resting in the zone never asks
+        // again, the hold band never re-arms, and only
+        // scrolling well away arms the next ask. A
+        // landed page disarms the same way, so the
+        // splice moving the top below the arm row is
+        // what arms the page after it.
+        let mut armed = true;
+        let mut asks = 0;
+        fn step(row: usize, offset: f32, armed: &mut bool, asks: &mut i32) {
+            match older_history_scroll(row, offset) {
+                OlderHistoryScroll::Arm => *armed = true,
+                OlderHistoryScroll::Hold => {}
+                OlderHistoryScroll::Trigger => {
+                    if std::mem::replace(armed, false) {
+                        *asks += 1;
+                    }
+                }
+            }
+        }
+        step(40, 0.0, &mut armed, &mut asks);
+        step(5, 0.0, &mut armed, &mut asks);
+        step(3, 0.0, &mut armed, &mut asks);
+        step(2, 30.0, &mut armed, &mut asks);
+        assert_eq!(asks, 1, "entering the zone asks once");
+        step(1, 0.0, &mut armed, &mut asks);
+        step(0, 0.0, &mut armed, &mut asks);
+        step(4, 0.0, &mut armed, &mut asks);
+        step(2, 0.0, &mut armed, &mut asks);
+        assert_eq!(asks, 1, "resting in the zone never re-asks");
+        step(OLDER_HISTORY_ARM_ROW, 0.0, &mut armed, &mut asks);
+        step(2, 0.0, &mut armed, &mut asks);
+        assert_eq!(asks, 2, "scrolling away re-arms the next ask");
+        // The prepend anchor reckoning the shell
+        // splices by: a pure page above the standing
+        // first message answers its row delta, the
+        // loading row retiring in the same rebuild
+        // already netted out.
+        assert_eq!(prepended_row_delta(50, 100, 2, 52), Some(50));
+        assert_eq!(prepended_row_delta(51, 100, 3, 52), Some(49));
+        // Any other shape resets whole: an append, a
+        // deletion, a same-length rebuild, a shrink,
+        // and a first message that moved without the
+        // stream gaining exactly those rows.
+        assert_eq!(prepended_row_delta(50, 51, 2, 2), None);
+        assert_eq!(prepended_row_delta(50, 60, 2, 5), None);
+        assert_eq!(prepended_row_delta(50, 50, 2, 2), None);
+        assert_eq!(prepended_row_delta(50, 40, 2, 0), None);
+        assert_eq!(prepended_row_delta(50, 60, 5, 2), None);
         // The boundary pill names the oldest loaded
         // day in the standing locale.
         let oldest = 1_700_000_300 / 60;
