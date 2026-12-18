@@ -530,7 +530,7 @@ pub fn row_h(mobile: bool) -> f32 {
 /// right seat, one seam for the row painter, the
 /// avatar seat and their tests. At the native width
 /// every desktop measure stands byte for byte.
-fn row_measures(theme: Theme) -> (f32, f32, f32, f32) {
+pub(crate) fn row_measures(theme: Theme) -> (f32, f32, f32, f32) {
     if mobile_panel(theme) {
         (MOBILE_ROW_H, MOBILE_AVATAR, MOBILE_TEXT_X, MOBILE_ROW_PAD_RIGHT)
     } else {
@@ -547,7 +547,7 @@ fn row_measures(theme: Theme) -> (f32, f32, f32, f32) {
 /// stands wider past it, so the measured gap past
 /// the avatar stands without the avatar itself
 /// drifting right off the frame's seat.
-fn avatar_left(theme: Theme) -> f32 {
+pub(crate) fn avatar_left(theme: Theme) -> f32 {
     if mobile_panel(theme) {
         MOBILE_AVATAR_LEFT
     } else {
@@ -561,7 +561,7 @@ fn avatar_left(theme: Theme) -> f32 {
 /// stands and the desktop title-to-preview rhythm
 /// paints byte for byte; below it the preview
 /// pulls up to the frame's measured ink gap.
-fn snippet_top_margin(theme: Theme) -> f32 {
+pub(crate) fn snippet_top_margin(theme: Theme) -> f32 {
     if mobile_panel(theme) {
         MOBILE_SNIPPET_PULL
     } else {
@@ -607,7 +607,7 @@ fn row_list_margins(theme: Theme) -> (f32, f32) {
 /// stands: only the native dark token takes the
 /// measured ink. Light keeps its token, no light phone
 /// frame stands to measure against.
-fn preview_ink(theme: Theme) -> Color {
+pub(crate) fn preview_ink(theme: Theme) -> Color {
     if mobile_panel(theme) && theme.is_dark() && theme.colors.text_secondary.hex == 0xb0_b0b0 {
         Color::opaque(0x8e_9397)
     } else {
@@ -623,7 +623,7 @@ fn preview_ink(theme: Theme) -> Color {
 /// badge fill stands: only the native dark tokens take
 /// the measured green. Light keeps its tokens, no
 /// light phone frame stands to measure against.
-fn unread_green(theme: Theme, native: Color) -> Color {
+pub(crate) fn unread_green(theme: Theme, native: Color) -> Color {
     if mobile_panel(theme) && theme.is_dark() && native.hex == 0x21_c063 {
         Color::opaque(0x5c_bd6c)
     } else {

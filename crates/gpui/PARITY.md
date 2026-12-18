@@ -40799,3 +40799,59 @@ pass here claims no parity and no parity item
 rises. No new UI wording, so the i18n pins stand.
 Still UNVERIFIED: light scheme, a real GPU
 window, and Windows and macOS.
+
+## Archived mobile row seat lane (batch 111)
+
+The batch 109 anatomy split read the archived
+page at seat checks 1 of 4, and the recapture at
+gpui 909ea8a08 on the worker box read the same
+seats with the row time zone widened to the right
+edge the frame time rests on: title passing,
+banner text centre 2.2 pt left, row name ink top
+6 pt high, row time 19 pt left of the frame seat
+and the avatar disc 4 pt right and 3 pt high,
+anatomy 0.61 percent and the kept chrome 7.09
+percent, 5.59 percent strict48 and mean absolute
+channel error 7.95. The row was the desktop
+construction standing on the phone page: a 72 pt
+row, the 49 pt avatar at x 16 pt, no title or
+preview line heights, the time and badge in a
+trailing column and a per-row unarchive button
+the frame does not paint. The banner centre was
+the text layout counting the wrapped line's
+trailing space, proven against a hard-break copy
+whose ink centred at 202 pt against the frame's
+202.25 pt.
+
+The search chat row now stands on the mobile
+chat-list measures whole below the native width,
+read through the chat list's own seams: the 82 pt
+pitch, the 51.5 pt avatar on its 12 pt seat, the
+76.5 pt text column, the title and preview line
+heights, the snippet pull, the preview ink, the
+16 pt right seat, the time on the title line and
+the badge stack on the preview line in the
+measured green. The mobile archived row paints
+no unarchive button, unarchiving standing in the
+kebab's selection as the frame rests it, and the
+banner pads stand asymmetric by twice the 2 pt
+centre shift so the wrap width keeps its measure
+and the block centres where the frame centres
+it. At the native width every desktop measure
+stands byte for byte.
+
+The recapture on the worker box (810x1440, dark,
+English, the mobile archived seat test passing)
+reads seat checks 5 of 5: title 0 and +0.5 pt,
+banner centre -0.2 and +1 pt, row name -1 and
++2 pt, row time +1 and +1.5 pt, avatar 0 and
++0.5 pt. Anatomy reads 0.55 percent against
+0.61 before, its worst band 0.68 percent, and
+the kept chrome 6.32 percent, 5.06 percent
+strict and 6.86 against 7.09, 5.59 and 7.95
+before. The full total stays above the 2 percent
+threshold on demo language and inventory, the
+proposed anatomy gate stands unadopted, and no
+parity item rises. No new UI wording, so the
+i18n pins stand. Still UNVERIFIED: light scheme,
+a real GPU window, and Windows and macOS.

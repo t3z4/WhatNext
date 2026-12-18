@@ -154,6 +154,18 @@ const MOBILE_ARCHIVED_BANNER_TOP: f32 = 13.5;
 const MOBILE_ARCHIVED_BANNER_LINE_H: f32 = 14.75;
 const MOBILE_ARCHIVED_BANNER_TEXT: f32 = 13.0;
 const MOBILE_ARCHIVED_BANNER_PAD_X: f32 = 24.0;
+/// Mobile Archived banner centre shift: the text
+/// layout centres a wrapped line with its trailing
+/// space counted, resting the first line's ink
+/// 2 pt left of the panel centre where the frame
+/// centres the trimmed line (measured on the
+/// batch 111 capture against a hard-break copy,
+/// whose ink centred at 202 pt against the
+/// frame's 202.25 pt). The pads stand asymmetric
+/// by twice the shift, so the wrap width keeps
+/// the measured measure and the block centres
+/// where the frame centres it.
+const MOBILE_ARCHIVED_BANNER_CENTER_SHIFT: f32 = 2.0;
 
 /// Whether the panel paints the mobile construction
 /// at the theme's list measure: below the native
@@ -2019,9 +2031,13 @@ fn icon_button_disabled(
 /// Avatar seat through the shared facade: the native
 /// default form until this surface's model carries photos.
 fn avatar(theme: Theme, name: &str, group: bool) -> AnyElement {
+    avatar_sized(theme, name, group, theme.layout.avatar_list)
+}
+
+fn avatar_sized(theme: Theme, name: &str, group: bool, size: f32) -> AnyElement {
     let kind =
         if group { crate::avatar::AvatarKind::Group } else { crate::avatar::AvatarKind::Person };
-    crate::avatar::element(theme, name, kind, None, theme.layout.avatar_list)
+    crate::avatar::element(theme, name, kind, None, size)
 }
 
 /// The mention circle beside the count pill, the chat
@@ -2049,8 +2065,11 @@ fn mention_badge(theme: Theme) -> Div {
 /// caps it.
 fn unread_badge(theme: Theme, unread: u32, muted: bool) -> Div {
     let colors = theme.colors;
-    let (fill, ink) =
-        if muted { colors.muted_badge() } else { (colors.badge_bg, colors.badge_text) };
+    let (fill, ink) = if muted {
+        colors.muted_badge()
+    } else {
+        (crate::chat_list::unread_green(theme, colors.badge_bg), colors.badge_text)
+    };
     div()
         .min_w(px(BADGE_H))
         .h(px(BADGE_H))
@@ -2503,7 +2522,8 @@ fn mobile_archived_banner<T: 'static>(
     .h(px(MOBILE_ARCHIVED_BANNER_H))
     .flex_none()
     .pt(px(MOBILE_ARCHIVED_BANNER_TOP))
-    .px(px(MOBILE_ARCHIVED_BANNER_PAD_X))
+    .pl(px(MOBILE_ARCHIVED_BANNER_PAD_X + MOBILE_ARCHIVED_BANNER_CENTER_SHIFT))
+    .pr(px(MOBILE_ARCHIVED_BANNER_PAD_X - MOBILE_ARCHIVED_BANNER_CENTER_SHIFT))
     .border_b_1()
     .border_color(mobile_archived_divider(theme, true).gpui())
     .text_center()
@@ -2587,6 +2607,14 @@ fn chat_preview_segments(preview: &str, query: &str) -> Vec<(String, bool)> {
 /// with the query highlighted, preview under it, time and
 /// badge at the right edge, pin and mute glyphs beside the
 /// badge, the Archived tag where the chat is archived.
+/// Below the native width the row stands on the mobile
+/// chat-list measures whole (the batch 111 archived seat:
+/// the frozen frame's row pitch, avatar seat and diameter,
+/// text column, title and preview line heights, snippet
+/// pull, preview ink and right seat, the time on the title
+/// line and the badge stack on the preview line, as the
+/// home rows paint them); at the native width the desktop
+/// row stands byte for byte.
 #[allow(clippy::too_many_arguments)]
 fn chat_row<T: 'static>(
     theme: Theme,
@@ -2600,6 +2628,8 @@ fn chat_row<T: 'static>(
     on_action: SearchHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let mobile = mobile_panel(theme);
+    let (row_h, avatar_size, text_x, pad_right) = crate::chat_list::row_measures(theme);
     let label = a11y::chat_row_label(
         &hit.name,
         hit.unread_count,
@@ -2608,31 +2638,19 @@ fn chat_row<T: 'static>(
         hit.pinned,
         locale,
     );
-    let mut name_row = div().flex().items_center().gap(px(theme.spacing.s2)).child(
-        div()
-            .flex_1()
-            .min_w(px(0.0))
-            .overflow_hidden()
-            .truncate()
-            .whitespace_nowrap()
-            .text_size(px(theme.type_scale.body))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(colors.text_primary.gpui())
-            .child(render_highlighted_text(theme, &hit.name, query, None)),
-    );
-    if hit.archived {
-        name_row = name_row.child(archived_tag(theme, locale));
-    }
-    let mut meta = div().flex_none().flex().flex_col().items_end().gap(px(theme.spacing.s1)).child(
-        div()
-            .text_size(px(theme.type_scale.caption))
-            .text_color(
-                if hit.unread_count > 0 && !hit.muted { colors.accent } else { colors.text_faint }
-                    .gpui(),
-            )
-            .child(hit.time_label.clone()),
-    );
-    let mut glyphs = div().flex().items_center().gap(px(theme.spacing.s1_5));
+    let time = div()
+        .flex_none()
+        .text_size(px(theme.type_scale.caption))
+        .text_color(
+            if hit.unread_count > 0 && !hit.muted {
+                crate::chat_list::unread_green(theme, colors.accent)
+            } else {
+                colors.text_faint
+            }
+            .gpui(),
+        )
+        .child(hit.time_label.clone());
+    let mut glyphs = div().flex_none().flex().items_center().gap(px(theme.spacing.s1_5));
     if hit.muted {
         glyphs =
             glyphs.child(icons::element_resting(Icon::BellOff, icons::SIZE_ROW, colors.text_faint));
@@ -2646,8 +2664,80 @@ fn chat_row<T: 'static>(
     if hit.unread_count > 0 {
         glyphs = glyphs.child(unread_badge(theme, hit.unread_count, hit.muted));
     }
-    meta = meta.child(glyphs);
-    pressable_with_wash(
+    let mut name_row = div().flex().items_center().gap(px(theme.spacing.s2)).child(
+        div()
+            .flex_1()
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .truncate()
+            .whitespace_nowrap()
+            .text_size(px(theme.type_scale.body))
+            .when(mobile, |name| {
+                name.line_height(px(theme.type_scale.leading_body))
+            })
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(colors.text_primary.gpui())
+            .child(render_highlighted_text(theme, &hit.name, query, None)),
+    );
+    if hit.archived {
+        name_row = name_row.child(archived_tag(theme, locale));
+    }
+    let preview = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .truncate()
+        .whitespace_nowrap()
+        .text_size(px(theme.type_scale.body2))
+        .when(mobile, |preview| {
+            preview.line_height(px(theme.type_scale.leading_body2))
+        })
+        .text_color(crate::chat_list::preview_ink(theme).gpui())
+        .child(highlighted_segments(
+            theme,
+            &chat_preview_segments(&hit.preview, query),
+            None,
+        ));
+    let (name_row, preview_row, meta) = if mobile {
+        (
+            name_row.child(time),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s1_5))
+                .mt(px(crate::chat_list::snippet_top_margin(theme)))
+                .child(preview)
+                .child(glyphs),
+            None,
+        )
+    } else {
+        (
+            name_row,
+            div().flex().child(preview),
+            Some(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap(px(theme.spacing.s1))
+                    .child(time)
+                    .child(glyphs),
+            ),
+        )
+    };
+    let avatar_seat = if mobile {
+        div()
+            .w(px(text_x))
+            .flex_none()
+            .flex()
+            .pl(px(crate::chat_list::avatar_left(theme)))
+            .child(avatar_sized(theme, &hit.name, hit.group, avatar_size))
+            .into_any_element()
+    } else {
+        avatar(theme, &hit.name, hit.group)
+    };
+    let mut row = pressable_with_wash(
         global_row_hover(theme),
         ("search-chat", hit.chat_id.0 as usize),
         a11y::list_item(label, false, position, size),
@@ -2655,44 +2745,38 @@ fn chat_row<T: 'static>(
         cx,
         on_action,
     )
-    .min_h(px(ROW_H))
+    .when(mobile, |row| row.w_full().min_w(px(0.0)))
+    .min_h(px(if mobile { row_h } else { ROW_H }))
     // The wash stands inset and rounded like the chat
     // list row it replaces; the s2 margin plus s2 padding
     // keeps the avatar on the s4 seat the section title
-    // and pill already align to.
-    .mx(px(theme.spacing.s2))
-    .px(px(theme.spacing.s2))
+    // and pill already align to. Below the native width
+    // the row stands at the full panel width on the
+    // mobile measures, no inset.
+    .mx(px(if mobile { 0.0 } else { theme.spacing.s2 }))
+    .px(px(if mobile { 0.0 } else { theme.spacing.s2 }))
     .rounded(px(theme.radius.small))
-    .py(px(theme.spacing.s2_5))
+    .py(px(if mobile { 0.0 } else { theme.spacing.s2_5 }))
     .flex()
     .items_center()
-    .gap(px(theme.spacing.s3))
-    .child(avatar(theme, &hit.name, hit.group))
+    .gap(px(if mobile { 0.0 } else { theme.spacing.s3 }))
+    .child(avatar_seat)
     .child(
         div()
             .flex_1()
             .min_w(px(0.0))
             .overflow_hidden()
+            .when(mobile, |column| column.pr(px(pad_right)))
             .flex()
             .flex_col()
             .gap(px(theme.spacing.half))
             .child(name_row)
-            .child(
-                div()
-                    .min_w(px(0.0))
-                    .overflow_hidden()
-                    .truncate()
-                    .whitespace_nowrap()
-                    .text_size(px(theme.type_scale.body2))
-                    .text_color(colors.text_secondary.gpui())
-                    .child(highlighted_segments(
-                        theme,
-                        &chat_preview_segments(&hit.preview, query),
-                        None,
-                    )),
-            ),
-    )
-    .child(meta)
+            .child(preview_row),
+    );
+    if let Some(meta) = meta {
+        row = row.child(meta);
+    }
+    row
 }
 
 /// The sender prefix as highlight segments, colon
@@ -4110,6 +4194,16 @@ fn archived_content(archived: usize, visible: usize) -> ArchivedContent {
     }
 }
 
+/// Whether an archived row paints its trailing
+/// unarchive button: the desktop row's edge action,
+/// never on the mobile page, where the frozen frame
+/// rests the time at the right seat and unarchiving
+/// stands in the kebab's selection. One seam for the
+/// row painter and its test.
+fn archived_row_unarchive_button(theme: Theme, selecting: bool) -> bool {
+    !selecting && !mobile_panel(theme)
+}
+
 /// One archived row: selection disc while selecting,
 /// the chat row, unarchive at the edge otherwise.
 #[allow(clippy::too_many_arguments)]
@@ -4144,7 +4238,10 @@ fn search_archived_row<T: 'static>(
     } else {
         SearchAction::OpenChat(item.chat_id)
     };
-    let mut row = div().flex().items_center();
+    let mut row = div()
+        .flex()
+        .items_center()
+        .when(mobile_panel(theme), |row| row.w_full().min_w(px(0.0)));
     if selecting {
         row = row.child(
             div().pl(px(theme.spacing.s4)).flex_none().child(
@@ -4178,7 +4275,7 @@ fn search_archived_row<T: 'static>(
         cx,
         on_action,
     )));
-    if !selecting {
+    if archived_row_unarchive_button(theme, selecting) {
         row = row.child(icon_button(
             theme,
             ("search-unarchive", index),
@@ -5642,6 +5739,7 @@ mod tests {
         custom.colors.border = Color::opaque(0x33_3333);
         assert_eq!(mobile_archived_divider(custom, true).hex, 0x33_3333);
         assert_eq!(MOBILE_ARCHIVED_HEADER_H + MOBILE_ARCHIVED_BANNER_TOP, 68.0);
+        assert_eq!(MOBILE_ARCHIVED_BANNER_CENTER_SHIFT, 2.0);
         assert!(
             (MOBILE_ARCHIVED_HEADER_H
                 + MOBILE_ARCHIVED_BANNER_TOP
@@ -5671,6 +5769,24 @@ mod tests {
         assert!(!search_panel_border(mobile, &SearchPage::Archived));
         assert!(search_panel_border(mobile, &SearchPage::Global));
         assert!(search_panel_border(desktop, &SearchPage::Archived));
+        // The mobile rows stand on the home row measures
+        // whole: the 82 pt pitch, the 51.5 pt avatar on
+        // its 12 pt seat, the 76.5 pt text column and
+        // the 16 pt right seat, where the desktop row
+        // keeps its 72 pt pitch and 49 pt avatar. The
+        // trailing unarchive button is the desktop
+        // row's alone; the mobile page rests the time
+        // at the right seat.
+        assert_eq!(
+            crate::chat_list::row_measures(mobile),
+            (82.0, 51.5, 76.5, 16.0)
+        );
+        assert_eq!(crate::chat_list::avatar_left(mobile), 12.0);
+        assert_eq!(crate::chat_list::snippet_top_margin(mobile), -3.5);
+        assert_eq!(crate::chat_list::row_measures(desktop).0, ROW_H);
+        assert!(!archived_row_unarchive_button(mobile, false));
+        assert!(archived_row_unarchive_button(desktop, false));
+        assert!(!archived_row_unarchive_button(desktop, true));
         // The banner tap is the caller's step, never a
         // state move this module settles itself.
         let mut state = SearchState::new();
