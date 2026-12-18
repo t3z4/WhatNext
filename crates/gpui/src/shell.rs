@@ -35641,7 +35641,12 @@ impl Render for Shell {
             .group(DROP_GROUP)
             .bg(window_ground(theme, mode).gpui())
             .text_color(theme.colors.text_primary.gpui())
-            .font_family("sans-serif");
+            // The bundled Roboto family, registered before
+            // the window opens (see text_font): the generic
+            // this named before carried no bold face behind
+            // the capture box, so weight tokens painted at
+            // whatever single face the generic resolved to.
+            .font_family(crate::text_font::TEXT_FAMILY);
         // Emoji fallback families ride the root text style so
         // every descendant inherits them. gpui-ce has no
         // `Styled::font_fallbacks` setter; the refinement
@@ -40263,7 +40268,13 @@ mod tests {
 
         let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"));
         let mut cx = gpui::HeadlessAppContext::with_platform(text_system, Arc::new(()), || None);
-        cx.update(register);
+        // The main window's font registration, so the
+        // shell root's Roboto family resolves against the
+        // bundled faces here exactly as in the window.
+        cx.update(|cx| {
+            crate::text_font::register(cx);
+            register(cx);
+        });
         let captured: Rc<RefCell<Option<Entity<Shell>>>> = Rc::default();
         let slot = Rc::clone(&captured);
         let _window = cx

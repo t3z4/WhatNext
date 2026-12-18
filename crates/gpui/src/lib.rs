@@ -55,6 +55,7 @@ pub mod shots;
 pub mod status;
 pub mod storage;
 pub mod surfaces;
+pub mod text_font;
 pub mod theme;
 pub mod update;
 pub mod video_stage;

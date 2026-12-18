@@ -62,6 +62,13 @@ varying rows, `anchored` and `deferred` for popovers and overlays.
   `--dev-protocol` file channel the shell polls at the
   egui cadence, debug and test builds only, inert in
   release like the egui stubs.
+- `text_font` registration of the bundled Roboto faces at
+  the four interface weights plus the Arabic and Hebrew
+  fallback faces, before the first window lays out text, in
+  the real window and the headless capture alike. The
+  device color emoji face is `emoji_font`, registered
+  beside it; the explicit fallback list stays the emoji
+  list.
 - `shell` the shell entity: navigation, theme, selection,
   overlay state. `main` is the thin entry point over it. No
   business logic in render.

@@ -39,7 +39,7 @@ use std::time::Instant;
 use gpui::{prelude::*, App, QuitMode};
 use gpui_app::{
     backend::BackendPort, desktop, diagnostics::LaunchDiagnostics, emoji_font, live::LiveBackend,
-    platform, r#virtual, shell, storage::StorageRoots,
+    platform, r#virtual, shell, storage::StorageRoots, text_font,
 };
 
 /// Resident set size of this process from `/proc`, Linux
@@ -687,8 +687,11 @@ fn main() {
         // out: a fallback shaped first can enter
         // GPUI's layout cache, and there is no epoch
         // hook to invalidate it later (see
-        // emoji_font). Synchronous and never fatal;
-        // the outcome is in the log either way.
+        // emoji_font). The bundled weighted text faces
+        // register first, then the device color emoji
+        // face. Synchronous and never fatal; the
+        // outcome is in the log either way.
+        text_font::register(cx);
         emoji_font::register(cx);
         shell::register(cx);
         // macOS scheme registration: gpui-ce sets this

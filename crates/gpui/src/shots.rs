@@ -4082,12 +4082,19 @@ mod driver {
                     photo_editor::render(&props, cx, ignore_editor).into_any_element()
                 }
             };
-            div()
+            // The shell root's text style, whole: the
+            // bundled Roboto family and the emoji fallback
+            // list, so a standalone surface capture shapes
+            // the same faces at the same weights as the
+            // window instead of the capture box's generic.
+            let mut root = div()
                 .size_full()
                 .flex()
                 .bg(theme.colors.bg_panel.gpui())
                 .text_color(theme.colors.text_primary.gpui())
-                .child(body)
+                .font_family(crate::text_font::TEXT_FAMILY);
+            root.text_style().font_fallbacks = Some(crate::emoji_font::font_fallbacks());
+            root.child(body)
         }
     }
 
@@ -4111,15 +4118,21 @@ mod driver {
             }) as Box<dyn gpui::PlatformHeadlessRenderer>)
         });
         // The main window's startup order, whole: the
-        // device color emoji font registers before any
-        // window lays out text, then the shell bindings.
+        // bundled weighted text faces and the device
+        // color emoji font register before any window
+        // lays out text, then the shell bindings.
         // Without the emoji half the capture shaped
         // against a text system that never held the
         // color face and never remembered its family, so
         // the reaction chip painted a monochrome heart
         // beside a tofu box while the real window, which
-        // registers in main, painted the emoji.
+        // registers in main, painted the emoji. Without
+        // the text half the capture shaped weight tokens
+        // against the generic family behind this box,
+        // which carries no bold face, so the mobile
+        // title painted thin at its bold token.
         cx.update(|cx| {
+            crate::text_font::register(cx);
             crate::emoji_font::register(cx);
             shell::register(cx);
         });

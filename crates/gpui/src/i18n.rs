@@ -17820,6 +17820,7 @@ mod tests {
         ("status.rs", include_str!("status.rs")),
         ("storage.rs", include_str!("storage.rs")),
         ("surfaces.rs", include_str!("surfaces.rs")),
+        ("text_font.rs", include_str!("text_font.rs")),
         ("theme.rs", include_str!("theme.rs")),
         ("update.rs", include_str!("update.rs")),
         ("video_stage.rs", include_str!("video_stage.rs")),

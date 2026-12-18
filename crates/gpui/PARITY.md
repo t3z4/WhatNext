@@ -39069,3 +39069,78 @@ header against a same framing native capture in light
 and dark, a real GPU window, and Windows and macOS all
 stand unproven. The parity map chat list item stands
 unchecked; this lane claims no 1:1 surface.
+
+## Text font weights lane
+
+Audit over base `f5899ecc` against the headless capture
+at that head. The mobile home title already asked for
+the measured token, bold at the 24 pt headline step,
+and painted thin, because no text face was ever
+registered and the shell root named the generic
+`sans-serif` family: every weight token in the shell,
+medium and semibold included, resolved against
+whatever single face the device or the capture box
+supplied for the generic, and the generic behind the
+capture box carries no bold face. Standalone surface
+captures named no family at all and shaped against the
+capture text system's fallback the same way.
+
+A new `text_font` module registers the egui shell's
+bundled Roboto subsets from `crates/ui-kit/assets/fonts`
+at compile time, regular, medium, semibold and bold,
+before the first window lays out text in `main` and in
+the headless capture driver in the same order, and both
+roots now name the `Roboto` family: the shell root in
+place of the generic, and the standalone surface
+capture root, which also takes the emoji fallback list
+it never carried. Roboto over the Inter subsets beside
+it on measured name-table evidence: Inter Medium and
+SemiBold name themselves as their own legacy families
+with no typographic family, so a run asking family
+`Inter` at weight 500 or 600 never reaches them, while
+Roboto Medium and SemiBold carry typographic family
+`Roboto` at OS/2 weights 500 and 600 beside 400 and
+700, so one family name plus a weight token selects a
+real face at every step. The Roboto subset also covers
+Latin Extended, Greek and Cyrillic where Inter stops at
+basic Latin, and no Inter glyph stands outside Roboto.
+Tests pin the grouping family and weight class read
+back out of each bundled file's own tables, so a subset
+swap that splits the weights into separate families
+fails instead of repainting thin in silence.
+
+The Arabic and Hebrew Noto subsets register with it,
+regular and bold per script, because the Roboto subset
+carries neither script and the generic it replaces
+did. They register unnamed: neither face maps `m`, and
+the Linux text backend drops a face with no `m` glyph
+when its family is loaded by name, the trap the emoji
+lane documented, so naming them in the explicit
+fallback list would delete the faces it named.
+Registered and unnamed they stay in the font database
+for the backend's shaping fallback to find by glyph
+coverage. The explicit fallback list stays the emoji
+list byte for byte, the emoji registration order and
+family overrides stand untouched, and the two face
+groups register in separate calls so a script face a
+backend rejects cannot take the weighted text faces
+down with it. Failure logs and startup continues on
+the platform fallback, the pre-lane behaviour. No new
+UI wording, so the i18n pins stand; the new module
+joins the lookup guard's source list.
+
+Honest bounds: a device that already resolves a system
+Roboto may shape that face beside the bundled ones,
+the same family at the same weight steps, while the
+capture box shapes the bundled faces; exact outline
+identity between a system Roboto and the subset is not
+claimed. No bundled Roboto italic face stands in
+ui-kit, so italic runs keep backend synthesis or
+fallback. Still UNVERIFIED: this lane ran no build,
+test, clippy, check or capture by instruction, so the
+mobile title painting bold, the medium and semibold
+steps beside it, Arabic and Hebrew shaping through the
+backend fallback, italic, a real GPU window, and
+Windows and macOS all stand unproven until the next
+capture and gate on a worker box. The parity map items
+stand unchecked; this lane claims no 1:1 surface.
