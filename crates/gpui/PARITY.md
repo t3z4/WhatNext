@@ -42566,6 +42566,38 @@ rounded_full in place of their half-height 6 and
 them already paints. No new UI wording, so the i18n
 pins stand, and the demo copy stays English.
 
+## Packaging rehearsal, side by side (batch 126)
+
+The manual gpui-release lane now packages whatnext-gpui
+beside the shipped app instead of uploading a bare binary:
+Linux tarball, .deb, and AppImage from one staging tree
+(scripts/ci/package-gpui-linux.sh), the Inno Setup
+rehearsal installer with its own AppId and no registry
+section (packaging/windows/whatnext-gpui.iss; this project
+has no MSI), and the macOS rehearsal bundle and DMG with
+their own bundle id (assemble-gpui-app.sh, Info-gpui.plist).
+Every format installs under the whatnext-gpui name only,
+carries the dictionary license texts, and claims neither
+the whatNext:// scheme nor the shipped install identity,
+so a rehearsal install cannot replace whatnext. The binary
+stays whatnext-gpui, the crate stays out of the default
+members, staging and main are untouched, and nothing is
+published: workflow_dispatch only, contents read, workflow
+artifacts with per-job SHA256SUMS. The promotion guard now
+pins the rehearsal surfaces and every dictionary license
+path the packaging scripts name, which caught a real drift:
+the dictionaries live in crates/spell, and every shipping
+packaging script still named crates/app, so each package
+build failed at the license copy step; the paths are fixed
+and the shipping names are unchanged. Honest limits stand
+in RELEASE.md: the packages are unsigned, the .deb Depends
+list is carried over from egui and not re-measured, RPM
+and Arch have no rehearsal leg, the Linux desktop
+self-registration still claims the scheme at runtime, and
+the three platform legs on the real binary are UNVERIFIED
+until the first manual dispatch. No parity item rises; the
+count stands 6 of 110.
+
 ## Updater Linux arm64 asset lane (batch 126)
 
 The promotion contract dry run carried one measured

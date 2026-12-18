@@ -4,8 +4,12 @@ name: GPUI release rehearsal
 # whatnext-gpui binary in the release profile with the
 # whatsapp feature (the real session plus its archive; a
 # build without it refuses a live launch and is demo only)
-# on the four release platforms and uploads each binary
-# with a per-artifact SHA256SUMS for verification.
+# on the four release platforms, packages it side by side
+# with the shipped app under the whatnext-gpui name (Linux
+# tarball, .deb, and AppImage on both Linux arches; the
+# Windows Inno Setup rehearsal installer; the macOS bundle
+# and DMG), and uploads each job's files with a
+# per-artifact SHA256SUMS for verification.
 #
 # This workflow never publishes anything. It runs only on
 # manual dispatch, never on a tag or a push, holds no
@@ -47,14 +51,13 @@ jobs:
       - name: Build (release profile, whatsapp feature)
         run: cargo build --locked --release -p gpui-app --features whatsapp
 
-      - name: Stage artifact and checksum
+      - name: Package rehearsal artifacts and checksum
         run: |
           set -eu
           test -x target/release/whatnext-gpui
-          mkdir -p dist
-          install -m 0755 target/release/whatnext-gpui \
-            dist/whatnext-gpui-linux-x86_64
-          cd dist && sha256sum whatnext-gpui-linux-x86_64 > SHA256SUMS
+          scripts/ci/package-gpui-linux.sh \
+            target/release/whatnext-gpui dist
+          cd dist && sha256sum whatnext-gpui* > SHA256SUMS
           sha256sum -c SHA256SUMS
 
       - name: Upload artifact
@@ -62,7 +65,7 @@ jobs:
         with:
           name: whatnext-gpui-linux-x86_64
           path: |
-            dist/whatnext-gpui-linux-x86_64
+            dist/whatnext-gpui*
             dist/SHA256SUMS
 
   linux-arm64:
@@ -90,14 +93,13 @@ jobs:
       - name: Build (release profile, whatsapp feature)
         run: cargo build --locked --release -p gpui-app --features whatsapp
 
-      - name: Stage artifact and checksum
+      - name: Package rehearsal artifacts and checksum
         run: |
           set -eu
           test -x target/release/whatnext-gpui
-          mkdir -p dist
-          install -m 0755 target/release/whatnext-gpui \
-            dist/whatnext-gpui-linux-arm64
-          cd dist && sha256sum whatnext-gpui-linux-arm64 > SHA256SUMS
+          scripts/ci/package-gpui-linux.sh \
+            target/release/whatnext-gpui dist
+          cd dist && sha256sum whatnext-gpui* > SHA256SUMS
           sha256sum -c SHA256SUMS
 
       - name: Upload artifact
@@ -105,7 +107,7 @@ jobs:
         with:
           name: whatnext-gpui-linux-arm64
           path: |
-            dist/whatnext-gpui-linux-arm64
+            dist/whatnext-gpui*
             dist/SHA256SUMS
 
   windows-x86_64:
@@ -138,26 +140,41 @@ jobs:
       - name: Build (release profile, whatsapp feature)
         run: cargo build --locked --release -p gpui-app --features whatsapp
 
-      - name: Stage artifact and checksum
+      - name: Package rehearsal artifacts and checksum
         shell: pwsh
         run: |
           if (-not (Test-Path target/release/whatnext-gpui.exe)) {
             Write-Error "expected target/release/whatnext-gpui.exe"
           }
-          New-Item -ItemType Directory -Force dist | Out-Null
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = ' | Select-Object -First 1).Line -replace '.*"([^"]*)".*', '$1'
+          New-Item -ItemType Directory -Force dist, setup | Out-Null
           Copy-Item target/release/whatnext-gpui.exe `
             dist/whatnext-gpui-windows-x86_64.exe
-          $hash = (Get-FileHash dist/whatnext-gpui-windows-x86_64.exe `
-            -Algorithm SHA256).Hash.ToLower()
-          "$hash  whatnext-gpui-windows-x86_64.exe" |
-            Set-Content -NoNewline dist/SHA256SUMS
+          Copy-Item target/release/whatnext-gpui.exe setup/whatnext-gpui.exe
+          New-Item -ItemType Directory -Force setup/dict-licenses | Out-Null
+          foreach ($f in "NOTICE.md", "README-en_US.txt", "LICENSE-id_ID") {
+            Copy-Item "crates/spell/assets/dicts/$f" "setup/dict-licenses/$f"
+          }
+          Copy-Item packaging/windows/whatnext.ico setup/whatnext.ico
+          Copy-Item packaging/windows/whatnext-gpui.iss setup/whatnext-gpui.iss
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "/DAppVersion=$version" "/O$PWD\dist" setup/whatnext-gpui.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $lines = Get-ChildItem dist -File | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($_.Name)"
+          }
+          $lines | Set-Content dist/SHA256SUMS
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: whatnext-gpui-windows-x86_64
           path: |
-            dist/whatnext-gpui-windows-x86_64.exe
+            dist/whatnext-gpui*
             dist/SHA256SUMS
 
   macos-arm64:
@@ -183,14 +200,21 @@ jobs:
       - name: Build (release profile, whatsapp feature)
         run: cargo build --locked --release -p gpui-app --features whatsapp
 
-      - name: Stage artifact and checksum
+      - name: Package rehearsal artifacts and checksum
         run: |
           set -eu
           test -x target/release/whatnext-gpui
+          version="$(grep -m1 '^version = ' Cargo.toml | sed 's/.*\"\(.*\)\".*/\1/')"
           mkdir -p dist
           install -m 0755 target/release/whatnext-gpui \
             dist/whatnext-gpui-macos-arm64
-          cd dist && shasum -a 256 whatnext-gpui-macos-arm64 > SHA256SUMS
+          bash packaging/macos/assemble-gpui-app.sh \
+            target/release/whatnext-gpui "$version" \
+            build/WhatNextGPUI.app
+          bash packaging/macos/make-dmg.sh \
+            build/WhatNextGPUI.app \
+            dist/whatnext-gpui-macos-arm64.dmg "WhatNext GPUI"
+          cd dist && shasum -a 256 whatnext-gpui-* > SHA256SUMS
           shasum -a 256 -c SHA256SUMS
 
       - name: Upload artifact
@@ -198,5 +222,5 @@ jobs:
         with:
           name: whatnext-gpui-macos-arm64
           path: |
-            dist/whatnext-gpui-macos-arm64
+            dist/whatnext-gpui*
             dist/SHA256SUMS

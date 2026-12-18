@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=WhatNext GPUI
+Comment=GPUI rehearsal build of WhatNext, not the shipped app
+Exec=whatnext-gpui %u
+Icon=whatnext-gpui
+Terminal=false
+Categories=Network;InstantMessaging;Chat;
+StartupWMClass=whatnext-gpui

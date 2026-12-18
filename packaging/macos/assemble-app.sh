@@ -40,14 +40,14 @@ bash packaging/macos/make-icns.sh packaging/icon.png \
   "$app/Contents/Resources/AppIcon.icns"
 
 # The bundled spell-check dictionaries carry license terms that
-# must ship with the binary (see crates/app/assets/dicts/
+# must ship with the binary (see crates/spell/assets/dicts/
 # NOTICE.md). The raw binary and the Linux and Windows packages
 # carry the texts beside the binary; inside the bundle they
 # belong in Contents/Resources, so a drag-installed app from
 # the DMG carries them too.
 mkdir -p "$app/Contents/Resources/dict-licenses"
 for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
-  install -m 0644 "crates/app/assets/dicts/$f" \
+  install -m 0644 "crates/spell/assets/dicts/$f" \
     "$app/Contents/Resources/dict-licenses/$f"
 done
 

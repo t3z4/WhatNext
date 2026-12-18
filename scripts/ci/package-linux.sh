@@ -24,7 +24,7 @@ mkdir -p dist
 install -m 0755 target/release/whatnext dist/whatnext-linux-x86_64
 # The bundled spell-check dictionaries carry license terms
 # that must ship with the binary (see
-# crates/app/assets/dicts/NOTICE.md): the notice and both
+# crates/spell/assets/dicts/NOTICE.md): the notice and both
 # license texts go inside the RPM staging tree (and the
 # .deb, via build-deb.sh), not next to the raw binary.
 stage="$PWD/pkgstage"
@@ -32,7 +32,7 @@ mkdir -p "$stage/usr/bin" "$stage/usr/share/applications" \
     "$stage/usr/share/icons/hicolor/512x512/apps" \
     "$stage/usr/share/licenses/whatnext/dicts"
 for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
-    install -m 0644 "crates/app/assets/dicts/$f" "$stage/usr/share/licenses/whatnext/dicts/$f"
+    install -m 0644 "crates/spell/assets/dicts/$f" "$stage/usr/share/licenses/whatnext/dicts/$f"
 done
 install -m 0755 target/release/whatnext "$stage/usr/bin/whatnext"
 install -m 0644 packaging/whatnext.desktop "$stage/usr/share/applications/whatNext.desktop"

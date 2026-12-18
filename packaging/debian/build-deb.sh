@@ -84,7 +84,7 @@ install -m 0755 "$binary" "$stage/usr/bin/whatnext"
 install -m 0644 packaging/whatnext.desktop \
   "$stage/usr/share/applications/whatNext.desktop"
 for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
-  install -m 0644 "crates/app/assets/dicts/$f" \
+  install -m 0644 "crates/spell/assets/dicts/$f" \
     "$stage/usr/share/licenses/whatnext/dicts/$f"
 done
 sed -e "s/@VERSION@/$deb_version/g" -e "s/@ARCH@/$arch/g" \
