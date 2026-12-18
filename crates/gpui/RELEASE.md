@@ -1,0 +1,130 @@
+# GPUI release path and egui replacement checklist
+
+Status, stated plainly: the GPUI app is not shipped. The
+installers and release assets contain the egui app (binary
+`whatnext`, crate `app`), and that stays true until every
+promotion item below is checked with evidence. This file is
+the path to that day, not a claim that it has arrived.
+
+## What exists today
+
+- Binary name: `whatnext-gpui` (declared in
+  `crates/gpui/Cargo.toml`). The product display name is
+  WhatNext; release asset names stay lowercase `whatnext`
+  based, as they are for the egui build.
+- The crate is a workspace member but not a default member,
+  so plain `cargo build` still builds only the shipping
+  egui app. The GPUI app builds explicitly with
+  `-p gpui-app`.
+- The real WhatsApp session is behind the `whatsapp`
+  feature, which also turns on `archive` (the encrypted
+  chat archive and its search). A release-profile build
+  without that feature is a demo and surface build: its
+  default live launch refuses on the failed-start panel,
+  and demo data stays behind the explicit `--demo` flag.
+  No shipping GPUI binary may be built without
+  `--features whatsapp`.
+- The tag workflow (`.github/workflows/build.yml`) builds
+  and publishes the egui app only: Linux through the PGO
+  script, Windows and macOS with `cargo build --locked
+  --release -p app`, then packaging, signed `SHA256SUMS`,
+  and the GitHub Release. Nothing in it builds `gpui-app`.
+- The manual workflow `.github/workflows/gpui-release.yml`
+  is the rehearsal lane: `workflow_dispatch` only, never a
+  tag, never a published release. It builds
+  `whatnext-gpui` in the release profile with
+  `--features whatsapp` on Linux x86_64, Windows x86_64,
+  and macOS arm64, verifies the binary name each job
+  produced, and uploads each binary with a per-artifact
+  `SHA256SUMS` as a workflow artifact. Artifacts from it
+  are for verification, not distribution.
+- The release profile in the root `Cargo.toml` applies to
+  the GPUI crate as written (size-optimised codegen, fat
+  LTO, stripped). The per-crate opt-level 3 overrides name
+  the egui hot crates and `app`; `gpui-app` has no override
+  because no measurement justifies one yet. Adding one is
+  a measured change, not a checklist edit.
+- Packaging (`packaging/`, the desktop entry, the Windows
+  installer, the macOS bundle, the updater asset names in
+  `crates/core/src/update.rs`) all name the egui binary
+  and its assets. None of it packages `whatnext-gpui`.
+
+## Build the release candidate by hand
+
+```sh
+cargo build --locked --release -p gpui-app --features whatsapp
+# binary: target/release/whatnext-gpui
+#         target/release/whatnext-gpui.exe on Windows
+```
+
+A build that omits `--features whatsapp` must never be
+handed out as a usable client, however it is labelled.
+
+## Promotion checklist: replacing egui
+
+Promotion is one deliberate change set, ordered so no step
+ships a half-swapped product. Nothing here is done until
+its evidence exists; PARITY.md is the ledger for the
+surface and live items.
+
+Daily use first:
+
+- [ ] Core surfaces proven 1:1 against the native
+      reference at the same framing, per PARITY.md, not
+      by internal capture alone.
+- [ ] Live daily chat on a linked account without falling
+      back to egui: pairing, roster, send and receive
+      text and media, receipts, presence and typing,
+      reconnect, and session persistence across restart.
+- [ ] No mock or dummy data on the main path: default
+      launch is the live shell, demo only behind
+      `--demo`.
+- [ ] Real GPU window proof (frame time on a named
+      adapter) plus Windows and macOS runs, not only
+      headless capture.
+
+Then the release swap, in one change set:
+
+- [ ] Rename the GPUI binary to `whatnext` and retire or
+      rename the egui binary so exactly one crate builds
+      the product name; update
+      `scripts/ci/verify-binary-name.sh` expectations if
+      the crate it checks changes.
+- [ ] Make `crates/gpui` a default workspace member and
+      remove the egui crate from the default set, or
+      delete it, in the same change.
+- [ ] Point every release build at the GPUI crate with
+      `--features whatsapp`: the Linux PGO script
+      (`scripts/pgo-release-build.sh`, retrained and
+      re-measured for the GPUI binary), the Windows and
+      macOS jobs in `.github/workflows/build.yml`, and
+      `scripts/release-rehearsal.sh`.
+- [ ] Retire `.github/workflows/gpui-release.yml` or fold
+      its checks into the tag workflow; two release lanes
+      must not drift apart.
+- [ ] Packaging verified against the GPUI binary: Linux
+      binary, RPM, .deb, and AppImage, the Windows
+      installer, the macOS binary and .app bundle and
+      DMG, the desktop entry, icons, and license texts.
+- [ ] Updater continuity: asset names stay the lowercase
+      `whatnext-*` names installed clients look up
+      (including the legacy aliases while they are still
+      staged), and an update from the last egui release
+      to the first GPUI release is proven end to end.
+- [ ] Account and archive migration: the GPUI account
+      slot and encrypted archive either adopt the egui
+      session and data or the upgrade path is documented
+      and tested, so nobody re-pairs or loses history by
+      surprise.
+- [ ] Docs in the same change: README status, this file,
+      `crates/gpui/README.md`, install and development
+      docs, and the release notes say GPUI ships, with
+      known limits named.
+- [ ] Release rehearsal passes on the GPUI binary, then
+      a version tag builds all three platforms and the
+      published `SHA256SUMS` verifies against the
+      downloaded assets.
+
+Until the last box is checked, the honest sentence is the
+one in the README: the GPUI rewrite is not shipped yet and
+is not what the installers contain.

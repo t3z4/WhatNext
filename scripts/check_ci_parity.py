@@ -13,8 +13,11 @@ Checks, all derived from the files themselves:
      build.yml triggers are exactly push of v* tags and
      workflow_dispatch with a required tag input, so the
      release app builds only from a version tag. There is no
-     nightly workflow. Any widening fails here before it can
-     ship quietly.
+     nightly workflow. gpui-release.yml, the GPUI rehearsal
+     lane, is manual dispatch only, builds gpui-app in the
+     release profile with the whatsapp feature on the three
+     release platforms, and publishes nothing. Any widening
+     fails here before it can ship quietly.
   2. Wiring. The ci.yml fmt job runs the gate script's format
      leg verbatim; clippy (with the check leg inside it) and
      tests run the same legs scoped to the affected packages
@@ -166,6 +169,40 @@ for bad in ("branches:", "pull_request", "schedule:",
     if bad in trig:
         fail(f"build.yml: unexpected trigger content {bad!r} "
              "(must stay v* tags + workflow_dispatch naming a tag)")
+
+# The GPUI rehearsal lane (crates/gpui/RELEASE.md): manual
+# dispatch only, release profile with the whatsapp feature,
+# artifacts only. It must never gain a tag or push trigger,
+# a write permission, or a publish step before promotion.
+gpui_release_path = ROOT / ".github/workflows/gpui-release.yml"
+if not gpui_release_path.is_file():
+    fail("gpui-release.yml is missing (the GPUI release "
+         "rehearsal lane lives there; see "
+         "crates/gpui/RELEASE.md)")
+else:
+    gpui_release = gpui_release_path.read_text()
+    trig = trigger_block(gpui_release)
+    if "workflow_dispatch:" not in trig:
+        fail("gpui-release.yml: expected trigger content "
+             "missing: 'workflow_dispatch:'")
+    for bad in ("push:", "pull_request", "schedule:",
+                "tags:", "branches:"):
+        if bad in trig:
+            fail(f"gpui-release.yml: unexpected trigger "
+                 f"content {bad!r} (must stay manual "
+                 f"dispatch only, never a tag or push)")
+    if gpui_release.count(
+            "cargo build --locked --release -p gpui-app "
+            "--features whatsapp") != 3:
+        fail("gpui-release.yml: each of the three platform "
+             "jobs must build gpui-app in the release "
+             "profile with --features whatsapp")
+    for bad in ("contents: write", "gh release",
+                "softprops/action-gh-release"):
+        if bad in gpui_release:
+            fail(f"gpui-release.yml: unexpected publish "
+                 f"content {bad!r} (rehearsal artifacts "
+                 f"only; publishing stays in build.yml)")
 
 if "continue-on-error" in ci:
     fail("ci.yml: a leg is informational (continue-on-error); "
