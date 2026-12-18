@@ -60,30 +60,33 @@
 //! never re-translated here. Two surfaces have no egui
 //! counterpart and say so plainly: the directory and the
 //! report flow. The egui panel carries no discovery block
-//! and the info dock carries no Report row, because the
-//! vendored protocol library has no channel directory
-//! fetch and no newsletter report flow. These pages
-//! therefore follow the native WhatsApp anatomy (Find
-//! channels with category chips and a Follow pill per
-//! row; Report with a reason list, an optional details
-//! field and the also-block switch) over caller-supplied
-//! data only, and the report submit is offered only while
+//! and the info dock carries no Report row. The
+//! directory now stands on the backend contract's
+//! directory fetch (the MEX directory list, or its
+//! search while a query stands, paged by cursor), and
+//! the vendored protocol library still has no newsletter
+//! report flow. These pages follow the native WhatsApp
+//! anatomy (Find channels with category chips and a
+//! Follow pill per row; Report with a reason list, an
+//! optional details field and the also-block switch)
+//! over caller-supplied data only, and the report submit
+//! is offered only while
 //! [`ChannelsProps::report_available`]: while it is not,
 //! the page paints the honest notice instead of a submit
 //! that could only refuse or misreport. The directory
 //! stands the same way while its load state is
-//! [`LoadState::Unavailable`], the state the shell passes
-//! until a directory fetch exists: the honest notice
-//! alone, never an empty list that reads as a fetch that
-//! answered with nothing. The directory
-//! entry row under the followed list is the same native
-//! door the Updates surface carries, and while the
-//! directory stands unavailable its caption carries the
+//! [`LoadState::Unavailable`], the state a caller with
+//! no directory fetch passes: the honest notice alone,
+//! never an empty list that reads as a fetch that
+//! answered with nothing. The directory entry row under
+//! the followed list is the same native door the
+//! Updates surface carries, and while the directory
+//! stands unavailable its caption carries the
 //! unavailable words instead of promising a browse that
-//! cannot happen; the egui panel's
-//! rows-only shape is otherwise kept. New directory and
-//! report wording is marked UNVERIFIED against a native
-//! frame in both locales.
+//! cannot happen; the egui panel's rows-only shape is
+//! otherwise kept. New directory and report wording is
+//! marked UNVERIFIED against a native frame in both
+//! locales.
 //!
 //! No fake final data anywhere: followed channels,
 //! directory entries, posts, admins and followers are all
@@ -433,8 +436,8 @@ pub enum LoadState {
     /// was asked and nothing can be retried. Distinct from
     /// [`Self::Ready`] with an empty list (a fetch answered
     /// with nothing) and from [`Self::Failed`] (a fetch was
-    /// sent and refused). The directory stands here until a
-    /// directory fetch exists in the contract.
+    /// sent and refused). A caller with no directory fetch
+    /// stands the directory here.
     Unavailable,
 }
 
@@ -542,6 +545,32 @@ pub const fn directory_footer_state(
         LoadState::Failed(_) if entries > 0 => DirectoryFooter::Retry,
         LoadState::Ready if has_more => DirectoryFooter::LoadMore,
         _ => DirectoryFooter::None,
+    }
+}
+
+/// The directory load state one caller fetch record
+/// paints: a fetch in flight is loading whether or not
+/// rows already stand (the body keeps standing rows,
+/// the footer asks for nothing more), a failure over
+/// standing entries is partial, a landed answer is
+/// ready, and a fetch that has neither landed nor
+/// failed nor started reads loading, because opening
+/// the page is what asks.
+#[must_use]
+pub fn directory_load_state(
+    loading: bool,
+    landed: bool,
+    failed: Option<String>,
+    entries: usize,
+) -> LoadState {
+    if loading {
+        return LoadState::Loading;
+    }
+    match failed {
+        Some(message) if entries > 0 => LoadState::PartialFailed(Some(message)),
+        Some(message) => LoadState::Failed(Some(message)),
+        None if landed => LoadState::Ready,
+        None => LoadState::Loading,
     }
 }
 
@@ -1363,14 +1392,17 @@ pub fn guest_notice_stacks(pane_width: f32) -> bool {
 /// over the account's own channels, newest first as the
 /// caller ordered them. Archived channels never stand
 /// here, the egui panel and portrait rule: the archive
-/// folder carries them. A blank query leaves the rest of
-/// the list whole; the answer is never a directory
-/// suggestion.
+/// folder carries them. A guest channel never stands
+/// here either: the directory files its rows as guests
+/// so Follow can run, and only following one earns it
+/// this list. A blank query leaves the rest of the list
+/// whole; the answer is never a directory suggestion.
 #[must_use]
 pub fn filter_followed<'a>(entries: &'a [ChannelEntry], query: &str) -> Vec<&'a ChannelEntry> {
     let query = query.trim().to_lowercase();
     entries
         .iter()
+        .filter(|entry| entry.role != Role::Guest)
         .filter(|entry| !entry.archived)
         .filter(|entry| contains_lowercased(&entry.name, &query))
         .collect()
@@ -4391,8 +4423,8 @@ fn category_chip<T: 'static>(
 /// the directory rows. No directory answer is invented:
 /// an empty fetch is the empty state, a failed one says
 /// so with its retry, and the load-more row stands only
-/// while the caller has more. While no directory fetch
-/// exists in the backend contract the body is the honest
+/// while the caller has more. While the caller stands
+/// the directory unavailable the body is the honest
 /// notice alone, with no search pill over nothing and no
 /// retry that could only pretend to ask again, the same
 /// shape the report page paints while no channel report
@@ -7144,6 +7176,11 @@ mod tests {
         // when its title is the whole query, the egui
         // panel rule: the archive folder carries it.
         assert!(filter_followed(&entries, "Rust Archive").is_empty());
+        // A guest row the directory filed stands off the
+        // followed list until it is followed.
+        let guest = vec![entry("4@newsletter", "Harbor Weather", Role::Guest)];
+        assert!(filter_followed(&guest, "").is_empty());
+        assert!(filter_followed(&guest, "harbor").is_empty());
     }
 
     #[test]
@@ -7812,6 +7849,22 @@ mod tests {
         ] {
             assert_eq!(directory_door_caption_key(&load), "channels.find_caption");
         }
+    }
+
+    #[test]
+    fn directory_load_state_reads_the_fetch_record() {
+        assert_eq!(directory_load_state(true, false, None, 0), LoadState::Loading);
+        assert_eq!(directory_load_state(true, true, None, 2), LoadState::Loading);
+        assert_eq!(directory_load_state(false, true, None, 0), LoadState::Ready);
+        assert_eq!(directory_load_state(false, false, None, 0), LoadState::Loading);
+        assert_eq!(
+            directory_load_state(false, false, Some("boom".to_owned()), 0),
+            LoadState::Failed(Some("boom".to_owned()))
+        );
+        assert_eq!(
+            directory_load_state(false, true, Some("boom".to_owned()), 2),
+            LoadState::PartialFailed(Some("boom".to_owned()))
+        );
     }
 
     #[test]

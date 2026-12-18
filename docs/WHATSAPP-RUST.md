@@ -97,17 +97,25 @@ decision, not a bug fix.
   backend issues the operation through the library's raw
   request path and parses the reply itself. Each such site
   is commented in `crates/backend/src/whatsapp/`. The
-  channel directory is not one of these surfaces yet. The
-  newsletter facade has no directory method, but the public
-  MEX escape hatch carries four generated directory
-  operations (`fetch_newsletter_directory_categories_preview`,
-  `fetch_newsletter_directory_list`,
-  `fetch_newsletter_directory_search_results`, and
-  `fetch_recommended_newsletters`) returning raw JSON that
-  the caller parses. The input semantics (view, country
-  codes, cursor) and the server response shapes are not yet
-  verified live, this repo carries no directory contract or
-  fetch, and the egui shell has no Find Channels page.
+  channel directory is one of these surfaces: the
+  newsletter facade has no directory method, so the
+  backend issues `fetch_newsletter_directory_list` (or
+  `fetch_newsletter_directory_search_results` while a
+  search text stands) through the raw MEX path and parses
+  the page itself, behind the contract's
+  `FetchChannelDirectory` command. The input semantics
+  (view, country codes, cursor) and the server response
+  shapes are not yet verified live, the categories
+  preview and recommended operations stay unused, and
+  the egui shell has no Find Channels page. Business
+  payments have no such path: of the library's 200
+  generated MEX operations the only payment ones are
+  `br_resolve_payment_account_link` (resolving a Brazil
+  payment link code to an account) and
+  `payments_passkey_has_credential` (whether a payments
+  passkey exists), neither of which lists payment
+  methods or history or adds a method, so the payments
+  surface stays unavailable with its reason stated.
 
 ## Checking a feature against the library
 

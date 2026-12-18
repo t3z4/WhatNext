@@ -335,6 +335,23 @@ pub enum BackendCommand {
         /// Channel JID.
         jid: String,
     },
+    /// Fetch one page of the channel directory (the Find
+    /// channels list): the unfiltered directory list, or
+    /// the directory search results while `query` stands.
+    /// `cursor` is the previous page's end cursor for the
+    /// next page, `None` for the first. Answered with
+    /// [`BackendEvent::ChannelDirectoryFetched`] or
+    /// [`BackendEvent::ChannelDirectoryFetchFailed`], both
+    /// echoing `query` and `cursor` so a stale page can be
+    /// told from the standing ask.
+    FetchChannelDirectory {
+        /// Directory search text; `None` (or blank) asks
+        /// for the unfiltered directory list.
+        query: Option<String>,
+        /// End cursor of the previous page; `None` asks
+        /// for the first page.
+        cursor: Option<String>,
+    },
     /// Mute or unmute a followed channel's updates.
     /// Answered with [`BackendEvent::ChannelMuteSet`] or [`BackendEvent::ChannelMuteFailed`].
     SetChannelMuted {

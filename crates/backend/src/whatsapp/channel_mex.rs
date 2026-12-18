@@ -1,6 +1,6 @@
 //! Channel metadata through the library's MEX executor:
-//! the tolerant node parser and the per-channel metadata
-//! fetch. The typed newsletter facade's metadata parser
+//! the tolerant node parser, the per-channel metadata
+//! fetch, and the channel directory page fetch. The typed newsletter facade's metadata parser
 //! reads the follower count
 //! string-only where the generated operation types declare
 //! a number, so every channel read that feeds a displayed
@@ -162,9 +162,121 @@ pub(super) async fn fetch_channel_node(
     }
 }
 
+/// One parsed channel directory page: the channels in
+/// directory order and the cursor behind them, while
+/// the directory has a next page.
+pub(super) struct DirectoryPage {
+    /// The page's channels, Guest role: the directory
+    /// node carries no viewer block, so following
+    /// standing is the caller's subscribed list to fold.
+    pub entries: Vec<LiveChannel>,
+    /// End cursor for the next page, when the page
+    /// info says one stands and names it.
+    pub next_cursor: Option<String>,
+}
+
+/// Parses one directory answer's data block (the
+/// `xwa2_newsletters_directory_list` or
+/// `xwa2_newsletters_directory_search` value): a
+/// `result` list of channel nodes in the
+/// [`channel_from_node`] shape and a `page_info` block
+/// whose `hasNextPage` the generated types declare a
+/// string, read here as a boolean or a string either
+/// way, the counts' tolerance. A node that is not a
+/// channel is skipped, never invented; a next page
+/// without a usable end cursor ends the paging rather
+/// than looping on a cursor nobody sent.
+pub(super) fn directory_page_from_data(data: &serde_json::Value) -> DirectoryPage {
+    let entries = data["result"]
+        .as_array()
+        .map(|nodes| nodes.iter().filter_map(channel_from_node).collect())
+        .unwrap_or_default();
+    let page_info = &data["page_info"];
+    let has_next = match &page_info["hasNextPage"] {
+        serde_json::Value::Bool(flag) => *flag,
+        serde_json::Value::String(text) => text.eq_ignore_ascii_case("true") || text.trim() == "1",
+        _ => false,
+    };
+    let next_cursor = has_next
+        .then(|| page_info["endCursor"].as_str().filter(|cursor| !cursor.is_empty()))
+        .flatten()
+        .map(str::to_owned);
+    DirectoryPage { entries, next_cursor }
+}
+
+/// Fetches one channel directory page through the
+/// library's MEX executor: the directory list operation
+/// unfiltered, the directory search operation while a
+/// search text stands, both paged by `start_cursor`
+/// behind the previous page's end cursor. The library
+/// generates both operations but has no typed facade
+/// for either, so the requests are built with
+/// `mex_operation!` and the answers parsed by
+/// [`directory_page_from_data`], the business
+/// categories fetch's shape. Which variable values the
+/// server expects have never been exercised against a
+/// live account, so this fetch is unverified until that
+/// run happens.
+pub(super) async fn fetch_channel_directory(
+    client: &whatsapp_rust::Client,
+    query: Option<&str>,
+    cursor: Option<&str>,
+) -> Result<DirectoryPage, String> {
+    use whatsapp_rust::wacore::iq::mex_operations::{
+        fetch_newsletter_directory_list, fetch_newsletter_directory_search_results,
+    };
+    // One directory page, the channel history page size.
+    const PAGE_LIMIT: i64 = 30;
+    let search = query.map(str::trim).filter(|text| !text.is_empty());
+    let (response, key) = match search {
+        Some(text) => {
+            let mut input = fetch_newsletter_directory_search_results::Input::default();
+            input.limit = Some(PAGE_LIMIT);
+            input.search_text = Some(text.to_owned());
+            input.start_cursor = cursor.map(str::to_owned);
+            let mut variables = fetch_newsletter_directory_search_results::Variables::default();
+            variables.fetch_status_metadata = Some(false);
+            variables.input = Some(input);
+            let response = client
+                .mex()
+                .execute(
+                    whatsapp_rust::mex_operation!(fetch_newsletter_directory_search_results)
+                        .request(variables),
+                )
+                .await
+                .map_err(|e| error_words(&e).to_owned())?;
+            (response, "xwa2_newsletters_directory_search")
+        }
+        None => {
+            let mut input = fetch_newsletter_directory_list::Input::default();
+            input.limit = Some(PAGE_LIMIT);
+            input.start_cursor = cursor.map(str::to_owned);
+            let mut variables = fetch_newsletter_directory_list::Variables::default();
+            variables.fetch_status_metadata = Some(false);
+            variables.input = Some(input);
+            let response = client
+                .mex()
+                .execute(
+                    whatsapp_rust::mex_operation!(fetch_newsletter_directory_list)
+                        .request(variables),
+                )
+                .await
+                .map_err(|e| error_words(&e).to_owned())?;
+            (response, "xwa2_newsletters_directory_list")
+        }
+    };
+    match response.data {
+        Some(data) => Ok(directory_page_from_data(&data[key])),
+        None => Err(match response.fatal_error() {
+            Some(fatal) => error_words(&fatal.message).to_owned(),
+            None => "the server sent no answer".to_owned(),
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{channel_from_node, channel_picture_from_node};
+    use super::{channel_from_node, channel_picture_from_node, directory_page_from_data};
     use crate::LiveChannelRole;
 
     /// A fetched channel node in the shape the generated
@@ -323,5 +435,63 @@ mod tests {
         assert_eq!(channel.name, "");
         assert_eq!(channel.description, "");
         assert_eq!(channel.invite_code.as_deref(), Some("AbCdEfGh1234"));
+    }
+
+    #[test]
+    fn a_directory_page_parses_nodes_and_its_next_cursor() {
+        let data = serde_json::json!({
+            "result": [
+                {
+                    "id": "120363123456789012@newsletter",
+                    "thread_metadata": {
+                        "name": { "text": "City News" },
+                        "description": { "text": "News for the city" },
+                        "subscribers_count": 12483,
+                        "invite": "AbCdEfGh1234",
+                        "verification": "VERIFIED"
+                    }
+                },
+                { "id": null },
+                {
+                    "id": "120363123456789013@newsletter",
+                    "thread_metadata": {
+                        "name": { "text": "Harbor Weather" },
+                        "subscribers_count": "3208"
+                    }
+                }
+            ],
+            "page_info": { "endCursor": "cursor-2", "hasNextPage": true }
+        });
+        let page = directory_page_from_data(&data);
+        assert_eq!(page.entries.len(), 2, "a shapeless node is skipped, not invented");
+        assert_eq!(page.entries[0].name, "City News");
+        assert_eq!(page.entries[0].role, LiveChannelRole::Guest);
+        assert_eq!(page.entries[1].followers, 3_208);
+        assert_eq!(page.next_cursor.as_deref(), Some("cursor-2"));
+    }
+
+    #[test]
+    fn a_directory_page_ends_paging_without_a_usable_cursor() {
+        // The generated types declare hasNextPage a
+        // string; both spellings read, and a next page
+        // with no end cursor ends the paging instead of
+        // looping.
+        for page_info in [
+            serde_json::json!({ "endCursor": "cursor-2", "hasNextPage": "false" }),
+            serde_json::json!({ "hasNextPage": "true" }),
+            serde_json::json!({ "endCursor": "", "hasNextPage": true }),
+            serde_json::json!(null),
+        ] {
+            let data = serde_json::json!({ "result": [], "page_info": page_info });
+            let page = directory_page_from_data(&data);
+            assert!(page.entries.is_empty());
+            assert_eq!(page.next_cursor, None);
+        }
+        let data = serde_json::json!({
+            "result": [],
+            "page_info": { "endCursor": "cursor-9", "hasNextPage": "true" }
+        });
+        assert_eq!(directory_page_from_data(&data).next_cursor.as_deref(), Some("cursor-9"));
+        assert!(directory_page_from_data(&serde_json::json!({})).entries.is_empty());
     }
 }

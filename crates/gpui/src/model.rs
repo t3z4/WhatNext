@@ -2611,6 +2611,30 @@ impl DemoModel {
                 last_post: "Your morning briefing is ready.".to_owned(),
                 last_activity: at(2, 7, 30),
             },
+            // A guest channel the account does not follow:
+            // the directory's demo row, so Find channels
+            // paints a Follow pill in demo and the followed
+            // list leaves it off until followed.
+            Channel {
+                id: ChannelId(3),
+                name: "Harbor Weather".to_owned(),
+                description: "Harbor forecasts and tide tables, twice a day.".to_owned(),
+                following: false,
+                role: ChannelRole::Guest,
+                followers: 3_208,
+                verified: false,
+                unread_count: 0,
+                muted: false,
+                follower_muted: false,
+                favorite: false,
+                blocked: false,
+                archived: false,
+                invite_code: None,
+                chat_id: None,
+                created_at: 0,
+                last_post: String::new(),
+                last_activity: at(2, 6, 0),
+            },
         ];
 
         // Labelled demo fixtures in the same shape the live

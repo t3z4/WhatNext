@@ -768,6 +768,7 @@ use crate::backend::{
     AccountRestrictionKind, AccountSlotInfo, BackendError, BackendEvent as PortEvent, BackendPort,
     BackendResult, BlockedContact, BroadcastListInfo, BusinessCatalog, BusinessCategories,
     BusinessCategory, BusinessDayHours, BusinessOrder, BusinessOrderItem, BusinessOrderLoad,
+    ChannelDirectory,
     BusinessOrderSummary, BusinessProduct, BusinessProfile, BusinessProfileState,
     BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant, CallPhase,
     CallWaitingUser, ChannelActionKind, CommonGroup, CommunityActionKind, ContactCard,
@@ -2711,6 +2712,15 @@ pub struct LiveBackend {
     business_profiles: BTreeMap<String, BusinessProfileState>,
     business_profile_fetching: HashSet<String>,
     business_categories: BusinessCategories,
+    /// The channel directory as it stands, with the
+    /// page cursor and the ask in flight beside it: the
+    /// entries refresh from the channel map on read, so
+    /// a follow settles the directory row with the
+    /// followed list.
+    channel_directory: ChannelDirectory,
+    directory_jids: Vec<String>,
+    directory_cursor: Option<String>,
+    directory_pending: Option<(Option<String>, Option<String>)>,
     /// Catalogs by business JID (the own JID for the own
     /// catalog).
     catalogs: BTreeMap<String, CatalogEntry>,
@@ -3110,6 +3120,10 @@ impl LiveBackend {
             business_profiles: BTreeMap::new(),
             business_profile_fetching: HashSet::new(),
             business_categories: BusinessCategories::default(),
+            channel_directory: ChannelDirectory::default(),
+            directory_jids: Vec::new(),
+            directory_cursor: None,
+            directory_pending: None,
             catalogs: BTreeMap::new(),
             own_catalog_pending: false,
             product_images: BTreeMap::new(),
@@ -4455,6 +4469,10 @@ impl LiveBackend {
         self.business_profiles.clear();
         self.business_profile_fetching.clear();
         self.business_categories = BusinessCategories::default();
+        self.channel_directory = ChannelDirectory::default();
+        self.directory_jids.clear();
+        self.directory_cursor = None;
+        self.directory_pending = None;
         self.catalogs.clear();
         self.own_catalog_pending = false;
         self.product_images.clear();
@@ -8842,6 +8860,8 @@ impl LiveBackend {
             | WireEvent::OwnBusinessProfileSaveFailed { .. }
             | WireEvent::BusinessCategoriesFetched { .. }
             | WireEvent::BusinessCategoriesFetchFailed { .. }
+            | WireEvent::ChannelDirectoryFetched { .. }
+            | WireEvent::ChannelDirectoryFetchFailed { .. }
             | WireEvent::CatalogFetched { .. }
             | WireEvent::CatalogFetchFailed { .. }
             | WireEvent::CollectionsFetched { .. }
@@ -8913,6 +8933,60 @@ impl LiveBackend {
                 self.business_categories.loading = false;
                 self.business_categories.failed = Some(message);
                 self.pending.push(PortEvent::BusinessChanged);
+            }
+            WireEvent::ChannelDirectoryFetched { query, cursor, entries, next_cursor } => {
+                // A page answering an ask the standing
+                // one replaced is stale and files nothing;
+                // an answer with no ask standing files
+                // whole, the business categories rule.
+                if self
+                    .directory_pending
+                    .as_ref()
+                    .is_some_and(|pending| *pending != (query.clone(), cursor.clone()))
+                {
+                    return;
+                }
+                self.directory_pending = None;
+                if cursor.is_none() {
+                    self.directory_jids.clear();
+                }
+                for entry in entries {
+                    // The directory node carries no viewer
+                    // block, so it reads Guest even for a
+                    // channel this account follows: the
+                    // standing subscribed record wins and
+                    // the page only files channels the map
+                    // does not already follow.
+                    let standing = self.channels.get(&entry.jid);
+                    if standing.is_none_or(|held| held.channel.role == ChannelRole::Guest) {
+                        self.upsert_channel(entry.clone());
+                    }
+                    if !self.directory_jids.contains(&entry.jid) {
+                        self.directory_jids.push(entry.jid);
+                    }
+                }
+                self.directory_cursor = next_cursor;
+                self.channel_directory.loading = false;
+                self.channel_directory.failed = None;
+                self.channel_directory.landed = true;
+                self.channel_directory.has_more = self.directory_cursor.is_some();
+                self.pending.push(PortEvent::ChannelDirectoryChanged);
+            }
+            WireEvent::ChannelDirectoryFetchFailed { query, cursor, message } => {
+                if self
+                    .directory_pending
+                    .as_ref()
+                    .is_some_and(|pending| *pending != (query.clone(), cursor.clone()))
+                {
+                    return;
+                }
+                self.directory_pending = None;
+                // A page fetched earlier stays; the
+                // failure says the refresh or next page
+                // failed, and its retry row stands.
+                self.channel_directory.loading = false;
+                self.channel_directory.failed = Some(message);
+                self.pending.push(PortEvent::ChannelDirectoryChanged);
             }
             WireEvent::CatalogFetched { chat_jid, products, after_cursor } => {
                 let own = chat_jid == self.own_jid;
@@ -19823,6 +19897,59 @@ impl BackendPort for LiveBackend {
     fn channel_info(&self, id: ChannelId) -> Option<ChannelInfo> {
         let jid = self.ids().channel_wire.get(&id).cloned()?;
         self.channels.get(&jid).and_then(|entry| entry.info.clone())
+    }
+
+    fn channel_directory(&self) -> ChannelDirectory {
+        let mut directory = self.channel_directory.clone();
+        directory.entries = self
+            .directory_jids
+            .iter()
+            .filter_map(|jid| self.channel_snapshot(jid))
+            .collect();
+        directory
+    }
+
+    fn request_channel_directory(
+        &mut self,
+        query: Option<&str>,
+        more: bool,
+    ) -> BackendResult<()> {
+        self.poll();
+        // Between log-out and the relink the ask is a
+        // no-op, the business categories rule.
+        if self.logged_out {
+            return Ok(());
+        }
+        let query = query.map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
+        let cursor = if more {
+            match self.directory_cursor.clone() {
+                Some(cursor) => Some(cursor),
+                // No next page stands; load-more over
+                // nothing asks nothing.
+                None => return Ok(()),
+            }
+        } else {
+            None
+        };
+        if self.directory_pending.as_ref() == Some(&(query.clone(), cursor.clone())) {
+            return Ok(());
+        }
+        match self.send(WireCommand::FetchChannelDirectory {
+            query: query.clone(),
+            cursor: cursor.clone(),
+        }) {
+            Ok(()) => {
+                self.directory_pending = Some((query, cursor));
+                self.channel_directory.loading = true;
+                self.channel_directory.failed = None;
+                Ok(())
+            }
+            Err(error) => {
+                self.channel_directory.failed =
+                    Some("Could not load the channel directory.".to_owned());
+                Err(error)
+            }
+        }
     }
 
     fn self_contact(&self) -> Option<(String, String)> {
@@ -31953,6 +32080,97 @@ mod tests {
             cmd_rx.try_recv(),
             Ok(WireCommand::FetchChannelInfo { ref jid }) if jid == CHANNEL
         ));
+    }
+
+    #[test]
+    fn channel_directory_dispatches_pages_and_settles() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        let guest = |jid: &str, name: &str| LiveChannel {
+            jid: jid.to_owned(),
+            name: name.to_owned(),
+            description: String::new(),
+            followers: 10,
+            verified: false,
+            role: backend::LiveChannelRole::Guest,
+            muted: false,
+            follower_muted: false,
+            invite_code: None,
+            created_at: 0,
+        };
+        // A followed channel already stands; the
+        // directory page naming it as a guest must not
+        // downgrade the subscription.
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                role: backend::LiveChannelRole::Follower,
+                ..guest(CHANNEL, "City News")
+            }],
+        });
+        live.request_channel_directory(None, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchChannelDirectory { query: None, cursor: None })
+        ));
+        assert!(live.channel_directory().loading);
+        // The same ask in flight is not asked twice.
+        live.request_channel_directory(None, false).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+        live.apply_wire_event(WireEvent::ChannelDirectoryFetched {
+            query: None,
+            cursor: None,
+            entries: vec![guest(CHANNEL, "City News"), guest("120207222222222222@newsletter", "Harbor Weather")],
+            next_cursor: Some("cursor-2".to_owned()),
+        });
+        let directory = live.channel_directory();
+        assert!(directory.landed && !directory.loading && directory.has_more);
+        assert_eq!(directory.entries.len(), 2);
+        assert_eq!(directory.entries[0].role, ChannelRole::Follower, "no downgrade");
+        assert_eq!(directory.entries[1].role, ChannelRole::Guest);
+        // Load-more asks behind the cursor and appends.
+        live.request_channel_directory(None, true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchChannelDirectory { query: None, cursor: Some(ref cursor) })
+                if cursor == "cursor-2"
+        ));
+        live.apply_wire_event(WireEvent::ChannelDirectoryFetched {
+            query: None,
+            cursor: Some("cursor-2".to_owned()),
+            entries: vec![guest("120207333333333333@newsletter", "Trail Notes")],
+            next_cursor: None,
+        });
+        let directory = live.channel_directory();
+        assert_eq!(directory.entries.len(), 3);
+        assert!(!directory.has_more);
+        // Load-more with no next page asks nothing.
+        live.request_channel_directory(None, true).unwrap();
+        assert!(cmd_rx.try_recv().is_err());
+        // A search replaces the list; its stale twin
+        // answering the replaced ask files nothing, and
+        // a failure keeps the standing rows.
+        live.request_channel_directory(Some("harbor"), false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchChannelDirectory { query: Some(ref query), cursor: None })
+                if query == "harbor"
+        ));
+        live.apply_wire_event(WireEvent::ChannelDirectoryFetched {
+            query: None,
+            cursor: None,
+            entries: vec![guest("120207444444444444@newsletter", "Stale News")],
+            next_cursor: None,
+        });
+        assert_eq!(live.channel_directory().entries.len(), 3, "the stale page drops");
+        live.apply_wire_event(WireEvent::ChannelDirectoryFetchFailed {
+            query: Some("harbor".to_owned()),
+            cursor: None,
+            message: "directory failed".to_owned(),
+        });
+        let directory = live.channel_directory();
+        assert_eq!(directory.entries.len(), 3, "the standing rows survive");
+        assert_eq!(directory.failed.as_deref(), Some("directory failed"));
+        assert!(!directory.loading);
     }
 
     #[test]
