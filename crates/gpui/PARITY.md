@@ -41074,3 +41074,47 @@ catalog total at 2258 with 776 GPUI-only keys, and
 the table value snapshot hash. No catalog row,
 wording or lookup site changes in this lane, and
 no parity item rises.
+
+## Settings mobile glyph ink seat lane (batch 113)
+
+The settings anatomy split stood at 1.93
+percent with 7 of 7 seat zones inside 2 pt,
+total 8.88 percent against the frozen frame
+05, and the scrolled list at 1.35 percent
+anatomy, total 5.68 against frame 04.
+Measuring the batch 112 capture against the
+frames at the 405 pt measure showed every
+header and root row mark painted at one
+24 pt glyph edge, so the ink stood 0.5 to
+2.5 pt narrower than the frame per mark:
+back 15.5 pt against 18, chats 21 against
+23, broadcasts 21 against 23.5, the account
+key 23 against 24.5, and the QR ink count
+877 against 1047. The account switcher
+chevron beside the name was absent where
+the frame ink stands at x362-374,
+y247.5-254.5. Each mark now seats at its
+measured frame ink width through the asset
+ink bounds with centres unmoved, and the
+chevron stands at the frame seat.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile root pitch seat
+test passing, archived, chat settings and
+profile byte-identical to the batch 112
+capture) reads total 8.83 percent against
+8.88 before, 4.06 percent strict48 against
+4.10 and mean absolute channel error 7.14
+against 7.19, the anatomy split 1.85
+percent against 1.93 with 7 of 7 seat
+zones inside 2 pt and the worst anatomy
+band at 2.84 percent against 2.91. The
+scrolled list reads total 5.63 against
+5.68, anatomy 1.26 against 1.35, seat
+9 of 9. Both totals stay above the
+2 percent threshold on demo language and
+inventory and claim no parity; the proposed
+anatomy gate stands unadopted and no parity
+item rises. No new UI wording, so the i18n
+pins stand. Still UNVERIFIED: light scheme,
+a real GPU window, and Windows and macOS.

@@ -226,6 +226,78 @@ fn mobile_page_back_seat() -> (f32, f32, f32) {
     (glyph, button_x, title_gap)
 }
 
+/// The glyph box that paints `icon` at a measured ink
+/// width: the frozen Android frames stand each mark's
+/// ink at its own width inside the shared seat, and
+/// the asset ink fractions differ per mark, so one
+/// glyph edge for every mark left the root header and
+/// row ink half a point to two points narrower than
+/// the frame at the 405 pt measure (the back arrow
+/// 15.5 pt against the frame's 18 pt, the chats mark
+/// 21 pt against 23 pt). The drilled-page back seat
+/// above already seats its ink this way; the root
+/// header and rows now stand the same construction,
+/// read off each asset's own ink bounds and optical
+/// bump, centres unmoved. A mark with no measured
+/// frame width keeps the standing glyph edge.
+fn mobile_ink_glyph(icon: Icon, ink_w: f32) -> f32 {
+    let (min_x, _, max_x, _) =
+        icons::ink_bounds(icon, false).expect("the settings mark ink bounds stand");
+    ink_w * icons::VIEW_BOX / ((max_x - min_x) * icon.optical())
+}
+
+/// Mobile root header ink widths off the landing and
+/// scrolled frames: back 18 pt, search 19.5 pt, QR
+/// 20 pt and edit 20 pt, centred on the seats above.
+fn mobile_root_header_glyph(icon: Icon) -> f32 {
+    let ink_w = match icon {
+        Icon::ArrowBack => 18.0,
+        Icon::Search => 19.5,
+        Icon::QrCode | Icon::Edit => 20.0,
+        _ => return MOBILE_ROOT_GLYPH,
+    };
+    mobile_ink_glyph(icon, ink_w)
+}
+
+/// Mobile root row ink widths off the landing and
+/// scrolled frames, in row order: subscription 21 pt,
+/// linked devices 21.5 pt, account 24.5 pt, privacy
+/// 17.5 pt, lists 22 pt, chats 23 pt, appearance
+/// 21.5 pt, broadcasts 23.5 pt, events 19.5 pt,
+/// notifications 17.5 pt, storage 21.5 pt, parental
+/// 17.5 pt, accessibility 19 pt and app language
+/// 22 pt. Help and Advanced stand past the frames'
+/// last rows and keep the standing glyph edge.
+fn mobile_root_row_glyph(icon: Icon) -> f32 {
+    let ink_w = match icon {
+        Icon::Diamond => 21.0,
+        Icon::Devices | Icon::Palette | Icon::DataUsage => 21.5,
+        Icon::Key => 24.5,
+        Icon::Lock | Icon::Bell | Icon::ShieldPerson => 17.5,
+        Icon::Contacts | Icon::Language => 22.0,
+        Icon::ChatLines => 23.0,
+        Icon::Forum => 23.5,
+        Icon::CalendarMonth => 19.5,
+        Icon::AccessibilityNew => 19.0,
+        _ => return MOBILE_ICON_SIZE,
+    };
+    mobile_ink_glyph(icon, ink_w)
+}
+
+/// Mobile root name chevron seat: the landing frame
+/// stands the account switcher chevron ink 12 pt wide
+/// from x 362 pt to 374 pt, centred near y 251 pt on
+/// the name line, the long name truncating short of
+/// it. The block below the 64 pt header carries the
+/// chevron absolute at that centre, 37 pt in from the
+/// right edge and 187 pt under the block top, and the
+/// name line caps 120 pt short of the panel width so
+/// its ink ends where the frame's ellipsis stands.
+pub const MOBILE_ROOT_CHEVRON_INK_W: f32 = 12.0;
+pub const MOBILE_ROOT_CHEVRON_RIGHT: f32 = 37.0;
+pub const MOBILE_ROOT_CHEVRON_TOP: f32 = 187.0;
+pub const MOBILE_ROOT_NAME_MAX_TRIM: f32 = 120.0;
+
 /// Whether the panel paints the mobile construction
 /// at the theme's list measure: below the native
 /// panel width the panel is the portrait phone or a
@@ -6280,7 +6352,11 @@ fn root_header_icon<T: 'static>(
                 .border_color(theme.colors.focus_ring.gpui())
         })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(icons::element_resting(icon, MOBILE_ROOT_GLYPH, theme.colors.text_primary))
+        .child(icons::element_resting(
+            icon,
+            mobile_root_header_glyph(icon),
+            theme.colors.text_primary,
+        ))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action, cx);
         }))
@@ -6432,7 +6508,7 @@ fn header<T: 'static>(
                         if mobile_page {
                             back_glyph
                         } else if mobile_root {
-                            MOBILE_ROOT_GLYPH
+                            mobile_root_header_glyph(Icon::ArrowBack)
                         } else {
                             icons::SIZE_MENU
                         },
@@ -7352,7 +7428,7 @@ fn account_block<T: 'static>(
                     .h(px(MOBILE_ROOT_NAME_H))
                     .flex()
                     .items_end()
-                    .max_w_full()
+                    .max_w(px(theme.layout.chat_list - MOBILE_ROOT_NAME_MAX_TRIM))
                     .overflow_hidden()
                     .truncate()
                     .text_size(px(24.0))
@@ -7363,6 +7439,24 @@ fn account_block<T: 'static>(
                     } else {
                         name.to_string()
                     }),
+            )
+        })
+        .when(mobile, |block| {
+            // The account switcher chevron on the name
+            // line, absolute at the frame seat; the
+            // block's own click opens the account menu,
+            // so the mark carries no seat of its own.
+            let glyph = mobile_ink_glyph(Icon::ChevronDown, MOBILE_ROOT_CHEVRON_INK_W);
+            block.child(
+                div()
+                    .absolute()
+                    .top(px(MOBILE_ROOT_CHEVRON_TOP - glyph / 2.0))
+                    .right(px(MOBILE_ROOT_CHEVRON_RIGHT - glyph / 2.0))
+                    .child(icons::element_resting(
+                        Icon::ChevronDown,
+                        glyph,
+                        theme.colors.text_secondary,
+                    )),
             )
         })
         .when(mobile && username.is_some(), |block| {
@@ -7427,7 +7521,16 @@ fn root_row<T: 'static>(
                 .border_color(theme.colors.focus_ring.gpui())
         })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(icon_seat_sized(theme, entry.icon.into(), seat_w, icon_size))
+        .child(icon_seat_sized(
+            theme,
+            entry.icon.into(),
+            seat_w,
+            if mobile_panel(theme) {
+                mobile_root_row_glyph(entry.icon)
+            } else {
+                icon_size
+            },
+        ))
         .child(text_block(
             theme,
             label(entry.title_key, entry.title, props.locale).to_string(),
@@ -16206,6 +16309,54 @@ mod tests {
             (405.0 - MOBILE_ROOT_SEAT_EDGE - 40.0 - MOBILE_ROOT_SEAT_GAP - 20.0 - 327.6).abs()
                 < 0.01
         );
+        // The header and row marks paint at the
+        // frames' ink widths, not one glyph edge: each
+        // seated glyph times its asset ink fraction and
+        // optical bump lands on the measured width, and
+        // the unmeasured Help and Advanced marks keep
+        // the standing edge.
+        for (icon, ink_w) in [
+            (Icon::ArrowBack, 18.0),
+            (Icon::Search, 19.5),
+            (Icon::QrCode, 20.0),
+            (Icon::Edit, 20.0),
+        ] {
+            let (min_x, _, max_x, _) = icons::ink_bounds(icon, false).expect("header ink");
+            let painted =
+                mobile_root_header_glyph(icon) * icon.optical() * (max_x - min_x) / icons::VIEW_BOX;
+            assert!((painted - ink_w).abs() < 0.01, "{icon:?} ink {painted}");
+        }
+        for (icon, ink_w) in [
+            (Icon::Diamond, 21.0),
+            (Icon::Devices, 21.5),
+            (Icon::Key, 24.5),
+            (Icon::Lock, 17.5),
+            (Icon::Contacts, 22.0),
+            (Icon::ChatLines, 23.0),
+            (Icon::Palette, 21.5),
+            (Icon::Forum, 23.5),
+            (Icon::CalendarMonth, 19.5),
+            (Icon::Bell, 17.5),
+            (Icon::DataUsage, 21.5),
+            (Icon::ShieldPerson, 17.5),
+            (Icon::AccessibilityNew, 19.0),
+            (Icon::Language, 22.0),
+        ] {
+            let (min_x, _, max_x, _) = icons::ink_bounds(icon, false).expect("row ink");
+            let painted =
+                mobile_root_row_glyph(icon) * icon.optical() * (max_x - min_x) / icons::VIEW_BOX;
+            assert!((painted - ink_w).abs() < 0.01, "{icon:?} ink {painted}");
+        }
+        assert_eq!(mobile_root_row_glyph(Icon::Help), MOBILE_ICON_SIZE);
+        assert_eq!(mobile_root_row_glyph(Icon::Settings), MOBILE_ICON_SIZE);
+        // The name chevron ink centres on the frame
+        // seat, 37 pt in from the right edge at the
+        // name line's 251 pt under the 64 pt header,
+        // and the name caps short of it.
+        assert_eq!(MOBILE_ROOT_CHEVRON_INK_W, 12.0);
+        assert_eq!(405.0 - MOBILE_ROOT_CHEVRON_RIGHT, 368.0);
+        assert_eq!(mobile.layout.header + MOBILE_ROOT_CHEVRON_TOP, 251.0);
+        assert_eq!(405.0 - MOBILE_ROOT_NAME_MAX_TRIM, 285.0);
     }
 
     #[test]
