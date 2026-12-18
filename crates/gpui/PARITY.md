@@ -38748,3 +38748,44 @@ floating lift and side margin the shell wrapper still
 stands in for, a real GPU window, and Windows and macOS
 all stand unproven. The parity map composer item stands
 unchecked; this lane claims no 1:1 surface.
+
+## Rail badge digit lane
+
+Audit over base `7433e856a` against the desktop capture
+at `2a1bdbdf1`, where the count badge on the top rail
+stop showed a 6 with its lower left curve missing, a
+tick left where the digit stood. The nav pill was the
+one badge surface off the family geometry: an 18 pt
+seat with 4 pt side padding and no line height named,
+while the chat row and channel badges paint the
+sanctioned 20 pt pill with 6 pt padding at the same
+12 pt caption size, the egui badge family seat. In the
+18 pt seat the digit line box stands taller than the
+pill, so the flex seat shrinks the text and the lower
+curve clips away.
+
+The nav pill now paints the family geometry whole:
+20 pt tall and at least as wide, so one digit stands
+in a circle, 6 pt side padding so two digits and the
+capped `99+` form grow the pill past its minimum
+width instead of crowding the curve, and the 16 pt
+caption line height named outright inside the pill.
+The rail anchor is unchanged, hanging the pill 6 pt
+past the 40 pt seat centred in the 64 pt rail, so its
+right edge lands at 58 pt, inside the rail, and its
+top edge stands 2 pt below the rail head. The phone
+bottom bar shares the same pill, so its badge takes
+the same whole digit. The dot carries no digit and
+keeps its seat, 10 pt flush with the rail button
+corner and 9 pt on the bottom bar pill.
+
+A test pins the 20 pt seat, the 6 pt padding, the
+caption line height inside the pill, the capped form,
+the rail right edge inside the 64 pt rail, and the
+dot seat. No new UI wording, so the i18n pins stand.
+Still UNVERIFIED: this lane ran no build, test,
+clippy, check or capture by instruction, so the new
+test, the badge against a same framing native capture
+in light and dark, a real GPU window, and Windows and
+macOS all stand unproven. The parity map shell item
+stands unchecked; this lane claims no 1:1 surface.
