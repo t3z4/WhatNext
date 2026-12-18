@@ -217,9 +217,9 @@ check("whatnext-gpui" in rehearsal,
 
 REHEARSAL_PACKAGING = [
     ("scripts/ci/package-gpui-linux.sh",
-     ["whatnext-gpui-linux-x86_64.tar.gz",
-      "whatnext-gpui_${version}_amd64.deb",
-      "whatnext-gpui-linux-x86_64.AppImage",
+     ["whatnext-gpui-linux-$arch.tar.gz",
+      "whatnext-gpui_${version}_${deb_arch}.deb",
+      "whatnext-gpui-linux-$arch.AppImage",
       "usr/bin/whatnext-gpui",
       "Package: whatnext-gpui"]),
     ("packaging/whatnext-gpui.desktop",
