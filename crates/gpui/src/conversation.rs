@@ -275,6 +275,13 @@ struct StreamRoom<'a> {
     /// stable seat a date chip's accessibility node
     /// keys on, in flow or floating.
     index: usize,
+    /// The history loading spinner's clock and motion
+    /// standing, the chat list loading paint's pair:
+    /// the shell's elapsed milliseconds and its
+    /// animations choice, so the arc turns only while
+    /// animation stands.
+    spinner_now_ms: u64,
+    spinner_animated: bool,
 }
 
 /// The card measure for a pane of `pane_width` points:
@@ -929,6 +936,18 @@ pub enum ConversationRow {
     Album(Vec<MessageRow>),
     /// Typing indicator bubble for the named participant.
     Typing(String),
+    /// The history-boundary pill at the stream top: the
+    /// phone still holds messages older than the loaded
+    /// window, and the label names the oldest loaded
+    /// day, the egui pill whole. Painted only while the
+    /// adapter's boundary latch stands.
+    HistoryBoundary(String),
+    /// The older-history loading row at the stream top,
+    /// painted only while a page request stands
+    /// outstanding with the phone: a fetch with no row
+    /// would be a silent wait, a row with no fetch
+    /// behind it a fake.
+    HistoryLoading,
 }
 
 impl ConversationRow {
@@ -946,7 +965,9 @@ impl ConversationRow {
             Self::DateChip(_)
             | Self::UnreadDivider(_)
             | Self::EncryptionNotice
-            | Self::Typing(_) => Vec::new(),
+            | Self::Typing(_)
+            | Self::HistoryBoundary(_)
+            | Self::HistoryLoading => Vec::new(),
         }
     }
 
@@ -965,7 +986,9 @@ impl ConversationRow {
             Self::DateChip(_)
             | Self::UnreadDivider(_)
             | Self::EncryptionNotice
-            | Self::Typing(_) => 0,
+            | Self::Typing(_)
+            | Self::HistoryBoundary(_)
+            | Self::HistoryLoading => 0,
         }
     }
 
@@ -1650,6 +1673,69 @@ pub fn should_show_scroll_pill(state: &ListState) -> bool {
     state.is_scrolled_to_end() == Some(false)
 }
 
+/// What the stream's scroll standing asks of the
+/// older-history trigger, the egui section 22 latch in
+/// row units: the virtualized list reports its top as
+/// a row index plus an offset inside that row, never a
+/// pixel distance from the stream top, so the egui
+/// zones (resting within 24 pt of the top triggers,
+/// scrolling past 240 pt re-arms) read here as the
+/// first row standing at the top, and a top row well
+/// down the stream re-arming.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OlderHistoryScroll {
+    /// The stream stands well away from its top: arm
+    /// the trigger, so the next arrival at the top
+    /// asks once.
+    Arm,
+    /// The stream rests at its top: ask, if armed.
+    Trigger,
+    /// Between the zones: hold the latch as it stands,
+    /// so jitter around either edge neither re-arms
+    /// nor re-asks.
+    Hold,
+}
+
+/// Rows from the top the stream must scroll past
+/// before the trigger re-arms: several bubbles of
+/// travel, the egui 240 pt zone in row units.
+pub const OLDER_HISTORY_ARM_ROW: usize = 6;
+
+/// The trigger standing for a scroll top at row
+/// `top_item_ix`, offset `offset_in_item` points into
+/// it. The first row at the top triggers however far
+/// into it the stream rests: its own height is the
+/// egui top zone's measure here, and a taller first
+/// row only widens the zone the phone page answers
+/// from. A non-finite offset holds.
+#[must_use]
+pub fn older_history_scroll(top_item_ix: usize, offset_in_item: f32) -> OlderHistoryScroll {
+    if !offset_in_item.is_finite() {
+        return OlderHistoryScroll::Hold;
+    }
+    if top_item_ix >= OLDER_HISTORY_ARM_ROW {
+        OlderHistoryScroll::Arm
+    } else if top_item_ix == 0 {
+        OlderHistoryScroll::Trigger
+    } else {
+        OlderHistoryScroll::Hold
+    }
+}
+
+/// The history-boundary pill's label for a loaded
+/// window reaching back to `oldest_minutes`: the
+/// catalog line naming that oldest loaded day, the
+/// boundary the window actually reaches, the egui
+/// label whole.
+#[must_use]
+pub fn history_boundary_label(oldest_minutes: i64, now_minutes: i64, locale: Locale) -> String {
+    i18n::tf(
+        "conversation.history_boundary",
+        locale,
+        &[("date", &day_label(oldest_minutes, now_minutes, locale))],
+    )
+}
+
 /// Jumps to the newest row and resumes tail-following. The owner
 /// calls this for [`ConversationAction::ScrollToBottom`], then
 /// notifies.
@@ -1752,6 +1838,13 @@ pub struct Conversation<'a> {
     /// under its own header, never above it. `None`
     /// while no message stands pinned.
     pub pinned_banner: Option<Stateful<Div>>,
+    /// The history loading spinner's clock, the shell's
+    /// elapsed milliseconds; zero at rest, where no
+    /// loading row stands to paint it.
+    pub spinner_now_ms: u64,
+    /// Whether animation stands, the spinner's motion
+    /// gate beside its clock.
+    pub spinner_animated: bool,
 }
 
 impl<'a> Conversation<'a> {
@@ -1786,6 +1879,8 @@ impl<'a> Conversation<'a> {
             own_profile_name: "",
             show_back: false,
             pinned_banner: None,
+            spinner_now_ms: 0,
+            spinner_animated: false,
         }
     }
 
@@ -1836,6 +1931,8 @@ impl<'a> Conversation<'a> {
         // The list closure is 'static: the term rides
         // in owned, the picked set's own pattern.
         let search_term = self.search_term.to_owned();
+        let spinner_now_ms = self.spinner_now_ms;
+        let spinner_animated = self.spinner_animated;
         let focused_stop = self.focused_stop;
         // Once the in-flow day chip scrolls past the
         // stream's top edge, the native floating pill
@@ -1865,6 +1962,8 @@ impl<'a> Conversation<'a> {
                 search_term: &search_term,
                 date_chip_suppressed: suppressed_date_chip == Some(index),
                 index,
+                spinner_now_ms,
+                spinner_animated,
             };
             row_element(theme, row, locale, room, &weak, on_action, gif_frame.as_ref())
                 .into_any_element()
@@ -2802,6 +2901,13 @@ fn row_element<T: 'static>(
             album_row(theme, items, locale, room, weak, on_action, gif_frame)
         }
         ConversationRow::Typing(_name) => typing_row(theme, room.margin),
+        ConversationRow::HistoryBoundary(label) => system_row(
+            room.margin,
+            SEPARATOR_GAP,
+            SEPARATOR_GAP,
+            history_boundary_pill(theme, label),
+        ),
+        ConversationRow::HistoryLoading => div().w_full().child(history_loading_row(theme, locale, room)),
     }
 }
 
@@ -3143,6 +3249,54 @@ fn otp_notice_bubble(theme: Theme, row: &MessageRow, room: StreamRoom) -> Div {
 }
 
 /// Typing indicator: an incoming bubble carrying three dots.
+/// The history-boundary pill: a slim centered pill in
+/// the system notice tones at the very top of the
+/// stream, carrying the use-your-phone line whole. The
+/// label wraps instead of truncating: the date it names
+/// is the point of the row, and a narrow pane must not
+/// clip it away, the egui pill's measure.
+fn history_boundary_pill(theme: Theme, label: &str) -> Stateful<Div> {
+    let colors = theme.colors;
+    a11y::A11y::new(Role::Label, label.to_owned()).apply(
+        div()
+            .id("conversation-history-boundary")
+            .max_w_full()
+            .min_w(px(0.0))
+            .px(px(theme.spacing.s3))
+            .py(px(theme.spacing.s1_5))
+            .rounded(px(theme.radius.micro))
+            .bg(colors.notice_system.gpui())
+            .text_color(colors.notice_system_text.gpui())
+            .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
+            .text_center()
+            .child(label.to_owned()),
+    )
+}
+
+/// The older-history loading row: one centred native
+/// spinner in its 72 pt block, no blank bubbles or
+/// bars, the egui `loading_history` form whole. The
+/// progress node alone speaks the wait.
+fn history_loading_row(theme: Theme, locale: Locale, room: StreamRoom) -> Stateful<Div> {
+    let label = i18n::t("conversation.loading_history", locale);
+    a11y::progress(label, None).apply(
+        div()
+            .id("conversation-history-loading")
+            .w_full()
+            .h(px(72.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(crate::primitives::spinner(
+                theme.colors.text_primary,
+                24.0,
+                room.spinner_now_ms,
+                room.spinner_animated,
+            )),
+    )
+}
+
 fn typing_row(theme: Theme, margin: f32) -> Div {
     // A stray margin rests finite beside the guarded
     // system row instead of padding without bound.
@@ -6513,6 +6667,35 @@ mod tests {
     }
 
     #[test]
+    fn older_history_scroll_arms_away_and_triggers_at_the_top() {
+        use OlderHistoryScroll::{Arm, Hold, Trigger};
+        // Resting on the first row triggers, however
+        // far into that row the stream stands.
+        assert_eq!(older_history_scroll(0, 0.0), Trigger);
+        assert_eq!(older_history_scroll(0, 400.0), Trigger);
+        // Between the zones the latch holds, so jitter
+        // neither re-arms nor re-asks.
+        for row in 1..OLDER_HISTORY_ARM_ROW {
+            assert_eq!(older_history_scroll(row, 0.0), Hold, "row {row}");
+        }
+        // Well away from the top the trigger re-arms.
+        assert_eq!(older_history_scroll(OLDER_HISTORY_ARM_ROW, 0.0), Arm);
+        assert_eq!(older_history_scroll(500, 12.0), Arm);
+        // A stray offset never moves the latch.
+        assert_eq!(older_history_scroll(0, f32::NAN), Hold);
+        assert_eq!(older_history_scroll(500, f32::INFINITY), Hold);
+        // The boundary pill names the oldest loaded
+        // day in the standing locale.
+        let oldest = 1_700_000_300 / 60;
+        let label = history_boundary_label(oldest, oldest + 30 * 24 * 60, Locale::En);
+        assert!(
+            label.starts_with("Use WhatsApp on your phone to see messages from before "),
+            "{label}"
+        );
+        assert!(!label.contains("{date}"), "{label}");
+    }
+
+    #[test]
     fn floating_date_pill_stands_whole_below_the_header() {
         // Points: header 64, stream at its bottom edge,
         // pill top pad 12, chip 30 tall (6 + 6 padding,
@@ -6850,6 +7033,8 @@ mod tests {
             search_term: "",
             date_chip_suppressed: false,
             index: 0,
+            spinner_now_ms: 0,
+            spinner_animated: false,
         };
         let row = |meta_ai: bool, kind: MessageKind, body: &str| {
             let mut message = Message::outgoing(1, 1, body, 0);

@@ -3332,6 +3332,14 @@ pub struct Shell {
     /// chat paints nothing.
     unread_divider: Option<(ChatId, conversation::UnreadDivider)>,
     chat_list_state: ChatListState,
+    /// Chats whose older-history trigger stands armed,
+    /// the egui `history_armed` latch: opening a chat
+    /// arms it (a short stream that never scrolls away
+    /// from its top still asks once), scrolling well
+    /// away from the top re-arms it, and a dispatch or
+    /// a landed page disarms it, so resting at the top
+    /// never loops requests.
+    history_armed: HashSet<ChatId>,
     rows: Rc<Vec<ConversationRow>>,
     list_state: ListState,
     composer: Entity<ComposerView>,
@@ -4314,6 +4322,7 @@ impl Shell {
             open_chat,
             unread_divider,
             chat_list_state: ChatListState::new(),
+            history_armed: HashSet::new(),
             rows: Rc::new(Vec::new()),
             list_state: conversation::new_list_state(0),
             composer,
@@ -4642,6 +4651,7 @@ impl Shell {
                         return true;
                     }
                     let drained = shell.drain_backend_events();
+                    let history_moved = shell.older_history_step();
                     shell.sync_presence();
                     shell.apply_pending_fullscreen_exit(cx);
                     // The loading spinner's arc turns on
@@ -4649,6 +4659,7 @@ impl Shell {
                     // animation is on, even when the
                     // drain moved nothing.
                     if drained
+                        || history_moved
                         || shell.chat_list_loading().is_some_and(|loading| loading.animated)
                     {
                         cx.notify();
@@ -5938,6 +5949,30 @@ impl Shell {
                     }
                     self.queue_error_notice(message);
                 }
+                BackendEvent::OlderHistoryChanged { chat_id } => {
+                    // A landed page disarms the trigger
+                    // until the stream scrolls away from
+                    // the top again, the egui settlement:
+                    // resting at the top over the new
+                    // rows never asks the next page in a
+                    // loop. The boundary pill and loading
+                    // row repaint from the port standing.
+                    self.history_armed.remove(&chat_id);
+                    refresh_rows |= Some(chat_id) == self.open_chat;
+                }
+                BackendEvent::OlderHistoryFailed { chat_id, message } => {
+                    // Back to idle, never latched: the
+                    // arm latch stands as the scroll left
+                    // it, so a scroll away and back
+                    // retries. The failure speaks only
+                    // for the chat on screen; another
+                    // chat's failed page is not worth a
+                    // global notice, the egui rule.
+                    if Some(chat_id) == self.open_chat {
+                        self.queue_error_notice(message);
+                        refresh_rows = true;
+                    }
+                }
                 BackendEvent::ChatClearFailed { chat_id, message } => {
                     if self.pending_busy.settle_clear(chat_id) {
                         self.toasts.clear_busy();
@@ -6917,12 +6952,87 @@ impl Shell {
 
     // -- conversation snapshot -------------------------------------------
 
+    /// The older-history trigger, on the poll cadence
+    /// because scrolling itself raises no shell render:
+    /// the stream resting at its top with the trigger
+    /// armed asks the phone for the page before the
+    /// oldest message on hand, the egui section 22
+    /// rule. The trigger re-arms only after the stream
+    /// has scrolled well away from the top (opening
+    /// the chat arms it once, so a stream too short to
+    /// scroll away still asks), a dispatch disarms it
+    /// whole, and the adapter's own fetching and
+    /// exhausted latches refuse a second ask behind
+    /// this one. Channels page on server ids through
+    /// their own command and never enter here. Answers
+    /// whether the standing moved, the poll repaint
+    /// signal: a dispatch stands the loading row, and
+    /// its spinner turns on this cadence while
+    /// animation stands.
+    fn older_history_step(&mut self) -> bool {
+        if self.mode != ShellMode::Live || self.gate.is_some() {
+            return false;
+        }
+        let Some(chat_id) = self.open_chat else {
+            return false;
+        };
+        if !conversation_column_painted(
+            self.destination,
+            self.platform.mode,
+            self.mobile_page,
+            true,
+            self.platform.drawer_open,
+        ) {
+            return false;
+        }
+        let Some(chat) = self.model().chat(chat_id) else {
+            return false;
+        };
+        if chat.kind == ChatKind::Channel || !self.rows.iter().any(|row| row.message_count() > 0) {
+            return false;
+        }
+        let top = self.list_state.logical_scroll_top();
+        match conversation::older_history_scroll(top.item_ix, f32::from(top.offset_in_item)) {
+            conversation::OlderHistoryScroll::Arm => {
+                self.history_armed.insert(chat_id);
+                false
+            }
+            conversation::OlderHistoryScroll::Hold => {
+                self.backend.older_history(chat_id).fetching && self.settings_state.animations
+            }
+            conversation::OlderHistoryScroll::Trigger => {
+                if !self.history_armed.remove(&chat_id) {
+                    return self.backend.older_history(chat_id).fetching
+                        && self.settings_state.animations;
+                }
+                match self.backend.request_older_history(chat_id) {
+                    Ok(true) => {
+                        self.refresh_rows(RowsRefresh::Reset);
+                        true
+                    }
+                    Ok(false) => false,
+                    Err(error) => {
+                        self.queue_error_notice(error.to_string());
+                        true
+                    }
+                }
+            }
+        }
+    }
+
     fn refresh_rows(&mut self, refresh: RowsRefresh) {
         let old_len = self.rows.len();
+        // The standing stream's first message and where
+        // its row sits, for the prepend reckoning at the
+        // end: an older page landing above it must not
+        // move the reading position.
+        let old_first = self.rows.iter().enumerate().find_map(|(at, row)| {
+            row.message_rows().first().map(|item| (at, item.message.id))
+        });
         let mut rows = match self.open_chat.and_then(|id| self.model().chat(id)) {
             Some(chat) => {
                 let messages = self.model().messages_for(chat.id);
-                conversation::build_rows_localized(
+                let mut rows = conversation::build_rows_localized(
                     chat,
                     &messages,
                     self.model().now_minutes(),
@@ -6931,7 +7041,38 @@ impl Shell {
                     self.unread_divider
                         .filter(|(chat_id, _)| *chat_id == chat.id)
                         .map(|(_, divider)| divider),
-                )
+                );
+                // The stream-top history standings, the
+                // egui top paint whole: the boundary
+                // pill while the phone holds older
+                // messages than the loaded window (its
+                // label names the oldest loaded day),
+                // then the loading row while a page
+                // request stands outstanding. Both read
+                // the adapter latch, never shell state,
+                // so neither paints without the fact
+                // behind it; an empty stream paints
+                // neither, there is no window to stand
+                // over.
+                let history = self.backend.older_history(chat.id);
+                if let Some(oldest) = messages.first() {
+                    if history.fetching {
+                        rows.insert(0, ConversationRow::HistoryLoading);
+                    }
+                    if history.boundary {
+                        rows.insert(
+                            0,
+                            ConversationRow::HistoryBoundary(
+                                conversation::history_boundary_label(
+                                    oldest.sent_at,
+                                    self.model().now_minutes(),
+                                    self.locale,
+                                ),
+                            ),
+                        );
+                    }
+                }
+                rows
             }
             None => Vec::new(),
         };
@@ -7110,8 +7251,32 @@ impl Shell {
             }
         }
         let new_len = rows.len();
+        // A prepend reckoning: the standing first
+        // message's row moved down by exactly the rows
+        // an older page (and its top standings) filed
+        // above it, and nothing left the stream. The
+        // list hears a splice at the top instead of a
+        // reset, so the scroll standing keeps its row
+        // and the reading position does not jump to
+        // the tail or the new top, the egui offset
+        // restore in list units. Any other shape (a
+        // chat switch, a deletion, a divider moving)
+        // resets whole as before.
+        let prepended = match (refresh, old_first) {
+            (RowsRefresh::Reset, Some((old_at, first_id))) if new_len > old_len => rows
+                .iter()
+                .position(|row| row.contains_message(first_id))
+                .and_then(|new_at| new_at.checked_sub(old_at))
+                .filter(|delta| *delta > 0 && *delta == new_len - old_len),
+            _ => None,
+        };
         self.rows = Rc::new(rows);
         match refresh {
+            RowsRefresh::Reset if prepended.is_some() => {
+                let delta = prepended.unwrap_or(0);
+                self.list_state.splice(0..0, delta);
+                self.list_state.remeasure_items(0..new_len);
+            }
             RowsRefresh::Reset => self.list_state.reset(new_len),
             RowsRefresh::Append if new_len >= old_len => {
                 self.list_state.splice(old_len..old_len, new_len - old_len);
@@ -8386,6 +8551,14 @@ impl Shell {
         // rule, so the first send from this chat does
         // not pay the preparatory queries inline.
         let _ = self.backend.warm_chat_cache(id);
+        // Opening arms the older-history trigger once:
+        // a stream too short to scroll away from its
+        // top still asks for the page before its oldest
+        // message when it rests there, and a long one
+        // asks when the scroll first reaches the top.
+        // The dispatch and the landed page disarm it,
+        // so resting at the top never loops.
+        self.history_armed.insert(id);
         // The conversation header and info dock paint this
         // identity's About and photo.
         let _ = self.backend.request_contact_details(&[id]);
@@ -31378,6 +31551,8 @@ impl Shell {
         }
         pane.typing = chat.and_then(|chat| chat.typing.then_some(chat.name.as_str()));
         pane.show_scroll_pill = conversation::should_show_scroll_pill(&self.list_state);
+        pane.spinner_now_ms = self.now_ms();
+        pane.spinner_animated = self.settings_state.animations;
         pane.selection = self
             .message_selection
             .as_ref()
