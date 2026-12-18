@@ -43734,3 +43734,46 @@ other audited surfaces showed no defect of this
 weight in this pass, which is an audit result, not
 a parity claim. No parity item rises on this lane;
 checked parity stays 6 of 110.
+
+## Near items, live suite green (batch 134)
+
+The near items 10, 11, 12, 13, 15, 42, 60 and 67
+were re-audited at head eec13590e for evidence that
+needs no owner frame and no live account. The live
+suite behind items 15, 42, 60 and 67 carried two
+red tests left by the batch 127 channel watch
+wiring, and both close here as stale tests, not
+behavior defects. Opening a channel history arms
+its live counters with WatchChannel beside the
+history fetch since batch 127, so the self chat
+and channel refresh test now reads the arm before
+the fetch, and the explicit actions relink test
+counts 104 dispatches where it pinned 103, the
+extra leg being that same arm, asserted once for
+the opened channel. The logged out refusal half
+stands unchanged: no dispatch files while logged
+out, and each action runs once after the relink.
+No paint moved and no new UI wording stands, so
+the i18n pins stand and the demo copy stays
+English.
+
+Proof on the worker box at this head: the live
+suite passes 257 of 257, where the clean base
+read 255 passed and the same two tests failed;
+the near suites pass 356 of 356 across the
+chat_list, communities, model, search,
+settings_deep, theme, avatar, storage and bottom
+bar filters; and the five settings mobile
+surfaces capture at 810 by 1440 dark English byte
+identical to the batch 121 final set, archived,
+settings, settings scrolled, chat settings and
+the profile editor, so the adopted anatomy gate
+numbers carry whole and the profile editor stays
+unpaired. No item rises: 10 still waits on real
+touch and GPU, 11 on desktop, light and live
+profile photos, 12 on desktop, light and live
+search, 13 on desktop and light, 15 and 67 on
+the live window archive and unarchive restart,
+42 on a paired profile frame with desktop and
+light, and 60 on a real community. Checked
+parity stays 6 of 110.
