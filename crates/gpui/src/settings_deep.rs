@@ -5669,7 +5669,9 @@ pub fn shortcuts_dialog<T: 'static>(
 // Render
 // ----------------------------------------------------------------
 
-/// Render the standing page as a 440 pt panel: header, then
+/// Render the standing page as a panel capped at the
+/// 440 pt measure and following narrower surfaces
+/// whole: header, then
 /// the scrolling page body. The caller places it as the left
 /// panel (root) or the content column (a page); this module
 /// never positions itself absolutely and never opens a popup,
@@ -5713,7 +5715,8 @@ pub fn render<T: 'static>(
         SettingsPage::AppLockSetup => app_lock_body(props, cx, on_action).into_any_element(),
     };
     div()
-        .w(px(WIDTH))
+        .w_full()
+        .max_w(px(WIDTH))
         .h_full()
         .flex()
         .flex_col()
@@ -6316,6 +6319,21 @@ fn about_with_emoji(props: &SettingsDeepProps<'_>) -> String {
 /// as in egui; the Profile row below opens the editor.
 /// The bubble carries the standing About, or the native
 /// placeholder line while none stands.
+/// The account block's whole measured height: bubble,
+/// its two tail dots, the disc and the bottom pad. The
+/// block reserves this height and never shrinks: in the
+/// scrolling root column the bubble and the disc
+/// wrapper used to collapse to zero height and paint
+/// over the Profile, Privacy and Chats rows below, the
+/// bubble invisible and only its tail dots standing
+/// in flow.
+fn account_block_height(bottom_pad: f32) -> f32 {
+    let dot_big = ROOT_AVATAR_D * 0.15;
+    let dot_small = ROOT_AVATAR_D * 0.075;
+    ROOT_BUBBLE_H - dot_big * 0.225 + dot_big + 2.0 + dot_small + 7.0 + ROOT_AVATAR_D
+        + bottom_pad
+}
+
 fn account_block<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -6336,10 +6354,13 @@ fn account_block<T: 'static>(
     // below it, pointing at the avatar.
     let dot_big = ROOT_AVATAR_D * 0.15;
     let dot_small = ROOT_AVATAR_D * 0.075;
+    let block_h = account_block_height(theme.spacing.s3);
     a11y::button(block_label)
         .apply(div().id("settings-deep-account"))
         .flex()
         .flex_col()
+        .flex_none()
+        .h(px(block_h))
         .items_center()
         .px(px(theme.spacing.s4))
         .pb(px(theme.spacing.s3))
@@ -6353,6 +6374,7 @@ fn account_block<T: 'static>(
         .child(
             div()
                 .max_w_full()
+                .flex_none()
                 .h(px(ROOT_BUBBLE_H))
                 .px(px(theme.spacing.s4_5))
                 .rounded_full()
@@ -6380,7 +6402,7 @@ fn account_block<T: 'static>(
                 .rounded_full()
                 .bg(theme.colors.bg_search.gpui()),
         )
-        .child(div().mt(px(7.0)).child(crate::avatar::seeded_bytes(
+        .child(div().mt(px(7.0)).flex_none().h(px(ROOT_AVATAR_D)).child(crate::avatar::seeded_bytes(
             theme,
             props.profile_name,
             crate::avatar::AvatarKind::Own,
@@ -6667,6 +6689,7 @@ fn profile_avatar<T: 'static>(
     };
     div()
         .flex()
+        .flex_none()
         .justify_center()
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s5))
@@ -14468,6 +14491,12 @@ mod tests {
         assert_eq!(root_title(&props), "Chat", "drilled pages keep their title");
         assert!((ROOT_AVATAR_D - WIDTH / 3.0).abs() < 0.001);
         assert_eq!(ROOT_BUBBLE_H, 34.0);
+        // The block reserves bubble, dots, disc and pad
+        // whole, so it can never collapse over the rows
+        // below in the scrolling root column.
+        let block_h = account_block_height(theme.spacing.s3);
+        assert!(block_h > ROOT_BUBBLE_H + ROOT_AVATAR_D + theme.spacing.s3);
+        assert!((block_h - 229.72).abs() < 0.01, "block height {block_h}");
         let mut state = SettingsDeepState::default();
         assert!(!state.apply(SettingsAction::OpenAccountMenu));
         assert_eq!(state.page, SettingsPage::Root);

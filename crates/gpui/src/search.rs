@@ -4477,7 +4477,8 @@ pub fn render<T: 'static>(
     let colors = theme.colors;
     let mut panel = div()
         .relative()
-        .w(px(theme.layout.chat_list))
+        .w_full()
+        .max_w(px(theme.layout.chat_list))
         .h_full()
         .flex()
         .flex_col()
