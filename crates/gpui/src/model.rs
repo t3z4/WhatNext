@@ -6649,7 +6649,7 @@ mod tests {
         // An audio file previews as a file, never as a
         // voice message: its name when one stands, else
         // its format label, else its length.
-        let mut audio = model.messages_for(ChatId(4)).pop().unwrap();
+        let mut audio = model.messages_for(ChatId(4)).pop().unwrap().clone();
         audio.kind = MessageKind::Audio;
         audio.body = "MP3".to_owned();
         audio.document_name = Some("Blue in Green.mp3".to_owned());
