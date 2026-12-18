@@ -40960,3 +40960,43 @@ catalog rows stand in both tables for the QR door
 wording, the i18n pins moving to 3216 and 8183.
 Still UNVERIFIED: light scheme, a real GPU window,
 and Windows and macOS.
+
+## Chat settings mobile divider lane (batch 112)
+
+The chat settings anatomy split stood the worst
+of the batch 111 surfaces at 3.78 percent with
+10 of 10 seat zones inside 2 pt, total 7.96
+percent against the frozen frame 03. Measuring
+the batch 111 capture against the frame at the
+405 pt measure showed the two group dividers as
+the largest construction defect left: a full
+point rule in the floating surface hairline
+#464846 standing 2 pt high, where the frame
+measures a half point rule in #23282C with its
+top on the archived section seat, the section
+and keep titles resting 1 to 1.5 pt high behind
+it. The right column regions above it stay the
+frame right-edge scrollbar, a transient Android
+overlay counted in the diff and never painted.
+The mobile group divider now stands 11 pt under
+the row above it at a half point in the measured
+ink behind the native dark border guard, a
+custom border and light keeping the hairline
+whole. The desktop panel divider keeps its
+inset border construction whole.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile chat seat test
+passing) reads total 7.60 percent against 7.96
+before, 6.15 percent strict48 against 6.51 and
+mean absolute channel error 8.38 against 8.64,
+the anatomy split 3.26 percent against 3.78
+with 10 of 10 seat zones inside 2 pt, the
+archived section top 0.5 pt low against 1 pt
+high before and the keep title on its frame
+seat. Both numbers stay above the 2 percent
+threshold and claim no parity; the proposed
+anatomy gate stands unadopted and no parity
+item rises. No new UI wording, so the i18n pins
+stand. Still UNVERIFIED: light scheme, a real
+GPU window, and Windows and macOS.
