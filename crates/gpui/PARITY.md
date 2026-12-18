@@ -41610,3 +41610,49 @@ stands unadopted and no parity item rises. No
 new UI wording, so the i18n pins stand. Still
 UNVERIFIED: light scheme, a real GPU window,
 and Windows and macOS.
+## Chat settings mobile badge seat and off track fill lane (batch 118)
+
+The chat settings anatomy split stood at 2.60
+percent with 10 of 10 seat zones inside 2 pt,
+total 7.08 percent against the frozen frame 03,
+the worst anatomy band at row2 with 4.06
+percent and mask coverage 42.77 percent. The
+right edge strip from x 400 pt to x 405 pt is
+the transient Android scrollbar overlay in the
+frozen frame: it contributes 1.80 points of
+the 2.60 anatomy diff at an 83.25 percent diff
+rate inside the strip, and outside the strip
+the anatomy split reads 0.82 percent. The strip
+is counted in every number and never painted;
+no permanent scrollbar stands in its place.
+Outside the strip three measured seats moved.
+The premium badge glyph box rests 0.9 pt short
+of the trailing pad seat and 1.6 pt above the
+title line, over the 1.9 pt and 2.1 pt rests
+the capture painted, the smiley seat pulls up
+3.5 pt over 3.0 pt onto the frame ink centre,
+and the mobile switch off track fills with the
+frame's measured #13181C inside its grey
+outline under the same native dark guard as
+the measured green and grey, light and a custom
+accent keeping the panel ground whole.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile chat row seat test
+passing, the archived, settings, settings
+scrolled and profile surfaces byte-identical
+to the batch 117 capture) reads total 7.07
+percent against 7.08 before and the anatomy
+split 2.58 percent against 2.60 with 10 of 10
+seat zones inside 2 pt, mask coverage 42.77
+percent and the worst anatomy band unchanged
+at row2 with 4.06 percent, the scrollbar strip
+still contributing its 1.80 points and the
+anatomy split outside the strip reading 0.80
+percent against 0.82. Both numbers stay above
+the 2 percent threshold and claim no parity;
+the proposed anatomy gate stands unadopted and
+no parity item rises. No new UI wording, so
+the i18n pins stand. Still UNVERIFIED: light
+scheme, a real GPU window, and Windows and
+macOS.
