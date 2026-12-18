@@ -205,8 +205,9 @@ const FAILED_DISC: f32 = 20.0;
 const META_GLYPH: f32 = icons::SIZE_ROW;
 /// Scroll-to-bottom pill diameter.
 const SCROLL_PILL: f32 = 46.0;
-/// Header presence size, one step under the name.
-const PRESENCE_SIZE: f32 = 13.0;
+/// Header presence size: the caption step of the type
+/// ladder, one step under the name.
+const PRESENCE_SIZE: f32 = 12.0;
 /// Header title size: the egui header's medium 16 pt,
 /// fixed chrome that never follows the chat font size
 /// step, which scales message bodies alone.
@@ -2355,7 +2356,7 @@ fn selection_bar<T: 'static>(
             div()
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(13.0))
+                .text_size(px(theme.type_scale.body2))
                 .text_color(colors.text_primary.gpui())
                 .child(i18n::tf(
                     "conversation.selected_count",
@@ -3071,7 +3072,7 @@ fn notice_card(theme: Theme, kind: NoticeKind, body: &str, room: StreamRoom) -> 
         .justify_center()
         .gap(px(theme.spacing.s2))
         .text_color(ink.gpui())
-        .text_size(px(12.5))
+        .text_size(px(theme.type_scale.caption))
         .line_height(px(theme.type_scale.leading_caption));
     if let Some(icon) = icon {
         card = card.child(icons::element_resting(icon, icons::SIZE_BADGE, ink));
@@ -3132,7 +3133,7 @@ fn otp_notice_bubble(theme: Theme, row: &MessageRow, room: StreamRoom) -> Div {
                     .flex()
                     .justify_end()
                     .text_color(colors.text_faint.gpui())
-                    .text_size(px(11.0))
+                    .text_size(px(theme.type_scale.caption))
                     .child(format_clock(message.sent_at)),
             )
             .when_some(room.locate.filter(|(id, _)| *id == message.id), |bubble, (_, alpha)| {
@@ -3929,7 +3930,7 @@ fn link_preview_card<T: 'static>(
         .child(
             div()
                 .text_color(colors.text_faint.gpui())
-                .text_size(px(10.0))
+                .text_size(px(theme.type_scale.caption))
                 .line_height(px(13.0))
                 .truncate()
                 .child(preview_site(&preview.url)),
@@ -5527,7 +5528,7 @@ fn poll_body<T: 'static>(
             div()
                 .pt(px(2.0))
                 .pb(px(theme.spacing.s2))
-                .text_size(px(13.0))
+                .text_size(px(theme.type_scale.caption))
                 .text_color(theme.colors.text_secondary.gpui())
                 .child(i18n::t(
                     if poll.multiple { "poll.select_multiple" } else { "poll.select_one" },
@@ -5596,7 +5597,7 @@ fn poll_option_row<T: 'static>(
                 div().w(px(21.0)).flex_none().pt(px(2.0)).child(
                     div()
                         .size(px(13.0))
-                        .rounded(px(3.0))
+                        .rounded(px(theme.radius.tiny))
                         .border_1()
                         .border_color(colors.text_secondary.gpui())
                         .flex()
@@ -5849,12 +5850,12 @@ fn event_body<T: 'static>(
             let (_, month, day) = civil_from_wall_minutes(event.start_wall_minutes);
             tile.child(
                 div()
-                    .text_size(px(10.0))
+                    .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_secondary.gpui())
                     .child(i18n::month_name(locale, month).chars().take(3).collect::<String>()),
             )
             .child(
-                div().text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD).child(day.to_string()),
+                div().text_size(px(theme.type_scale.body)).font_weight(FontWeight::SEMIBOLD).child(day.to_string()),
             )
         });
     let mut body = div()

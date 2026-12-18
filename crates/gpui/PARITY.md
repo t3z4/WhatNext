@@ -42535,3 +42535,33 @@ answer there, not a missing wire. No parity item
 rises on this lane; the proof is the inventory above
 plus the wording change in both locales and its shot
 fixture.
+
+## Off-ladder conversation and calls seats (batch 125)
+
+The batch 124 outside-corpus audit left two measured
+remainders standing without a frozen native frame:
+conversation carried seven off-ladder text sizes and
+one 3 pt radius, and the calls loading skeleton
+carried 6 and 5 pt radii. Both now sit on the shared
+ladders in theme.rs, and both surfaces stay
+UNVERIFIED against a native frame, so no parity item
+rises and the count stands 6 of 110.
+
+Conversation text seats: the selection bar count
+moves 13 to body2 (14), the header presence line,
+the notice card, the one-time passcode bubble clock,
+the link preview site line, the poll hint and the
+event tile month move 13, 12.5, 11 and 10 to caption
+(12), and the event tile day moves 17 to body (16),
+which follows the chat font size step like the
+message bodies beside it. The poll option checkbox
+corner moves 3 to the radius ladder tiny step (4).
+No off-ladder text size and no off-ladder corner
+radius stands in conversation.rs after this lane;
+the remaining literal text sizes are the ladder steps
+themselves and the named dialog steps. Calls: the
+two loading skeleton bars, 12 and 10 pt tall, take
+rounded_full in place of their half-height 6 and
+5 pt radii, the same pill the avatar disc beside
+them already paints. No new UI wording, so the i18n
+pins stand, and the demo copy stays English.
