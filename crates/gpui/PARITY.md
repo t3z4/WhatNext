@@ -41349,3 +41349,117 @@ unadopted and no parity item rises. No new UI
 wording, so the i18n pins stand. Still
 UNVERIFIED: light scheme, a real GPU window,
 and Windows and macOS.
+
+## Chat settings mobile switch thumb seat lane (batch 115)
+
+The chat settings anatomy split stood at 2.69
+percent with 10 of 10 seat zones inside 2 pt,
+total 7.13 percent against the frozen frame 03,
+the worst anatomy band at row2 with 4.38
+percent and its right region row2 col3 at
+10.44, the right edge scrollbar strip carrying
+55 percent of the anatomy diff as the transient
+Android overlay counted in the diff and never
+painted. Measuring the batch 114 capture against
+the frame at the 405 pt measure, outside that
+strip, showed one construction defect in the
+switch band: the on thumb disc rested 2 pt
+right of the frame seat, its left edge at
+x 359 pt and its right edge closing 2.5 pt
+from the track edge, where the frame disc
+stands from x 357.5 pt with a 4 pt rim and the
+off thumb keeps a 4.5 pt inset behind its 2 pt
+outline. One shared 2.5 pt track pad seated
+both states, so the off inset read whole and
+the on inset lost the outline it never paints.
+The on pad now stands the whole 4.5 pt inset
+and the off pad the inset less the outline,
+so the media visibility and keep chats
+archived discs and their checks rest on the
+frame seat and the off switches stand byte
+for byte.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile chat seat test
+passing, the other four settings surfaces
+byte-identical to the batch 114 capture) rests
+the on disc from x 357 pt to x 382.5 pt with
+the green rim closing at the track edge, inside
+0.5 pt of the frame. Total reads 7.10 percent
+against 7.13 before, 5.78 percent strict48
+against 5.82 and mean absolute channel error
+7.88 against 7.93, the anatomy split 2.63
+percent against 2.69 with 10 of 10 seat zones
+inside 2 pt, the worst anatomy band at row2
+with 4.06 percent against 4.38 and row2 col3
+at 9.69 against 10.44, the remaining diff the
+scrollbar strip and the glyph stroke against
+the frozen JPEG. Both numbers stay above the
+2 percent threshold and claim no parity; the
+proposed anatomy gate stands unadopted and no
+parity item rises. No new UI wording, so the
+i18n pins stand. Still UNVERIFIED: light
+scheme, a real GPU window, and Windows and
+macOS.
+## Communities and home mobile anatomy lane (batch 115)
+
+Communities stood at anatomy 0.05 percent with
+11 of 11 seat checks against the frozen frame 07
+after the batch 111 divider lane, and home at
+1.44 percent with 7 of 7 seats against frame 01
+after the batch 114 header lane, its worst home
+regions row7 col0 at 5.76 percent and row4 col0
+at 3.56. Measuring both captures against their
+own frames at the 405 pt measure showed two
+construction defects and one scope artifact. The
+communities header seat shift stood copied from
+the chat list at 13 pt, never measured on this
+panel: its kebab ink rested at x 379.5 to 384 pt
+against the frame's 379 to 383, a point past the
+right edge at the same ink height, the defect
+batch 114 seated on home. On home the chip
+painted y 137 to 168.5 pt with its label ink top
+at 147 pt against the frame's 137 to 170 and
+148 to 148.5, and the whole Archived entry
+rested 1.5 pt high, its icon ink at 202.5 to
+222 pt, label top at 206 and count at 208 to
+216 against the frame's 204 to 223.5, 207.5 and
+209.5 to 217.5, while the first avatar already
+stood on its frame seat. Row7 col0 is the second
+row's avatar photo entering the scope foot, demo
+inventory at the scope line, not a construction
+seat, and it stands counted whole. The
+communities header row now rides 12 pt into the
+panel pad, the home chip stands 33.5 pt tall,
+and the Archived entry stands 21 pt under the
+chips in a 45 pt row where it stood 19.5 pt
+under in a 48 pt row, so the chip foot and the
+entry centre land on the frame and the entry
+foot, with every chat row below it, stands
+whole. No desktop measure changes.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile overview and home seat
+tests passing, capture_core stopped after the
+communities surface) rests the communities kebab
+ink at 378.5 to 383 pt, the frame's right edge
+whole, the home chip at 137 to 170 pt, the
+archive ink at 204 to 223.5 pt, its label top at
+207.5 and its count at 209.5 to 217.5, the frame
+seats whole, and the first avatar unmoved.
+Communities reads anatomy 0.03 percent against
+0.05 before, its worst band 0.22 against 0.33
+and seat checks 11 of 11, total 9.76 against
+9.77. Home reads total 13.03 percent against
+13.16, in scope 7.04 against 7.30, anatomy 1.32
+against 1.44, strict48 0.75 against 0.93 and
+seat checks 7 of 7, the chip and archived label
+tops on their frame seats against 1 and 1.5 pt
+high before, row4 col0 out of the worst regions
+and row7 col0 unchanged at 5.76. Both totals
+stay above the 2 percent threshold on demo
+language and inventory, the proposed anatomy
+gate stands unadopted, and no parity item rises.
+No new UI wording, so the i18n pins stand. Still
+UNVERIFIED: light scheme, a real GPU window, and
+Windows and macOS.

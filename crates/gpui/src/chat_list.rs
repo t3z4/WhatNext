@@ -140,27 +140,32 @@ pub const PARENT_ROW_H: f32 = ROW_H + 17.0;
 /// Archived entry row height: one line, no snippet slot
 /// (ui-kit `ENTRY_ROW_H`).
 pub const ENTRY_ROW_H: f32 = 44.0;
-/// Mobile Archived entry row height: on the frozen
-/// frame the entry label centres near 198 pt below the
-/// cropped top and the first chat row's top stands near
-/// 223 pt, the avatar top less its seat in the row
-/// pitch, so the entry row closes near 48 pt tall over
-/// the desktop 44 pt.
-const MOBILE_ENTRY_ROW_H: f32 = 48.0;
-/// Mobile Archived entry seat under the chip row: the
-/// batch 96 anatomy of the capture against the frozen
-/// frame puts the entry centre 40.25 pt under the chip
-/// row's foot against the frame's 43.75 pt, the old
-/// 16 pt seat over the 48 pt row dropping it a nominal
-/// 40 pt, so below the native width the row stands
-/// 19.5 pt under the chips and its centre drops the
-/// measured 43.5 pt nominal, the frame's painted drop.
-/// The centre still rests near 212.25 pt against the
-/// frame's 213.75 pt: that 1.5 pt is the chip row's
-/// own foot riding high in the stack above, not this
-/// seat, and compensating here would overshoot the
-/// measured drop once the stack is seated.
-const MOBILE_ENTRY_TOP_GAP: f32 = 19.5;
+/// Mobile Archived entry row height: batch 115
+/// measures the frozen frame's archive ink at
+/// y 204 to 223.5 pt, its label ink top at 207.5
+/// and its count ink at 209.5 to 217.5, where the
+/// batch 114 capture rested the whole entry 1.5 pt
+/// high (ink 202.5 to 222, label top 206, count
+/// 208 to 216) while the first avatar already stood
+/// on its frame seat. The entry box therefore
+/// stands 45 pt tall under a 21 pt seat, over the
+/// 48 pt row under 19.5 pt it stood: the centre
+/// drops the measured 1.5 pt and the box foot, and
+/// with it every chat row below, stands whole.
+const MOBILE_ENTRY_ROW_H: f32 = 45.0;
+/// Mobile Archived entry seat under the chip row:
+/// the batch 96 anatomy put the entry centre
+/// 40.25 pt under the chip row's foot against the
+/// frame's 43.75 pt and seated the row 19.5 pt
+/// under the chips, leaving the centre at 212.25 pt
+/// against the frame's 213.75 with the last 1.5 pt
+/// riding in the chip row's own foot. Batch 115
+/// seats that stack whole (the chip height below),
+/// so the row stands 21 pt under the chips and its
+/// centre drops a nominal 43.5 pt from the chip
+/// foot at 170.5 pt to 214 pt, painting at the
+/// frame's 213.75 pt centre.
+const MOBILE_ENTRY_TOP_GAP: f32 = 21.0;
 /// Mobile Archived entry icon seat width: the frozen
 /// frame's archive mark centres 38 pt from the panel
 /// edge, where the desktop text column seat centred it
@@ -230,10 +235,17 @@ const MOBILE_SEARCH_PAD_X: f32 = 24.0;
 /// top lands at the measured 137 pt with the pill
 /// top and height above it.
 const MOBILE_CHIP_TOP_GAP: f32 = 26.0;
-/// Mobile filter chip height: measured 76 px on the
-/// frozen frame, 32 pt at this measure, over the
-/// desktop 28 pt chip.
-const MOBILE_CHIP_H: f32 = 32.0;
+/// Mobile filter chip height: the batch 114 capture
+/// paints the chip y 137 to 168.5 pt with its label
+/// ink top at 147 pt, where the frozen frame paints
+/// 137 to 170 pt with the label top at 148 to
+/// 148.5 pt, so the chip stands 33.5 pt tall over
+/// the 32 pt it stood and the desktop 28 pt chip:
+/// the foot lands on the frame's 170 pt and the
+/// centred label drops toward its frame seat. The
+/// entry seat and row below give the 1.5 pt back,
+/// so the chat rows stand whole.
+const MOBILE_CHIP_H: f32 = 33.5;
 /// Mobile chip side padding inside its ring: the
 /// frozen frame's selected chip seats its label
 /// 14 pt from the ring, over the desktop 12 pt.
@@ -6262,7 +6274,7 @@ mod tests {
         // header row at the panel top, a 52 pt search
         // pill 11 pt under it on a 13 pt side margin
         // with 24 pt inside, the chip row 26 pt under
-        // the pill, 32 pt chips on a 14 pt side seat,
+        // the pill, 33.5 pt chips on a 14 pt side seat,
         // 24 pt header glyphs, and in dark the pale
         // selected chip ink. The vertical rhythm lands
         // the pill top at the measured 59 pt and the
@@ -6348,14 +6360,16 @@ mod tests {
                 137.0
             );
             assert_eq!(chip_measures(mobile), (MOBILE_CHIP_H, MOBILE_CHIP_PAD_X));
-            assert_eq!((MOBILE_CHIP_H, MOBILE_CHIP_PAD_X), (32.0, 14.0));
+            assert_eq!((MOBILE_CHIP_H, MOBILE_CHIP_PAD_X), (33.5, 14.0));
             // Below the native width the entry row seats
-            // 19.5 pt under the chips in a 48 pt row, so
+            // 21 pt under the chips in a 45 pt row, so
             // its centre drops a nominal 43.5 pt from the
             // chip row's foot, the frozen frame's painted
             // 43.75 pt drop the batch 96 anatomy measured
             // against the capture's 40.25 pt, where the
-            // desktop seat dropped it 26 pt.
+            // desktop seat dropped it 26 pt. Batch 115
+            // seats the chip foot itself on the frame, so
+            // the drop lands the centre whole.
             // The archive mark centres in a 44 pt seat
             // on a 26 pt box and the label stands 18 pt
             // past the seat, so past the panel's 16 pt
@@ -6375,15 +6389,16 @@ mod tests {
                     MOBILE_ENTRY_LABEL_GAP
                 )
             );
-            assert_eq!(entry_measures(mobile), (19.5, 48.0, 44.0, 26.0, 18.0));
+            assert_eq!(entry_measures(mobile), (21.0, 45.0, 44.0, 26.0, 18.0));
             assert_eq!(MOBILE_ENTRY_TOP_GAP + MOBILE_ENTRY_ROW_H / 2.0, 43.5);
             // The whole stack above the entry stands
-            // where the rhythm lane seated it, so the
-            // centre lands a nominal 212.5 pt: the chip
-            // top at 137 pt, the 32 pt chips, then the
-            // 43.5 pt drop. The frame's centre at
-            // 213.75 pt keeps its last 1.5 pt in that
-            // stack, never in this seat.
+            // seated on the frame, so the centre lands a
+            // nominal 214 pt: the chip top at 137 pt,
+            // the 33.5 pt chips, then the 43.5 pt drop,
+            // painting at the frame's 213.75 pt centre
+            // where the batch 114 stack rested it 1.5 pt
+            // high. The entry foot stands where it
+            // stood, so the chat rows do not move.
             assert_eq!(
                 panel_top_pad(mobile)
                     + MOBILE_HEADER_H
@@ -6393,7 +6408,11 @@ mod tests {
                     + MOBILE_CHIP_H
                     + MOBILE_ENTRY_TOP_GAP
                     + MOBILE_ENTRY_ROW_H / 2.0,
-                212.5
+                214.0
+            );
+            assert_eq!(
+                MOBILE_CHIP_H + MOBILE_ENTRY_TOP_GAP + MOBILE_ENTRY_ROW_H,
+                99.5
             );
             assert_eq!(mobile.spacing.s4 + MOBILE_ENTRY_ICON_SEAT / 2.0, 38.0);
             assert_eq!(
