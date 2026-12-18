@@ -264,6 +264,17 @@ fn chip_measures(theme: Theme) -> (f32, f32) {
         (CHIP_H, CHIP_PAD_X)
     }
 }
+/// The Archived entry row's seat under the chips and
+/// its height, one seam for the row painter and its
+/// tests. At the native width the desktop seat and
+/// height stand byte for byte.
+fn entry_measures(theme: Theme) -> (f32, f32) {
+    if mobile_panel(theme) {
+        (MOBILE_ENTRY_TOP_GAP, MOBILE_ENTRY_ROW_H)
+    } else {
+        (theme.spacing.s1, ENTRY_ROW_H)
+    }
+}
 /// The selected chip's ink: the desktop accent, and
 /// in the mobile dark construction the frozen
 /// frame's pale green label ink (measured near
@@ -3283,12 +3294,17 @@ fn archived_entry<T: 'static>(
     // no label and spells no count again while the
     // archived count stands.
     let count_word = words.archived_count_word.clone();
+    // The seat under the chips and the row height take
+    // the mobile construction below the native width,
+    // the frozen frame's airier drop to the entry row;
+    // at the native width the desktop seat stands.
+    let (entry_top_gap, entry_h) = entry_measures(theme);
     div()
         .id(FOCUS_ARCHIVED_ENTRY)
         .role(Role::Button)
         .aria_label(words.archived_label.clone())
-        .mt(px(theme.spacing.s1))
-        .h(px(ENTRY_ROW_H))
+        .mt(px(entry_top_gap))
+        .h(px(entry_h))
         .flex()
         .items_center()
         .rounded(px(theme.radius.small))
@@ -5707,12 +5723,24 @@ mod tests {
         for theme in [Theme::dark(), Theme::light()] {
             assert!(!mobile_panel(theme), "the native width is no mobile panel");
             assert_eq!(chip_measures(theme), (CHIP_H, CHIP_PAD_X));
+            // The Archived entry keeps the desktop seat
+            // and height at the native width, whole.
+            assert_eq!(entry_measures(theme), (theme.spacing.s1, ENTRY_ROW_H));
+            assert_eq!(entry_measures(theme), (4.0, 44.0));
             assert_eq!(chip_selected_ink(theme), theme.colors.accent);
             let mut mobile = theme;
             mobile.layout.chat_list = 405.0;
             assert!(mobile_panel(mobile));
             assert_eq!(chip_measures(mobile), (MOBILE_CHIP_H, MOBILE_CHIP_PAD_X));
             assert_eq!((MOBILE_CHIP_H, MOBILE_CHIP_PAD_X), (32.0, 14.0));
+            // Below the native width the entry row seats
+            // 16 pt under the chips in a 48 pt row, so
+            // its centre drops 40 pt from the chip row's
+            // foot, the frozen frame's measured drop,
+            // where the desktop seat dropped it 26 pt.
+            assert_eq!(entry_measures(mobile), (MOBILE_ENTRY_TOP_GAP, MOBILE_ENTRY_ROW_H));
+            assert_eq!(entry_measures(mobile), (16.0, 48.0));
+            assert_eq!(MOBILE_ENTRY_TOP_GAP + MOBILE_ENTRY_ROW_H / 2.0, 40.0);
         }
         // The mobile home pill words its placeholder the
         // Android way; the desktop pill keeps the web
