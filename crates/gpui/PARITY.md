@@ -43848,3 +43848,51 @@ was carried still paints no picture until a fresh
 upsert states it, and the full core capture set
 did not finish on this box. No parity item rises
 on this lane; checked parity stays 6 of 110.
+
+## Audio file kind (batch 135)
+
+The surface and backend audit after the carousel and
+reaction lanes read the message-kind conversion whole
+against the core kind set. One kind stood missing in
+the GPUI model: a received audio file, the wire audio
+payload without the ptt flag (a song or a recording
+sent as a file), filed as Voice, so it painted the
+voice-note waveform bubble with a voice preview, its
+format label and announced size stood nowhere, search
+named it a voice hit, and hearing it dispatched the
+voice played receipt. An outgoing audio file filed as
+Document, so the two directions disagreed about the
+same payload. The search family's HitKind::Audio
+already stood in the shell, mapped from nothing.
+
+MessageKind::Audio now stands, the core Audio kind
+whole: the format label rides the body, a known file
+name rides document_name, the announced size rides
+document_size_bytes and the length rides voice_secs.
+The bubble is the egui audio file card, the document
+card's grammar with a speaker disc and the duration
+and size under the name or format label, a download
+chip on a received file, and the play gesture the
+voice bubble already served this file through, so
+hearing it never regresses behind the card. The
+played receipt is gated to voice notes alone in the
+shell, so hearing a file receipts nothing. Preview,
+quote label, search text, search hit kind, message
+menu media rows, copy text, channel post kind, the
+demo send and the live echo all file the kind whole,
+and the audio auto-download prefetch includes audio
+files through the fetchable-audio mark the adapter
+now states for both audio payloads.
+
+Proof on the worker box at this lane's head: the
+audio, voice and media preview filters pass 24 of 24,
+the new tests covering the received file filing as
+Audio with its label, length, size, preview, search
+match and fetch mark, the preview naming the file,
+the format and the length in that order, and the
+card sub-line stating duration and size only when
+the wire stated them. Stated remainders: a live audio
+file watched on the paired account stays UNVERIFIED,
+and the card has no frozen native frame, so its
+anatomy stands on the egui card alone. No parity item
+rises on this lane; checked parity stays 6 of 110.
