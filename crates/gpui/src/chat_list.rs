@@ -3187,7 +3187,7 @@ fn filter_chips<T: 'static>(
             )
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 on_action(this, ChatListAction::OpenLabelFilter, cx);
-            })
+            }))
     });
     // The mobile strip's right edge fade, in the panel
     // ground the chips rest on: below the native width
