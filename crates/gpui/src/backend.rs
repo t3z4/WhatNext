@@ -31,7 +31,7 @@
 //! | draft | parked per-chat composer text, the egui `chat_drafts` map; no wire command |
 //! | star / reaction write | wire `StarMessage` / `React`, optimistic with failure rollback |
 //! | keep write | wire `KeepMessage` on a disappearing message, optimistic with `KeepFailed` rollback; `MessageKept` from any device settles the model and the archive kept bit |
-//! | expiry sweep | no wire command: the shell's once-a-second drain gate asks the port to sweep disappearing messages whose timer ran out in-session; kept messages stand, due rows leave the model and the archive, and `MessageDeleted` plus the recomputed chat row announce each removal |
+//! | expiry sweep | no wire command: the shell's once-a-second drain gate asks the port to sweep disappearing messages whose timer ran out in-session; kept messages stand, due rows leave the model and the archive with their saved downloads and cached playback files, and `MessageDeleted` plus the recomputed chat row announce each removal |
 //! | clear / delete chat | wire `ClearChat` / `DeleteChat`, applied only on the confirming event |
 //! | leave group | wire `LeaveGroup`, optimistic archive with failure rollback |
 //! | status reaction | wire `React` to the status broadcast, optimistic with rollback |
@@ -4250,7 +4250,8 @@ pub trait BackendPort {
     /// restart, the egui expiry pass: a kept message
     /// stands past its timer, a due unkept message
     /// leaves the model (and the archive, where one
-    /// stands), and each removal queues the ordinary
+    /// stands) with its saved download and cached
+    /// playback file, and each removal queues the ordinary
     /// [`BackendEvent::MessageDeleted`] beside the
     /// recomputed chat row, so the shell's deletion
     /// routing closes whatever named the message.

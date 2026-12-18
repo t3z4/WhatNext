@@ -43319,3 +43319,40 @@ live window archive, restart and unarchive for 15 and
 6 of 110, and a real phone page landing while the reader
 scrolls up through the zone stays UNVERIFIED until
 watched on the paired account.
+## Expiry sweep download removal (batch 131)
+
+The gap the batch 130 in-session expiry sweep named
+is closed: a saved download of an expired message is
+now removed by the sweep, where the egui sweep
+removes it. The cache pass takes the due message's
+saved download and cached playback file with its
+row, and the archive-side pass takes an archive-only
+row's files the same way, both through the backend's
+one per-message removal rule, so the current and
+legacy filename stems both match. A kept message's
+files stand with the message, including when the
+archive pass names a kept row the cache still holds;
+an unkeep re-arms the timer and the next sweep past
+it takes the files whole. The removal matches by the
+filename-safe stem the download path wrote, with the
+chat user part and the message id folded, so a
+crafted address or id carrying separators or parent
+references names only a plain file inside the shared
+downloads and video-cache folders, never a path
+outside them, and a symlink planted under an expired
+stem is neither followed nor removed. The folders
+stand under the storage roots every live spawn
+attaches; with no roots attached the sweep guesses
+no ambient directory, so a test or demo sweep cannot
+delete a real account's files, and the demo backend
+holds no download files to remove. Proof on the
+worker box at this head: the expiry sweep filter
+passes 4 of 4, the new live test covering the cache
+and archive-only passes, the kept files standing
+through the archive pass and leaving after the
+unkeep, the traversal stem, the planted symlink and
+the neighbouring files, beside the keep filter at
+22 of 22 and the storage filter at 7 of 7. What stands
+unproven: a live expiry watched on the paired
+account stays UNVERIFIED. No parity item rises;
+checked parity stays 6 of 110.
