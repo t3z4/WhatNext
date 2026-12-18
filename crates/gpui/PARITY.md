@@ -42985,3 +42985,52 @@ search, 13 on desktop and light, 15 and 67 on the
 live window archive and unarchive restart, 42 on a
 paired profile frame with desktop and light, and 60
 on a real community. Checked parity stays 6 of 110.
+
+## Synced sticker tiles by reference (batch 129)
+
+The last fetch seam from the batch 128 command-gap
+audit closes. The picker's stickers tab now paints
+the synced sections above the local packs, the egui
+sections whole: favorites and recents resolved
+against the archive's by-hash reference read
+(`sticker_refs_by_filehash`), merged with this
+session's own sticker references where no archive
+stands, newest occurrence first, recents bounded to
+the egui strip and minus the occurrences the synced
+removals cover. A filehash no reference resolves
+stands in neither section, and the sections stand
+aside while a search query stands, since they carry
+no names to search. Opening the stickers tab reads
+the scan once and plans the missing bytes under the
+egui in-flight budget of six, favorites first, each
+hash once, through `FetchStickerByRef`; each settle
+refills the budget while the tab stands, and a
+closed picker fetches nothing. `StickerRefBytes`
+lands the bytes for the tile paint and the pick's
+send, which rides the media send whole as the WebP
+it already is; landed bytes never downgrade under a
+second answer or a late failure, a non-image answer
+(a Lottie sticker's animation JSON, an empty body)
+settles its fetch failed instead of painting or
+sending as a sticker, and a settled failure leaves
+the picker and is never re-asked this session, the
+egui row rule. Only a fetch still in flight can
+fail, so a stray failure poisons no tile nobody
+asked for, and a stray answer behind log out drops
+whole. View-once and Lottie stickers never enter
+the scan: the session half holds no reference for
+the first and excludes a hash it knows as the
+second whole. `RecentStickerRemoved` now adopts
+too, with the egui cutoff rule (a removal covers
+uses at or before its cutoff, a later use revives
+the recent, a repeat keeps the later cutoff),
+persisted in the archive's encrypted meta beside
+the favorite set, legacy cutoffs resolving against
+the scan once at attach. A fetch in flight at the
+worker's end clears its mark so a restarted run
+re-asks, and the account reset drops scan, bytes,
+marks and removals whole. The demo backend syncs no
+stickers and answers the empty sections honestly.
+No parity item rises on this lane; the by-reference
+fetch stays UNVERIFIED live until a synced favorite
+paints and sends on the paired account.

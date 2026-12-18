@@ -3581,6 +3581,14 @@ pub struct Shell {
     sticker_packs: Vec<media::StickerPack>,
     sticker_files: HashMap<u64, PathBuf>,
     sticker_recents: Vec<u64>,
+    /// The picker's synced sticker tiles as the port
+    /// last resolved them, favorites and recents above
+    /// the local packs; thumbs build once per filehash
+    /// and stand in the cache beside them, never
+    /// rebuilt per frame.
+    synced_sticker_favorites: Vec<media::SyncedStickerItem>,
+    synced_sticker_recents: Vec<media::SyncedStickerItem>,
+    synced_sticker_thumbs: HashMap<String, Option<ImageSource>>,
     /// GIFs on this device, scanned from
     /// `plugin-state/gifs` when the picker opens or its
     /// GIFs tab is picked, with the file behind each id.
@@ -4386,6 +4394,9 @@ impl Shell {
             sticker_packs: Vec::new(),
             sticker_files: HashMap::new(),
             sticker_recents: Vec::new(),
+            synced_sticker_favorites: Vec::new(),
+            synced_sticker_recents: Vec::new(),
+            synced_sticker_thumbs: HashMap::new(),
             gif_items: Vec::new(),
             gif_files: HashMap::new(),
             gif_recents: Vec::new(),
@@ -5231,6 +5242,9 @@ impl Shell {
         self.sticker_packs.clear();
         self.sticker_files.clear();
         self.sticker_recents.clear();
+        self.synced_sticker_favorites.clear();
+        self.synced_sticker_recents.clear();
+        self.synced_sticker_thumbs.clear();
         self.gif_items.clear();
         self.gif_files.clear();
         self.gif_recents.clear();
@@ -6543,6 +6557,15 @@ impl Shell {
                 | BackendEvent::CommunityUpdated(_) => {}
                 BackendEvent::StickerFavoritesChanged => {
                     self.refresh_sticker_marks();
+                    self.refresh_synced_stickers(false);
+                }
+                BackendEvent::SyncedStickersChanged => {
+                    // A landed or settled fetch refills
+                    // the in-flight budget while the
+                    // stickers tab stands; a closed
+                    // picker asks for nothing, the egui
+                    // draw rule.
+                    self.refresh_synced_stickers(false);
                 }
                 BackendEvent::LabelsChanged => {
                     // A label rollback landing under the
@@ -20361,6 +20384,7 @@ impl Shell {
             | MediaAction::SelectStickerPack(_)
             | MediaAction::PickEmoji(_)
             | MediaAction::PickSticker(_)
+            | MediaAction::PickSyncedSticker(_)
             | MediaAction::ToggleStickerFavorite(_)
             | MediaAction::PickGif(_) => self.picker_painted(),
             MediaAction::CameraTakePhoto => self.gate.is_none() && self.camera_capture.is_some(),
@@ -20498,6 +20522,7 @@ impl Shell {
                 action,
                 MediaAction::PickEmoji(_)
                     | MediaAction::PickSticker(_)
+                    | MediaAction::PickSyncedSticker(_)
                     | MediaAction::PickGif(_)
             )
         {
@@ -20940,6 +20965,7 @@ impl Shell {
             MediaAction::SelectPickerTab(tab) => {
                 if tab == PickerTab::Stickers && self.picker_state.tab != PickerTab::Stickers {
                     self.refresh_sticker_packs();
+                    self.refresh_synced_stickers(true);
                 }
                 if tab == PickerTab::Gifs && self.picker_state.tab != PickerTab::Gifs {
                     self.refresh_local_gifs();
@@ -21015,6 +21041,17 @@ impl Shell {
                         self.picker_pick_to_composer();
                     }
                     self.send_sticker(id, cx);
+                } else {
+                    self.close_emoji_panel();
+                    cx.notify();
+                }
+            }
+            MediaAction::PickSyncedSticker(filehash) => {
+                if self.conversation_painted() {
+                    if !self.lists_emoji_open && !self.channels_emoji_open {
+                        self.picker_pick_to_composer();
+                    }
+                    self.send_synced_sticker(&filehash, cx);
                 } else {
                     self.close_emoji_panel();
                     cx.notify();
@@ -22764,6 +22801,100 @@ impl Shell {
                 sticker.favorite = favorites.contains(&sticker.id);
                 sticker.recent = self.sticker_recents.contains(&sticker.id);
             }
+        }
+    }
+
+    /// Re-resolve the synced sticker tiles from the
+    /// port: `refresh` re-reads the by-hash scan (the
+    /// picker opening), and either way the missing
+    /// bytes plan under their in-flight budget while
+    /// the stickers tab stands open, so a settle
+    /// refills the budget and a closed picker fetches
+    /// nothing. Thumbs build once per filehash from
+    /// the landed bytes and stand cached; a tile whose
+    /// bytes never decode keeps the wait tile and
+    /// still sends, the egui row rule.
+    fn refresh_synced_stickers(&mut self, refresh: bool) {
+        if refresh || (self.emoji_open && self.picker_state.tab == PickerTab::Stickers) {
+            let _ = self.backend.request_synced_stickers(refresh);
+        }
+        let tiles = self.backend.synced_stickers();
+        let mut build = |tiles: &[crate::backend::SyncedSticker],
+                         thumbs: &mut HashMap<String, Option<ImageSource>>|
+         -> Vec<media::SyncedStickerItem> {
+            tiles
+                .iter()
+                .map(|tile| {
+                    let thumb = tile.bytes.as_ref().and_then(|bytes| {
+                        thumbs
+                            .entry(tile.filehash.clone())
+                            .or_insert_with(|| crate::avatar::media_source(bytes))
+                            .clone()
+                    });
+                    media::SyncedStickerItem {
+                        filehash: tile.filehash.clone(),
+                        thumb,
+                        sendable: tile.bytes.is_some(),
+                        fetching: tile.fetching,
+                    }
+                })
+                .collect()
+        };
+        self.synced_sticker_favorites = build(&tiles.favorites, &mut self.synced_sticker_thumbs);
+        self.synced_sticker_recents = build(&tiles.recents, &mut self.synced_sticker_thumbs);
+    }
+
+    /// Send one picked synced sticker: its landed
+    /// bytes are already the WebP the wire carries, so
+    /// they ride the port's media send whole, the egui
+    /// `send_sticker_bytes` rule. A tile whose bytes
+    /// left the standing resolution refuses honestly
+    /// instead of sending nothing.
+    fn send_synced_sticker(&mut self, filehash: &str, cx: &mut Context<Self>) {
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
+        let Some(chat_id) = self.open_chat else {
+            self.toast_select_chat_first(cx);
+            return;
+        };
+        let tiles = self.backend.synced_stickers();
+        let bytes = tiles
+            .favorites
+            .iter()
+            .chain(tiles.recents.iter())
+            .find(|tile| tile.filehash == filehash)
+            .and_then(|tile| tile.bytes.clone());
+        let Some(bytes) = bytes else {
+            self.refresh_synced_stickers(false);
+            self.toast(
+                ToastKind::Info,
+                i18n::t("shell.sticker_unavailable", self.locale),
+                None,
+                cx,
+            );
+            return;
+        };
+        let media = OutgoingMedia {
+            kind: OutgoingMediaKind::Sticker,
+            data: bytes.to_vec(),
+            mime: "image/webp".to_owned(),
+            caption: String::new(),
+            file_name: None,
+            seconds: 0,
+            view_once: false,
+            waveform: None,
+        };
+        match self.backend.send_media(chat_id, &media) {
+            Ok(_) => {
+                self.close_emoji_panel_to_composer();
+                self.drain_backend_events();
+                self.refresh_rows(RowsRefresh::Append);
+                conversation::scroll_to_bottom(&self.list_state);
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -25601,6 +25732,13 @@ impl Shell {
         if !self.emoji_open || tab == PickerTab::Stickers {
             self.refresh_sticker_packs();
             self.refresh_local_gifs();
+        }
+        if tab == PickerTab::Stickers {
+            // The by-hash scan reads once per picker
+            // opening on the stickers tab, the egui
+            // opening rule, and the missing bytes plan
+            // under their budget from there.
+            self.refresh_synced_stickers(true);
         }
         // A fresh opening starts unfiltered, the egui
         // rule; a door that only moves the standing
@@ -32904,6 +33042,8 @@ impl Shell {
             &self.gif_items,
         );
         props.locale = self.locale;
+        props.synced_favorites = &self.synced_sticker_favorites;
+        props.synced_recents = &self.synced_sticker_recents;
         let (panel, stops) = media::collect_focus_stops(self.focus_stop.as_deref(), || {
             media::render_picker(&props, cx, Self::on_media_action)
         });
