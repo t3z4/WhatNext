@@ -42565,3 +42565,59 @@ rounded_full in place of their half-height 6 and
 5 pt radii, the same pill the avatar disc beside
 them already paints. No new UI wording, so the i18n
 pins stand, and the demo copy stays English.
+
+## Near items, red settings tests and connect seats (batch 126)
+
+The near items 10, 11, 12, 13, 15, 42, 60 and 67 were
+attacked again for what needs no owner desktop or light
+frame and no real community data, and no item rises:
+the count stands 6 of 110. What this lane could prove
+without those frames is the settings test surface
+behind items 42 and 45, plus the next outside-corpus
+surface whose defect measures against theme.rs, the
+connect pairing and phone-entry page.
+
+Three settings tests stood red on the batch 125 head
+and each verdict names its side. The spell personal
+parse sorts plain, byte order, exactly as the egui
+settings page sorts its words, so Springfield,
+WhatNext, folk is the egui order and the test
+expectation of a case-insensitive order was the
+defect. The storage bar widths charge gaps only
+between standing segments, so one half share in a
+100 pt bar paints 50 pt, not the 48 pt the test
+expected from charging gaps for empty slots too; the
+paint was right and the test was wrong. The status
+audience Edit stop registers through the indexed
+joined button stop, carrying the Edit word and the
+audience title as its label, and the anatomy test
+still named the older plain registry call; the stop
+stands, the test name was stale. All three tests now
+read the shipped behaviour. The Edit subline itself
+painted 13 pt, off the type ladder; it now paints
+body2 beside the body title.
+
+Connect carried seventeen off-ladder text sizes, the
+largest remainder outside the corpus after batch 125:
+the pair-code digit 23, the wordmark and country flag
+19, the linking title 30 on a 36 line, the step
+number 14.5, the step text 16.5 on a 22 line, the
+terms line 12.5, the disclaimer 11.5, the demo pill
+13, the phone title 27, the phone subtitle 14.5, the
+dial code, number and passkey fields 15.5, the
+passkey title 13 and the attempts lines 11. They now
+sit on the TypeScale ladder in theme.rs: headline1,
+dialog title, title on the title leading, dialog
+body, body on the body leading, caption, body2 and
+body respectively. The shell debug and performance
+surfaces, WhatNext's own chrome, carried the last
+11 pt log and performance lines and 6 and 8 pt radii;
+the lines now paint caption, the buttons, severity
+toggles and filter field take the micro radius, and
+the export dialog and performance cards take the
+panel radius. The bottom badge disc keeps its
+measured 11 pt digit inside the 15 pt seat, a corpus
+seat the navbar anatomy gate already passes. Every
+surface named here stays UNVERIFIED against a native
+frame, no new UI wording stands, so the i18n pins
+stand, and the demo copy stays English.
