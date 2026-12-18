@@ -1542,9 +1542,15 @@ pub fn build_rows_localized(
 /// plain photo or video, not the view-once kind
 /// (those carry their own open-once flow), not a
 /// tombstone, and not a reply (a quote makes the
-/// bubble stand alone), the egui `is_album_item`.
+/// bubble stand alone), the egui `is_album_item`. A
+/// round video note never joins the grid: it is its
+/// own round bubble, and filing it as an album tile
+/// cover-crops the note into a rectangular cell with
+/// a play disc, the identity the note kind exists to
+/// keep.
 fn is_album_item(message: &Message) -> bool {
     matches!(message.kind, MessageKind::Image | MessageKind::Video)
+        && !message.video_note
         && !message.view_once
         && !message.deleted
         && message.reply_to.is_none()
@@ -1823,6 +1829,9 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                     MessageKind::Video if quoted.video_note => {
                         Some(i18n::t("message.video_note", locale).to_owned())
                     }
+                    MessageKind::Video if quoted.gif_playback => {
+                        Some(i18n::t("message.gif", locale).to_owned())
+                    }
                     MessageKind::Video => Some(i18n::t("message.video", locale).to_owned()),
                     MessageKind::Voice => Some(i18n::t("voice.record_label", locale).to_owned()),
                     MessageKind::Audio => Some(match &quoted.document_name {
@@ -1838,11 +1847,19 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                         }
                         _ => i18n::t("message.document", locale).to_owned(),
                     }),
+                    // A quoted poll or event names its
+                    // kind beside the question or name,
+                    // the preview label whole, so the
+                    // quote never reads as plain text.
+                    MessageKind::Poll => {
+                        Some(i18n::t("starred.kind_poll", locale).to_owned())
+                    }
+                    MessageKind::Event => {
+                        Some(i18n::t("starred.kind_event", locale).to_owned())
+                    }
                     MessageKind::Text
                     | MessageKind::Contact
                     | MessageKind::Unsupported
-                    | MessageKind::Poll
-                    | MessageKind::Event
                     | MessageKind::Order
                     | MessageKind::Buttons
                     | MessageKind::ListMsg
@@ -7877,6 +7894,32 @@ mod tests {
             shown_photo_ids(&rows),
             vec![MessageId(1), MessageId(2), MessageId(5), MessageId(7), MessageId(8)]
         );
+        // A round video note between photos stands as
+        // its own bubble and breaks the run: the photo
+        // before it stands alone and the pair after it
+        // opens its own album, so the note never paints
+        // as a rectangular album tile.
+        let mut note = photo(10, alex(), 201);
+        note.kind = MessageKind::Video;
+        note.video_note = true;
+        let messages =
+            [photo(9, alex(), 200), note, photo(11, alex(), 202), photo(12, alex(), 203)];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let rows = build_rows(&chat, &refs, 300, None);
+        let albums: Vec<Vec<MessageId>> = rows
+            .iter()
+            .filter_map(|row| match row {
+                ConversationRow::Album(items) => {
+                    Some(items.iter().map(|item| item.message.id).collect())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(albums, vec![vec![MessageId(11), MessageId(12)]]);
+        assert!(rows.iter().any(|row| matches!(
+            row,
+            ConversationRow::Message(item) if item.message.id == MessageId(10)
+        )));
     }
 
     #[test]
@@ -8096,6 +8139,22 @@ mod tests {
         bare.document_name = Some("report.pdf".to_owned());
         let quote = resolve_quote(&[&bare], &reply, MessageId(4), Locale::Id);
         assert_eq!(quote.preview, "Dokumen: report.pdf");
+        // A quoted GIF, poll and event name their kind
+        // beside the caption, question and name, never
+        // as an ordinary video or plain text.
+        let mut gif = Message::outgoing(5, 1, "the loop", 0);
+        gif.kind = MessageKind::Video;
+        gif.gif_playback = true;
+        let quote = resolve_quote(&[&gif], &reply, MessageId(5), Locale::En);
+        assert_eq!(quote.preview, "GIF: the loop");
+        let mut poll = Message::outgoing(6, 1, "Lunch where?", 0);
+        poll.kind = MessageKind::Poll;
+        let quote = resolve_quote(&[&poll], &reply, MessageId(6), Locale::En);
+        assert_eq!(quote.preview, "Poll: Lunch where?");
+        let mut event = Message::outgoing(7, 1, "Trail day", 0);
+        event.kind = MessageKind::Event;
+        let quote = resolve_quote(&[&event], &reply, MessageId(7), Locale::Id);
+        assert_eq!(quote.preview, "Acara: Trail day");
     }
 
     #[test]

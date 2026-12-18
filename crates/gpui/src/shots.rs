@@ -1612,6 +1612,7 @@ mod driver {
         match message.kind {
             MessageKind::Image => search::HitKind::Photo,
             MessageKind::Sticker => search::HitKind::Sticker,
+            MessageKind::Video if message.gif_playback => search::HitKind::Gif,
             MessageKind::Video => search::HitKind::Video,
             MessageKind::Voice => search::HitKind::Voice,
         MessageKind::Audio => search::HitKind::Audio,
