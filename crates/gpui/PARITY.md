@@ -40296,3 +40296,40 @@ UNVERIFIED: light scheme, a real GPU window,
 and Windows and macOS. The parity map archived
 item stands unchecked; this lane claims no 1:1
 surface.
+
+## Communities mobile ink lane (batch 107)
+
+The kept communities chrome (header plus the New
+community row, top 270 px) read 4.93 percent
+different, 4.18 percent strict48 and mean
+absolute channel error 6.52 against the frozen
+frame, worst in the tile and label region. The
+anatomy under the number: the title painted
+semibold with 5 px median stems and the label
+medium with 4 px stems against the frame's
+regular 3 px stems, and the plus badge painted
+an 18 pt green disc in the dark badge token
+#21C063 inside a 2 pt ring against the frame's
+23 pt disc in measured #66CF72 inside a 1 pt
+ring. The mobile title and label now stand
+regular (desktop keeps its weights), and the
+badge stands 25 pt with the 1 pt ring and the
+measured fill over the native dark accent only,
+a custom accent and light keeping the badge
+token. The badge assembly seat stands 56 by
+54 pt whole.
+
+The recapture on the worker box (810x1440, dark,
+English, the mobile overview tests passing)
+reads 4.22 percent, 3.41 percent strict and
+mean absolute channel error 5.85 over the same
+mask. The remaining diff is dominated by the
+title and label language (Communities and New
+community against the frame's Indonesian) and
+the people glyph raster seams, so the number
+stays above the 2 percent threshold and claims
+no parity. Still UNVERIFIED: the named rows
+below the chrome (their name weights still
+paint semibold and medium against the frame's
+regular), light scheme, a real GPU window, and
+Windows and macOS. No parity item rises.

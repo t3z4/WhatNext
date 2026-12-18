@@ -3890,11 +3890,7 @@ fn new_community_row<T: 'static>(
                 // regular weight (3 px median stem at
                 // the capture scale); medium painted
                 // 4 px stems. Desktop keeps medium.
-                .font_weight(if mobile {
-                    FontWeight::NORMAL
-                } else {
-                    FontWeight::MEDIUM
-                })
+                .font_weight(if mobile { FontWeight::NORMAL } else { FontWeight::MEDIUM })
                 .text_color(colors.text_primary.gpui())
                 .child(label),
         )
