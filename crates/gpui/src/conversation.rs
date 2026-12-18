@@ -453,6 +453,22 @@ pub fn preview_site(url: &str) -> String {
     host.strip_prefix("www.").unwrap_or(host).to_owned()
 }
 
+/// The label on a list message's opener row: the
+/// sender's button text, or the localized fallback
+/// when the wire message carried none. `buttonText`
+/// is optional on the wire; without the fallback
+/// the bubble would paint no opener, leaving the
+/// list's sections unreachable, the egui
+/// `list_opener_label` whole.
+#[must_use]
+pub fn list_opener_label(button_label: &str, locale: Locale) -> String {
+    if button_label.is_empty() {
+        i18n::t("conversation.list_open", locale).to_owned()
+    } else {
+        button_label.to_owned()
+    }
+}
+
 /// The learn-more span a notice body ends with, as a
 /// byte range, when it carries one: the trailing
 /// phrase the native card paints bold and makes the
@@ -527,12 +543,18 @@ pub enum ConversationAction {
     /// A poll option row tapped: cast, move or retract
     /// my vote, the egui option click.
     PollVote(MessageId, usize),
-    /// An interactive choice row tapped: a button, a
-    /// list row or a carousel label at its flat
-    /// index, the egui choice click. The owner
-    /// performs an action button itself and answers
-    /// the rest through the port.
+    /// An interactive choice row tapped: a button or
+    /// a carousel label at its flat index, the egui
+    /// choice click. The owner performs an action
+    /// button itself and answers the rest through
+    /// the port. A list message never raises this:
+    /// its opener raises [`Self::OpenListSheet`].
     InteractiveChoice(MessageId, usize),
+    /// A list message's opener row tapped: open its
+    /// selection sheet, the egui `OpenListSheet`.
+    /// The sheet names the message's sections and
+    /// rows, and only a pick inside it answers.
+    OpenListSheet(MessageId),
     /// The poll's View votes row tapped: expand or
     /// collapse the voter rows.
     TogglePollVotes(MessageId),
@@ -5716,16 +5738,18 @@ fn order_body<T: 'static>(
 /// Interactive body, the egui anatomy whole: the
 /// body text, the footer or description under it,
 /// then one hairline action row per button with
-/// its icon and label centred in the accent. List
-/// sections paint their rows inline under their
-/// titles (the selection sheet is a stated
-/// remainder); carousel cards stand two per row
-/// with their labels as rows inside each card, the
-/// egui grid. On a received message the rows
-/// are the answer control; on my own they are
-/// static labels, because there is nothing to
-/// answer. A kind with no standing paints its body
-/// alone, never invented choices.
+/// its icon and label centred in the accent. A
+/// list paints the single opener row instead: its
+/// sections live behind the opener, in the
+/// selection sheet, the way the official client
+/// keeps them; they never stack inside the
+/// bubble. Carousel cards stand two per row with
+/// their labels as rows inside each card, the
+/// egui grid. On a received message the rows are
+/// the answer control; on my own they are static
+/// labels, because there is nothing to answer. A
+/// kind with no standing paints its body alone,
+/// never invented choices.
 fn interactive_body<T: 'static>(
     theme: Theme,
     row: &MessageRow,
@@ -5776,11 +5800,19 @@ fn interactive_body<T: 'static>(
                     Some(ButtonAction::CopyCode(_)) => Icon::Copy,
                 };
                 body = body.child(interactive_choice_row(
-                    theme, row, index, icon, &button.text, "", weak, on_action,
+                    theme,
+                    row,
+                    index,
+                    icon,
+                    &button.text,
+                    "",
+                    ConversationAction::InteractiveChoice(message.id, index),
+                    weak,
+                    on_action,
                 ));
             }
         }
-        InteractiveMessage::List { description, button_label, footer, sections } => {
+        InteractiveMessage::List { description, button_label, footer, .. } => {
             if !description.is_empty() {
                 body = body.child(
                     div()
@@ -5794,52 +5826,24 @@ fn interactive_body<T: 'static>(
             if !footer.is_empty() {
                 body = body.child(faint_line(footer));
             }
-            if !button_label.is_empty() {
-                body = body.child(
-                    div()
-                        .pt(px(6.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(theme.spacing.s1_5))
-                        .child(icons::element_resting(
-                            Icon::ListBulleted,
-                            icons::SIZE_ROW,
-                            colors.text_secondary,
-                        ))
-                        .child(
-                            div()
-                                .text_size(px(theme.type_scale.caption))
-                                .text_color(colors.text_secondary.gpui())
-                                .child(button_label.clone()),
-                        ),
-                );
-            }
-            let mut index = 0;
-            for section in sections {
-                if !section.title.is_empty() {
-                    body = body.child(
-                        div()
-                            .pt(px(theme.spacing.s2))
-                            .text_size(px(theme.type_scale.caption))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(colors.text_secondary.gpui())
-                            .child(section.title.clone()),
-                    );
-                }
-                for list_row in &section.rows {
-                    body = body.child(interactive_choice_row(
-                        theme,
-                        row,
-                        index,
-                        Icon::ListBulleted,
-                        &list_row.title,
-                        &list_row.description,
-                        weak,
-                        on_action,
-                    ));
-                    index += 1;
-                }
-            }
+            // The single opener row: a hairline over a
+            // full-width row with the list icon and the
+            // label centred in the accent, the egui
+            // opener whole. A tap opens the selection
+            // sheet; it answers nothing by itself. On
+            // my own message the row is a static label.
+            let label = list_opener_label(button_label, locale);
+            body = body.child(interactive_choice_row(
+                theme,
+                row,
+                0,
+                Icon::ListBulleted,
+                &label,
+                "",
+                ConversationAction::OpenListSheet(message.id),
+                weak,
+                on_action,
+            ));
         }
         InteractiveMessage::Carousel { cards } => {
             // Two cards per row, the egui grid whole:
@@ -5913,16 +5917,17 @@ fn interactive_body<T: 'static>(
             }
         }
     }
-    let _ = locale;
     body
 }
 
-/// One interactive choice row: a hairline over a
+/// One interactive action row: a hairline over a
 /// full-width row, icon and label centred in the
 /// accent on a received message, static secondary
-/// ink on my own, the egui action row. A list row
-/// carries its description under the title. The
-/// click never opens the bubble menu over the
+/// ink on my own, the egui action row. The row
+/// raises `action` whole: a button or carousel
+/// label answers at its flat index, a list opener
+/// opens the selection sheet and answers nothing.
+/// The click never opens the bubble menu over the
 /// answer, the poll row rule.
 #[allow(clippy::too_many_arguments)]
 fn interactive_choice_row<T: 'static>(
@@ -5932,6 +5937,7 @@ fn interactive_choice_row<T: 'static>(
     icon: Icon,
     label: &str,
     description: &str,
+    action: ConversationAction,
     weak: &gpui::WeakEntity<T>,
     on_action: ConversationHandler<T>,
 ) -> AnyElement {
@@ -5987,7 +5993,7 @@ fn interactive_choice_row<T: 'static>(
             .on_click(move |_event, _window, app| {
                 let _ = weak_click.update(app, |this, cx| {
                     cx.stop_propagation();
-                    on_action(this, ConversationAction::InteractiveChoice(id, index), cx);
+                    on_action(this, action, cx);
                 });
             })
             .into_any_element()
@@ -7389,6 +7395,16 @@ mod tests {
         let id_body = "Pesan terenkripsi. Pelajari selengkapnya.";
         let span = notice_learn_more_span(id_body).expect("the span stands");
         assert_eq!(&id_body[span], "Pelajari selengkapnya.");
+    }
+
+    #[test]
+    fn list_opener_label_falls_back_when_the_wire_named_none() {
+        // The sender's button text stands whole; an
+        // empty wire label falls back to the localized
+        // opener, so the sections stay reachable.
+        assert_eq!(list_opener_label("View trails", Locale::En), "View trails");
+        assert_eq!(list_opener_label("", Locale::En), "View list");
+        assert_eq!(list_opener_label("", Locale::Id), "Lihat daftar");
     }
 
     #[test]
