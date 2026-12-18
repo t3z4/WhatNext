@@ -39343,3 +39343,43 @@ in light and dark, a real GPU window, and Windows
 and macOS all stand unproven. The parity map chat
 list item stands unchecked; this lane claims no 1:1
 surface.
+
+## Mobile home Archived icon and label lane
+
+Audit over base `b61c913e9` against the frozen
+Android chat list frame, the mobile home only, the
+Archived entry row under the chips. The capture
+painted the archive ink near 16 by 15 pt centred
+near x50 with the label starting near x85 in the
+primary ink, the desktop construction riding at
+phone width: the mark centred in the 68 pt text
+column seat at the 20 pt menu step, the label hard
+past that seat. The frame paints the ink 20 by
+20 pt centred near x38 with the label starting
+near x78 in the secondary register.
+
+Below the native panel width the entry now centres
+the mark in a 44 pt seat on a 26 pt glyph box and
+stands the label 18 pt past the seat, so past the
+panel's 16 pt side pad the mark centres at 38 pt
+and the label starts at 78 pt, the frame's seats.
+The asset's ink spans 18.4 of its 24 grid units on
+both axes, so the 26 pt box paints it at the
+measured 20 pt square where the menu step painted
+it near 15 pt. The label wears the mobile
+secondary register through the preview ink rule,
+the measured grey in dark, the secondary token in
+light, a custom secondary standing in either
+scheme. At the native width every desktop measure
+stands byte for byte, the 4 pt seat over a 44 pt
+row, the mark centred in the 68 pt text column
+seat at the 20 pt menu step, the label hard past
+that seat in the primary ink, and the count, stop
+and action did not move. No new UI wording, so the
+i18n pins stand. Still UNVERIFIED: this lane ran
+no build, test, clippy, check or capture by
+instruction, so the new pins, the mark and label
+against a same framing native capture in light and
+dark, a real GPU window, and Windows and macOS
+all stand unproven. The parity map chat list item
+stands unchecked; this lane claims no 1:1 surface.
