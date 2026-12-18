@@ -1243,6 +1243,11 @@ impl Message {
             return match self.kind {
                 MessageKind::Image => label("message.photo").to_owned(),
                 MessageKind::Video if self.video_note => label("message.video_note").to_owned(),
+                // A GIF rides the wire as a video with
+                // gif playback and previews as a GIF,
+                // the gallery kind whole, never as an
+                // ordinary video.
+                MessageKind::Video if self.gif_playback => label("message.gif").to_owned(),
                 MessageKind::Video => label("message.video").to_owned(),
                 MessageKind::Voice => label("voice.record_label").to_owned(),
                 MessageKind::Audio => label("message.audio_file").to_owned(),
@@ -1273,6 +1278,7 @@ impl Message {
             MessageKind::Video if self.video_note => {
                 labelled(label("message.video_note"), &painted)
             }
+            MessageKind::Video if self.gif_playback => labelled(label("message.gif"), &painted),
             MessageKind::Video => labelled(label("message.video"), &painted),
             MessageKind::Voice => {
                 if self.voice_secs > 0 {
@@ -1308,12 +1314,22 @@ impl Message {
             // the core PreviewMedia sticker label whole.
             MessageKind::Sticker => label("stickers.sticker").to_owned(),
             MessageKind::Location => labelled(label("attach.location"), &painted),
-            // The body carries the question and the name,
-            // the egui preview for both kinds.
+            // A poll and an event preview under their
+            // kind label beside the question and the
+            // name the body carries, the core
+            // PreviewMedia poll and event labels whole:
+            // bare, the question reads as a text the
+            // sender typed. A canceled event previews
+            // as canceled, the egui body rule, never
+            // under the name of a gathering that will
+            // not happen.
+            MessageKind::Poll => labelled(label("starred.kind_poll"), &painted),
+            MessageKind::Event if self.event.as_ref().is_some_and(|event| event.canceled) => {
+                label("event.canceled").to_owned()
+            }
+            MessageKind::Event => labelled(label("starred.kind_event"), &painted),
             MessageKind::Contact
             | MessageKind::Unsupported
-            | MessageKind::Poll
-            | MessageKind::Event
             | MessageKind::Order
             | MessageKind::Buttons
             | MessageKind::ListMsg
@@ -6689,6 +6705,25 @@ mod tests {
         assert_eq!(audio.preview(), "Audio file: MP3");
         audio.body = String::new();
         assert_eq!(audio.preview(), "Audio file: 5:27");
+        // A GIF previews as a GIF beside its caption,
+        // never as an ordinary video, sealed or not.
+        let mut gif = Message::incoming(20, 1, "Emma", "the loop", 20);
+        gif.kind = MessageKind::Video;
+        gif.gif_playback = true;
+        assert_eq!(gif.preview(), "GIF: the loop");
+        gif.view_once = true;
+        assert_eq!(gif.preview(), "GIF");
+        // A poll and an event preview under their kind
+        // label beside the question and the name, and
+        // a canceled event previews as canceled.
+        let mut poll = Message::incoming(21, 1, "Emma", "Lunch where?", 21);
+        poll.kind = MessageKind::Poll;
+        assert_eq!(poll.preview(), "Poll: Lunch where?");
+        let mut event = Message::incoming(22, 1, "Emma", "Trail day", 22);
+        event.kind = MessageKind::Event;
+        assert_eq!(event.preview(), "Event: Trail day");
+        event.event = Some(EventMessage { canceled: true, ..EventMessage::default() });
+        assert_eq!(event.preview(), "Event canceled");
     }
 
     #[test]

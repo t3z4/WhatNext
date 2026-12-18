@@ -426,7 +426,9 @@ impl KindFilter {
     pub fn matches(self, hit: &MessageHit) -> bool {
         match self {
             KindFilter::All => true,
-            KindFilter::Media => matches!(hit.kind, HitKind::Photo | HitKind::Video),
+            KindFilter::Media => {
+                matches!(hit.kind, HitKind::Photo | HitKind::Video | HitKind::Gif)
+            }
             KindFilter::Links => hit.kind == HitKind::Link,
             KindFilter::Documents => hit.kind == HitKind::Document,
             KindFilter::Audio => matches!(hit.kind, HitKind::Voice | HitKind::Audio),
@@ -461,6 +463,9 @@ pub enum HitKind {
     Photo,
     /// Video.
     Video,
+    /// A GIF, the wire video with gif playback: its
+    /// own kind label, never an ordinary video.
+    Gif,
     /// Voice message.
     Voice,
     /// Audio file.
@@ -488,7 +493,7 @@ impl HitKind {
         match self {
             HitKind::Text => None,
             HitKind::Photo => Some(Icon::Image),
-            HitKind::Video => Some(Icon::Videocam),
+            HitKind::Video | HitKind::Gif => Some(Icon::Videocam),
             HitKind::Voice => Some(Icon::Mic),
             HitKind::Audio => Some(Icon::Headphones),
             HitKind::Document => Some(Icon::Document),
@@ -510,6 +515,7 @@ impl HitKind {
             HitKind::Text => None,
             HitKind::Photo => Some("message.photo"),
             HitKind::Video => Some("message.video"),
+            HitKind::Gif => Some("message.gif"),
             HitKind::Document => Some("message.document"),
             HitKind::Audio => Some("message.audio_file"),
             _ => None,
@@ -6072,6 +6078,14 @@ mod tests {
         assert_eq!(en.starred_empty, "Nothing starred yet");
         assert_eq!(id.starred_empty, "Belum ada yang dibintangi");
         assert_eq!(HitKind::Photo.label(Locale::En, &en), Some("Photo"));
+        // A GIF hit names its own kind in both locales
+        // and stands under the Media chip beside photos
+        // and videos.
+        assert_eq!(HitKind::Gif.label(Locale::En, &en), Some("GIF"));
+        assert_eq!(HitKind::Gif.label(Locale::Id, &id), Some("GIF"));
+        let mut gif = message_hit(9, "the loop");
+        gif.kind = HitKind::Gif;
+        assert!(KindFilter::Media.matches(&gif));
         assert_eq!(HitKind::Voice.label(Locale::Id, &id), Some("Pesan suara"));
         assert_eq!(HitKind::Text.label(Locale::En, &en), None);
         assert!(HitKind::Text.icon().is_none());

@@ -44105,3 +44105,68 @@ stands on the egui sticker alone, and a sticker
 tap still opens the message menu where the egui
 tap opens the sticker pack. No parity item rises
 on this lane; checked parity stays 6 of 110.
+
+## Kind identity in previews, quotes and albums (batch 137)
+
+The surface and backend audit after the sticker lane
+read the remaining kinds whole: document, video and
+GIF, contact, location, poll, order and product, and
+the preview, quote and search labels and album
+grouping over them. The GPUI kind set now matches the
+core set, and the conversion files each kind whole.
+The defect stood in the glanceable surfaces over the
+kinds. A GIF previews and quoted as an ordinary
+Video, and a search or starred hit named it a video,
+although the gallery already files it as a GIF. A
+poll and an event previewed and quoted bare, the
+question and the name reading as a text the sender
+typed, although the core PreviewMedia labels stand
+for both. A canceled event still previewed under
+its name. And a round video note between photos
+joined the album grid, cover-cropped into a
+rectangular tile with a play disc, losing the round
+bubble that is its identity.
+
+A GIF now previews, quotes and hits as GIF through
+the standing message.gif string, sealed or not, and
+stands under the Media search chip beside photos
+and videos. A poll and an event preview and quote
+under their kind label beside the question and the
+name through the standing starred kind strings, so
+no i18n pin moved and the demo copy stays English,
+and a canceled event previews as canceled. A video
+note never joins an album run: it stands as its own
+bubble and breaks the run around it. The audited
+remainders stand as found, not fixed here: a
+standalone product message still files as text in
+the backend and core alike, with no product kind in
+either set, and a carousel still stands on no
+gallery media tab where core counts it as media.
+
+Proof on the worker box at this lane's head: the
+four extended tests pass 4 of 4, covering the GIF,
+poll, event and canceled event previews, the GIF,
+poll and event quote labels in both locales, the
+video note standing out of the album grid between
+photos, and the GIF search label and Media chip.
+The conversation, model, search and chat list
+filters pass 223 with 2 failures, and the same 2
+geometry pins fail at the lane base on the same
+box, so the lane adds no regression. The near
+items 10, 11, 12, 13, 15, 42, 60 and 67 were
+re-audited at this head: the near filters across
+chat_list, communities, model, search,
+settings_deep, theme, avatar, storage and bottom
+bar pass 288 with 1 ignored, and the five settings
+mobile surfaces capture at 810 by 1440 dark English,
+archived, settings, settings scrolled, chat
+settings and the profile editor, so no adopted
+anatomy moved and the profile editor stays
+unpaired. No item rises: 10
+still waits on real touch and GPU, 11 on desktop,
+light and live profile photos, 12 on desktop,
+light and live search, 13 on desktop and light, 15
+and 67 on the live window archive and unarchive
+restart, 42 on a paired profile frame with desktop
+and light, and 60 on a real community. Checked
+parity stays 6 of 110.
