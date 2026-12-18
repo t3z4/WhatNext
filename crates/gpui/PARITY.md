@@ -43848,3 +43848,49 @@ was carried still paints no picture until a fresh
 upsert states it, and the full core capture set
 did not finish on this box. No parity item rises
 on this lane; checked parity stays 6 of 110.
+
+## Near items, announcement unread and activity (batch 135)
+
+The near items 10, 11, 12, 13, 15, 42, 60 and 67
+were re-audited at head 9f95477a8 for evidence that
+needs no owner frame and no live account. The real
+defect stood behind item 60: a community snapshot
+derived its unread count and last activity from
+joined subgroups alone, while its announcement
+preview already read the parent chat. An
+announcement-only community therefore read as read
+and inactive while its own announcement chat
+carried unread posts, and the announcement row
+painted the subgroup unread aggregate and subgroup
+activity beside the parent preview, double-badging
+subgroups beside their own rows. The snapshot now
+counts the announcement chat beside the subgroups,
+marking a community read clears it beside them,
+and the announcement row reads its own chat's time,
+unread and row marks when that chat stands; only
+the chat-less demo row keeps the community fixture
+values, so the demo copy stays English and no paint
+moved. No new UI wording stands, so the i18n pins
+stand.
+
+Proof on the worker box at this lane's head: the
+live, shell and communities filters pass 448 of
+448, the extended community mapping test covering
+announcement unread and activity before any
+subgroup joins and the joined total beside it; the
+near filters across chat_list, communities, model,
+search, settings_deep, theme, avatar, storage and
+bottom bar pass 288 of 288 with 1 ignored; and the
+five settings mobile surfaces capture at 810 by
+1440 dark English byte identical to the batch 121
+final set, archived, settings, settings scrolled,
+chat settings and the profile editor, so the
+adopted anatomy gate numbers carry whole and the
+profile editor stays unpaired. No item rises: 10
+still waits on real touch and GPU, 11 on desktop,
+light and live profile photos, 12 on desktop,
+light and live search, 13 on desktop and light, 15
+and 67 on the live window archive and unarchive
+restart, 42 on a paired profile frame with desktop
+and light, and 60 on a real community. Checked
+parity stays 6 of 110.
