@@ -576,21 +576,32 @@ pub fn mention_popup_max_width(theme: Theme) -> f32 {
 /// draft scrolls inside it, the native composer cap.
 pub const COMPOSER_MAX_LINES: usize = 5;
 
-/// The pill's standing height for a draft of `line_count`
-/// lines: one leading per line plus the field's vertical
-/// padding, never below the one-line seat and capped at
-/// [`COMPOSER_MAX_LINES`] lines, past which the field
-/// scrolls instead of growing. One line rests at the
-/// 48 seat, three lines stand 96, five lines 144. The
-/// cap is five lines, not five seats: five seats stood
-/// 240 and let the pill swallow nine lines of draft
-/// before scrolling, far past the native growth.
+/// One control seat inside the pill: the emoji and attach
+/// buttons and the mic/send slot share the egui row height,
+/// 36 at the native scale, three quarters of the 48
+/// one-line pill. The seats stand inside the pill, never
+/// as 48 discs beside it.
+#[must_use]
+pub fn composer_seat(theme: Theme) -> f32 {
+    let seat = theme.layout.composer * 0.75;
+    if seat.is_finite() { seat.clamp(0.0, 1_024.0) } else { 0.0 }
+}
+
+/// The field's standing height inside the pill for a draft
+/// of `line_count` lines: one leading per line plus the
+/// field's own vertical padding, never below the control
+/// seat and capped at [`COMPOSER_MAX_LINES`] lines, past
+/// which the field scrolls instead of growing. One line
+/// rests at the 36 seat, three lines stand 84, five lines
+/// 132; with the pill's own vertical padding the pill
+/// stands 48, 96 and 144, the egui one-line pill and its
+/// growth whole.
 #[must_use]
 pub fn composer_field_height(theme: Theme, line_count: usize) -> f32 {
     let lines = line_count.clamp(1, COMPOSER_MAX_LINES) as f32;
     let clean = |value: f32| if value.is_finite() { value.clamp(0.0, 1_024.0) } else { 0.0 };
-    let height = lines * clean(theme.type_scale.leading_body) + clean(theme.spacing.s3) * 2.0;
-    height.max(clean(theme.layout.composer)).min(16_384.0)
+    let height = lines * clean(theme.type_scale.leading_body) + clean(theme.spacing.s3);
+    height.max(composer_seat(theme)).min(16_384.0)
 }
 
 /// How far above the composer root's bottom edge a
@@ -608,7 +619,15 @@ pub fn composer_popup_bottom(theme: Theme, line_count: usize) -> f32 {
     } else {
         0.0
     };
-    (composer_field_height(theme, line_count) + gap).min(16_384.0)
+    // The pill's own vertical padding rides between the
+    // field and the popup seat, so the popup clears the
+    // whole pill, not only the field inside it.
+    let pill_pad = if theme.spacing.s3.is_finite() {
+        theme.spacing.s3.clamp(0.0, 1_024.0)
+    } else {
+        0.0
+    };
+    (composer_field_height(theme, line_count) + pill_pad + gap).min(16_384.0)
 }
 
 /// Candidates matching the active mention query, best
@@ -2201,7 +2220,7 @@ impl ComposerView {
         }
         .with_keyshortcuts(shortcut);
         node.apply(div().id(id))
-            .size(px(theme.layout.composer))
+            .size(px(composer_seat(theme)))
             .flex_none()
             .rounded_full()
             .flex()
@@ -2587,12 +2606,14 @@ impl ComposerView {
         .min_h(px(composer_field_height(theme, self.state.line_count())))
         .max_h(px(composer_field_height(theme, COMPOSER_MAX_LINES)))
         .overflow_y_scroll()
-        .rounded(px(theme.radius.sheet))
-        .bg(colors.bg_panel_alt.gpui())
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s3))
+        // The field paints no surface of its own: the
+        // pill behind it is the only fill, the egui
+        // frame-none field inside the solid pill, with
+        // the egui 4 by 6 field margins. Focus rings
+        // the whole pill in the render row below.
+        .px(px(theme.spacing.s1))
+        .py(px(theme.spacing.s1_5))
         .cursor_text()
-        .when(focused, |field| field.border_1().border_color(colors.focus_ring.gpui()))
         .child(content)
         .child(
             canvas(
@@ -2625,24 +2646,30 @@ impl ComposerView {
             self.locale,
         ))
         .apply(div().id("composer-primary"))
-        // The native round send seat: one composer seat
-        // across, bottom anchored beside the pill by the
-        // row's end alignment, so it holds the bottom
-        // line while the pill grows above it instead of
-        // stretching or drifting to the middle.
-        .size(px(theme.layout.composer))
+        // The mic/send slot inside the pill's right end,
+        // one control seat across and bottom anchored by
+        // the row's end alignment. The mic is a bare
+        // secondary glyph on the pill, no disc, the
+        // desktop native shape; the green disc is the
+        // send face alone, with the white plane glyph
+        // the egui morph paints over the accent.
+        .size(px(composer_seat(theme)))
         .flex_none()
         .rounded_full()
         .flex()
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .bg(colors.accent.gpui())
+        .when(send, |button| button.bg(colors.accent.gpui()))
         .child(icons::element(
             if send { Icon::Send } else { Icon::Mic },
             icons::SIZE_CONTROL,
-            colors.on_accent,
-            true,
+            if send {
+                crate::theme::Color::opaque(0xff_ffff)
+            } else {
+                colors.text_secondary
+            },
+            send,
         ));
         if send {
             return button.on_click(cx.listener(move |this, _event, window, cx| {
@@ -2770,10 +2797,29 @@ impl Render for ComposerView {
             .when_some(self.quick_reply_popup(theme, cx), |root, popup| root.child(popup))
             .when_some(self.mention_popup(theme, cx), |root, popup| root.child(popup))
             .child(
+                // The one solid pill: emoji, attach, the
+                // field and the mic/send slot inside one
+                // surface, 12 by 6 inner margins and the
+                // tight 4 gap the egui cluster keeps, on
+                // the measured composer rung with its
+                // hairline edge. Focus rings the whole
+                // pill, never the field alone.
                 div()
                     .flex()
                     .items_end()
-                    .gap(px(theme.spacing.s2))
+                    .gap(px(theme.spacing.s1))
+                    .px(px(theme.spacing.s3))
+                    .py(px(theme.spacing.s1_5))
+                    .rounded(px(theme.radius.sheet))
+                    .bg(theme.colors.bg_panel_alt.gpui())
+                    .border_1()
+                    .border_color(
+                        if window.focused(cx) == Some(self.focus_handle.clone()) {
+                            theme.colors.focus_ring.gpui()
+                        } else {
+                            theme.colors.border.gpui()
+                        },
+                    )
                     .child(
                         self.icon_button(
                             theme,
@@ -3034,12 +3080,18 @@ mod tests {
         // which the draft scrolls inside the pill
         // instead of growing it further.
         for theme in [Theme::dark(), Theme::light()] {
-            assert_eq!(composer_field_height(theme, 0), 48.0);
-            assert_eq!(composer_field_height(theme, 1), 48.0);
-            assert_eq!(composer_field_height(theme, 3), 96.0);
-            assert_eq!(composer_field_height(theme, 5), 144.0);
-            assert_eq!(composer_field_height(theme, 6), 144.0);
-            assert_eq!(composer_field_height(theme, 20), 144.0);
+            assert_eq!(composer_seat(theme), 36.0);
+            assert_eq!(composer_field_height(theme, 0), 36.0);
+            assert_eq!(composer_field_height(theme, 1), 36.0);
+            assert_eq!(composer_field_height(theme, 3), 84.0);
+            assert_eq!(composer_field_height(theme, 5), 132.0);
+            assert_eq!(composer_field_height(theme, 6), 132.0);
+            assert_eq!(composer_field_height(theme, 20), 132.0);
+            // With the pill padding the whole pill keeps
+            // the egui heights at one, three, five lines.
+            assert_eq!(composer_field_height(theme, 1) + theme.spacing.s3, 48.0);
+            assert_eq!(composer_field_height(theme, 3) + theme.spacing.s3, 96.0);
+            assert_eq!(composer_field_height(theme, 5) + theme.spacing.s3, 144.0);
         }
     }
 

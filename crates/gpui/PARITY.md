@@ -38620,3 +38620,51 @@ native capture in light and dark, a real GPU
 window, and Windows and macOS all stand
 unproven. The parity map conversation item stands
 unchecked; this lane claims no 1:1 surface.
+
+## Composer measured anatomy lane
+
+Audit over base `2a1bdbdf1` against the desktop composer
+capture (emoji, plus, the Type a message pill and a green
+mic circle in a row) and the egui composer it ports. The
+capture painted four separate seats: 48 pt emoji and plus
+buttons outside the pill, a text-only pill, and a 48 pt
+accent disc carrying the mic. None of that stands in the
+egui anatomy, which is the desktop native shape: one solid
+pill on the measured composer rung (`bg_panel_alt`, #242626
+dark, white light) with a hairline edge, 12 by 6 inner
+margins, the tight 4 pt cluster gap, 36 pt emoji and attach
+seats inside its left end, a frame-none field with 4 by 6
+margins, and the mic/send slot inside its right end. The
+mic there is a bare secondary glyph on the pill with no
+disc; the accent disc is the send face alone, 36 pt with
+the white plane glyph, appearing only once there is
+something to send. The green mic circle is the phone
+anatomy, not the desktop one.
+
+The composer row now paints that one pill whole: emoji,
+attach, field and slot inside one surface at the sheet
+radius (half the 48 pt one-line pill), the field painting
+no surface of its own, focus ringing the whole pill in the
+focus colour over the resting border rung instead of
+ringing the field alone. Seats stand at 36 pt through one
+named measure, three quarters of the one-line pill, so a
+raised render scale keeps the proportion. The mic rests
+bare in the secondary ink and swaps to the accent send
+disc on sendable text, the standing `primary_action` rule
+unchanged; the plus glyph stays, the WhatsApp Web attach
+face, where the egui seat still paints the paperclip.
+Field heights now name the inside of the pill, 36, 84 and
+132 at one, three and five lines, so with the pill padding
+the whole pill keeps the egui 48, 96 and 144 heights and
+the popup seat above it stands unchanged.
+
+Tests pin the 36 pt seat and the field heights with the
+pill totals at one, three and five lines in both schemes.
+No new UI wording, so the i18n pins stand. Still
+UNVERIFIED: this lane ran no build, test, clippy, check or
+capture by instruction, so the new tests, the pill against
+a same framing native capture in light and dark, the
+floating lift and side margin the shell wrapper still
+stands in for, a real GPU window, and Windows and macOS
+all stand unproven. The parity map composer item stands
+unchecked; this lane claims no 1:1 surface.
