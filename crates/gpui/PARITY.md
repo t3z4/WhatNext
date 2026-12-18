@@ -39024,3 +39024,48 @@ pill against a same framing native capture in light
 and dark, a real GPU window, and Windows and macOS.
 The parity map chat list item stands unchecked;
 this lane claims no 1:1 surface.
+## Mobile home header camera seat lane
+
+Audit over base `f1208494a` against the frozen Android
+chat list frame, the mobile home header only. The brand
+title already stood at the measured weight from the
+mobile header anatomy lane, bold at the 24 pt headline
+step over the desktop panel's semibold 22, and this lane
+keeps it and pins it beside the mobile measures. What
+stood wrong was the right seats: the frame seats the
+camera left of the kebab at the right edge, while the
+mobile header painted a plain new-chat compose seat
+there, because the shell then painted no camera door
+and the anatomy lane would not dress a camera glyph
+over a new-chat action.
+
+Below the native panel width the header now seats the
+camera where the frame seats it: the official Material
+Symbols `photo_camera` glyph already in the icon table,
+at the measured 24 pt glyph in the primary ink on the
+plain 40 pt seat, left of the unchanged kebab. The seat
+opens the same capture dialog the attach Camera row
+opens, with its own focus stop tabbing in painted order
+before the kebab and taking the ring back when the
+dialog closes, so the glyph, its label, its keyboard
+door and its action all name the camera. The desktop
+header and rail stand byte for byte: kebab left of the
+green new-chat disc at the native width.
+
+Honest bounds: the frame puts new chat on a floating
+button below the list, and this shell paints no floating
+button yet, so new chat leaves the mobile header until
+that anatomy lands; the desktop disc, the keyboard
+shortcut and the empty-state link keep their doors. The
+capture dialog is the attach camera door, so a taken
+photo stages above the composer as an attached photo
+does; the frame's post-capture share and status picker
+stands as its own future anatomy, not painted over. No
+new UI wording, the camera label reuses the attach
+Camera string, so the i18n pins stand. Still
+UNVERIFIED: this lane ran no build, test, clippy, check
+or capture by instruction, so the new pins, the mobile
+header against a same framing native capture in light
+and dark, a real GPU window, and Windows and macOS all
+stand unproven. The parity map chat list item stands
+unchecked; this lane claims no 1:1 surface.

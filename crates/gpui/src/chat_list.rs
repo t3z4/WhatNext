@@ -352,7 +352,8 @@ pub const CHEVRON_RESERVE: f32 = 38.0;
 /// keyboard activation cannot disagree about identity.
 /// Every painted control the egui list makes focusable
 /// stands here: the back chevron, the kebab, the new-chat
-/// disc, the search editor and its clear disc, the four
+/// disc, the mobile header camera seat, the search
+/// editor and its clear disc, the four
 /// chips, the standing label chip, the lists chevron, the
 /// Archived entry and the empty-state link, beside the
 /// selection bar and the row list.
@@ -361,6 +362,8 @@ pub const FOCUS_BACK: &str = "chat-list-back";
 pub const FOCUS_KEBAB: &str = "chat-list-menu";
 /// The green new-chat disc's stop.
 pub const FOCUS_NEW_CHAT: &str = "chat-list-new-chat";
+/// The mobile header camera seat's stop.
+pub const FOCUS_CAMERA: &str = "chat-list-camera";
 /// The search pill's stop: landing on it edits the
 /// query, the egui editor's own focus.
 pub const FOCUS_SEARCH: &str = "chat-list-search";
@@ -437,6 +440,7 @@ pub fn control_action(stop: &str) -> Option<ChatListAction> {
         FOCUS_BACK => Some(ChatListAction::SelectFilter(ChatFilter::All)),
         FOCUS_KEBAB => Some(ChatListAction::OpenMenu),
         FOCUS_NEW_CHAT => Some(ChatListAction::NewChat),
+        FOCUS_CAMERA => Some(ChatListAction::OpenCamera),
         FOCUS_LABEL_CHIP => Some(ChatListAction::ClearLabelFilter),
         FOCUS_FILTER_CHEVRON => Some(ChatListAction::OpenLabelFilter),
         FOCUS_ARCHIVED_ENTRY => Some(ChatListAction::OpenArchived),
@@ -1588,6 +1592,10 @@ pub enum ChatListAction {
     OpenArchived,
     /// The green new-chat disc.
     NewChat,
+    /// The mobile header camera seat: the capture
+    /// dialog, the frozen Android frame's door beside
+    /// the kebab.
+    OpenCamera,
     /// The header kebab (New group, Starred, Select chats, ...).
     OpenMenu,
     /// The search pill was pressed; focus the caller's editor.
@@ -1848,14 +1856,14 @@ fn header<T: 'static>(
         // the frozen Android frame: the bold title,
         // then plain header seats in the primary ink
         // with the kebab at the right edge, and no
-        // green disc. The frame's right seats are a
+        // green disc. The frame's right seats are the
         // camera and the kebab, with new chat on the
-        // floating button below; this shell paints no
-        // floating button and no camera door, so the
-        // new-chat seat stands plain beside the kebab
-        // instead of dressing a camera glyph over a
-        // new-chat action. That gap stands recorded
-        // in PARITY.md, not painted over.
+        // floating button below; the camera seat opens
+        // the capture dialog the attach Camera row
+        // opens, so the glyph and its door agree. This
+        // shell paints no floating button yet, so new
+        // chat leaves the mobile header for that future
+        // anatomy, recorded in PARITY.md.
         return div()
             .h(px(MOBILE_HEADER_H))
             .flex()
@@ -1864,17 +1872,17 @@ fn header<T: 'static>(
             .child(div().flex_1().min_w(px(0.0)).child(title))
             .child(icon_disc(
                 theme,
-                FOCUS_NEW_CHAT,
-                Icon::ChatPlus,
+                FOCUS_CAMERA,
+                Icon::PhotoCamera,
                 HEADER_DISC,
                 MOBILE_HEADER_GLYPH,
-                i18n::t("chats.new_chat", locale).to_owned(),
+                i18n::t("attach.camera", locale).to_owned(),
                 theme.colors.text_primary,
                 None,
-                focused_stop == Some(FOCUS_NEW_CHAT),
+                focused_stop == Some(FOCUS_CAMERA),
                 cx,
                 on_action,
-                ChatListAction::NewChat,
+                ChatListAction::OpenCamera,
             ))
             .child(icon_disc(
                 theme,
@@ -5544,6 +5552,12 @@ mod tests {
         assert_eq!(MOBILE_HEADER_H, 48.0);
         assert_eq!(MOBILE_SEARCH_H, 48.0);
         assert_eq!(MOBILE_HEADER_GLYPH, 24.0);
+        // The brand title stands bold at the headline
+        // step on the mobile header, over the desktop
+        // panel's semibold heading, and the camera seat
+        // stands left of the kebab as its own stop.
+        assert_eq!(header_title(Theme::dark(), false, true), (24.0, FontWeight::BOLD));
+        assert_eq!(FOCUS_CAMERA, "chat-list-camera");
         for theme in [Theme::dark(), Theme::light()] {
             assert!(!mobile_panel(theme), "the native width is no mobile panel");
             assert_eq!(chip_measures(theme), (CHIP_H, CHIP_PAD_X));
@@ -5958,6 +5972,7 @@ mod tests {
         assert_eq!(control_action(FOCUS_BACK), Some(ChatListAction::SelectFilter(ChatFilter::All)));
         assert_eq!(control_action(FOCUS_KEBAB), Some(ChatListAction::OpenMenu));
         assert_eq!(control_action(FOCUS_NEW_CHAT), Some(ChatListAction::NewChat));
+        assert_eq!(control_action(FOCUS_CAMERA), Some(ChatListAction::OpenCamera));
         for filter in
             [ChatFilter::All, ChatFilter::Unread, ChatFilter::Favorites, ChatFilter::Groups]
         {
