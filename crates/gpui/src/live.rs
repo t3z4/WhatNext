@@ -9326,6 +9326,7 @@ impl LiveBackend {
                 *entry = (*entry).max(cutoff);
                 self.persist_recent_sticker_removals();
                 self.pending.push(PortEvent::SyncedStickersChanged);
+            }
             // The older-history answers. Behind the
             // `LoggedOut` they name the ended account:
             // the reset already cleared every latch, and
