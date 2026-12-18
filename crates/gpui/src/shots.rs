@@ -56,7 +56,9 @@
 //! in light and dark and writes PNG files plus a structured
 //! report: 312 shots, the shell in both schemes on desktop
 //! and mobile, the communities overview in both schemes
-//! in the mobile portrait framing, the message menu, reply bar and the
+//! in the mobile portrait framing through the shell, so
+//! its bottom navigation bar paints with the Communities
+//! tab active, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
 //! over the shell conversation in both schemes, the
@@ -4257,12 +4259,27 @@ mod driver {
             })
         })?);
         for (scheme, scheme_slug) in [(Scheme::Light, "light"), (Scheme::Dark, "dark")] {
+            // The mobile communities overview stands
+            // through the real shell, not the bare panel:
+            // Communities is a top-level tab destination,
+            // so the portrait bottom navigation bar paints
+            // under it with the Communities pill filled,
+            // the same construction the mobile home shot
+            // paints. The bare panel left the bottom band
+            // plain ground with no divider, pill or labels.
             reports.push(capture_one(
                 out_dir,
                 &format!("communities-{scheme_slug}-mobile"),
                 405.0,
                 720.0,
-                move |_, cx| cx.new(|cx| ShotView::mobile(ShotKind::Communities, scheme, cx)),
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        shell.show_communities_for_shot(cx);
+                        shell
+                    })
+                },
             )?);
         }
         for (scheme, scheme_slug) in [(Scheme::Light, "light"), (Scheme::Dark, "dark")] {
