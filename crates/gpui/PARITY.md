@@ -40375,3 +40375,34 @@ keyboard pick and the registry order. No new UI
 wording, so the i18n pins stand. Still
 UNVERIFIED: light scheme, a real GPU window,
 and Windows and macOS.
+
+## Archived title banner ink lane (batch 107)
+
+The kept archived chrome (header plus banner,
+top 270 px) read 7.57 percent different, 5.82
+percent strict48 and mean absolute channel
+error 8.53 against the frozen frame after the
+batch 106 divider and seat lane, worst in the
+header band. The mobile Archived title painted
+the desktop panel heading step at semibold,
+a 2.5 pt stem against the frozen frame's near
+2 pt stem and 15.5 to 31.5 pt cap ink. The
+title now stands the phone toolbar step the
+drilled settings pages stand, dialog title at
+medium, behind one seam the painted title and
+its seat test both read. The banner, divider
+ink, back seat and kebab stand unchanged.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile archived seat test
+passing) reads 7.39 percent, 5.62 percent
+strict and mean absolute channel error 8.10
+over the same mask, the banner band unchanged
+at 5.62 percent. The remaining diff is
+dominated by the title and banner language
+(Archived against the frame's Indonesian) and
+glyph raster seams, so the number stays above
+the 2 percent threshold and claims no parity.
+Still UNVERIFIED: light scheme, a real GPU
+window, and Windows and macOS. No parity item
+rises.
