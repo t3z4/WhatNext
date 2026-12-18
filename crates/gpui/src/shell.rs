@@ -8614,7 +8614,7 @@ impl Shell {
             return;
         }
         let settings = self.backend.settings();
-        let unread = self.backend.unread_badge_count();
+        let unread = self.model().unread_badge_count();
         let (open_label, quit_label) = self.tray_labels();
         if settings.tray_residence && self.tray.is_none() && !cfg!(test) {
             self.tray = Some(TrayRuntime::start(open_label.clone(), quit_label.clone(), unread));
@@ -29146,14 +29146,21 @@ impl Shell {
         }
     }
 
-    /// The marker one stop paints, from the standing counts.
+    /// The marker one stop paints, from the standing
+    /// counts. The badge reads the render snapshot the
+    /// rows and the filter chips paint from, never the
+    /// backend roster behind it: a backend mutation the
+    /// snapshot has not taken yet (a mark-read the drain
+    /// still holds) must not move the rail or the bottom
+    /// bar ahead of the list beside it, so both bars and
+    /// the rows always name one total in one frame.
     fn marker(&self, target: NavTarget, bottom_bar: bool) -> NavMarker {
         nav_marker(
             target,
             bottom_bar,
-            self.backend.unread_badge_count(),
+            self.model().unread_badge_count(),
             self.model().unseen_status_count() as u32,
-            self.backend.channel_unread_count(),
+            self.model().channel_unread_count(),
             self.platform.bugs.unseen_count() as u32,
             matches!(
                 self.platform.update.phase,
@@ -32715,7 +32722,7 @@ impl Shell {
             label: settings.profile_name.clone(),
             subtitle: connect::phase_label(&self.platform.connect.phase, &strings),
             initial: settings.profile_name.chars().next().unwrap_or('Y').to_string(),
-            unread: self.backend.unread_badge_count(),
+            unread: self.model().unread_badge_count(),
         };
         // The other stored slots of this binary, labels
         // from the shared registry only; an unlabelled
@@ -52748,6 +52755,40 @@ mod tests {
         assert_eq!(nav_marker(NavTarget::Update, false, 0, 0, 0, 0, false), NavMarker::None);
         assert_eq!(nav_marker(NavTarget::BugCenter, false, 0, 0, 0, 1, false), NavMarker::Dot);
         assert_eq!(nav_marker(NavTarget::BugCenter, false, 0, 0, 0, 0, false), NavMarker::None);
+    }
+
+    #[test]
+    fn chats_badge_names_one_total_on_rail_and_bottom_bar() {
+        // The demo shell opens its first visible chat and
+        // marks it read, so the standing demo frame is the
+        // seed behind that one transition.
+        let mut model = DemoModel::demo();
+        let first = model.visible_chats().first().map(|chat| chat.id);
+        assert_eq!(first, Some(ChatId(1)), "Emma stands first");
+        assert!(model.mark_read(ChatId(1)));
+        // The tab badge counts unread messages outside
+        // the muted rows: Weekend Hikers 5 + Sofia 1.
+        assert_eq!(model.unread_badge_count(), 6);
+        // The Unread chip counts unread chats instead,
+        // muted rows included: Weekend Hikers, Sofia,
+        // Family and Ava. Different unit, different
+        // number, neither one stale.
+        assert_eq!(model.roster_counts().0[1], 4);
+        // The row badges the badge sums are the unmuted
+        // rows standing in the list.
+        let row_sum: u32 = model
+            .chats()
+            .iter()
+            .filter(|chat| !chat.archived && !chat.muted && !chat.locked && !chat.is_channel())
+            .map(|chat| chat.unread_count)
+            .sum();
+        assert_eq!(row_sum, model.unread_badge_count());
+        // Rail and bottom bar paint the one snapshot
+        // total, so the two bars cannot disagree.
+        let chats = NavTarget::Destination(Destination::Chats);
+        let badge = model.unread_badge_count();
+        assert_eq!(nav_marker(chats, false, badge, 0, 0, 0, false), NavMarker::Count(6));
+        assert_eq!(nav_marker(chats, true, badge, 0, 0, 0, false), NavMarker::Count(6));
     }
 
     #[test]

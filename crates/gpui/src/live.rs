@@ -777,13 +777,13 @@ use crate::backend::{
     StatusContactInfo,
 };
 use crate::model::{
-    apply_actor_reaction, apply_my_reaction, format_clock, is_meta_ai_jid, Call, CallDirection,
-    CallId, CallKind, Channel, ChannelId, ChannelInfo, ChannelPoll, ChannelPollOption, ChannelPost,
-    ChannelPostKind, ChannelRole, Chat, ChatFilter, ChatId, ChatKind, Community, CommunityId,
-    CommunityMember, CommunityOtherGroup, ContactMessage, DemoModel, EventMessage, EventRsvp,
-    Label, LinkPreview, MediaAutoDownload, Message, MessageId, MessageKind, MessageReceipt,
-    MessageStatus, NoticeKind, PhotoBytes, PinDuration, PollMessage, Privacy,
-    ReceiptKind as ModelReceiptKind, Sender, Settings, StatusAudience, StatusAudienceMode,
+    apply_actor_reaction, apply_my_reaction, format_clock, is_meta_ai_jid, unread_badge_chat, Call,
+    CallDirection, CallId, CallKind, Channel, ChannelId, ChannelInfo, ChannelPoll,
+    ChannelPollOption, ChannelPost, ChannelPostKind, ChannelRole, Chat, ChatFilter, ChatId,
+    ChatKind, Community, CommunityId, CommunityMember, CommunityOtherGroup, ContactMessage,
+    DemoModel, EventMessage, EventRsvp, Label, LinkPreview, MediaAutoDownload, Message, MessageId,
+    MessageKind, MessageReceipt, MessageStatus, NoticeKind, PhotoBytes, PinDuration, PollMessage,
+    Privacy, ReceiptKind as ModelReceiptKind, Sender, Settings, StatusAudience, StatusAudienceMode,
     StatusId, StatusKind, StatusMediaFetch, StatusUpdate, StatusVideoSource, StatusViewer,
     MAX_PINNED_CHATS,
 };
@@ -13841,17 +13841,13 @@ impl BackendPort for LiveBackend {
     }
 
     fn unread_badge_count(&self) -> u32 {
-        // Channel roster rows are excluded: channels carry their
-        // own badge (channel_unread_count), and counting both
-        // would double-report one unread post.
+        // The model badge predicate whole: archived,
+        // muted, locked and channel rows stay out, so
+        // this total and the snapshot badge the shell
+        // paints name the same chats.
         self.chats
             .values()
-            .filter(|entry| {
-                entry.wire_kind != LiveChatKind::Channel
-                    && !entry.chat.archived
-                    && !entry.chat.muted
-                    && !entry.chat.locked
-            })
+            .filter(|entry| unread_badge_chat(&entry.chat))
             .fold(0_u32, |total, entry| {
                 total.saturating_add(entry.chat.unread_count)
             })
