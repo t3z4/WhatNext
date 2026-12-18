@@ -379,6 +379,39 @@ const MOBILE_FAB_INSET: f32 = 17.5;
 /// centre as the frame's does, landing the ink on
 /// the frame bbox whole.
 const MOBILE_FAB_GLYPH: f32 = 25.0;
+/// Minimum mobile touch target: the Android 48 pt
+/// floor. Several painted mobile controls stand
+/// under it on purpose, the frozen frame's own
+/// anatomy (33.5 pt chips, 40 pt header seats, the
+/// 45 pt Archived entry, the 24 pt search clear
+/// seat), so their hit boxes grow to this floor
+/// around the painted shape while every painted
+/// seat, size and pitch stands whole. Controls
+/// already at or over the floor (the 60 pt
+/// floating button, the 82 pt rows, the 52 pt
+/// search pill) keep their painted box as the hit
+/// box. The desktop construction keeps its own
+/// 32 pt hit floor and never reads this.
+pub(crate) const MOBILE_TOUCH_MIN: f32 = 48.0;
+/// The hit size for one painted mobile control:
+/// the painted size raised to the touch floor.
+/// Desktop controls pass `mobile` false and keep
+/// the painted size exactly.
+fn touch_hit(painted: f32, mobile: bool) -> f32 {
+    if mobile { painted.max(MOBILE_TOUCH_MIN) } else { painted }
+}
+/// The chip hit height: the touch floor plus
+/// half a point on mobile. The painted pill
+/// stands 33.5 pt, so a 48 pt box centred on it
+/// seats its top a quarter point off the device
+/// pixel grid at the capture scale and the pill
+/// rasterizes half a pixel high; 48.5 pt grows
+/// by a whole 15 pt, half of it a clean 7.5, and
+/// the pill paints on its measured seat whole.
+fn chip_hit_h(theme: Theme) -> f32 {
+    let (chip_h, _) = chip_measures(theme);
+    if mobile_panel(theme) { MOBILE_TOUCH_MIN + 0.5 } else { chip_h }
+}
 /// Lists chevron disc diameter: the egui dropdown
 /// button's 28 pt disc at the chip row's right end.
 const CHEVRON_DISC: f32 = 28.0;
@@ -2329,6 +2362,10 @@ fn new_chat_fab<T: 'static>(
                 )),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
+            // The button floats over the rows: its tap
+            // stops here and never also opens the chat
+            // row standing under it.
+            cx.stop_propagation();
             on_action(this, ChatListAction::NewChat, cx)
         }))
 }
@@ -2375,6 +2412,7 @@ fn header<T: 'static>(
                 FOCUS_BACK,
                 Icon::ChevronLeft,
                 BACK_DISC,
+                touch_hit(BACK_DISC, mobile),
                 icons::SIZE_ROW,
                 i18n::t("common.back", locale).to_owned(),
                 theme.colors.text_secondary,
@@ -2412,6 +2450,7 @@ fn header<T: 'static>(
                 FOCUS_CAMERA,
                 Icon::PhotoCamera,
                 HEADER_DISC,
+                touch_hit(HEADER_DISC, true),
                 MOBILE_CAMERA_GLYPH,
                 i18n::t("attach.camera", locale).to_owned(),
                 theme.colors.text_primary,
@@ -2426,6 +2465,7 @@ fn header<T: 'static>(
                 FOCUS_KEBAB,
                 Icon::MoreVert,
                 HEADER_DISC,
+                touch_hit(HEADER_DISC, true),
                 MOBILE_HEADER_GLYPH,
                 i18n::t("conversation.more_options", locale).to_owned(),
                 theme.colors.text_primary,
@@ -2447,6 +2487,7 @@ fn header<T: 'static>(
             FOCUS_KEBAB,
             Icon::MoreVert,
             KEBAB_DISC,
+            KEBAB_DISC,
             icons::SIZE_MENU,
             i18n::t("conversation.more_options", locale).to_owned(),
             theme.colors.text_secondary,
@@ -2460,6 +2501,7 @@ fn header<T: 'static>(
             theme,
             FOCUS_NEW_CHAT,
             Icon::ChatPlus,
+            HEADER_DISC,
             HEADER_DISC,
             NEW_CHAT_GLYPH,
             i18n::t("chats.new_chat", locale).to_owned(),
@@ -2517,13 +2559,20 @@ fn header_focus_ring(theme: Theme, fill: Option<Color>) -> Color {
 /// disc on the plain header, 28 pt with the row glyph
 /// for the Archived back disc. `fill` is the green
 /// new-chat disc; without it the disc is flat on the
-/// panel with a hover wash.
+/// panel with a hover wash. `hit` is the touch box
+/// around the painted disc: on mobile it stands at
+/// the 48 pt floor over the 40 pt seats and the
+/// 28 pt back disc, pulled back by half the growth
+/// on every side so the painted centre, the seat
+/// pitch and the row height stand whole; on desktop
+/// it equals the disc and nothing moves.
 #[allow(clippy::too_many_arguments)]
 fn icon_disc<T: 'static>(
     theme: Theme,
     id: &'static str,
     icon: Icon,
     disc: f32,
+    hit: f32,
     glyph: f32,
     label: String,
     ink: Color,
@@ -2535,22 +2584,33 @@ fn icon_disc<T: 'static>(
 ) -> Stateful<Div> {
     let hover = header_disc_hover(theme, fill);
     let ring = header_focus_ring(theme, fill);
+    let pull = (hit - disc) / 2.0;
     a11y::button(label)
         .with_accessibility_id(id)
         .apply(
             div()
                 .id(id)
-                .size(px(disc))
+                .size(px(hit))
+                .mx(px(-pull))
+                .my(px(-pull))
                 .flex_none()
-                .rounded_full()
                 .flex()
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .when(focused, |disc| disc.border_2().border_color(ring.gpui()))
-                .when_some(fill, |disc, fill| disc.bg(fill.gpui()))
-                .hover(move |style| style.bg(hover.gpui()))
-                .child(icons::element_resting(icon, glyph, ink)),
+                .child(
+                    div()
+                        .size(px(disc))
+                        .flex_none()
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .when(focused, |disc| disc.border_2().border_color(ring.gpui()))
+                        .when_some(fill, |disc, fill| disc.bg(fill.gpui()))
+                        .hover(move |style| style.bg(hover.gpui()))
+                        .child(icons::element_resting(icon, glyph, ink)),
+                ),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| on_action(this, action.clone(), cx)))
 }
@@ -2655,7 +2715,24 @@ fn search_pill<T: 'static>(
                                 div()
                                     .id(FOCUS_SEARCH_CLEAR)
                                     .group(SEARCH_CLEAR_GROUP)
-                                    .size(px(SEARCH_CLEAR_SEAT))
+                                    // The mobile hit box
+                                    // stands at the 48 pt
+                                    // touch floor around
+                                    // the 24 pt seat,
+                                    // pulled back by half
+                                    // the growth so the
+                                    // pill geometry and
+                                    // the painted disc
+                                    // stand whole; the
+                                    // desktop seat is its
+                                    // own hit box.
+                                    .size(px(touch_hit(SEARCH_CLEAR_SEAT, mobile)))
+                                    .mx(px(-(touch_hit(SEARCH_CLEAR_SEAT, mobile)
+                                        - SEARCH_CLEAR_SEAT)
+                                        / 2.0))
+                                    .my(px(-(touch_hit(SEARCH_CLEAR_SEAT, mobile)
+                                        - SEARCH_CLEAR_SEAT)
+                                        / 2.0))
                                     .flex_none()
                                     .flex()
                                     .items_center()
@@ -2692,6 +2769,11 @@ fn search_pill<T: 'static>(
                                     ),
                             )
                             .on_click(cx.listener(move |this, _event, _window, cx| {
+                                // The clear tap stops
+                                // here and never also
+                                // refocuses the pill
+                                // under it.
+                                cx.stop_propagation();
                                 on_action(this, ChatListAction::ClearSearch, cx);
                             })),
                     )
@@ -3404,6 +3486,79 @@ fn count_label(count: u64) -> String {
     crate::platform::format_count(count)
 }
 
+/// One filter chip whole: the painted pill at the
+/// measured chip height inside its hit box. On
+/// mobile the hit box stands 48.5 pt tall and
+/// 12 pt wider than the pill, over the Android
+/// touch floor on both axes,
+/// around the 33.5 pt pill; the strip seats the
+/// taller box and gives the growth back in its
+/// own seat and foot margin, so the pill top,
+/// foot and pitch paint whole. On desktop the hit
+/// box is the 28 pt pill itself. The keyboard ring
+/// wears the accent inside the pill's own ring
+/// seat, the egui chip focus rule, so the pill
+/// never shifts when the ring lands.
+#[allow(clippy::too_many_arguments)]
+fn filter_chip<T: 'static>(
+    theme: Theme,
+    id: gpui::ElementId,
+    label: SharedString,
+    selected: bool,
+    focused: bool,
+    fill: Color,
+    ink: Color,
+    hover: Color,
+    ring: Color,
+    cx: &mut Context<T>,
+    on_action: ChatListHandler<T>,
+    action: ChatListAction,
+) -> Stateful<Div> {
+    let mobile = mobile_panel(theme);
+    let (chip_h, chip_pad_x) = chip_measures(theme);
+    let hit_h = chip_hit_h(theme);
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label.clone())
+        .aria_toggled(if selected { Toggled::True } else { Toggled::False })
+        .h(px(hit_h))
+        // The mobile hit box also stands 6 pt wider
+        // than the pill on both sides, pulled back
+        // by the same 6 pt of negative margin, so a
+        // short label's pill (the 44 pt All chip)
+        // answers on over 48 pt wide while its
+        // painted seat and the next chip's pitch
+        // stand whole; the growth rides in the
+        // 8 pt gap between chips.
+        .when(mobile, |chip| chip.mx(px(-6.0)).px(px(6.0)))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .child(
+            div()
+                .h(px(chip_h))
+                .flex_none()
+                .px(px(chip_pad_x - 1.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .bg(fill.gpui())
+                .border_1()
+                .border_color(if focused { theme.colors.accent } else { ring }.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .font_weight(home_label_weight(theme))
+                .text_color(ink.gpui())
+                .hover(move |style| style.bg(hover.gpui()))
+                .child(label),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action.clone(), cx);
+        }))
+}
+
 fn filter_chips<T: 'static>(
     theme: Theme,
     model: &DemoModel,
@@ -3463,7 +3618,9 @@ fn filter_chips<T: 'static>(
     // the chips fit beside the fixed chevron exactly
     // as the settled shell paints them.
     let mobile = theme.layout.chat_list < NATIVE_PANEL_W;
-    let (chip_h, chip_pad_x) = chip_measures(theme);
+    let (chip_h, _) = chip_measures(theme);
+    let chip_hit_h = chip_hit_h(theme);
+    let chip_growth = chip_hit_h - chip_h;
     // The strip viewport: the panel measure less its
     // side pads and, at the native width, its right
     // border and the fixed desktop chevron with the
@@ -3521,33 +3678,20 @@ fn filter_chips<T: 'static>(
                     colors.bg_panel_alt,
                 )
             };
-            div()
-                .id(stop)
-                .role(Role::Button)
-                .aria_label(label.clone())
-                .aria_toggled(if selected { Toggled::True } else { Toggled::False })
-                .h(px(chip_h))
-                .flex_none()
-                .px(px(chip_pad_x - 1.0))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .bg(fill.gpui())
-                .border_1()
-                // The keyboard ring wears the accent
-                // inside the chip's own ring seat, the
-                // egui chip focus rule, so the chip
-                // never shifts when the ring lands.
-                .border_color(if focused { colors.accent } else { ring }.gpui())
-                .text_size(px(theme.type_scale.body2))
-                .font_weight(home_label_weight(theme))
-                .text_color(ink.gpui())
-                .cursor_pointer()
-                .hover(move |style| style.bg(hover.gpui()))
-                .child(label)
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, ChatListAction::SelectFilter(filter), cx);
-                }))
+            filter_chip(
+                theme,
+                stop.into(),
+                label,
+                selected,
+                focused,
+                fill,
+                ink,
+                hover,
+                ring,
+                cx,
+                on_action,
+                ChatListAction::SelectFilter(filter),
+            )
         })
         .collect();
     let mut chips = chips;
@@ -3559,40 +3703,20 @@ fn filter_chips<T: 'static>(
         // The label chip's name is the strip label
         // already standing shared behind the chips.
         let name = strip_labels[4].clone();
-        chips.push(
-            div()
-                .id(FOCUS_LABEL_CHIP)
-                .role(Role::Button)
-                .aria_label(name.clone())
-                .aria_toggled(Toggled::True)
-                .h(px(chip_h))
-                .flex_none()
-                .px(px(chip_pad_x - 1.0))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .bg(colors.chip_active.gpui())
-                .border_1()
-                .border_color(
-                    if focused_stop == Some(FOCUS_LABEL_CHIP) {
-                        colors.accent
-                    } else {
-                        ring
-                    }
-                    .gpui(),
-                )
-                .text_size(px(theme.type_scale.body2))
-                .font_weight(home_label_weight(theme))
-                .text_color(chip_selected_ink(theme).gpui())
-                .cursor_pointer()
-                .hover(|style| {
-                    style.bg(colors.chip_active.mix(colors.text_primary, 0.06).gpui())
-                })
-                .child(name)
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, ChatListAction::ClearLabelFilter, cx);
-                })),
-        );
+        chips.push(filter_chip(
+            theme,
+            FOCUS_LABEL_CHIP.into(),
+            name,
+            true,
+            focused_stop == Some(FOCUS_LABEL_CHIP),
+            colors.chip_active,
+            chip_selected_ink(theme),
+            colors.chip_active.mix(colors.text_primary, 0.06),
+            ring,
+            cx,
+            on_action,
+            ChatListAction::ClearLabelFilter,
+        ));
     }
     // The mobile custom-list chips whole, in list
     // order behind Groups: the standing list wears
@@ -3619,39 +3743,20 @@ fn filter_chips<T: 'static>(
         };
         let name = strip_labels[CHIPS.len() + at].clone();
         let pick = SharedString::from(id.clone());
-        chips.push(
-            div()
-                .id(stop)
-                .role(Role::Button)
-                .aria_label(name.clone())
-                .aria_toggled(if *selected {
-                    Toggled::True
-                } else {
-                    Toggled::False
-                })
-                .h(px(chip_h))
-                .flex_none()
-                .px(px(chip_pad_x - 1.0))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .bg(fill.gpui())
-                .border_1()
-                .border_color(if focused { colors.accent } else { ring }.gpui())
-                .text_size(px(theme.type_scale.body2))
-                .font_weight(home_label_weight(theme))
-                .text_color(ink.gpui())
-                .cursor_pointer()
-                .hover(move |style| style.bg(hover.gpui()))
-                .child(name)
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(
-                        this,
-                        ChatListAction::SelectLabel(pick.clone()),
-                        cx,
-                    );
-                })),
-        );
+        chips.push(filter_chip(
+            theme,
+            stop.into(),
+            name,
+            *selected,
+            focused,
+            fill,
+            ink,
+            hover,
+            ring,
+            cx,
+            on_action,
+            ChatListAction::SelectLabel(pick),
+        ));
     }
     // The chevron is the egui dropdown button whole
     // (28 pt disc on the alt panel, chevron down) on
@@ -3700,7 +3805,7 @@ fn filter_chips<T: 'static>(
     // and no fade paints.
     let fade = div()
         .absolute()
-        .top(px(0.0))
+        .top(px(chip_growth / 2.0))
         .right(px(0.0))
         .w(px(CHIP_STRIP_FADE_W))
         .h(px(chip_h))
@@ -3719,7 +3824,17 @@ fn filter_chips<T: 'static>(
         // The mobile chip row seats 26 pt under the
         // search pill, the frozen frame's measured
         // gap, over the desktop row's tight seat.
-        .pt(px(if mobile { MOBILE_CHIP_TOP_GAP } else { theme.spacing.s1_5 }))
+        // The 48 pt hit box stands taller than the
+        // painted pill, so the seat gives half the
+        // growth back above and the foot margin the
+        // other half below: the pill top and foot
+        // and everything under the row paint whole.
+        .pt(px(if mobile {
+            MOBILE_CHIP_TOP_GAP - chip_growth / 2.0
+        } else {
+            theme.spacing.s1_5
+        }))
+        .mb(px(-chip_growth / 2.0))
         .flex()
         .items_center()
         .gap(px(theme.spacing.s2))
@@ -3759,7 +3874,7 @@ fn filter_chips<T: 'static>(
                                 .id("chat-list-filter-chips-end")
                                 .flex_none()
                                 .w(px(CHIP_STRIP_END_PAD))
-                                .h(px(chip_h)),
+                                .h(px(chip_hit_h)),
                         ),
                 )
                 .children(mobile.then_some(fade)),
@@ -3804,26 +3919,42 @@ fn archived_entry<T: 'static>(
     // width every desktop measure stands.
     let (entry_top_gap, entry_h, entry_icon_seat, entry_glyph, entry_label_gap) =
         entry_measures(theme);
+    // The mobile hit box stands at the 48 pt touch
+    // floor around the painted 45 pt entry, the
+    // seat and foot margin giving the growth back
+    // so the painted top, foot and the rows below
+    // stand whole; the desktop entry is its own
+    // hit box.
+    let entry_hit_h = touch_hit(entry_h, mobile_panel(theme));
+    let entry_growth = entry_hit_h - entry_h;
     div()
         .id(FOCUS_ARCHIVED_ENTRY)
         .role(Role::Button)
         .aria_label(words.archived_label.clone())
-        .mt(px(entry_top_gap))
-        .h(px(entry_h))
+        .mt(px(entry_top_gap - entry_growth / 2.0))
+        .mb(px(-entry_growth / 2.0))
+        .h(px(entry_hit_h))
         .flex()
         .items_center()
-        .rounded(px(theme.radius.small))
-        .border_1()
-        .border_color(
-            if focused_stop == Some(FOCUS_ARCHIVED_ENTRY) {
-                colors.accent
-            } else {
-                colors.bg_panel
-            }
-            .gpui(),
-        )
-        .hover(move |style| style.bg(hover.gpui()))
+        .cursor_pointer()
         .child(
+            div()
+                .w_full()
+                .h(px(entry_h))
+                .flex()
+                .items_center()
+                .rounded(px(theme.radius.small))
+                .border_1()
+                .border_color(
+                    if focused_stop == Some(FOCUS_ARCHIVED_ENTRY) {
+                        colors.accent
+                    } else {
+                        colors.bg_panel
+                    }
+                    .gpui(),
+                )
+                .hover(move |style| style.bg(hover.gpui()))
+                .child(
             div()
                 .w(px(entry_icon_seat))
                 .flex_none()
@@ -3854,6 +3985,7 @@ fn archived_entry<T: 'static>(
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_faint.gpui())
                 .child(count_word),
+        ),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChatListAction::OpenArchived, cx);
@@ -5050,6 +5182,7 @@ fn chat_row<T: 'static>(
             .border_color(if row.focused { colors.accent } else { colors.bg_panel }.gpui())
             .when(selected_paint, |row| row.bg(selected_fill.gpui()))
             .when(row.picked, |div| div.bg(picked_wash(theme, selected_paint).gpui()))
+            .cursor_pointer()
             .hover(move |style| style.bg(hover.gpui()))
             .child(
                 canvas(
@@ -6612,6 +6745,147 @@ mod tests {
         // label door and action, so keyboard and
         // screen reader name the one new-chat control.
         assert_eq!(control_action(FOCUS_NEW_CHAT), Some(ChatListAction::NewChat));
+    }
+
+    #[test]
+    fn mobile_tap_targets_meet_the_48pt_touch_floor() {
+        // Every mobile home control answers a tap on
+        // at least the Android 48 pt floor, while the
+        // painted anatomy stands at the frozen
+        // frame's measures: chips paint 33.5 pt in a
+        // 48 pt hit box, header seats paint 40 pt
+        // (28 pt back) in 48 pt, the Archived entry
+        // paints 45 pt in 48 pt and the search clear
+        // seat paints 24 pt in 48 pt. The floating
+        // button, rows and search pill already stand
+        // over the floor painted whole. Desktop hit
+        // boxes stay the painted size exactly.
+        assert_eq!(MOBILE_TOUCH_MIN, 48.0);
+        let mut mobile_theme = Theme::dark();
+        mobile_theme.layout.chat_list = 405.0;
+        assert_eq!(chip_hit_h(mobile_theme), 48.5);
+        assert_eq!(chip_hit_h(Theme::dark()), CHIP_H);
+        assert_eq!(touch_hit(HEADER_DISC, true), 48.0);
+        assert_eq!(touch_hit(BACK_DISC, true), 48.0);
+        assert_eq!(touch_hit(MOBILE_ENTRY_ROW_H, true), 48.0);
+        assert_eq!(touch_hit(SEARCH_CLEAR_SEAT, true), 48.0);
+        assert_eq!(MOBILE_FAB_SIZE, 60.0);
+        assert_eq!(MOBILE_ROW_H, 82.0);
+        assert_eq!(MOBILE_SEARCH_H, 52.0);
+        assert_eq!(MOBILE_HEADER_H, 48.0);
+        assert_eq!(touch_hit(CHIP_H, false), CHIP_H);
+        assert_eq!(touch_hit(KEBAB_DISC, false), KEBAB_DISC);
+        assert_eq!(touch_hit(ENTRY_ROW_H, false), ENTRY_ROW_H);
+        // The painted measures the hit boxes wrap
+        // stand whole, so growing the tap target
+        // moved no pixel of the anatomy.
+        assert_eq!(MOBILE_CHIP_H, 33.5);
+        assert_eq!(HEADER_DISC, 40.0);
+        assert_eq!(MOBILE_ENTRY_ROW_H, 45.0);
+        assert_eq!(SEARCH_CLEAR_SEAT, 24.0);
+    }
+
+    /// Records every action a mobile tap fires,
+    /// hover reports aside: a tap crossing a row
+    /// stamps hover on the way, and routing is the
+    /// click's own answer.
+    #[cfg(feature = "headless-shots")]
+    struct MobileTapProbe {
+        actions: Vec<ChatListAction>,
+        model: DemoModel,
+        state: ChatListState,
+    }
+
+    #[cfg(feature = "headless-shots")]
+    fn record_mobile_tap(
+        probe: &mut MobileTapProbe,
+        action: ChatListAction,
+        _cx: &mut Context<MobileTapProbe>,
+    ) {
+        if !matches!(action, ChatListAction::HoverRow(_)) {
+            probe.actions.push(action);
+        }
+    }
+
+    #[cfg(feature = "headless-shots")]
+    impl gpui::Render for MobileTapProbe {
+        fn render(
+            &mut self,
+            _window: &mut gpui::Window,
+            cx: &mut Context<Self>,
+        ) -> impl gpui::IntoElement {
+            let mut theme = Theme::dark();
+            theme.layout.chat_list = 405.0;
+            div().w(px(405.0)).h(px(720.0)).child(render_localized(
+                theme,
+                &self.model,
+                &self.state,
+                Locale::En,
+                None,
+                None,
+                None,
+                cx,
+                record_mobile_tap,
+            ))
+        }
+    }
+
+    /// Taps on the mobile home panel at the 405x720
+    /// framing route to the one control under the
+    /// finger, expanded hit boxes included: the
+    /// camera centre, the kebab 2 pt above its
+    /// painted disc inside the 48 pt box, the search
+    /// pill, the Unread chip 5 pt above its painted
+    /// pill, the Archived entry 1 pt above its
+    /// painted row, the first chat row and the
+    /// floating button. A second panel with a live
+    /// query answers the search clear 8 pt left of
+    /// its painted seat, and that tap clears alone
+    /// without refocusing the pill under it.
+    #[cfg(feature = "headless-shots")]
+    #[test]
+    fn mobile_taps_route_to_the_control_under_the_finger() {
+        let first = snapshot(&DemoModel::demo(), Locale::En, None, None, None)[0].id;
+        let mut app = gpui::TestApp::new();
+        let mut window = app.open_window(|_window, _cx| MobileTapProbe {
+            actions: Vec::new(),
+            model: DemoModel::demo(),
+            state: ChatListState::new(),
+        });
+        for (x, y) in [
+            (335.5, 24.0),
+            (381.0, 2.0),
+            (100.0, 85.0),
+            (110.0, 132.0),
+            (100.0, 190.5),
+            (100.0, 281.0),
+            (357.5, 672.5),
+        ] {
+            window.simulate_click(gpui::point(px(x), px(y)), gpui::MouseButton::Left);
+        }
+        let actions = window.read(|probe, _cx| probe.actions.clone());
+        assert_eq!(
+            actions,
+            [
+                ChatListAction::OpenCamera,
+                ChatListAction::OpenMenu,
+                ChatListAction::FocusSearch,
+                ChatListAction::SelectFilter(ChatFilter::Unread),
+                ChatListAction::OpenArchived,
+                ChatListAction::OpenChat(first),
+                ChatListAction::NewChat,
+            ]
+        );
+        let mut model = DemoModel::demo();
+        model.set_search_query("emma");
+        let mut window = app.open_window(|_window, _cx| MobileTapProbe {
+            actions: Vec::new(),
+            model,
+            state: ChatListState::new(),
+        });
+        window.simulate_click(gpui::point(px(336.0), px(85.0)), gpui::MouseButton::Left);
+        let actions = window.read(|probe, _cx| probe.actions.clone());
+        assert_eq!(actions, [ChatListAction::ClearSearch]);
     }
 
     #[test]
@@ -9262,10 +9536,14 @@ mod tests {
         // chip alike, or every chip stands 2 pt wide and
         // the row outgrows the portrait strip.
         assert_eq!(CHIP_PAD_X, 12.0, "the native chip side seat");
+        // Every chip form paints through the one
+        // filter_chip seam, so the ring-inside-seat
+        // padding stands once there and no form can
+        // drift 2 pt wide on its own.
         assert_eq!(
-            strip.matches(".px(px(chip_pad_x - 1.0))").count(),
-            2,
-            "both chip forms keep the ring inside the seat"
+            strip.matches("filter_chip(").count(),
+            3,
+            "counted, label and list chips share the seam"
         );
         // The chevron never rides the strip, fixed
         // beside it on desktop and absent on mobile, so
@@ -9311,7 +9589,7 @@ mod tests {
         // The outer row's own chain, not any inner chip's
         // flex_none: the row seat pairs flex_none with its
         // top pad and the strip child, in that order.
-        let row_seat = ".flex_none()\n        // The mobile chip row seats 26 pt under the\n        // search pill, the frozen frame's measured\n        // gap, over the desktop row's tight seat.\n        .pt(px(if mobile { MOBILE_CHIP_TOP_GAP } else { theme.spacing.s1_5 }))";
+        let row_seat = ".flex_none()\n        // The mobile chip row seats 26 pt under the\n        // search pill, the frozen frame's measured\n        // gap, over the desktop row's tight seat.\n        // The 48 pt hit box stands taller than the\n        // painted pill, so the seat gives half the\n        // growth back above and the foot margin the\n        // other half below: the pill top and foot\n        // and everything under the row paint whole.\n        .pt(px(if mobile {\n            MOBILE_CHIP_TOP_GAP - chip_growth / 2.0\n        } else {\n            theme.spacing.s1_5\n        }))\n        .mb(px(-chip_growth / 2.0))";
         let seat_at = chips.find(row_seat).expect("the chip row never compresses");
         let strip_at =
             chips.find(".id(\"chat-list-filter-chips\")").expect("the chip strip stands");
