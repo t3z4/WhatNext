@@ -5,7 +5,9 @@
 //! `community_create.rs` for the create page, the
 //! portrait overview in the frozen Android anatomy
 //! (title and one kebab, the grey New community tile
-//! with its green plus badge),
+//! with its green plus badge, then each community as
+//! a header over a full width divider and flush
+//! group rows, no connector indent),
 //! `crates/app/src/rich_ui/group_join.rs` for joining by
 //! link, and `crates/app/src/profile/community.rs` for the
 //! community info anatomy): the 440pt Communities panel
@@ -211,6 +213,24 @@ const MOBILE_NEW_ROW_TOP: f32 = 21.0;
 /// past its 52 pt tile with a 15 pt gap.
 const MOBILE_LABEL_GAP: f32 = 11.0;
 const MOBILE_HEADER_LABEL_GAP: f32 = 15.0;
+/// Mobile community section rhythm, measured on the
+/// frozen Android frame at the 405 pt portrait panel
+/// (batch 103): the header tile stands 24 pt under
+/// the row above it, a full width divider closes the
+/// header 13 pt under the tile, and the announcement
+/// and group rows stand flush at an 86 pt pitch with
+/// a 44 pt avatar centred in the 52 pt tile column,
+/// so their labels share the header label seat. The
+/// desktop connector indent does not paint here.
+const MOBILE_SECTION_TOP: f32 = 24.0;
+const MOBILE_SECTION_HEADER_BOTTOM: f32 = 13.0;
+const MOBILE_CHILD_ROW_H: f32 = 86.0;
+const MOBILE_CHILD_AVATAR: f32 = 44.0;
+/// Mobile See all row: the chevron centred in the
+/// tile column and the label on the group label
+/// seat, in the secondary ink, at the frame's 58 pt
+/// pitch under the last preview row.
+const MOBILE_SEE_ALL_H: f32 = 58.0;
 
 /// Whether the panel paints the mobile construction
 /// at the theme's list measure: below the native
@@ -264,6 +284,21 @@ fn new_community_tile_pair(theme: Theme) -> (Color, Color) {
 /// the same size in the frozen frame.
 fn overview_tile(theme: Theme) -> f32 {
     if mobile_panel(theme) { MOBILE_TILE } else { TILE }
+}
+
+/// The announcement tile's fill and glyph ink: below
+/// the native width the frozen frame's teal tile
+/// under its pale megaphone, measured #2D6862 under
+/// #6BC3B7 in dark for the native accent only, the
+/// same guard as the New community tile pair; light,
+/// a custom accent and the desktop panel keep the
+/// neutral tile rung and secondary ink.
+fn announcement_tile_pair(theme: Theme) -> (Color, Color) {
+    if mobile_panel(theme) && theme.is_dark() && theme.colors.accent.hex == 0x21_c063 {
+        (Color::opaque(0x2d_6862), Color::opaque(0x6b_c3b7))
+    } else {
+        (theme.colors.bg_tile, theme.colors.text_secondary)
+    }
 }
 
 // ----------------------------------------------------------------
@@ -3329,19 +3364,22 @@ fn group_row<T: 'static>(
     let focused = trailing != GroupTrailing::LinkPill
         && register_focus_stop(&row_id, &label, action.clone());
     let node = a11y::list_item(label, false, position, total);
+    let mobile = mobile_panel(theme);
+    let leading_size = if mobile { MOBILE_CHILD_AVATAR } else { AVATAR };
     let leading: AnyElement = if announcement {
         // The announcement group wears the community's
         // rounded-square tile with the megaphone, as in
         // WhatsApp; its own photo never paints here.
+        let (tile_fill, tile_glyph) = announcement_tile_pair(theme);
         div()
-            .size(px(AVATAR))
+            .size(px(leading_size))
             .flex_none()
             .rounded(px(theme.radius.small))
-            .bg(colors.bg_tile.gpui())
+            .bg(tile_fill.gpui())
             .flex()
             .items_center()
             .justify_center()
-            .child(icons::element(Icon::Megaphone, icons::SIZE_LARGE, colors.text_secondary, false))
+            .child(icons::element(Icon::Megaphone, icons::SIZE_LARGE, tile_glyph, false))
             .into_any_element()
     } else {
         avatar_kind(
@@ -3349,8 +3387,24 @@ fn group_row<T: 'static>(
             &group.title,
             crate::avatar::AvatarKind::Group,
             group.photo.as_ref(),
-            AVATAR,
+            leading_size,
         )
+    };
+    // Below the native width the avatar centres in
+    // the 52 pt tile column, so the label lands on
+    // the community header label seat; the desktop
+    // row paints the avatar at its own edge.
+    let leading: AnyElement = if mobile {
+        div()
+            .w(px(MOBILE_TILE))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(leading)
+            .into_any_element()
+    } else {
+        leading
     };
     let subtitle = subtitle.filter(|line| !line.is_empty());
     let title = div()
@@ -3495,12 +3549,16 @@ fn group_row<T: 'static>(
     }
     let mut row = div()
         .id(row_id)
-        .min_h(px(ROW_H))
+        .min_h(px(if mobile { MOBILE_CHILD_ROW_H } else { ROW_H }))
         .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s2))
+        .when(!mobile, |row| row.py(px(theme.spacing.s2)))
         .flex()
         .items_center()
-        .gap(px(theme.spacing.s3))
+        .gap(px(if mobile {
+            MOBILE_HEADER_LABEL_GAP
+        } else {
+            theme.spacing.s3
+        }))
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(leading)
@@ -3850,7 +3908,11 @@ fn see_all_text_inset(theme: Theme) -> f32 {
 /// One community in the overview: the header row, then
 /// its announcement row and preview groups indented on
 /// the connector hairline, then See all while more
-/// groups stand behind it.
+/// groups stand behind it. Below the native width the
+/// frozen Android section stands instead: the header
+/// at the measured rhythm over a full width divider,
+/// the rows flush under it, and See all as a chevron
+/// row on the group label seat.
 fn overview_community<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -3861,6 +3923,7 @@ fn overview_community<T: 'static>(
     on_action: CommunitiesHandler<T>,
 ) -> Div {
     let colors = theme.colors;
+    let mobile = mobile_panel(theme);
     let header_focused = register_focus_stop(
         &format!("communities-header-{index}"),
         &community.name,
@@ -3871,7 +3934,12 @@ fn overview_community<T: 'static>(
         .id(format!("communities-header-{index}"))
         .min_h(px(HEADER_ROW_H))
         .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s2))
+        .when(mobile, |header| {
+            header
+                .pt(px(MOBILE_SECTION_TOP))
+                .pb(px(MOBILE_SECTION_HEADER_BOTTOM))
+        })
+        .when(!mobile, |header| header.py(px(theme.spacing.s2)))
         .flex()
         .items_center()
         .gap(px(if mobile_panel(theme) {
@@ -3955,16 +4023,42 @@ fn overview_community<T: 'static>(
         let see_all_node = a11y::button(label.clone());
         let see_all = div()
             .id(format!("communities-see-all-{index}"))
-            .min_h(px(SEE_ALL_ROW_H))
-            .pl(px(see_all_text_inset(theme)))
+            .min_h(px(if mobile { MOBILE_SEE_ALL_H } else { SEE_ALL_ROW_H }))
+            .when(mobile, |row| row.pl(px(theme.spacing.s4)))
+            .when(!mobile, |row| row.pl(px(see_all_text_inset(theme))))
             .pr(px(theme.spacing.s4))
             .flex()
             .items_center()
+            .when(mobile, |row| row.gap(px(MOBILE_HEADER_LABEL_GAP)))
             .cursor_pointer()
             .hover(|style| style.bg(colors.bg_search.gpui()))
             .when(see_all_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
-            .text_size(px(theme.type_scale.body2))
-            .text_color(colors.accent.gpui())
+            .text_size(px(if mobile {
+                theme.type_scale.body
+            } else {
+                theme.type_scale.body2
+            }))
+            .text_color(if mobile {
+                colors.text_secondary.gpui()
+            } else {
+                colors.accent.gpui()
+            })
+            .when(mobile, |row| {
+                row.child(
+                    div()
+                        .w(px(MOBILE_TILE))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icons::element(
+                            Icon::ChevronRight,
+                            MOBILE_HEADER_GLYPH,
+                            colors.text_secondary,
+                            false,
+                        )),
+                )
+            })
             .child(label)
             .on_click(crate::r#virtual::dispatch(
                 weak,
@@ -3973,6 +4067,19 @@ fn overview_community<T: 'static>(
                 false,
             ));
         children = children.child(see_all_node.apply(see_all));
+    }
+    if mobile {
+        // The frozen Android section whole: a full
+        // width divider under the header, then the
+        // announcement and preview rows flush at the
+        // panel edge. No connector indent paints.
+        let divider = div().h(px(1.0)).flex_none().bg(colors.border.gpui());
+        return div()
+            .flex()
+            .flex_col()
+            .child(node.apply(header))
+            .child(divider)
+            .child(children);
     }
     // The connector: one hairline on the header tile's
     // axis running through the children, so they read as
@@ -6691,6 +6798,74 @@ mod tests {
         assert!(row.contains("colors.badge_bg"), "the green plus badge");
         assert!(row.contains("Icon::Plus"), "the badge plus glyph");
         assert!(row.contains("new_community_tile_pair(theme)"), "the tile pair seam");
+    }
+
+    #[test]
+    fn mobile_overview_section_stands_flush_under_a_divider() {
+        // Batch 103: the first true mobile capture
+        // (405x720, portrait ground) measured 39/39 on
+        // the header and New community chrome, and
+        // showed the section body still painting the
+        // desktop construction: announcement and group
+        // rows indented 36 pt on a connector hairline
+        // with 49 pt avatars at a 64 pt pitch, against
+        // the frozen frame's flush rows under a full
+        // width divider. The measures below are the
+        // frame's at the 405 pt panel: header tile
+        // 160 pt, divider 227 pt, child avatar tops
+        // 247, 333.5 and 420 pt, See all glyph centre
+        // near 512 pt, next header tile 567 pt.
+        let mut mobile = Theme::dark().portrait_ground();
+        mobile.layout.chat_list = 405.0;
+        assert_eq!(MOBILE_SECTION_TOP, 24.0);
+        assert_eq!(MOBILE_SECTION_HEADER_BOTTOM, 13.0);
+        assert_eq!(MOBILE_CHILD_ROW_H, 86.0);
+        assert_eq!(MOBILE_CHILD_AVATAR, 44.0);
+        assert_eq!(MOBILE_SEE_ALL_H, 58.0);
+        // The child label seat is the header label
+        // seat: row inset, tile column, label gap.
+        assert_eq!(
+            mobile.spacing.s4 + MOBILE_TILE + MOBILE_HEADER_LABEL_GAP,
+            83.0,
+            "the child and See all label seat"
+        );
+        // The section rhythm lands the divider and the
+        // first avatar inside two points of the frame:
+        // New community row end, section top, tile,
+        // header bottom, divider, half the child row
+        // less half the avatar.
+        let new_row_end = MOBILE_HEADER_H + MOBILE_NEW_ROW_TOP + MOBILE_TILE + 2.0 + 14.0;
+        let divider = new_row_end + MOBILE_SECTION_TOP + MOBILE_TILE + MOBILE_SECTION_HEADER_BOTTOM;
+        assert!((divider - 227.0).abs() <= 2.0, "divider seat {divider}");
+        let avatar_top = divider + 1.0 + (MOBILE_CHILD_ROW_H - MOBILE_CHILD_AVATAR) / 2.0;
+        assert!((avatar_top - 247.0).abs() <= 2.0, "avatar seat {avatar_top}");
+        // The announcement tile pair stands measured
+        // in dark for the native accent only.
+        let (fill, glyph) = announcement_tile_pair(mobile);
+        assert_eq!(fill.hex, 0x2d_6862);
+        assert_eq!(glyph.hex, 0x6b_c3b7);
+        let desktop = Theme::dark();
+        assert_eq!(
+            announcement_tile_pair(desktop),
+            (desktop.colors.bg_tile, desktop.colors.text_secondary)
+        );
+        let mut light = Theme::light();
+        light.layout.chat_list = 405.0;
+        assert_eq!(
+            announcement_tile_pair(light),
+            (light.colors.bg_tile, light.colors.text_secondary)
+        );
+        // The mobile section paints the divider and
+        // flush children; the desktop connector stands.
+        let source = include_str!(concat!("communities", ".rs"));
+        let section = source
+            .split("fn overview_community<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn overview_empty<").next())
+            .expect("the overview section stands in this file");
+        assert!(section.contains("MOBILE_SECTION_TOP"), "the section rhythm");
+        assert!(section.contains("Icon::ChevronRight"), "the See all chevron");
+        assert!(section.contains("CHILD_INDENT"), "the desktop connector stands");
     }
 
     #[test]

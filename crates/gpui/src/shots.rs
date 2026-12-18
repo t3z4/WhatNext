@@ -54,8 +54,9 @@
 //! The capture driver (feature `headless-shots`, Linux) opens
 //! every surface in a `HeadlessAppContext` at fixed sizes
 //! in light and dark and writes PNG files plus a structured
-//! report: 310 shots, the shell in both schemes on desktop
-//! and mobile, the message menu, reply bar and the
+//! report: 312 shots, the shell in both schemes on desktop
+//! and mobile, the communities overview in both schemes
+//! in the mobile portrait framing, the message menu, reply bar and the
 //! poll and event cards on desktop and in the mobile
 //! portrait framing standing
 //! over the shell conversation in both schemes, the
@@ -1812,6 +1813,19 @@ mod driver {
     impl ShotView {
         fn new(kind: ShotKind, scheme: Scheme, cx: &mut Context<Self>) -> Self {
             Self::with_locale(kind, scheme, Locale::default(), cx)
+        }
+
+        /// The mobile portrait framing of a panel surface:
+        /// the portrait ground under the 405 pt list
+        /// measure, the theme the shell hands the panel
+        /// in the portrait pane, so the surface paints
+        /// its mobile construction instead of the 440 pt
+        /// desktop panel the module shots stand in.
+        fn mobile(kind: ShotKind, scheme: Scheme, cx: &mut Context<Self>) -> Self {
+            let mut view = Self::new(kind, scheme, cx);
+            view.theme = view.theme.portrait_ground();
+            view.theme.layout.chat_list = 405.0;
+            view
         }
 
         fn with_locale(
@@ -4181,8 +4195,10 @@ mod driver {
     /// and event cards (desktop and mobile portrait),
     /// Message info, Select messages, chat row menu and
     /// Select chats in both schemes, 97
-    /// surfaces times 2 schemes, and 48 Indonesian
-    /// repaints times 2 schemes: 310 shots.
+    /// surfaces times 2 schemes, the communities
+    /// overview in the mobile portrait framing in both
+    /// schemes, and 48 Indonesian
+    /// repaints times 2 schemes: 312 shots.
     pub fn capture_core_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
         let mut reports = Vec::new();
@@ -4206,6 +4222,15 @@ mod driver {
                 shell
             })
         })?);
+        for (scheme, scheme_slug) in [(Scheme::Light, "light"), (Scheme::Dark, "dark")] {
+            reports.push(capture_one(
+                out_dir,
+                &format!("communities-{scheme_slug}-mobile"),
+                405.0,
+                720.0,
+                move |_, cx| cx.new(|cx| ShotView::mobile(ShotKind::Communities, scheme, cx)),
+            )?);
+        }
         for (scheme, scheme_slug) in [(Scheme::Light, "light"), (Scheme::Dark, "dark")] {
             reports.push(capture_one(
                 out_dir,
@@ -4599,7 +4624,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 310);
+        assert_eq!(reports.len(), 312);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
