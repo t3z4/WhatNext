@@ -2748,6 +2748,12 @@ impl DemoModel {
             settings: Settings {
                 profile_name: "You".to_owned(),
                 about: "Hey there! I am using WhatNext.".to_owned(),
+                // The labelled demo reserved username, in
+                // the same field the backend read-back
+                // fills, so the mobile root username line
+                // and the profile editor row paint through
+                // the one path.
+                username: Some("whatnext".to_owned()),
                 ..Settings::default()
             },
             selected_chat: Some(ChatId(1)),
