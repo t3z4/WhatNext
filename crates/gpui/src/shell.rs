@@ -30221,7 +30221,8 @@ impl Shell {
 
     fn panel(&mut self, theme: Theme, width: Option<f32>, cx: &mut Context<Self>) -> Div {
         let theme = portrait_ground_theme(theme, self.platform.mode);
-        // The chat list and the communities panel paint
+        // The chat list, the communities panel and the
+        // settings panel paint
         // at the theme's fixed 440 measure; on a surface
         // narrower than that (the portrait phone, a
         // yielded two-pane window) the measure follows
@@ -30345,7 +30346,7 @@ impl Shell {
                 self.business_focus_stops = stops;
                 element
             }
-            Destination::Surface(Surface::Settings) => self.settings_element(theme, None, cx),
+            Destination::Surface(Surface::Settings) => self.settings_element(list_theme, None, cx),
             Destination::Surface(Surface::Media) => {
                 let items = self.media_items();
                 let playback = self.conv_video_playback();
@@ -30378,7 +30379,7 @@ impl Shell {
             // page is a different page and never stands in
             // for it).
             Destination::Surface(surface) => match surface.deep_route() {
-                DeepRoute::Settings(page) => self.settings_element(theme, Some(page), cx),
+                DeepRoute::Settings(page) => self.settings_element(list_theme, Some(page), cx),
                 DeepRoute::LocationPicker => {
                     let props = media::LocationProps {
                         theme,

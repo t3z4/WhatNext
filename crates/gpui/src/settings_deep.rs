@@ -91,6 +91,42 @@ use crate::theme::{Color, Scheme, Theme};
 pub const WIDTH: f32 = 440.0;
 /// Root menu row height (egui `settings_panel_row`).
 pub const PANEL_ROW_H: f32 = 56.0;
+/// Mobile root menu row pitch: the frozen Android
+/// settings frame stands its two-line rows 77.8 pt
+/// apart at the 405 pt measure, icon glyph centred
+/// 38.5 pt from the left edge and the text seat at
+/// 78 pt, where the desktop panel stands 56 pt rows
+/// with the text seat at 57 pt.
+pub const MOBILE_PANEL_ROW_H: f32 = 78.0;
+/// Mobile root icon seat width: with the 16 pt side
+/// pad and the 16 pt gap the text seat lands on the
+/// measured 78 pt and the 24 pt glyph centres on
+/// 39 pt, the frame's 38.5 pt within half a point.
+pub const MOBILE_ICON_SEAT: f32 = 46.0;
+/// Mobile root icon glyph edge, the frame's roughly
+/// 22 pt glyphs over the panel's 20 pt menu glyph.
+pub const MOBILE_ICON_SIZE: f32 = 24.0;
+
+/// Whether the panel paints the mobile construction
+/// at the theme's list measure: below the native
+/// panel width the panel is the portrait phone or a
+/// yielded window, the chat list's own rule, so the
+/// panels change construction at one width.
+fn mobile_panel(theme: Theme) -> bool {
+    crate::chat_list::mobile_panel_width(theme.layout.chat_list)
+}
+
+/// The root row measures for the panel's
+/// construction: row height, icon seat width and
+/// icon glyph edge, one seam for the root rows and
+/// the sync-paused row standing on their axis.
+fn root_row_measures(theme: Theme) -> (f32, f32, f32) {
+    if mobile_panel(theme) {
+        (MOBILE_PANEL_ROW_H, MOBILE_ICON_SEAT, MOBILE_ICON_SIZE)
+    } else {
+        (PANEL_ROW_H, 24.0, icons::SIZE_MENU)
+    }
+}
 /// Minimum page row height; two-line rows grow past it.
 pub const ROW_MIN_H: f32 = 52.0;
 /// Corner radius slider floor, step and ceiling (egui custom
@@ -6106,14 +6142,15 @@ fn sync_paused_lines(locale: Locale) -> (&'static str, &'static str) {
 fn sync_paused_row(props: &SettingsDeepProps<'_>) -> Div {
     let theme = props.theme;
     let (title, subtitle) = sync_paused_lines(props.locale);
+    let (row_h, seat_w, _) = root_row_measures(theme);
     div()
-        .h(px(PANEL_ROW_H))
+        .h(px(row_h))
         .mb(px(theme.spacing.s2))
         .px(px(theme.spacing.s4))
         .flex()
         .items_center()
         .gap(px(theme.spacing.s4))
-        .child(div().w(px(24.0)).flex_none().flex().justify_center().child(warning_triangle(theme)))
+        .child(div().w(px(seat_w)).flex_none().flex().justify_center().child(warning_triangle(theme)))
         .child(
             div()
                 .flex_1()
@@ -6421,8 +6458,10 @@ fn account_block<T: 'static>(
         }))
 }
 
-/// One 56 pt root menu row: icon, title and subtitle on the
-/// native two-line rhythm, update dot on Help while a release
+/// One root menu row: icon, title and subtitle on the
+/// native two-line rhythm, 56 pt on the desktop panel
+/// and the measured 78 pt pitch on the mobile
+/// construction, update dot on Help while a release
 /// waits.
 fn root_row<T: 'static>(
     props: &SettingsDeepProps<'_>,
@@ -6449,10 +6488,11 @@ fn root_row<T: 'static>(
         action,
     );
     let focused = stop_focused(props, id);
+    let (row_h, seat_w, icon_size) = root_row_measures(theme);
     a11y::button(label(entry.title_key, entry.title, props.locale).to_string())
         .with_description(label(entry.subtitle_key, entry.subtitle, props.locale).to_string())
         .apply(div().id(id))
-        .h(px(PANEL_ROW_H))
+        .h(px(row_h))
         .px(px(theme.spacing.s4))
         .flex()
         .items_center()
@@ -6465,7 +6505,7 @@ fn root_row<T: 'static>(
                 .border_color(theme.colors.focus_ring.gpui())
         })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(icon_seat(theme, entry.icon.into()))
+        .child(icon_seat_sized(theme, entry.icon.into(), seat_w, icon_size))
         .child(text_block(
             theme,
             label(entry.title_key, entry.title, props.locale).to_string(),
@@ -11855,10 +11895,18 @@ fn text_block(theme: Theme, title: String, subtitle: String) -> Div {
 /// Icon seat on the shared axis, secondary ink: the vector
 /// icon at menu size, or the letter mark at body size.
 fn icon_seat(theme: Theme, mark: RowMark) -> Div {
-    let seat = div().w(px(24.0)).flex_none().flex().justify_center();
+    icon_seat_sized(theme, mark, 24.0, icons::SIZE_MENU)
+}
+
+/// The icon seat at a named width and glyph edge:
+/// the root rows widen it on the mobile construction
+/// so the text seat lands where the phone frame
+/// stands it, every other row keeps the panel seat.
+fn icon_seat_sized(theme: Theme, mark: RowMark, seat_w: f32, icon_size: f32) -> Div {
+    let seat = div().w(px(seat_w)).flex_none().flex().justify_center();
     match mark {
         RowMark::Vector(icon) => {
-            seat.child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_secondary))
+            seat.child(icons::element_resting(icon, icon_size, theme.colors.text_secondary))
         }
         RowMark::Letter(letter) => seat
             .text_color(theme.colors.text_secondary.gpui())
@@ -14514,6 +14562,36 @@ mod tests {
             "the bubble line ellipsizes"
         );
         assert!(!block.contains(concat!("Edit", "Profile")), "the block never opens the editor");
+    }
+
+    #[test]
+    fn mobile_root_rows_stand_at_the_measured_phone_pitch() {
+        // The frozen Android settings frame at the
+        // 405 pt measure: two-line rows 77.8 pt apart,
+        // the icon glyph centred 38.5 pt from the left
+        // edge and the text seat at 78 pt. The desktop
+        // panel keeps its 56 pt rows and 57 pt seat.
+        let desktop = Theme::for_scheme(Scheme::Dark);
+        assert!(!mobile_panel(desktop));
+        assert_eq!(root_row_measures(desktop), (PANEL_ROW_H, 24.0, icons::SIZE_MENU));
+        assert_eq!(desktop.spacing.s4 + 24.0 + desktop.spacing.s4, 56.0);
+        let mut mobile = desktop.portrait_ground();
+        mobile.layout.chat_list = 405.0;
+        assert!(mobile_panel(mobile));
+        let (row_h, seat_w, icon_size) = root_row_measures(mobile);
+        assert_eq!((row_h, seat_w, icon_size), (78.0, 46.0, 24.0));
+        // Side pad plus seat plus gap is the text
+        // seat; the glyph centres half a point past
+        // the frame's 38.5 pt.
+        assert_eq!(mobile.spacing.s4 + seat_w + mobile.spacing.s4, 78.0);
+        assert_eq!(mobile.spacing.s4 + seat_w / 2.0, 39.0);
+        // The portrait ground the shell hands the
+        // panel in portrait mode carries the measured
+        // phone tokens, never the desktop panel rung.
+        assert_eq!(mobile.colors.bg_panel.hex, 0x0b_1014);
+        assert_eq!(mobile.colors.bg_search.hex, 0x24_282c);
+        assert_eq!(mobile.colors.text_primary.hex, 0xfc_feff);
+        assert_eq!(mobile.colors.text_secondary.hex, 0x98_9ca0);
     }
 
     #[test]
