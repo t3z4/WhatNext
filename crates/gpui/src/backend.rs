@@ -41,6 +41,7 @@
 //! | status new post | wire `StatusReceived` for an id the feed does not hold yet, `live` false for catch-up stamped before this connection; a redelivery, a media landing and a seen receipt are their own events, never a new post |
 //! | status forward / download | wire `ForwardMessage` / `DownloadMedia` from the broadcast address; the forward is dispatch only, the download settles as `StatusMediaSaved` / `StatusMediaDownloadFailed` named by status; both ride the session protocol cache, so a history-synced status answers the backend's own failure notice instead of a fabricated copy or file |
 //! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
+//! | channel directory | wire `FetchChannelDirectory` (the MEX directory list, or its search while a query stands), paged by cursor and settled by its Fetched/Failed answers; entries file as guest channels so Follow runs the ordinary follow write, and the demo answers its labelled channels landed |
 //! | channel info | wire `FetchChannelInfo`, its `ChannelInfoFetched` answer filed as the admin count and follower sample beside the metadata (creation day on the channel record), the egui dock payload |
 //! | channel create / edit / picture / poll / post edit | wire `CreateChannel`, `UpdateChannelInfo`, `SetChannelPicture`, `CreateChannelPoll`, `EditChannelUpdate`; settled by their answer events, the post edit optimistic with rollback |
 //! | group create | wire `CreateGroup` over the picked direct chats, settled by the answering group upsert (the picked picture then rides `SetGroupPicture`), a wire `Error` settling it failed; the demo files the group at once |
@@ -447,6 +448,10 @@ pub enum BackendEvent {
     StatusChanged(StatusUpdate),
     /// A channel's unread or mute state changed.
     ChannelUpdated(Channel),
+    /// A channel directory page landed or its fetch
+    /// failed; the directory surface repaints from
+    /// [`BackendPort::channel_directory`].
+    ChannelDirectoryChanged,
     /// A community's unread state changed.
     CommunityUpdated(Community),
     /// A channel write settled on the backend: the answer
@@ -1478,6 +1483,23 @@ pub struct BusinessCategories {
     pub failed: Option<String>,
     /// A fetch has landed at least once.
     pub landed: bool,
+}
+
+/// The channel directory as it stands: the fetched
+/// pages in directory order, the failure latch beside
+/// them. A page fetched earlier survives a failed
+/// refresh or next page, the business categories rule;
+/// `has_more` stands only while a next page cursor
+/// does.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChannelDirectory {
+    pub entries: Vec<Channel>,
+    pub loading: bool,
+    pub failed: Option<String>,
+    /// A fetch has landed at least once.
+    pub landed: bool,
+    /// A next page stands behind the load-more row.
+    pub has_more: bool,
 }
 
 /// One catalog product. Only `id` is guaranteed; the
@@ -4327,6 +4349,28 @@ pub trait BackendPort {
         None
     }
 
+    /// The channel directory as it stands.
+    fn channel_directory(&self) -> ChannelDirectory {
+        ChannelDirectory::default()
+    }
+
+    /// Asks for one channel directory page: the first
+    /// page (or its retry, or a fresh search) with
+    /// `more` false, the page behind the load-more
+    /// cursor with `more` true. `query` is the directory
+    /// search text; blank asks for the unfiltered list.
+    /// A page already in flight for the same ask is not
+    /// asked twice. The demo answers its labelled
+    /// channels at once, so its request is a no-op over
+    /// the landed directory it already carries.
+    fn request_channel_directory(
+        &mut self,
+        _query: Option<&str>,
+        _more: bool,
+    ) -> BackendResult<()> {
+        Ok(())
+    }
+
     /// The own identity for the Message yourself row,
     /// `(name, phone)`, when the backend knows it. The
     /// demo account has no number and invents none.
@@ -6072,6 +6116,22 @@ impl BackendPort for DemoBackend {
 
     fn channels(&self) -> Vec<Channel> {
         self.model.channels().to_vec()
+    }
+
+    fn channel_directory(&self) -> ChannelDirectory {
+        // The demo directory is the labelled demo
+        // dataset itself, landed: the followed channels
+        // paint their Following pill and the guest
+        // channel its Follow pill, and search narrows
+        // the rows the surface already filters. No page
+        // stands behind it, so load-more never paints.
+        ChannelDirectory {
+            entries: self.model.channels().to_vec(),
+            loading: false,
+            failed: None,
+            landed: true,
+            has_more: false,
+        }
     }
 
     fn channel_unread_count(&self) -> u32 {
@@ -8985,7 +9045,7 @@ mod tests {
         assert_eq!(snapshot.archived_count(), 1);
         assert_eq!(snapshot.messages_for(ChatId(1)).len(), 6);
         assert_eq!(snapshot.statuses().len(), 4);
-        assert_eq!(snapshot.channels().len(), 2);
+        assert_eq!(snapshot.channels().len(), 3);
         assert_eq!(snapshot.communities().len(), 2);
         assert_eq!(snapshot.calls().len(), 3);
         // The demo snapshot carries the labelled demo
@@ -8996,6 +9056,7 @@ mod tests {
             Settings {
                 profile_name: "You".to_owned(),
                 about: "Hey there! I am using WhatNext.".to_owned(),
+                username: Some("whatnext".to_owned()),
                 ..Settings::default()
             }
         );

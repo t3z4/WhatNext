@@ -116,9 +116,12 @@
 //! The deep panels read the backend snapshot's real rows
 //! (statuses, channels, communities, calls, chats and
 //! messages) mapped into each module's props; what the
-//! backend does not carry (a channel directory, community
-//! groups and members, broadcast lists, countries) stays
-//! an honest empty list, never invented rows. The live
+//! backend does not carry (community groups and
+//! members, broadcast lists, countries) stays an honest
+//! empty list, never invented rows. The channel
+//! directory reads the port's directory fetch record,
+//! asked on open, retry, load-more and each search
+//! edit. The live
 //! adapter stamps clock labels in the device zone (the
 //! compiled-in IANA database resolves the local offset,
 //! UTC only when no zone resolves); the demo snapshot's
@@ -5932,6 +5935,10 @@ impl Shell {
                         self.toasts.clear_busy();
                     }
                     self.queue_error_notice(message);
+                }
+                BackendEvent::ChannelDirectoryChanged => {
+                    // The directory surface repaints from
+                    // the port read; no shell state settles.
                 }
                 BackendEvent::BusinessChanged => {
                     // The own-business answer landing under
@@ -17070,42 +17077,78 @@ impl Shell {
 
     // -- channels -----------------------------------------------------------
 
+    fn channel_entry(&self, channel: &crate::model::Channel) -> channels::ChannelEntry {
+        channels::ChannelEntry {
+            role: match channel.role {
+                ChannelRole::Guest => channels::Role::Guest,
+                ChannelRole::Follower => channels::Role::Follower,
+                ChannelRole::Admin => channels::Role::Admin,
+                ChannelRole::Owner => channels::Role::Owner,
+            },
+            muted: channel.muted,
+            follower_muted: channel.follower_muted,
+            favorite: channel.favorite,
+            blocked: channel.blocked,
+            // The record carries the roster
+            // archive standing, merged by the
+            // backend snapshot, the favorite rule.
+            archived: channel.archived,
+            id: channel.id.0.to_string(),
+            name: channel.name.clone(),
+            description: channel.description.clone(),
+            followers: channel.followers,
+            verified: channel.verified,
+            invite_code: channel.invite_code.clone(),
+            created_label: self.channel_created_label(channel.created_at),
+            unread: channel.unread_count,
+            last_post: channel.last_post.clone(),
+            last_time_label: self.time_label(channel.last_activity),
+            photo: linked_chat_photo(self.model().chats(), channel.chat_id),
+            category: None,
+        }
+    }
+
     fn channel_entries(&self) -> Vec<channels::ChannelEntry> {
-        self.backend
-            .channels()
-            .iter()
-            .map(|channel| {
-                let id = channel.id.0.to_string();
-                channels::ChannelEntry {
-                    role: match channel.role {
-                        ChannelRole::Guest => channels::Role::Guest,
-                        ChannelRole::Follower => channels::Role::Follower,
-                        ChannelRole::Admin => channels::Role::Admin,
-                        ChannelRole::Owner => channels::Role::Owner,
-                    },
-                    muted: channel.muted,
-                    follower_muted: channel.follower_muted,
-                    favorite: channel.favorite,
-                    blocked: channel.blocked,
-                    // The record carries the roster
-                    // archive standing, merged by the
-                    // backend snapshot, the favorite rule.
-                    archived: channel.archived,
-                    id,
-                    name: channel.name.clone(),
-                    description: channel.description.clone(),
-                    followers: channel.followers,
-                    verified: channel.verified,
-                    invite_code: channel.invite_code.clone(),
-                    created_label: self.channel_created_label(channel.created_at),
-                    unread: channel.unread_count,
-                    last_post: channel.last_post.clone(),
-                    last_time_label: self.time_label(channel.last_activity),
-                    photo: linked_chat_photo(self.model().chats(), channel.chat_id),
-                    category: None,
-                }
-            })
-            .collect()
+        self.backend.channels().iter().map(|channel| self.channel_entry(channel)).collect()
+    }
+
+    /// The directory rows, load state and load-more
+    /// standing from the port's directory record. The
+    /// category chips paint only while the caller groups
+    /// by category, and no category source stands behind
+    /// the directory fetch yet, so none are offered.
+    fn directory_view(
+        &self,
+    ) -> (Vec<channels::ChannelEntry>, channels::LoadState, bool) {
+        let directory = self.backend.channel_directory();
+        let load = channels::directory_load_state(
+            directory.loading,
+            directory.landed,
+            directory.failed.clone(),
+            directory.entries.len(),
+        );
+        let entries =
+            directory.entries.iter().map(|channel| self.channel_entry(channel)).collect();
+        (entries, load, directory.has_more)
+    }
+
+    /// Asks the backend for one directory page behind
+    /// the standing search text: the first page on open,
+    /// retry and search, the cursor page on load-more.
+    /// A refusal speaks its own words; the page keeps
+    /// whatever rows stand.
+    fn request_directory(&mut self, more: bool, cx: &mut Context<Self>) {
+        let query = self.channels_state.directory_query.clone();
+        match self.backend.request_channel_directory(Some(&query), more) {
+            Ok(()) => {
+                self.drain_backend_events();
+                cx.notify();
+            }
+            Err(error) => {
+                let message = error.localized(self.locale);
+                self.toast(ToastKind::Error, message, None, cx);
+            }
+        }
     }
 
     /// The open channel's stream from the port: the
@@ -17253,31 +17296,31 @@ impl Shell {
         theme: Theme,
         width: f32,
         entries: &'a [channels::ChannelEntry],
+        directory: &'a [channels::ChannelEntry],
+        directory_load: &'a channels::LoadState,
+        directory_has_more: bool,
         posts: &'a [channels::Post],
         info: Option<&'a crate::model::ChannelInfo>,
         followers: &'a [channels::Person],
     ) -> channels::ChannelsProps<'a> {
         // The followed list and the open stream stand on
         // the backend snapshot, so their load reads
-        // Ready; the directory has no fetch in the
-        // contract and stands Unavailable on its own
-        // state, never borrowed from the followed load:
+        // Ready; the directory stands on its own fetch
+        // record, never borrowed from the followed load:
         // an empty list under Ready would read as a fetch
         // that answered with nothing.
         static LOAD: channels::LoadState = channels::LoadState::Ready;
-        static DIRECTORY_LOAD: channels::LoadState = channels::LoadState::Unavailable;
         let load = &LOAD;
-        let directory_load = &DIRECTORY_LOAD;
         channels::ChannelsProps {
             theme,
             locale: self.locale,
             state: &self.channels_state,
             followed: entries,
             followed_load: load,
-            directory: &[],
+            directory,
             directory_load,
             directory_categories: &[],
-            directory_has_more: false,
+            directory_has_more,
             open_channel: self
                 .channels_state
                 .open_id
@@ -17325,10 +17368,14 @@ impl Shell {
             .map(|entry| self.channel_posts(entry))
             .unwrap_or_default();
         let (info, followers) = self.channel_info_people();
+        let (directory, directory_load, directory_has_more) = self.directory_view();
         let props = self.channels_props(
             theme,
             width.unwrap_or(channels::WIDTH),
             &entries,
+            &directory,
+            &directory_load,
+            directory_has_more,
             &posts,
             info.as_ref(),
             &followers,
@@ -17358,10 +17405,14 @@ impl Shell {
             .map(|entry| self.channel_posts(entry))
             .unwrap_or_default();
         let (info, followers) = self.channel_info_people();
+        let (directory, directory_load, directory_has_more) = self.directory_view();
         let props = self.channels_props(
             theme,
             channels::WIDTH,
             &entries,
+            &directory,
+            &directory_load,
+            directory_has_more,
             &posts,
             info.as_ref(),
             &followers,
@@ -17494,6 +17545,16 @@ impl Shell {
             {
                 self.channels_state.seed_edit(&entry);
             }
+        }
+        // Opening Find channels asks for its first page
+        // behind the standing search text, and clearing
+        // that text asks again unfiltered; the fetch
+        // record settles the page from there.
+        if action == ChannelsAction::OpenPage(channels::ChannelsPage::Directory)
+            || action == ChannelsAction::ClearSearch(channels::SearchTarget::Directory)
+        {
+            self.request_directory(false, cx);
+            return;
         }
         if settled {
             cx.notify();
@@ -17749,15 +17810,7 @@ impl Shell {
                 self.go(Destination::Surface(Surface::Media), cx);
             }
             ChannelsAction::RetryFollowed => self.refresh_lists(cx),
-            // No directory fetch stands behind a retry: the
-            // contract carries no directory call, so a stray
-            // retry answers honestly instead of refreshing
-            // the followed list and reading as a directory
-            // fetch. The unavailable body paints no retry
-            // row, so this only settles a stray action.
-            ChannelsAction::RetryDirectory => {
-                self.unavailable("shell.action_channel_directory", cx)
-            }
+            ChannelsAction::RetryDirectory => self.request_directory(false, cx),
             ChannelsAction::RetryPosts | ChannelsAction::LoadOlderPosts => {
                 match self.channels_state.open_id.clone().and_then(|id| id.parse::<u32>().ok()) {
                     Some(raw) => match self.backend.request_channel_history(ChannelId(raw)) {
@@ -17786,16 +17839,7 @@ impl Shell {
                     None => self.refresh_lists(cx),
                 }
             }
-            // No directory paging stands behind the
-            // backend contract: it carries no directory
-            // fetch at all (the egui panel paints no Find
-            // channels surface), so the directory stays
-            // unavailable and this row, which only paints
-            // with a next page, cannot be reached with
-            // data behind it.
-            ChannelsAction::LoadMoreDirectory => {
-                self.unavailable("shell.action_channel_directory", cx)
-            }
+            ChannelsAction::LoadMoreDirectory => self.request_directory(true, cx),
             ChannelsAction::ShareChannel(id) => {
                 // The desktop share the egui dock performs:
                 // the invite link goes to the clipboard.
@@ -29202,7 +29246,17 @@ impl Shell {
             }
             TextTarget::Channels(field) => match field {
                 channels::Field::FollowedSearch => edit(&mut self.channels_state.query),
-                channels::Field::DirectorySearch => edit(&mut self.channels_state.directory_query),
+                channels::Field::DirectorySearch => {
+                    edit(&mut self.channels_state.directory_query);
+                    // The directory search answers on the
+                    // server, so each edit asks again
+                    // behind the new text; a refusal lands
+                    // in the fetch record the page paints
+                    // with its retry, and a stale page is
+                    // dropped by its echoed ask.
+                    let query = self.channels_state.directory_query.clone();
+                    let _ = self.backend.request_channel_directory(Some(&query), false);
+                }
                 // The create draft rests while its create
                 // is in flight, the communities rule: a
                 // typing target left standing edits

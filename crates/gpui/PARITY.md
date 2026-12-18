@@ -42243,3 +42243,57 @@ alone; the contact save is proven by unit tests over
 the live dispatch and outcome matching, the demo local
 save, and the status hand-back set, and a live save
 against a real account stays UNVERIFIED.
+## Channel directory fetch and payments inventory (batch 123)
+
+Find channels stands on a real fetch now. The backend
+contract carries `FetchChannelDirectory` (search text
+and page cursor in, the page and its next cursor or a
+typed failure out, both echoing the ask), the live
+session issues the library's generated MEX directory
+operations through the raw executor
+(`fetch_newsletter_directory_list` unfiltered,
+`fetch_newsletter_directory_search_results` while a
+search text stands, 30 a page behind `start_cursor`)
+and parses the nodes with the same tolerant channel
+node parser the metadata fetch uses, and the fake
+scripts a three-channel directory it pages two at a
+time with search narrowing and failure injection. The
+port carries the directory record (entries, loading,
+failure latch, landed, has-more); opening Find
+channels, its retry, its load-more row and each search
+edit ask through it, a stale page answering a replaced
+ask files nothing, and a failure over standing rows
+keeps them with the retry below. Directory entries
+file as guest channels so the Follow pill runs the
+ordinary follow write, a channel the account already
+follows is never downgraded by its guest directory
+node, and guest rows stand off the followed list
+until followed. The demo directory is the labelled
+demo dataset landed, its guest channel painting the
+Follow pill. No category chips paint yet: the
+categories preview operation exists in the library
+but no category source stands behind the fetch, so
+none are offered rather than invented. The MEX input
+semantics (view, country codes, cursor) and the
+server response shapes stay UNVERIFIED against a live
+account, the same standing the business categories
+fetch carries.
+
+Business payments stay unavailable, now on an
+inventory rather than an assumption. The pinned
+whatsapp-rust revision generates 200 MEX operations;
+the only payment ones are
+`br_resolve_payment_account_link`, which resolves a
+Brazil payment link code to the account behind it,
+and `payments_passkey_has_credential`, which answers
+whether a payments passkey exists. Neither lists
+payment methods or history, opens a method or record,
+or adds a method, and no other protocol surface in
+the library carries those reads or writes, so
+`AddPaymentMethod`, `OpenPaymentMethod` and
+`OpenPaymentRecord` keep their honest unavailable
+toast and the payments page keeps its stated reason
+over no invented methods, history or balance. No
+parity item rises on the payments half; the directory
+half is wiring behind the standing Find channels
+surface, and its live answer stays UNVERIFIED.

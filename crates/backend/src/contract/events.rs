@@ -501,6 +501,35 @@ pub enum BackendEvent {
         /// Why the fetch failed, in user words.
         message: String,
     },
+    /// One channel directory page landed, answering
+    /// [`BackendCommand::FetchChannelDirectory`]. Entries
+    /// carry the Guest role unless the account already
+    /// follows, admins or owns the channel, which the
+    /// directory node itself does not say: the caller
+    /// folds its subscribed list over the page.
+    ChannelDirectoryFetched {
+        /// The search text the page answers, echoed.
+        query: Option<String>,
+        /// The cursor the page was asked with, echoed:
+        /// `None` replaces the standing list, a cursor
+        /// appends behind it.
+        cursor: Option<String>,
+        /// The page's channels, in directory order.
+        entries: Vec<LiveChannel>,
+        /// End cursor for the next page, while the
+        /// directory has one.
+        next_cursor: Option<String>,
+    },
+    /// A [`BackendCommand::FetchChannelDirectory`] failed;
+    /// the standing directory page stays as it was.
+    ChannelDirectoryFetchFailed {
+        /// The search text the fetch was for, echoed.
+        query: Option<String>,
+        /// The cursor the fetch was asked with, echoed.
+        cursor: Option<String>,
+        /// Why the fetch failed, in user words.
+        message: String,
+    },
     /// A [`BackendCommand::SetChannelMuted`] landed.
     ChannelMuteSet {
         /// Channel JID.
