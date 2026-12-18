@@ -3642,16 +3642,16 @@ mod driver {
                         chat_count: 3,
                     }];
                     let order_placement = business::BusinessActionAvailability::Unavailable(
-                        "Placing an order is not available on linked devices yet".to_owned(),
+                        "Placing an order is not available in WhatNext yet".to_owned(),
                     );
                     let order_update = business::BusinessActionAvailability::Unavailable(
-                        "Updating an order is not available on linked devices yet".to_owned(),
+                        "Updating an order is not available in WhatNext yet".to_owned(),
                     );
                     let catalog_edit = business::BusinessActionAvailability::Unavailable(
-                        "Editing the catalog is not available on linked devices yet".to_owned(),
+                        "Editing the catalog is not available in WhatNext yet".to_owned(),
                     );
                     let automatic_messages = business::BusinessActionAvailability::Unavailable(
-                        "Automatic messages are not available on linked devices yet".to_owned(),
+                        "Automatic messages are not available in WhatNext yet".to_owned(),
                     );
                     let category_directory = business::CategoryDirectory {
                         names: vec!["Cafe".to_owned(), "Bakery".to_owned()],
