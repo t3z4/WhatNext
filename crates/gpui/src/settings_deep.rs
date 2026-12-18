@@ -195,7 +195,7 @@ pub const ROW_MIN_H: f32 = 52.0;
 /// its two-line rows near 68 pt at the 405 pt
 /// measure, the text seat at 78 pt behind the
 /// 46 pt icon seat the root rows already stand.
-pub const MOBILE_CHAT_ROW_MIN_H: f32 = 64.0;
+pub const MOBILE_CHAT_ROW_MIN_H: f32 = 70.0;
 /// Corner radius slider floor, step and ceiling (egui custom
 /// theme: 0.25 to 2.0 in 0.05 steps, 1.0 is native).
 pub const RADIUS_MIN: f32 = 0.25;
@@ -9644,8 +9644,8 @@ fn mobile_chats_body<T: 'static>(
 fn mobile_section_label(theme: Theme, label: &'static str) -> Div {
     div()
         .pl(px(26.0))
-        .pt(px(18.0))
-        .pb(px(8.0))
+        .pt(px(20.0))
+        .pb(px(10.0))
         .text_color(theme.colors.text_secondary.gpui())
         .text_size(px(15.0))
         .line_height(px(20.0))
@@ -12437,7 +12437,7 @@ fn row_inner<T: 'static>(
     let mut el = div()
         .min_h(px(if mobile { MOBILE_CHAT_ROW_MIN_H } else { ROW_MIN_H }))
         .px(px(theme.spacing.s4))
-        .py(px(if mobile { 10.0 } else { theme.spacing.s1_5 }))
+        .py(px(if mobile { 13.0 } else { theme.spacing.s1_5 }))
         .flex()
         .items_center()
         .gap(px(if mobile { theme.spacing.s4 } else { theme.spacing.s3 }))
