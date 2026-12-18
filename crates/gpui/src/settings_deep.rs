@@ -121,14 +121,23 @@ pub const MOBILE_ROOT_AVATAR_D: f32 = 128.0;
 /// 32 pt line, the username line under it at the
 /// body2 measure.
 pub const MOBILE_ROOT_NAME_H: f32 = 32.0;
+/// Mobile root name lift over the disc spacer: the
+/// frame's name ink top stands near 240 pt, 12 pt
+/// over the seat the flow spacer alone gives it,
+/// so the name line pulls up 26 pt over the spacer
+/// and the username line stands 6 pt under it, its
+/// ink top near the frame's 274.5 pt. The block
+/// height and the row seats below never move.
+pub const MOBILE_ROOT_NAME_LIFT: f32 = 26.0;
+pub const MOBILE_ROOT_USERNAME_GAP: f32 = 6.0;
 /// Mobile root doodle band height inside the account
 /// block: the frame's doodle ground ends near
-/// 176 pt from the top, below the disc centre and
+/// 166 pt from the top, below the disc centre and
 /// above its bottom edge, so with the 64 pt header
 /// carrying the band's first phase the block band
-/// stands 112 pt and the two phases meet at the
+/// stands 102 pt and the two phases meet at the
 /// header seam with no restart.
-pub const MOBILE_ROOT_DOODLE_H: f32 = 112.0;
+pub const MOBILE_ROOT_DOODLE_H: f32 = 102.0;
 /// Mobile root disc top inside the account block:
 /// the frame's disc top stands near 99.5 pt from the
 /// top, just under the thought bubble (its bottom
@@ -155,6 +164,12 @@ pub const MOBILE_ROOT_BUBBLE_MAX_W: f32 = 132.0;
 pub const MOBILE_ROOT_GLYPH: f32 = 24.0;
 pub const MOBILE_ROOT_SEAT_EDGE: f32 = 5.8;
 pub const MOBILE_ROOT_SEAT_GAP: f32 = 63.7;
+/// Mobile root collapsed title seat: scrolled past
+/// the account block, the frame's account name ink
+/// starts near x 61.5 pt, so the title stands
+/// 15.7 pt past the back disc's right edge
+/// (5.8 pt edge seat plus the 40 pt disc).
+pub const MOBILE_ROOT_TITLE_ML: f32 = 15.7;
 /// Mobile drilled-page header height: the frozen
 /// Android chat settings frame stands its divider
 /// under the back row at 53.5 pt at the 405 pt
@@ -6381,7 +6396,7 @@ fn header<T: 'static>(
                 .flex_1()
                 .min_w(px(0.0))
                 .when(mobile_page, |el| el.ml(px(title_gap)))
-                .when(mobile_root, |el| el.ml(px(22.2)))
+                .when(mobile_root, |el| el.ml(px(MOBILE_ROOT_TITLE_ML)))
                 .overflow_hidden()
                 .truncate()
                 // The frame's title ink stands near
@@ -6740,8 +6755,11 @@ fn root_rows(theme: Theme) -> &'static [RootEntry] {
 /// frame stands at: the account block and the first
 /// four rows (Subscription through Privacy) scrolled
 /// away, the Privacy subtitle sliver still showing over
-/// the Lists row under the collapsed name header.
-pub const MOBILE_ROOT_SCROLLED_OFFSET: f32 = 526.0;
+/// the Lists row under the collapsed name header. The
+/// frame's Lists title ink stands near 101.5 pt; the
+/// offset stands 10.5 pt past the earlier 526 pt seat
+/// that left every scrolled row 10 to 11.5 pt low.
+pub const MOBILE_ROOT_SCROLLED_OFFSET: f32 = 536.5;
 
 /// One unbacked mobile root door page: the row subtitle
 /// and the honest unavailable line. No control stands
@@ -7247,7 +7265,7 @@ fn account_block<T: 'static>(
         .when(mobile, |block| {
             block.child(
                 div()
-                    .mt(px(-14.0))
+                    .mt(px(-MOBILE_ROOT_NAME_LIFT))
                     .flex_none()
                     .h(px(MOBILE_ROOT_NAME_H))
                     .flex()
@@ -7268,6 +7286,7 @@ fn account_block<T: 'static>(
         .when(mobile && username.is_some(), |block| {
             block.child(
                 div()
+                    .mt(px(MOBILE_ROOT_USERNAME_GAP))
                     .flex_none()
                     .max_w_full()
                     .overflow_hidden()
@@ -15908,16 +15927,25 @@ mod tests {
         assert!(mobile_block_h > ROOT_BUBBLE_H + MOBILE_ROOT_AVATAR_D + MOBILE_ROOT_NAME_H);
         assert!(MOBILE_ROOT_DOODLE_H > ROOT_BUBBLE_H + MOBILE_ROOT_AVATAR_D / 2.0);
         // The head seats measured off the landing
-        // frame: the doodle band ends at 176 pt with
+        // frame: the doodle band ends at 166 pt with
         // the header phase, the disc top stands at
         // 99.5 pt under the bubble, the bubble caps
         // near the frame width, and the header glyph
         // discs seat their ink centres on the frame
         // centres with the QR seat empty between
         // search and edit.
-        assert_eq!(mobile.layout.header + MOBILE_ROOT_DOODLE_H, 176.0);
+        assert_eq!(mobile.layout.header + MOBILE_ROOT_DOODLE_H, 166.0);
         assert_eq!(mobile.layout.header + MOBILE_ROOT_DISC_TOP, 99.5);
         assert_eq!(MOBILE_ROOT_BUBBLE_MAX_W, 132.0);
+        // The name ink seat measured off the landing
+        // frame: the name line lifts 26 pt over the
+        // disc spacer and the username stands 6 pt
+        // under it; the collapsed title ink starts
+        // at 61.5 pt on the scrolled frame.
+        assert_eq!(MOBILE_ROOT_NAME_LIFT, 26.0);
+        assert_eq!(MOBILE_ROOT_USERNAME_GAP, 6.0);
+        assert!((MOBILE_ROOT_SEAT_EDGE + 40.0 + MOBILE_ROOT_TITLE_ML - 61.5).abs() < 0.01);
+        assert_eq!(MOBILE_ROOT_SCROLLED_OFFSET, 536.5);
         assert_eq!(MOBILE_ROOT_GLYPH, 24.0);
         assert!((MOBILE_ROOT_SEAT_EDGE + 20.0 - 25.8).abs() < 0.01);
         assert!((405.0 - MOBILE_ROOT_SEAT_EDGE - 20.0 - 379.2).abs() < 0.01);
