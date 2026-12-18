@@ -7020,29 +7020,29 @@ mod tests {
         // what arms the page after it.
         let mut armed = true;
         let mut asks = 0;
-        let mut step = |row: usize, offset: f32, armed: &mut bool| match older_history_scroll(
-            row, offset,
-        ) {
-            Arm => *armed = true,
-            Hold => {}
-            Trigger => {
-                if std::mem::replace(armed, false) {
-                    asks += 1;
+        fn step(row: usize, offset: f32, armed: &mut bool, asks: &mut i32) {
+            match older_history_scroll(row, offset) {
+                OlderHistoryScroll::Arm => *armed = true,
+                OlderHistoryScroll::Hold => {}
+                OlderHistoryScroll::Trigger => {
+                    if std::mem::replace(armed, false) {
+                        *asks += 1;
+                    }
                 }
             }
-        };
-        step(40, 0.0, &mut armed);
-        step(5, 0.0, &mut armed);
-        step(3, 0.0, &mut armed);
-        step(2, 30.0, &mut armed);
+        }
+        step(40, 0.0, &mut armed, &mut asks);
+        step(5, 0.0, &mut armed, &mut asks);
+        step(3, 0.0, &mut armed, &mut asks);
+        step(2, 30.0, &mut armed, &mut asks);
         assert_eq!(asks, 1, "entering the zone asks once");
-        step(1, 0.0, &mut armed);
-        step(0, 0.0, &mut armed);
-        step(4, 0.0, &mut armed);
-        step(2, 0.0, &mut armed);
+        step(1, 0.0, &mut armed, &mut asks);
+        step(0, 0.0, &mut armed, &mut asks);
+        step(4, 0.0, &mut armed, &mut asks);
+        step(2, 0.0, &mut armed, &mut asks);
         assert_eq!(asks, 1, "resting in the zone never re-asks");
-        step(OLDER_HISTORY_ARM_ROW, 0.0, &mut armed);
-        step(2, 0.0, &mut armed);
+        step(OLDER_HISTORY_ARM_ROW, 0.0, &mut armed, &mut asks);
+        step(2, 0.0, &mut armed, &mut asks);
         assert_eq!(asks, 2, "scrolling away re-arms the next ask");
         // The prepend anchor reckoning the shell
         // splices by: a pure page above the standing
