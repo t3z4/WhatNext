@@ -5884,7 +5884,7 @@ fn root_header_icon<T: 'static>(
     action: SettingsAction,
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     let theme = props.theme;
     let name = match action {
         SettingsAction::EditProfile => {
