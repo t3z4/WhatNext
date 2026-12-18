@@ -39721,3 +39721,51 @@ capture in light and dark, a real GPU window, and
 Windows and macOS all stand unproven. The parity
 map communities item stands unchecked; this lane
 claims no 1:1 surface.
+
+## Mobile chat row pitch lane (batch 102)
+
+Audit over base `2cf0d5896` against the batch 101
+anatomy of the mobile home capture and the frozen
+Android chat list frame, the chat row measures
+only. The capture pitched its rows 76 pt against
+the frame's 81.88 pt, painted a 48 pt avatar
+against 51.45 pt, rested the title a 12 pt gap
+past the avatar where the frame stands 3.29 pt
+wider, and opened a 13 pt ink gap between title
+and preview against the frame's 5.72 pt.
+
+Below the native panel width the row now stands
+at the nominal measured measures: an 82 pt pitch
+and a 51.5 pt avatar on its standing 12 pt left
+seat, the seat held apart from the text column
+so the wider avatar does not drift right the way
+centring it in the column seat did, the text
+column at 79 pt for a 15.5 pt gap past the
+avatar against the measured 15.29 pt, and the
+snippet line pulled up 7.5 pt under the title
+so the ink gap lands near 5.5 pt against
+5.72 pt with the title and preview sizes and
+line heights standing whole, the pin and badge
+riding the preview line. The batch 100 edge pull
+stands, so the avatar still closes 13 pt from
+the panel edge and the time and badge 17 pt
+short of the right edge, the title now at
+80 pt. The header, search pill, chips, Archived
+entry and the 56 pt floating button above and
+over the rows keep their measured seats whole;
+no chrome seat moves. At the native width the
+72 pt row, the avatar centred in its 68 pt seat,
+the zero snippet margin and the desktop right
+seat stand byte for byte, in both schemes. Tests
+pin the nominal measures each inside half a
+point of the anatomy, the avatar seat and gap,
+the preview pull, the absolute edge seats, and
+the desktop measures standing apart. No new UI
+wording, so the i18n pins stand. Still
+UNVERIFIED: this lane ran no build, test,
+clippy, check or capture by instruction, so the
+new pins, the row against a same framing native
+capture in light and dark, a real GPU window,
+and Windows and macOS all stand unproven. The
+parity map chat list item stands unchecked;
+this lane claims no 1:1 surface.
