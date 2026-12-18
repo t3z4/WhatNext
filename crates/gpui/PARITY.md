@@ -40719,3 +40719,44 @@ anatomy gate is not adopted. No new UI
 wording, so the i18n pins stand. Still
 UNVERIFIED: light scheme, a real GPU window,
 and Windows and macOS.
+
+## Mobile communities tile seat lane (batch 110)
+
+The batch 109 anatomy seat checks stood every
+mobile communities tile a point right of the
+frozen Android frame 07 and the header and child
+tiles a point under it: the New community tile at
+x 16 pt against the frame 15 pt, the header tile
+at 16 and 161 pt against 15.5 and 160 pt, and the
+child tiles at 20, 248 and 334 pt against 19, 247
+and 333.5 pt. The mobile overview rows now pad
+15 pt on the left where the desktop rows keep the
+16 pt spacing step (the right pad keeps 16 pt),
+and the community section stands 23 pt under the
+row above it where it stood 24 pt. The people
+glyph stays centred in its tile whole; only the
+tile seat moves, and the label seat follows the
+tiles to 82 pt. The section divider now stands at
+225 pt against the frame 227 pt, the one seat
+this lane trades to land the child tiles on the
+frame tops.
+
+The recapture on the worker box (810x1440, dark,
+English, the mobile overview seat tests passing)
+stands the tiles at the frame seats: new 15 and
+69 pt, header 15 and 160 pt, child rows 19, 247
+and 333 pt, every seat delta at zero or a half
+point in the anatomy split. Communities reads
+3.80 percent, 3.02 percent strict48 and mean
+absolute channel error 5.36 over the batch 108
+mask, against 4.09, 3.39 and 5.84 before; the
+anatomy split reads 0.80 percent against 0.81
+before, its worst band 4.97 against 4.95, the
+divider trade above. The home capture stands
+pixel identical to batch 108 at 7.35, 4.55 and
+7.50, no regression. Both numbers stay above the
+2 percent threshold and claim no parity; the
+proposed anatomy gate stands unadopted and no
+parity item rises. No new UI wording, so the i18n
+pins stand. Still UNVERIFIED: light scheme, a
+real GPU window, and Windows and macOS.
