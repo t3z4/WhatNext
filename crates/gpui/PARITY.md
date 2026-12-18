@@ -41261,3 +41261,47 @@ anatomy gate stands unadopted, and no parity
 item rises. No new UI wording, so the i18n
 pins stand. Still UNVERIFIED: light scheme, a
 real GPU window, and Windows and macOS.
+## Settings mobile anatomy lane (batch 114)
+
+The settings root anatomy split stood 1.85 percent
+with 7 of 7 seat zones inside 2 pt, total 8.83
+percent against the frozen frame 05, and the
+scrolled split 1.26 percent with 9 of 9 seats,
+total 5.63 against frame 04. Measuring the batch
+113 capture at the 405 pt measure showed the worst
+root regions at the hero avatar shoulders and the
+lists row, and the worst scrolled regions at the
+lists and broadcasts rows. The hero default form
+now stands the frame construction whole: a 42.5 pt
+head disc over an 83 by 58 pt shoulder dome whose
+centre stands 47.5 pt under the disc centre, the
+dome points projected onto the disc edge so the
+disc clips it, where the person glyph rested a flat
+shoulder line inside the disc. The lists row now
+paints the WDS switch-account stacked card the
+frame stands at 22 pt ink, not the contacts book,
+the broadcasts row the single chat bubble at its
+15 pt frame width seated 3.5 pt left of the shared
+seat where the sound arcs stand past it, not the
+doubled forum bubbles, and the parental shield ink
+stands 1.5 pt over the shared seat centre. The
+sound arcs past the broadcasts bubble carry no
+glyph in the registry yet and stay unpainted.
+
+The recapture on the worker box (810x1440, dark,
+English, the mobile root seat test and the avatar
+hero geometry test passing, the archived, chat
+settings and profile surfaces byte-identical to the
+batch 113 capture) reads settings total 8.70
+percent against 8.83 before, the anatomy split
+1.71 percent against 1.85 with 7 of 7 seat zones
+inside 2 pt and the worst anatomy band at 2.29
+percent against 2.84, and scrolled total 5.52
+percent against 5.63, the anatomy split 1.06
+percent against 1.26 with 9 of 9 seat zones inside
+2 pt. Both totals stay above the 2 percent
+threshold on demo language and inventory, the
+proposed anatomy gate stands unadopted, and no
+parity item rises. No new UI wording, so the i18n
+pins stand. Still UNVERIFIED: light scheme, a real
+GPU window, and Windows and macOS.

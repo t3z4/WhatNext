@@ -64,7 +64,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    div, img, prelude::*, px, AnyElement, Image, ImageFormat, ImageSource, ObjectFit,
+    canvas, div, img, point, prelude::*, px, AnyElement, Image, ImageFormat, ImageSource,
+    ObjectFit, PathBuilder,
 };
 
 use crate::icons::{self, Icon};
@@ -256,7 +257,7 @@ fn seeded_state_mark(
     photo: AvatarPhoto<'_>,
     size: f32,
     seed: u8,
-    mark: Option<(f32, f32)>,
+    mark: Option<()>,
 ) -> AnyElement {
     let size = if size.is_finite() && size > 0.0 { size.min(16_384.0) } else { theme.layout.avatar_list };
     match paint_of(photo) {
@@ -496,13 +497,15 @@ fn seeded_bytes_paint(
 /// [`seeded_bytes`] for the large own-account hero disc
 /// on the mobile settings root. The frozen landing
 /// frame stands a different default form there than
-/// the small seats: the silhouette ink spans near
-/// 83 pt of the 128 pt disc (head near 43 pt,
-/// shoulders near 83 pt) and its centre stands near
-/// 10.5 pt below the disc centre, where the small
-/// seats span half the disc centred. A photo paints
-/// whole as everywhere; only the photo-less form
-/// takes the hero measure, so no small seat moves.
+/// the small seats: a head disc near 42.5 pt over a
+/// shoulder dome near 83 pt wide and 58 pt tall whose
+/// centre stands near 48 pt below the disc centre, the
+/// dome clipped by the disc edge, where the small
+/// seats span half the disc centred and the person
+/// glyph rests its flat shoulder line inside the disc.
+/// A photo paints whole as everywhere; only the
+/// photo-less form takes the hero measure, so no small
+/// seat moves.
 #[must_use]
 pub fn seeded_bytes_hero(
     theme: Theme,
@@ -520,18 +523,94 @@ pub fn seeded_bytes_hero(
         paint,
         size,
         seed,
-        Some((HERO_GLYPH_RATIO, HERO_GLYPH_DROP)),
+        Some(()),
     )
 }
 
-/// Hero silhouette glyph box as a share of the disc:
-/// the person ink spans near 0.69 of its box, so a
-/// 0.94 box lands the ink near 0.65 of the disc, the
-/// frozen frame's 83 pt of 128 pt.
-const HERO_GLYPH_RATIO: f32 = 0.94;
-/// Hero silhouette centre below the disc centre, as
-/// a share of the disc: near 10.5 pt of 128 pt.
-const HERO_GLYPH_DROP: f32 = 0.082;
+/// Hero silhouette geometry at disc `size`, read off
+/// the frozen landing frame at the 128 pt disc: head
+/// diameter, head left and head top, then shoulder
+/// width, height, left and top, all as shares of the
+/// disc. The dome centre stands 48 pt under the disc
+/// centre at that measure, so the disc clips its
+/// lower arc the way the frame stands it.
+fn hero_silhouette_geometry(size: f32) -> (f32, f32, f32, f32, f32, f32, f32) {
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
+    (
+        size * 42.5 / 128.0,
+        size * 42.75 / 128.0,
+        size * 31.5 / 128.0,
+        size * 83.0 / 128.0,
+        size * 58.0 / 128.0,
+        size * 22.5 / 128.0,
+        size * 82.5 / 128.0,
+    )
+}
+
+/// The hero default form whole: the head disc and the
+/// shoulder dome in the pair's glyph tone, painted as
+/// sampled ellipse paths with the dome points projected
+/// onto the disc edge, so the disc clips the dome the
+/// way the frame stands it. A rounded div cannot stand
+/// this form: its pill arc rests flatter than the dome
+/// and the rectangular overflow clip leaves the dome
+/// corners square at the disc foot.
+fn hero_silhouette(size: f32, pair: AvatarPair) -> AnyElement {
+    let (head_d, head_left, head_top, sh_w, sh_h, sh_left, sh_top) =
+        hero_silhouette_geometry(size);
+    let color = pair.glyph;
+    canvas(
+        |_bounds, _window, _cx| {},
+        move |bounds, _state, window, _cx| {
+            let origin = bounds.origin;
+            let disc_c = size / 2.0;
+            let ellipse = |cx: f32, cy: f32, rx: f32, ry: f32, clip: bool| {
+                let mut builder = PathBuilder::fill();
+                for step in 0..=64 {
+                    let angle = std::f32::consts::TAU * step as f32 / 64.0;
+                    let (mut x, mut y) = (cx + rx * angle.cos(), cy + ry * angle.sin());
+                    if clip {
+                        let (dx, dy) = (x - disc_c, y - disc_c);
+                        let dist = dx.hypot(dy);
+                        if dist > disc_c {
+                            x = disc_c + dx * disc_c / dist;
+                            y = disc_c + dy * disc_c / dist;
+                        }
+                    }
+                    let at = point(origin.x + px(x), origin.y + px(y));
+                    if step == 0 {
+                        builder.move_to(at);
+                    } else {
+                        builder.line_to(at);
+                    }
+                }
+                builder.close();
+                builder.build().ok()
+            };
+            if let Some(path) = ellipse(
+                sh_left + sh_w / 2.0,
+                sh_top + sh_h / 2.0,
+                sh_w / 2.0,
+                sh_h / 2.0,
+                true,
+            ) {
+                window.paint_path(path, color.gpui());
+            }
+            if let Some(path) = ellipse(
+                head_left + head_d / 2.0,
+                head_top + head_d / 2.0,
+                head_d / 2.0,
+                head_d / 2.0,
+                false,
+            ) {
+                window.paint_path(path, color.gpui());
+            }
+        },
+    )
+    .size(px(size))
+    .flex_none()
+    .into_any_element()
+}
 
 fn seeded_bytes_paint_mark(
     theme: Theme,
@@ -540,7 +619,7 @@ fn seeded_bytes_paint_mark(
     paint: BytesPaint<'_>,
     size: f32,
     seed: u8,
-    mark: Option<(f32, f32)>,
+    mark: Option<()>,
 ) -> AnyElement {
     match paint {
         BytesPaint::Photo(bytes) => {
@@ -811,8 +890,7 @@ fn default_glyph_ratio(kind: AvatarKind) -> f32 {
 /// and a fetch in flight paint through [`seeded_state`]
 /// before it.
 /// The default mark at an explicit glyph measure:
-/// `mark` carries the glyph box share and the glyph
-/// centre drop share for the hero disc, `None` the
+/// `mark` carries the hero disc form, `None` the
 /// standing small-seat register whole.
 fn default_mark_at(
     theme: Theme,
@@ -820,10 +898,11 @@ fn default_mark_at(
     kind: AvatarKind,
     size: f32,
     seed: u8,
-    mark: Option<(f32, f32)>,
+    mark: Option<()>,
 ) -> gpui::Div {
     let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let pair = pair_for(theme, kind, seed);
+    let hero = mark.is_some() && matches!(kind, AvatarKind::Person | AvatarKind::Own);
     let disc = div()
         .size(px(size))
         .flex_none()
@@ -832,9 +911,12 @@ fn default_mark_at(
         .flex()
         .items_center()
         .justify_center()
-        .text_color(pair.glyph.gpui());
-    let (ratio, drop) = mark.unwrap_or_else(|| (default_glyph_ratio(kind), 0.0));
-    let glyph_size = size * ratio;
+        .text_color(pair.glyph.gpui())
+        .when(hero, |disc| disc.relative().overflow_hidden());
+    if hero {
+        return disc.child(hero_silhouette(size, pair));
+    }
+    let glyph_size = size * default_glyph_ratio(kind);
     let mark_el = match kind {
         AvatarKind::Person | AvatarKind::Own => glyph(Icon::Person, glyph_size, pair),
         AvatarKind::Group => glyph(Icon::Group, glyph_size, pair),
@@ -842,11 +924,7 @@ fn default_mark_at(
         AvatarKind::Community => glyph(Icon::Communities, glyph_size, pair),
         AvatarKind::MetaAi => icons::element_meta_ai(glyph_size),
     };
-    if drop > 0.0 {
-        disc.child(div().relative().top(px(size * drop)).child(mark_el))
-    } else {
-        disc.child(mark_el)
-    }
+    disc.child(mark_el)
 }
 
 /// One filled vector glyph in the pair's glyph tone: the
@@ -967,11 +1045,20 @@ mod tests {
         }
         assert_eq!(AvatarKind::Community.radius(49.0), 11.0);
         // The hero disc alone stands the landing
-        // frame's full default form: ink near 0.65 of
-        // the disc through the 0.94 box, centre near
-        // 10.5 pt below the disc centre at 128 pt.
-        assert_eq!(HERO_GLYPH_RATIO, 0.94);
-        assert!((128.0 * HERO_GLYPH_DROP - 10.5).abs() < 0.05);
+        // frame's full default form at 128 pt: head
+        // 42.5 pt over the 83 by 58 pt shoulder dome,
+        // the dome centre 47.5 pt under the disc centre
+        // so the disc clips its lower arc.
+        let (head_d, head_left, head_top, sh_w, sh_h, sh_left, sh_top) =
+            hero_silhouette_geometry(128.0);
+        assert!((head_d - 42.5).abs() < 0.01);
+        assert!((head_left + head_d / 2.0 - 64.0).abs() < 0.01);
+        assert!((head_top - 31.5).abs() < 0.01);
+        assert!((sh_w - 83.0).abs() < 0.01);
+        assert!((sh_h - 58.0).abs() < 0.01);
+        assert!((sh_left + sh_w / 2.0 - 64.0).abs() < 0.01);
+        assert!((sh_top + sh_h / 2.0 - 111.5).abs() < 0.01);
+        assert_eq!(hero_silhouette_geometry(f32::NAN).0, 0.0);
     }
 
     #[test]
