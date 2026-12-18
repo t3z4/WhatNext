@@ -112,10 +112,21 @@ pub const CHIP_H: f32 = 28.0;
 /// Header action disc diameter (back, new label, kebab).
 pub const HEADER_DISC: f32 = 40.0;
 /// Mobile Archived header height: the frozen Android
-/// frame's divider under the back row stands at
-/// 53.5 pt, where the desktop header stands at the
-/// theme header measure over its search pill.
-const MOBILE_ARCHIVED_HEADER_H: f32 = 53.5;
+/// frame's divider under the back row occupies
+/// y 53.5 to 54.5 pt (the border paints inside the
+/// box, so the box foot is the divider's foot),
+/// where the desktop header stands at the theme
+/// header measure over its search pill. The batch
+/// 105 anatomy measured the painted divider 1 pt
+/// high at 52.5 to 53.5 pt.
+const MOBILE_ARCHIVED_HEADER_H: f32 = 54.5;
+/// Mobile Archived header content seat: the frame's
+/// back arrow, title and kebab ink centres 2 pt
+/// above the painted seat, so the content centres
+/// at 24.75 pt in the 54.5 pt box instead of the
+/// box centre. The bottom pad carries the shift:
+/// (54.5 - 5) / 2 = 24.75.
+const MOBILE_ARCHIVED_HEADER_CONTENT_PB: f32 = 5.0;
 /// Mobile Archived back arrow ink seat and width: the
 /// frame's arrow ink stands 17.5 pt wide from x 17 pt
 /// to x 34.5 pt, and the title ink starts at x 57 pt.
@@ -129,11 +140,14 @@ const MOBILE_ARCHIVED_TITLE_X: f32 = 57.0;
 /// the header's 4 pt right pad.
 const MOBILE_ARCHIVED_KEBAB_GLYPH: f32 = 24.0;
 /// Mobile Archived banner height between its two
-/// dividers: the header divider at y 53.5 pt and the
-/// banner divider at y 109 pt, the centred two line
-/// copy standing from y 68 pt to y 97.5 pt inside it.
+/// dividers: the header divider foot at y 54.5 pt
+/// and the banner divider occupying y 109 to
+/// 110 pt, the centred two line copy standing from
+/// y 68 pt to y 97.5 pt inside it. The copy keeps
+/// its measured absolute seat, so the top pad
+/// absorbs the header's extra point.
 const MOBILE_ARCHIVED_BANNER_H: f32 = 55.5;
-const MOBILE_ARCHIVED_BANNER_TOP: f32 = 14.5;
+const MOBILE_ARCHIVED_BANNER_TOP: f32 = 13.5;
 const MOBILE_ARCHIVED_BANNER_LINE_H: f32 = 14.75;
 const MOBILE_ARCHIVED_BANNER_TEXT: f32 = 13.0;
 const MOBILE_ARCHIVED_BANNER_PAD_X: f32 = 24.0;
@@ -162,6 +176,24 @@ fn mobile_archived_back_seat() -> (f32, f32, f32) {
     let button_x = MOBILE_ARCHIVED_BACK_INK_X - ink_left - (HEADER_DISC - glyph) / 2.0;
     let title_gap = MOBILE_ARCHIVED_TITLE_X - button_x - HEADER_DISC;
     (glyph, button_x, title_gap)
+}
+
+/// The mobile Archived divider ink: the frozen
+/// Android frame's header divider measures the
+/// blue-grey #14191D (20, 25, 29) and its banner
+/// divider #1E2327 (30, 35, 39), both far darker
+/// and cooler than the desktop border token
+/// #262828 the page painted, which read as a bright
+/// neutral rule. A custom border stands: only the
+/// native dark token takes the measured inks.
+/// Light keeps its token, no light phone frame
+/// stands to measure against.
+fn mobile_archived_divider(theme: Theme, banner: bool) -> Color {
+    if theme.is_dark() && theme.colors.border.hex == 0x26_2828 {
+        Color::opaque(if banner { 0x1e_2327 } else { 0x14_191d })
+    } else {
+        theme.colors.border
+    }
 }
 
 /// The theme the Archived page paints with: below the
@@ -2360,9 +2392,10 @@ fn no_match_state<T: 'static>(
 /// ink 17.5 pt wide at x 17 pt in the primary ink,
 /// the title ink at x 57 pt, and the trailing seat
 /// carrying the white kebab in the primary ink (the
-/// done disc while selecting), over the divider at
-/// y 53.5 pt. No search pill stands under it on the
-/// phone page.
+/// done disc while selecting), the content centred
+/// 2 pt above the box centre over the divider at
+/// y 53.5 to 54.5 pt. No search pill stands under
+/// it on the phone page.
 fn mobile_archived_header<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -2377,8 +2410,9 @@ fn mobile_archived_header<T: 'static>(
         .flex_none()
         .flex()
         .items_center()
+        .pb(px(MOBILE_ARCHIVED_HEADER_CONTENT_PB))
         .border_b_1()
-        .border_color(colors.border.gpui())
+        .border_color(mobile_archived_divider(theme, false).gpui())
         .child(
             pressable(
                 theme,
@@ -2415,7 +2449,7 @@ fn mobile_archived_header<T: 'static>(
 
 /// The mobile Archived banner: the keep-archived line
 /// centred over two lines between the header divider
-/// and its own divider at y 109 pt, the whole banner
+/// and its own divider at y 109 to 110 pt, the whole banner
 /// the tap the copy names, opening the chats settings
 /// page where the choice lives on this client.
 fn mobile_archived_banner<T: 'static>(
@@ -2439,7 +2473,7 @@ fn mobile_archived_banner<T: 'static>(
     .pt(px(MOBILE_ARCHIVED_BANNER_TOP))
     .px(px(MOBILE_ARCHIVED_BANNER_PAD_X))
     .border_b_1()
-    .border_color(theme.colors.border.gpui())
+    .border_color(mobile_archived_divider(theme, true).gpui())
     .text_center()
     .text_size(px(MOBILE_ARCHIVED_BANNER_TEXT))
     .line_height(px(MOBILE_ARCHIVED_BANNER_LINE_H))
@@ -5535,9 +5569,11 @@ mod tests {
     fn mobile_archived_seats_at_the_measured_anatomy() {
         // The frozen Android frame at the 405 pt panel:
         // the back arrow ink 17.5 pt wide at x 17 pt, the
-        // title ink at x 57 pt, the header divider at
-        // y 53.5 pt and the banner divider at y 109 pt
-        // with the centred copy from y 68 pt to y 97.5 pt.
+        // title ink at x 57 pt, the header divider
+        // occupying y 53.5 to 54.5 pt and the banner
+        // divider y 109 to 110 pt with the centred copy
+        // from y 68 pt to y 97.5 pt, the header content
+        // centred at 24.75 pt.
         let (glyph, button_x, title_gap) = mobile_archived_back_seat();
         let (min_x, _, max_x, _) =
             icons::ink_bounds(Icon::ArrowBack, false).expect("the back arrow ink bounds stand");
@@ -5547,8 +5583,24 @@ mod tests {
         assert!((ink_w - 17.5).abs() < 0.01, "back ink width {ink_w}");
         assert!((button_x + HEADER_DISC + title_gap - 57.0).abs() < 0.01, "title seat");
         assert_eq!(MOBILE_ARCHIVED_KEBAB_GLYPH, 24.0);
-        assert_eq!(MOBILE_ARCHIVED_HEADER_H, 53.5);
-        assert_eq!(MOBILE_ARCHIVED_HEADER_H + MOBILE_ARCHIVED_BANNER_H, 109.0);
+        assert_eq!(MOBILE_ARCHIVED_HEADER_H, 54.5);
+        assert_eq!(
+            (MOBILE_ARCHIVED_HEADER_H - MOBILE_ARCHIVED_HEADER_CONTENT_PB) / 2.0,
+            24.75
+        );
+        assert_eq!(MOBILE_ARCHIVED_HEADER_H + MOBILE_ARCHIVED_BANNER_H, 110.0);
+        // The measured divider inks stand only over the
+        // native dark border token; light and a custom
+        // border keep their token.
+        assert_eq!(mobile_archived_divider(Theme::dark(), false).hex, 0x14_191d);
+        assert_eq!(mobile_archived_divider(Theme::dark(), true).hex, 0x1e_2327);
+        assert_eq!(
+            mobile_archived_divider(Theme::light(), false).hex,
+            Theme::light().colors.border.hex
+        );
+        let mut custom = Theme::dark();
+        custom.colors.border = Color::opaque(0x33_3333);
+        assert_eq!(mobile_archived_divider(custom, true).hex, 0x33_3333);
         assert_eq!(MOBILE_ARCHIVED_HEADER_H + MOBILE_ARCHIVED_BANNER_TOP, 68.0);
         assert!(
             (MOBILE_ARCHIVED_HEADER_H

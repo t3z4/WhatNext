@@ -40157,3 +40157,41 @@ the projected ink, light scheme, a real GPU
 window, and Windows and macOS. The parity map
 header item stands unchecked; this lane claims
 no 1:1 surface.
+## Archived divider and seat lane (batch 106)
+
+The batch 105 anatomy of the mobile Archived page
+against the frozen frame measured three chrome
+defects: both dividers painted the desktop border
+token #262828, far brighter and more neutral than
+the frame's blue-grey header divider #14191D and
+banner divider #1E2327; both dividers sat 1 pt
+high (painted at y 52.5 to 53.5 pt and 108 to
+109 pt against the frame's 53.5 to 54.5 and 109
+to 110); and the header content (back arrow,
+title, kebab) centred 2 pt low. The header box
+now stands 54.5 pt with its content centred at
+24.75 pt through a 5 pt bottom pad, the banner
+keeps its copy at the measured absolute seat
+(top pad 13.5 pt) over its divider at the frame
+seat, and the two dividers take the measured
+inks over the native dark border token only, a
+custom border and the light scheme standing.
+
+Before and after captures on the worker box
+(810x1440, dark, English; the before capture
+byte-identical to the standing 9c62f57c shot)
+read, over the kept top 270 px chrome with the
+content masked: 10.34 percent different, 6.27
+percent strict48, mean absolute channel error
+10.05 before; 7.57 percent, 5.82 percent strict
+and 8.53 after. The painted dividers now land
+on the frame's rows in the frame's colours, and
+the header ink seats within a pixel of the
+frame. The remaining diff is dominated by the
+banner and title language content and the title
+weight, so the number stays above the 2 percent
+threshold and claims no parity. Still
+UNVERIFIED: light scheme, a real GPU window,
+and Windows and macOS. The parity map archived
+item stands unchecked; this lane claims no 1:1
+surface.
