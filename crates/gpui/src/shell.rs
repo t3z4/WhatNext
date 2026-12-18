@@ -33894,6 +33894,17 @@ impl Shell {
                 self.open_chat.is_some(),
             );
         let archived_destination = self.model().filter() == ChatFilter::Archived;
+        // The panel construction the registry names
+        // is the painted one, read once here: the
+        // chip words take its counted-label rule
+        // (mobile Favorites plain, desktop counted)
+        // and the controls take its header order,
+        // so the ring never names a count the
+        // painted chip does not paint.
+        let mobile_panel = chat_list_mobile_panel(
+            self.platform.mode,
+            self.platform.window.width,
+        );
         let chip_words = (chat_panel_painted
             && (!archived_destination || self.chat_selection.is_some()))
         .then(|| {
@@ -33901,6 +33912,7 @@ impl Shell {
                 self.model(),
                 self.locale,
                 self.chat_selection.as_ref(),
+                mobile_panel,
             )
         });
         let base = focus_entries(
@@ -33922,10 +33934,7 @@ impl Shell {
             self.platform.drawer_open,
             chat_panel_painted.then(|| ChatListControls {
                 archived: archived_destination,
-                mobile_panel: chat_list_mobile_panel(
-                    self.platform.mode,
-                    self.platform.window.width,
-                ),
+                mobile_panel,
                 selection_count: self.chat_selection.as_ref().map(ChatSelection::count),
                 all_archived: chip_words.as_ref().is_some_and(|words| words.all_archived),
                 delete_armed: self.chat_selection.as_ref().is_some_and(ChatSelection::delete_armed),
