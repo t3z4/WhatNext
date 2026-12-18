@@ -43433,3 +43433,56 @@ account stays UNVERIFIED, and the real GPU frame
 cadence of the fade stays UNVERIFIED. No parity
 item rises on this lane; checked parity stays 6 of
 110.
+
+## Near items, stale shell tests (batch 132)
+
+The near items 10, 11, 12, 13, 15, 42, 60 and 67
+were re-audited at head fa83d4fb1 for evidence that
+needs no owner frame and no live account, after the
+batch 129 to 131 merges moved shell, model and
+search under them. Two red shell tests sat on this
+evidence and both were stale tests, not paint
+defects. The linked chat photo test fed a
+header-truncated JPEG stub and expected a photo
+source, where the avatar sniffing rule claims none
+for truncated bytes so the default form paints
+instead of a broken image; the test now pins that
+refusal and reads the roster picture from whole
+demo PNG bytes, the channel row and community
+header path behind items 11 and 60. The jump
+landing test searched the open demo chat for a
+word no demo message carries any more, so the
+in-chat strip landed nowhere; it now searches the
+starred dinner invitation the other landings wash,
+and the in-chat match washes it like every jump,
+the search landing behind item 12. No paint moved
+and no new UI wording stands, so the i18n pins
+stand and the demo copy stays English.
+
+Proof on the worker box at this head: the near
+suites pass 290 of 290 across chat_list,
+communities, model, search, settings_deep and the
+bottom bar; the two fixed tests pass inside the
+shell suite, which reads 204 passed with 6 failed,
+two of them temp-dir storage failures on the box
+root volume that pass on rerun with the temp dir
+on the workspace volume, and four pre-existing
+failures outside this lane, the photo editor
+repoint, the local GIF scan and the recording and
+send doors beside whole-window screens. The five
+settings mobile surfaces capture byte identical to
+the batch 121 final set at 810 by 1440 dark
+English, archived, settings, settings scrolled,
+chat settings and the profile editor, and the core
+capture stopped after the shell and communities
+mobile surfaces, dark and light, byte identical to
+the batch 121 and 124 frames, so the adopted
+anatomy gate numbers carry whole and the profile
+editor stays unpaired. No item rises: 10 still
+waits on real touch and GPU, 11 on desktop, light
+and live profile photos, 12 on desktop, light and
+live search, 13 on desktop and light, 15 and 67
+on the live window archive and unarchive restart,
+42 on a paired profile frame with desktop and
+light, and 60 on a real community. Checked parity
+stays 6 of 110.

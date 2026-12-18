@@ -41181,7 +41181,16 @@ mod tests {
         let model = DemoModel::demo();
         let mut chats = model.chats().to_vec();
         let linked = chats[0].id;
+        // A landed photo is whole encoded bytes; a
+        // header-truncated stub claims no source, the
+        // avatar sniffing rule, so the default form
+        // paints instead of a broken image.
         chats[0].photo = Some(std::sync::Arc::from(vec![0xff, 0xd8, 0xff, 0xe0]));
+        assert!(
+            linked_chat_photo(&chats, Some(linked)).is_none(),
+            "a header-truncated photo keeps the default form"
+        );
+        chats[0].photo = Some(std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG));
         assert!(linked_chat_photo(&chats, Some(linked)).is_some());
         assert!(linked_chat_photo(&chats, None).is_none(), "no link, no photo");
         assert!(
@@ -43820,7 +43829,10 @@ mod tests {
             shell.platform.drawer_open = false;
             shell.locate_highlight = None;
             shell.search_state.in_chat.open(chat);
-            shell.search_state.in_chat.set_query("Rail");
+            // The starred, pinned demo message 2 is the
+            // dinner invitation; the in-chat strip lands
+            // on it and washes it like every jump.
+            shell.search_state.in_chat.set_query("Dinner");
             shell.refresh_in_chat_matches();
             faces.push((
                 "in-chat match",
