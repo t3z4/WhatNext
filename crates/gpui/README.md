@@ -72,8 +72,12 @@ The demo shell is opt-in, for shots and surface work:
 cargo run --release -p gpui-app -- --demo
 ```
 
-`WHATNEXT_GPUI_DEMO=1` spells the same choice, and `--live`
-stays accepted as the explicit spelling of the default.
+The flag is the only spelling: no environment variable
+opens the demo, and the live pairing screen carries no
+demo entry. `--live` stays accepted as the explicit
+spelling of the default. A build without the `whatsapp`
+feature refuses the live start on the failed-start panel
+instead of standing a fake session in for the account.
 
 Measure presented frame cadence in a real window with the
 opt-in probe. It keeps requesting animation frames for the
