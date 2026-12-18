@@ -128,10 +128,13 @@ const MOBILE_ARCHIVED_HEADER_H: f32 = 54.5;
 /// (54.5 - 5) / 2 = 24.75.
 const MOBILE_ARCHIVED_HEADER_CONTENT_PB: f32 = 5.0;
 /// Mobile Archived back arrow ink seat and width: the
-/// frame's arrow ink stands 17.5 pt wide from x 17 pt
-/// to x 34.5 pt, and the title ink starts at x 57 pt.
-const MOBILE_ARCHIVED_BACK_INK_X: f32 = 17.0;
-const MOBILE_ARCHIVED_BACK_INK_W: f32 = 17.5;
+/// frame's arrow ink stands near 17.25 pt wide from
+/// x 17.5 pt to x 34.75 pt at the ink threshold the
+/// batch 108 header measurement read (the painted
+/// capture stood a half point left of the frame),
+/// and the title ink starts at x 57 pt.
+const MOBILE_ARCHIVED_BACK_INK_X: f32 = 17.5;
+const MOBILE_ARCHIVED_BACK_INK_W: f32 = 17.25;
 const MOBILE_ARCHIVED_TITLE_X: f32 = 57.0;
 /// Mobile Archived kebab glyph box: the frame's white
 /// dots ink stands near 4 pt wide and 17 pt tall with
@@ -159,6 +162,21 @@ const MOBILE_ARCHIVED_BANNER_PAD_X: f32 = 24.0;
 /// panels change construction at one width.
 fn mobile_panel(theme: Theme) -> bool {
     crate::chat_list::mobile_panel_width(theme.layout.chat_list)
+}
+
+/// Whether the search panel paints its right border:
+/// the desktop panel edge stands on every page at
+/// the native width, but the mobile Archived page
+/// is the phone construction whole, and the frozen
+/// frame carries no right rule. The border also
+/// stole a point of content width, seating the
+/// kebab ink centre a point left of the frame's
+/// 24 pt from the right edge, so dropping it
+/// seats the trailing disc at the frame measure.
+/// One seam, so the panel and its test read one
+/// rule.
+fn search_panel_border(theme: Theme, page: &SearchPage) -> bool {
+    !(*page == SearchPage::Archived && mobile_panel(theme))
 }
 
 /// The mobile Archived back seat whole: the glyph box
@@ -2402,7 +2420,7 @@ fn no_match_state<T: 'static>(
 
 /// The mobile Archived header whole, measured
 /// against the frozen Android frame: the back arrow
-/// ink 17.5 pt wide at x 17 pt in the primary ink,
+/// ink 17.25 pt wide at x 17.5 pt in the primary ink,
 /// the title ink at x 57 pt, and the trailing seat
 /// carrying the white kebab in the primary ink (the
 /// done disc while selecting), the content centred
@@ -4826,8 +4844,9 @@ pub fn render<T: 'static>(
         .flex()
         .flex_col()
         .bg(colors.bg_panel.gpui())
-        .border_r_1()
-        .border_color(colors.border.gpui())
+        .when(search_panel_border(theme, &state.page), |panel| {
+            panel.border_r_1().border_color(colors.border.gpui())
+        })
         .text_color(colors.text_primary.gpui());
     panel = match &state.page {
         SearchPage::Global => panel
@@ -5582,7 +5601,7 @@ mod tests {
     #[test]
     fn mobile_archived_seats_at_the_measured_anatomy() {
         // The frozen Android frame at the 405 pt panel:
-        // the back arrow ink 17.5 pt wide at x 17 pt, the
+        // the back arrow ink 17.25 pt wide at x 17.5 pt, the
         // title ink at x 57 pt, the header divider
         // occupying y 53.5 to 54.5 pt and the banner
         // divider y 109 to 110 pt with the centred copy
@@ -5593,8 +5612,8 @@ mod tests {
             icons::ink_bounds(Icon::ArrowBack, false).expect("the back arrow ink bounds stand");
         let ink_x = button_x + (HEADER_DISC - glyph) / 2.0 + glyph * min_x / icons::VIEW_BOX;
         let ink_w = glyph * (max_x - min_x) / icons::VIEW_BOX;
-        assert!((ink_x - 17.0).abs() < 0.01, "back ink x {ink_x}");
-        assert!((ink_w - 17.5).abs() < 0.01, "back ink width {ink_w}");
+        assert!((ink_x - 17.5).abs() < 0.01, "back ink x {ink_x}");
+        assert!((ink_w - 17.25).abs() < 0.01, "back ink width {ink_w}");
         assert!((button_x + HEADER_DISC + title_gap - 57.0).abs() < 0.01, "title seat");
         assert_eq!(MOBILE_ARCHIVED_KEBAB_GLYPH, 24.0);
         // The title stands the phone toolbar step,
@@ -5645,6 +5664,13 @@ mod tests {
         assert!(!mobile_panel(desktop));
         assert_eq!(archived_theme(desktop).colors, desktop.colors);
         assert_eq!(archived_query(desktop, "noa"), "noa");
+        // The mobile Archived page paints no right
+        // panel border, so the kebab disc seats at
+        // the frame's right measure; every other
+        // page and width keeps the desktop edge.
+        assert!(!search_panel_border(mobile, &SearchPage::Archived));
+        assert!(search_panel_border(mobile, &SearchPage::Global));
+        assert!(search_panel_border(desktop, &SearchPage::Archived));
         // The banner tap is the caller's step, never a
         // state move this module settles itself.
         let mut state = SearchState::new();
