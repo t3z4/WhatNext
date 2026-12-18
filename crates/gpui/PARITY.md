@@ -38033,3 +38033,71 @@ the locale words stand as the earlier
 tray sections named them. Still
 UNVERIFIED: no build, test, clippy,
 check or capture ran.
+
+## Batch 83 selection run index shift lane
+
+The reordered roster walk stands its
+thirty-two duplicate runs in thirty-two
+fixed slots, each slot carrying its seat,
+run end, next seat and last named tick as
+the sorted entries carried them, and the
+sorted order stands beside them as one
+thirty-two entry index of one-byte slot
+names sorted by seat, closing the fresh
+duplicate run insert shifting whole sorted
+entries. A row binary searches the index
+in at most six partition compares plus one
+equality compare reading each compared
+seat through its slot, a hit marking its
+seat taken and standing its tick in its
+slot with no entry and no index name
+moving, and a fresh duplicate run writing
+its entry into a free slot, or into the
+evicted least recently named slot behind a
+thirty-third distinct run, and inserting
+that one slot name at its sorted place
+shifting at most thirty-one one-byte index
+names against up to thirty-one whole
+entries before. The eviction choice, the
+gallop and word search behind a run named
+again behind thirty-two other duplicate
+runs, the taken prefix and every answer
+stand row for row as they stood.
+
+Tests lock the thirty-two and thirty-third
+interleaved run cases standing as they
+stood, beside a run named again late
+standing through a thirty-third insert
+while the run named least recently behind
+it leaves, its slot reused by the fresh
+run, and galloping on its next naming with
+its taken whole run still missing the same
+way, and a fresh run inserting at the
+head, middle and tail of the sorted index
+answering the same next seats as the whole
+entry shift answered, one row past the
+tail run still missing. No copy, layout or
+stop changes, and the i18n pins stand at
+3214 and 8173 with no i18n file touched
+and the dotted key literals in the diff
+standing at net zero.
+
+Bounds left standing whole: an evicting
+fresh insert still scans the thirty-two
+ticks to name the least recently named
+run, a duplicate run named again behind
+thirty-two other duplicate runs still
+gallops over its run whole and binary
+searches the bracket and the taken words
+beside the one partition point, a single
+seat still pays one partition point a row,
+and the walk still writes each row seat
+into the roster order seats in place as it
+names the row. The tick scan was weighed
+and left: a tick heap or block minima
+table pays a sift or a block rescan on
+hits, which stand far more often than
+evicting inserts, to cheapen the scan only
+an evicting fresh insert pays. Still
+UNVERIFIED: no build, test, clippy, check
+or capture ran.
