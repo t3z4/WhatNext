@@ -484,6 +484,8 @@ pub enum HitKind {
     Event,
     /// Shared contact card.
     Contact,
+    /// Standalone product.
+    Product,
 }
 
 impl HitKind {
@@ -503,6 +505,7 @@ impl HitKind {
             HitKind::Sticker => Some(Icon::Sticker),
             HitKind::Event => Some(Icon::CalendarMonth),
             HitKind::Contact => Some(Icon::Person),
+            HitKind::Product => Some(Icon::Storefront),
         }
     }
 
@@ -518,6 +521,7 @@ impl HitKind {
             HitKind::Gif => Some("message.gif"),
             HitKind::Document => Some("message.document"),
             HitKind::Audio => Some("message.audio_file"),
+            HitKind::Product => Some("business.product"),
             _ => None,
         }
     }

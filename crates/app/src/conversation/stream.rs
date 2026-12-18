@@ -2662,6 +2662,7 @@ fn iter_estimate(conversation: &[Message], first: usize, len: usize) -> f32 {
         core::model::MessageKind::Contact { .. } => 66.0,
         core::model::MessageKind::Carousel { .. } => 210.0,
         core::model::MessageKind::Order { .. } => 92.0,
+        core::model::MessageKind::Product { .. } => 92.0,
         core::model::MessageKind::Buttons { buttons, .. } => 68.0 + 41.0 * buttons.len() as f32,
         core::model::MessageKind::ListMsg { .. } => 110.0,
         core::model::MessageKind::Unsupported { .. } => 46.0,

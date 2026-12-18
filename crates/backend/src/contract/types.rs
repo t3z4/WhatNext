@@ -441,6 +441,37 @@ pub enum LiveMessageKind {
         /// `ACCEPTED`, `DECLINED`; empty when unstated).
         status: String,
     },
+    /// A standalone product message: one catalog item
+    /// a business sent into the chat, its snapshot
+    /// carried whole. The message body carries the
+    /// product's own words (its body, title or
+    /// description) as usual, for previews and search.
+    Product {
+        /// Product title from the snapshot (may be empty).
+        title: String,
+        /// Product description (may be empty).
+        description: String,
+        /// Price in thousandths of the currency unit,
+        /// when the snapshot states one.
+        price_amount_1000: Option<i64>,
+        /// ISO 4217 currency code of the price.
+        currency: String,
+        /// Retailer id from the snapshot (may be empty).
+        retailer_id: String,
+        /// Product URL from the snapshot (may be empty).
+        url: String,
+        /// Catalog title the product stands in (may be empty).
+        catalog_title: String,
+        /// Footer line under the product (may be empty).
+        footer: String,
+        /// The product image's own thumbnail bytes, when
+        /// the wire carried any, bounded to a thumbnail's
+        /// size by the adapter. Defaulted so rows
+        /// archived before the field existed still read
+        /// back, standing on the labelled tile.
+        #[serde(default)]
+        thumbnail: Option<Vec<u8>>,
+    },
     /// A shared contact card.
     Contact {
         /// Contact display name.

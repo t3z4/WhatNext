@@ -1867,6 +1867,9 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                     MessageKind::Event => {
                         Some(i18n::t("starred.kind_event", locale).to_owned())
                     }
+                    MessageKind::Product => {
+                        Some(i18n::t("business.product", locale).to_owned())
+                    }
                     MessageKind::Text
                     | MessageKind::Contact
                     | MessageKind::Unsupported
@@ -1911,6 +1914,9 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                         MessageKind::Image | MessageKind::Sticker => {
                             Some(QuoteMedia::Photo(quoted.paintable_media_bytes().cloned()))
                         }
+                        MessageKind::Product => Some(QuoteMedia::Photo(
+                            quoted.product.as_ref().and_then(|p| p.thumbnail.clone()),
+                        )),
                         MessageKind::Video => {
                             Some(QuoteMedia::Video(quoted.paintable_media_bytes().cloned()))
                         }
@@ -4763,6 +4769,7 @@ fn message_body<T: 'static>(
         MessageKind::Poll => poll_body(theme, row, locale, room, weak, on_action),
         MessageKind::Event => event_body(theme, row, locale, room, weak, on_action),
         MessageKind::Order => order_body(theme, row, locale, room, weak, on_action),
+        MessageKind::Product => product_body(theme, row, locale, room, weak, on_action),
         MessageKind::Buttons | MessageKind::ListMsg | MessageKind::Carousel => {
             interactive_body(theme, row, locale, room, weak, on_action)
         }
@@ -6319,6 +6326,85 @@ fn order_body<T: 'static>(
     )
 }
 
+
+/// Product card body: the snapshot's picture tile
+/// (its embedded thumbnail, else the labelled tile),
+/// the title, the price line when the snapshot states
+/// one, the description, and the catalog or footer
+/// line under it. A kind with no standing paints its
+/// body alone, never an invented product.
+fn product_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    room: StreamRoom,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let message = &row.message;
+    let Some(product) = &message.product else {
+        return text_body(theme, row, weak, on_action, None, room.search_term);
+    };
+    let card_w = card_width_for_pane(CONTACT_W, room.pane_width, room.extra);
+    let title = if product.title.trim().is_empty() {
+        i18n::t("business.product", locale).to_owned()
+    } else {
+        product.title.clone()
+    };
+    let mut body = div().w(px(card_w)).flex().flex_col();
+    if let Some(tile) = carousel_image_tile(
+        theme,
+        Some(title.as_str()),
+        product.thumbnail.as_deref(),
+        card_w + 16.0,
+    ) {
+        body = body.child(tile.mb(px(theme.spacing.s1_5)));
+    }
+    body = body.child(
+        div()
+            .text_size(px(theme.type_scale.body))
+            .line_height(px(theme.type_scale.leading_body))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(title),
+    );
+    if let Some(price) = product.price_amount_1000 {
+        body = body.child(
+            div()
+                .pt(px(2.0))
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .text_color(colors.text_secondary.gpui())
+                .child(crate::business::format_money(price, &product.currency)),
+        );
+    }
+    if !product.description.trim().is_empty() {
+        body = body.child(
+            div()
+                .pt(px(2.0))
+                .text_size(px(theme.type_scale.caption))
+                .line_height(px(theme.type_scale.leading_caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(product.description.clone()),
+        );
+    }
+    let foot = if !product.catalog_title.trim().is_empty() {
+        product.catalog_title.clone()
+    } else {
+        product.footer.clone()
+    };
+    if !foot.trim().is_empty() {
+        body = body.child(
+            div()
+                .pt(px(4.0))
+                .text_size(px(theme.type_scale.caption))
+                .line_height(px(theme.type_scale.leading_caption))
+                .text_color(colors.text_faint.gpui())
+                .child(foot),
+        );
+    }
+    body
+}
 
 /// Interactive body, the egui anatomy whole: the
 /// body text, the footer or description under it,
@@ -8260,6 +8346,10 @@ mod tests {
         event.kind = MessageKind::Event;
         let quote = resolve_quote(&[&event], &reply, MessageId(7), Locale::Id);
         assert_eq!(quote.preview, "Acara: Trail day");
+        let mut product = Message::outgoing(8, 1, "Demo Trail Shoes", 0);
+        product.kind = MessageKind::Product;
+        let quote = resolve_quote(&[&product], &reply, MessageId(8), Locale::En);
+        assert_eq!(quote.preview, "Product: Demo Trail Shoes");
     }
 
     #[test]

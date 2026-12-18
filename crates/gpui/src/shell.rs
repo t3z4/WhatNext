@@ -20880,9 +20880,10 @@ impl Shell {
                 item.chat = Some(chat.id);
                 item.chat_name = chat.name.clone();
                 item.caption = match message.kind {
-                    MessageKind::Image | MessageKind::Video | MessageKind::Document => {
-                        message.body.clone()
-                    }
+                    MessageKind::Image
+                    | MessageKind::Video
+                    | MessageKind::Document
+                    | MessageKind::Carousel => message.body.clone(),
                     _ => String::new(),
                 };
                 item.kind = kind;
@@ -38059,6 +38060,7 @@ fn hit_kind(message: &crate::model::Message) -> search::HitKind {
         MessageKind::Poll => search::HitKind::Poll,
         MessageKind::Event => search::HitKind::Event,
         MessageKind::Contact => search::HitKind::Contact,
+        MessageKind::Product => search::HitKind::Product,
         MessageKind::Unsupported => search::HitKind::Text,
         MessageKind::Text
             if message.body.contains("http://") || message.body.contains("https://") =>

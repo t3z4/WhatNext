@@ -4773,6 +4773,7 @@ impl LiveBackend {
                         document_page_count: None,
                         event: None,
                         order: None,
+                        product: None,
                         link_preview: None,
                         interactive: None,
                         notice: None,
@@ -12579,6 +12580,33 @@ impl LiveBackend {
                 }),
                 _ => None,
             },
+            product: match &live.kind {
+                LiveMessageKind::Product {
+                    title,
+                    description,
+                    price_amount_1000,
+                    currency,
+                    retailer_id,
+                    url,
+                    catalog_title,
+                    footer,
+                    thumbnail,
+                } => Some(crate::model::ProductMessage {
+                    title: title.clone(),
+                    description: description.clone(),
+                    price_amount_1000: *price_amount_1000,
+                    currency: currency.clone(),
+                    retailer_id: retailer_id.clone(),
+                    url: url.clone(),
+                    catalog_title: catalog_title.clone(),
+                    footer: footer.clone(),
+                    thumbnail: thumbnail
+                        .as_deref()
+                        .filter(|bytes| !bytes.is_empty() && !live.view_once)
+                        .map(std::sync::Arc::from),
+                }),
+                _ => None,
+            },
             // The preview the sender attached rides the
             // upsert whole; a re-upsert that states none
             // keeps the standing card, the voice-played
@@ -14986,6 +15014,13 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
         LiveMessageKind::Unsupported(label) => (MessageKind::Unsupported, label.clone()),
         LiveMessageKind::Notice(_) => (MessageKind::Notice, live.body.clone()),
         LiveMessageKind::Order { .. } => (MessageKind::Order, live.body.clone()),
+        // The title is the body previews, quotes and
+        // search state; a title-less product keeps the
+        // words the wire recovery stated.
+        LiveMessageKind::Product { title, .. } => (
+            MessageKind::Product,
+            if title.trim().is_empty() { live.body.clone() } else { title.clone() },
+        ),
         // The undecryptable placeholder keeps its own
         // kind and no body, the contract whole: filing
         // it as text painted an empty bubble whose menu
@@ -15474,6 +15509,7 @@ impl LiveBackend {
             document_page_count: None,
             event: None,
             order: None,
+            product: None,
             link_preview: None,
             interactive: None,
             notice: None,
@@ -16682,6 +16718,7 @@ impl BackendPort for LiveBackend {
             document_page_count: None,
             event: None,
             order: None,
+            product: None,
             link_preview: None,
             interactive: None,
             notice: None,
@@ -18637,6 +18674,7 @@ impl BackendPort for LiveBackend {
                         document_page_count: None,
                         event: None,
                         order: None,
+                        product: None,
                         link_preview: None,
                         interactive: None,
                         notice: None,
@@ -19557,6 +19595,7 @@ impl BackendPort for LiveBackend {
                             | MessageKind::Unsupported
                             | MessageKind::Event
                             | MessageKind::Order
+                            | MessageKind::Product
                             | MessageKind::Buttons
                             | MessageKind::ListMsg
                             | MessageKind::Carousel

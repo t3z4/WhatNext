@@ -462,6 +462,16 @@ pub(super) fn measure_kind(
             content_w = content_w.max((sw + 52.0).max(190.0).min(inner_max.max(0.0)));
             kind_h = 42.0;
         }
+        MessageKind::Product { title, .. } => {
+            // The product card: a storefront disc, the
+            // title, and the summary line under it, the
+            // order card anatomy whole.
+            body_galley = layout_text(ui, title, body_font.clone(), text_color, (inner_max - 40.0).max(40.0));
+            let summary = frame.derived.order_summary.as_deref().unwrap_or("");
+            let sw = measure_text(ui, summary, FontId::proportional(TEXT_CAPTION));
+            content_w = content_w.max((body_galley.size().x + 52.0).max(sw + 52.0).max(190.0).min(inner_max.max(0.0)));
+            kind_h = body_galley.size().y + 22.0;
+        }
         MessageKind::Carousel { body, cards } => {
             body_galley = crate::markdown::galley_leading_for(
                 ui,
