@@ -4645,6 +4645,17 @@ impl Shell {
         cx.notify();
     }
 
+    /// Stand the Communities destination from outside
+    /// the shell: the parity shot of the mobile
+    /// communities overview, painted through the real
+    /// shell so the portrait bottom navigation bar
+    /// stands under the panel with the Communities tab
+    /// active, the same construction the home shot
+    /// paints, never a bare panel over plain ground.
+    pub fn show_communities_for_shot(&mut self, cx: &mut Context<Self>) {
+        self.go(Destination::Surface(Surface::Communities), cx);
+    }
+
     /// Open one message's menu from outside the shell:
     /// the parity shot of the native menu standing over
     /// the conversation, strip and rows together.
@@ -53276,7 +53287,7 @@ mod tests {
         let ring_at = bar
             .find(".border_color(colors.focus_ring.gpui())")
             .expect("focus ring paints");
-        let glyph = bar.find("icons::element(item.icon").expect("tab glyph paints");
+        let glyph = bar.find("item.icon,").expect("tab glyph paints");
         let badge = bar.find("bottom_badge_disc(theme, count)").expect("tab badge paints");
         assert!(ring_at < glyph && glyph < badge, "ring under glyph and badge: {bar}");
         assert!(bar.contains(".size_full()"), "{bar}");

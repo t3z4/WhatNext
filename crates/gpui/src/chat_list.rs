@@ -11,8 +11,8 @@
 //! construction measured against the frozen Android chat
 //! list frame: bold 24 title, plain 40 pt header seats
 //! with the camera and the kebab at the right edge and
-//! no green disc, the green 56 pt new-chat floating
-//! button seated 16 pt from the right and bottom edges
+//! no green disc, the green 60 pt new-chat floating
+//! button seated 17 pt from the right and bottom edges
 //! over the rows (in portrait the panel ends above the
 //! bottom navigation bar, so the button floats over
 //! that bar), the header row at the panel top with a
@@ -336,24 +336,26 @@ const MOBILE_SNIPPET_PULL: f32 = -3.5;
 /// that left the trailing cluster hugging the edge.
 const MOBILE_ROW_PAD_RIGHT: f32 = 16.0;
 /// Mobile new-chat floating button side: measured
-/// 137 px on the frozen frame, the 56 pt phone button
-/// at this panel's measure, over the desktop header's
-/// 40 pt green disc.
-const MOBILE_FAB_SIZE: f32 = 56.0;
+/// 137 px square on the frozen frame, the 60 pt phone
+/// button at this panel's measure (137 of 921 frame
+/// pixels across the 405 pt panel), over the desktop
+/// header's 40 pt green disc.
+const MOBILE_FAB_SIZE: f32 = 60.0;
 /// Mobile floating button corner radius: the frame's
-/// green shape leaves its flat top edge about 32 px
-/// short of each side, a 13 pt circular corner at this
-/// measure, never the desktop disc's full round.
-const MOBILE_FAB_RADIUS: f32 = 13.0;
+/// green shape reaches its full width about 36 px
+/// below its flat top edge, a 16 pt circular corner at
+/// this measure, never the desktop disc's full round.
+const MOBILE_FAB_RADIUS: f32 = 16.0;
 /// Mobile floating button seat from the panel's right
-/// and bottom edges: measured near 39 px on the frozen
-/// frame, 16 pt at this measure. In portrait the panel
-/// ends above the bottom navigation bar, so the seat
-/// floats the button over that bar.
-const MOBILE_FAB_INSET: f32 = 16.0;
+/// and bottom edges: measured near 39 px from the
+/// frame's right edge and 40 px above its navigation
+/// divider, 17 pt at this measure. In portrait the
+/// panel ends above the bottom navigation bar, so the
+/// seat floats the button over that bar.
+const MOBILE_FAB_INSET: f32 = 17.0;
 /// Mobile floating button glyph size: the filled WDS
 /// chat-plus mark on a 28 pt box, so its ink stands
-/// near 25 pt wide inside the 56 pt green shape, the
+/// near 25 pt wide inside the 60 pt green shape, the
 /// large dark bubble the Android button carries. The
 /// resting outline asset at the 24 pt header step read
 /// as a small boxed compose mark in the capture.
@@ -2250,7 +2252,7 @@ fn mobile_fab_stands(theme: Theme, archived: bool, selecting: bool) -> bool {
 
 /// The mobile new-chat floating button whole, measured
 /// against the frozen Android frame: a clean green
-/// 56 pt rounded square seated 16 pt from the right
+/// 60 pt rounded square seated 17 pt from the right
 /// and bottom panel edges over the rows, the filled
 /// WDS chat-plus bubble centred on its ink in it. No
 /// preset shadow stands under it: the large shadow's
@@ -6540,8 +6542,8 @@ mod tests {
     #[test]
     fn mobile_new_chat_fab_keeps_the_measured_anatomy() {
         // The frozen Android frame's floating button
-        // whole: a clean green 56 pt rounded square
-        // seated 16 pt from the right and bottom panel
+        // whole: a clean green 60 pt rounded square
+        // seated 17 pt from the right and bottom panel
         // edges, the filled chat-plus bubble on a 28 pt
         // box over the 24 pt header glyph step, never
         // the desktop header's 40 pt disc. It
@@ -6549,9 +6551,9 @@ mod tests {
         // native width keeps its header disc, Archived
         // keeps its back row, and Select chats keeps
         // its bar, none of them painting the button.
-        assert_eq!(MOBILE_FAB_SIZE, 56.0);
-        assert_eq!(MOBILE_FAB_RADIUS, 13.0);
-        assert_eq!(MOBILE_FAB_INSET, 16.0);
+        assert_eq!(MOBILE_FAB_SIZE, 60.0);
+        assert_eq!(MOBILE_FAB_RADIUS, 16.0);
+        assert_eq!(MOBILE_FAB_INSET, 17.0);
         assert_eq!(MOBILE_FAB_GLYPH, 28.0);
         for theme in [Theme::dark(), Theme::light()] {
             assert!(!mobile_fab_stands(theme, false, false), "no button at the native width");

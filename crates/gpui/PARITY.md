@@ -41735,3 +41735,59 @@ rises. No new UI wording, so
 the i18n pins stand. Still UNVERIFIED: light
 scheme, a real GPU window, and Windows and
 macOS.
+
+## Communities bottom bar and home FAB seat lane (batch 119)
+
+The bottom navigation band stood outside every
+declared scope: home scope ends at 345 pt and
+communities at 420 pt, while the bar paints at
+630 to 720 pt. Bottom-aligned against the frozen
+frames (reference scaled to the 810 px capture
+width and seated on the frame bottom, icon band
+y 1280 to 1375 px, channel delta over 16), home
+read 7.12 percent diff with the active pill at
+the frame seat, and communities read 15.39
+percent with no divider, pill, icons or labels
+at all: the mobile communities capture painted
+the bare panel, so its bottom 166 pt was plain
+ground. Communities is a top-level tab
+destination, so the capture now stands through
+the real shell like the mobile home shot, and
+the portrait bottom bar paints under the panel
+with the Communities pill filled, the same
+construction home paints. The home floating
+button also reseats on the frame measure: the
+green shape is 137 px square on the 921 px
+frame, a 60 pt button at the 405 pt panel
+measure with a 16 pt corner and a 17 pt seat
+from the right edge and the navigation divider,
+over the 56 pt square at a 13 pt corner seated
+16 pt the capture painted. The earlier 56 by
+64 pt reading merged the button with the unread
+badge of the row scrolling under it; the button
+body itself was square and short of the frame
+size.
+
+The recapture on the worker box (810x1440,
+dark, English, the floating button and bottom
+bar tests passing 6 of 6, the core capture
+stopped after the needed surfaces) reads the
+communities icon band at 6.94 percent diff and
+MAE 6.32 against 15.39 and 12.31 before, beside
+home at 7.12 and 6.19 unchanged. The filled
+Communities pill stands at x 438 to 573 px,
+y 1294 to 1361 px against the frame pill at
+x 439 to 572, y 1293 to 1361, the divider at
+the home seat, and the floating button body
+60 pt wide with its bottom 17 pt above the
+divider. Inside the declared scopes nothing
+moves: home anatomy 1.32 percent with 7 of 7
+seats and communities anatomy 0.03 percent
+with 11 of 11 seats, both passing the adopted
+anatomy gate; the communities in-scope total
+reads 7.91 against 7.78 on the mention badge
+the shell demo row carries and the bare panel
+fixture did not. No parity item rises. No new
+UI wording, so the i18n pins stand. Still
+UNVERIFIED: a real GPU window, and Windows and
+macOS.
