@@ -40129,4 +40129,31 @@ parity item rises from it. Still UNVERIFIED: a
 frozen business tools frame to diff the tools
 anatomy against, light scheme, a real GPU
 window, and Windows and macOS. This lane claims
+
+## Mobile home header camera glyph lane (batch 105)
+
+Audit over base `9c62f57c0` against the frozen
+Android chat list frame, row 0 of the batch 104
+diff (home 7.59 percent, strict 4.64, anatomy
+56/56). The header seats, title cap height, kebab
+ink and search pill all stand on the frame's
+measure; the remaining row 0 defect is the camera
+glyph itself. Its ink rests 21 by 18 pt with 786
+bright pixels against the frame's 22 by 20 pt and
+931, the Material outline stroke reading thin
+with a toothed lens ring where the phone glyph
+carries a thick smooth ring, and no WDS camera
+asset stands in packaging to paint instead. The
+mobile camera seat alone now takes the 26 pt
+glyph step, projecting ink near 22.75 by 19.5 pt
+at near the frame's ink area, centred on the same
+seat so the camera centre, kebab seat, title and
+pill stand unmoved; the kebab and search glyphs
+keep the 24 pt step their measured ink matches.
+Tests pin the camera step beside the shared
+header step. Still UNVERIFIED until the worker
+box recapture and fresh diff and anatomy run:
+the projected ink, light scheme, a real GPU
+window, and Windows and macOS. The parity map
+header item stands unchecked; this lane claims
 no 1:1 surface.
