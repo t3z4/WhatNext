@@ -80,8 +80,11 @@
 //! `with_style(PathStyle::Fill(FillOptions::default()
 //! .with_fill_rule(rule)))`, `move_to`, `line_to`,
 //! `curve_to(to, ctrl)`, `cubic_bezier_to(to, a, b)`,
-//! `arc_to(radii, rotation, large_arc, sweep, to)`, `close`
-//! and `build()`; `window.paint_path(path, color)`.
+//! `close` and `build()`; `window.paint_path(path, color)`.
+//! Arc segments sample into polylines through the same
+//! ellipse conversion the ink bounds measure: the pinned
+//! tessellator fills `arc_to` subpaths with faceted seams
+//! and missing interior ink at capture scale.
 //!
 //! The Meta AI flower paints colored in both states, as
 //! native does: [`element_meta_ai`] samples the measured
@@ -1779,24 +1782,57 @@ fn build_path(
     let at = |x: f32, y: f32| {
         point(origin.x + px(offset.0 + x * scale), origin.y + px(offset.1 + y * scale))
     };
+    let (mut cx, mut cy) = (0.0_f32, 0.0_f32);
+    let (mut start_x, mut start_y) = (0.0_f32, 0.0_f32);
     for seg in segs {
         match seg {
-            Seg::Move(x, y) => builder.move_to(at(x, y)),
-            Seg::Line(x, y) => builder.line_to(at(x, y)),
-            Seg::Quad(qx, qy, x, y) => builder.curve_to(at(x, y), at(qx, qy)),
+            Seg::Move(x, y) => {
+                builder.move_to(at(x, y));
+                cx = x;
+                cy = y;
+                start_x = x;
+                start_y = y;
+            }
+            Seg::Line(x, y) => {
+                builder.line_to(at(x, y));
+                cx = x;
+                cy = y;
+            }
+            Seg::Quad(qx, qy, x, y) => {
+                builder.curve_to(at(x, y), at(qx, qy));
+                cx = x;
+                cy = y;
+            }
             Seg::Cubic(ax, ay, bx, by, x, y) => {
                 builder.cubic_bezier_to(at(x, y), at(ax, ay), at(bx, by));
+                cx = x;
+                cy = y;
             }
             Seg::Arc { rx, ry, rotation, large_arc, sweep, x, y } => {
-                builder.arc_to(
-                    point(px(rx * scale), px(ry * scale)),
-                    px(rotation),
-                    large_arc,
-                    sweep,
-                    at(x, y),
-                );
+                // Sample the arc into a polyline instead of
+                // `arc_to`: the pinned tessellator fills an
+                // arc subpath with faceted seams and missing
+                // interior ink at capture scale (the
+                // communities heads read hollow against the
+                // frozen frame, 627 bright pixels against
+                // its 795 in the same seat). The sampled
+                // points are the same ellipse the bounds
+                // measure, so the ink stands solid at the
+                // asset's own seat.
+                for (px_, py_) in arc_points(cx, cy, rx, ry, rotation, large_arc, sweep, x, y)
+                    .into_iter()
+                    .skip(1)
+                {
+                    builder.line_to(at(px_, py_));
+                }
+                cx = x;
+                cy = y;
             }
-            Seg::Close => builder.close(),
+            Seg::Close => {
+                builder.close();
+                cx = start_x;
+                cy = start_y;
+            }
         }
     }
     builder.build().ok()
@@ -1870,8 +1906,21 @@ fn element_painted(
                 None => ((box_w - painted) / 2.0, (box_h - painted) / 2.0),
             };
             for path in &paths {
-                if let Some(built) = build_path(*path, false, bounds.origin, offset, scale) {
-                    window.paint_path(built, color.gpui());
+                // Paint the fill twice: the tessellator's
+                // triangle edges antialias against each
+                // other, so a single pass leaves faceted
+                // seams and hollow interior ink at capture
+                // scale (the communities heads measured
+                // 564 bright pixels against the frozen
+                // frame's 795 in the same seat). The second
+                // pass saturates the seams toward the solid
+                // ink the frame paints; on a GPU window the
+                // opaque fill already stands solid and the
+                // repeat paints the same ink.
+                for _ in 0..2 {
+                    if let Some(built) = build_path(*path, false, bounds.origin, offset, scale) {
+                        window.paint_path(built, color.gpui());
+                    }
                 }
                 if path.stroke {
                     if let Some(built) = build_path(*path, true, bounds.origin, offset, scale) {

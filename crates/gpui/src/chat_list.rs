@@ -438,6 +438,21 @@ fn entry_label_ink(theme: Theme) -> Color {
         theme.colors.text_primary
     }
 }
+/// The chip and Archived entry label weight: medium
+/// at the native width, and below it the frozen
+/// frame's regular weight, whose chip stems measure
+/// 2 px and Archived stems 2 px at the capture scale
+/// against the 3 px and 4 px medium painted there.
+/// One seam for the counted chips, the label and
+/// list chips, and the Archived entry, so the home
+/// chrome changes weight at one width.
+fn home_label_weight(theme: Theme) -> FontWeight {
+    if mobile_panel(theme) {
+        FontWeight::NORMAL
+    } else {
+        FontWeight::MEDIUM
+    }
+}
 /// The selected chip's ink: the desktop accent, and
 /// in the mobile dark construction the frozen
 /// frame's pale green label ink (measured
@@ -2088,8 +2103,15 @@ pub fn render_localized<T: 'static>(
         .px(px(theme.spacing.s4))
         .pt(px(panel_top_pad(theme)))
         .bg(theme.colors.bg_panel.gpui())
-        .border_r_1()
-        .border_color(theme.colors.border.gpui())
+        // The right border separates the panel from the
+        // conversation at the native width; below it the
+        // panel is the whole phone screen and the frozen
+        // frame paints no edge line, so the mobile
+        // construction drops the border instead of
+        // standing a 1 pt strip down the right edge.
+        .when(!mobile_panel(theme), |panel| {
+            panel.border_r_1().border_color(theme.colors.border.gpui())
+        })
         .text_color(theme.colors.text_primary.gpui())
         .child(header(theme, archived, locale, focused_stop, cx, on_action));
     // The frame legs stand once for the paint and
@@ -3402,12 +3424,13 @@ fn filter_chips<T: 'static>(
     let mobile = theme.layout.chat_list < NATIVE_PANEL_W;
     let (chip_h, chip_pad_x) = chip_measures(theme);
     // The strip viewport: the panel measure less its
-    // side pads and right border, and beside the fixed
-    // desktop chevron the row gap and the chevron disc
-    // too.
-    let mut strip_width = theme.layout.chat_list - 2.0 * theme.spacing.s4 - 1.0;
+    // side pads and, at the native width, its right
+    // border and the fixed desktop chevron with the
+    // row gap beside it. The mobile panel paints no
+    // right border, so its strip keeps that point.
+    let mut strip_width = theme.layout.chat_list - 2.0 * theme.spacing.s4;
     if !mobile {
-        strip_width -= theme.spacing.s2 + CHEVRON_DISC;
+        strip_width -= 1.0 + theme.spacing.s2 + CHEVRON_DISC;
     }
     let focused_index = focused_stop.and_then(|stop| {
         CHIPS
@@ -3476,7 +3499,7 @@ fn filter_chips<T: 'static>(
                 // never shifts when the ring lands.
                 .border_color(if focused { colors.accent } else { ring }.gpui())
                 .text_size(px(theme.type_scale.body2))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(home_label_weight(theme))
                 .text_color(ink.gpui())
                 .cursor_pointer()
                 .hover(move |style| style.bg(hover.gpui()))
@@ -3518,7 +3541,7 @@ fn filter_chips<T: 'static>(
                     .gpui(),
                 )
                 .text_size(px(theme.type_scale.body2))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(home_label_weight(theme))
                 .text_color(chip_selected_ink(theme).gpui())
                 .cursor_pointer()
                 .hover(|style| {
@@ -3575,7 +3598,7 @@ fn filter_chips<T: 'static>(
                 .border_1()
                 .border_color(if focused { colors.accent } else { ring }.gpui())
                 .text_size(px(theme.type_scale.body2))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(home_label_weight(theme))
                 .text_color(ink.gpui())
                 .cursor_pointer()
                 .hover(move |style| style.bg(hover.gpui()))
@@ -3779,7 +3802,7 @@ fn archived_entry<T: 'static>(
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(theme.type_scale.body))
-                .font_weight(FontWeight::MEDIUM)
+                .font_weight(home_label_weight(theme))
                 .text_color(entry_label_ink(theme).gpui())
                 .child(i18n::t("nav.archived", locale)),
         )
@@ -6385,6 +6408,15 @@ mod tests {
         assert!(entry.contains(".ml(px(entry_label_gap))"));
         assert!(entry.contains(".text_color(entry_label_ink(theme).gpui())"));
         assert!(entry.contains("entry_icon_ink(theme)"));
+        // The chip and Archived labels wear the one
+        // weight seam: regular below the native width,
+        // where the frozen frame's stems measure 2 px,
+        // and medium at it.
+        assert!(entry.contains(".font_weight(home_label_weight(theme))"));
+        let mut mobile_weight = Theme::dark();
+        mobile_weight.layout.chat_list = 405.0;
+        assert_eq!(home_label_weight(mobile_weight), FontWeight::NORMAL);
+        assert_eq!(home_label_weight(Theme::dark()), FontWeight::MEDIUM);
         let chips = source
             .split("fn filter_chips<")
             .nth(1)

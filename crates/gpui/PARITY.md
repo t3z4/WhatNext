@@ -40500,6 +40500,46 @@ Still UNVERIFIED: light scheme, a real GPU
 window, and Windows and macOS. No parity item
 rises.
 
+## Communities and home ink lane (batch 108)
+
+The kept communities chrome read 4.22 percent
+different, 3.41 percent strict48 and mean absolute
+channel error 5.85 against the frozen frame, worst
+in the New community row band; the kept home chrome
+read 7.61 percent, 4.59 percent strict and 7.48.
+Region measure found three construction defects
+under the language diff. The communities people
+glyph painted faceted and hollow, 627 bright pixels
+in the heads seat against the frame's 795, because
+the tessellator antialiases its triangle edges
+against each other in a single fill pass; arc
+segments now sample into polylines through the same
+ellipse conversion the ink bounds measure, and the
+icon fill paints twice so the seams saturate toward
+the solid ink the frame paints. The mobile chip
+labels and the Archived entry label painted medium
+weight, 3 px and 4 px median stems at the capture
+scale against the frame's 2 px; both now stand
+regular below the native width through one weight
+seam, medium at it. The mobile chat list panel
+painted its desktop right border down the whole
+phone edge, a 1 pt strip the frame does not paint;
+the border now stands at the native width only,
+and the chip strip keeps that point in its
+viewport measure.
+
+The recapture on the worker box (810x1440, dark,
+English, the mobile archived and communities seat
+tests passing) reads communities 4.09 percent,
+3.39 percent strict and 5.84, and home 7.35
+percent, 4.55 percent strict and 7.50, over the
+same masks. The remaining diff is dominated by
+the demo English against the frame's Indonesian
+and the brand title. Both numbers stay above the
+2 percent threshold and claim no parity; no parity
+item rises. No new UI wording, so the i18n pins
+stand. Still UNVERIFIED: light scheme, a real GPU
+window, and Windows and macOS.
 ## Archived header border seat lane (batch 108)
 
 The kept archived chrome read 7.39 percent
