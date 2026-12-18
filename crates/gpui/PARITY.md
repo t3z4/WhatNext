@@ -41889,3 +41889,59 @@ live group data and the desktop and light readings. No
 new UI wording, so the i18n pins stand. Still
 UNVERIFIED: the light bottom bar against a native frame,
 a real GPU window, and Windows and macOS.
+
+## Home floating-button and bottom-bar band lane (batch 121)
+
+The full-scope home frame failed the adopted anatomy
+gate on its worst band alone: the floating-button
+band at 4.44 percent and the bottom-bar band at
+4.21 against the 4 percent band gate, anatomy 1.74
+with seats 22 of 23 and mask 48.95. Pixel
+decomposition named one root in both bands, glyph
+construction against the frozen frame. The button
+glyph painted on a 28 pt box centred on its ink,
+25 by 18.5 pt of ink against the frame's 21.5 by
+16.5, a point right of the frame seat, its even-odd
+fill faceted across the bubble; the button shape
+itself sat half a point right and low, its ink
+spanning 328 to 387.5 pt across against the frame's
+327.5 to 387.5. The bottom-bar glyphs centred on
+the design grid alike, where ink correlation
+against both frozen frames seats the chats mark
+half a point up, the updates mark half a point
+down, the communities mark half a point left and
+one down, and the calls mark a point and a half
+left; the active chats bubble faceted like the
+button glyph. The rest of the button band is demo
+inventory the frame does not carry at that phase,
+the fifth row's badge under the button and the
+frozen rows' time words behind it, and stands
+unmasked.
+
+The button glyph now stands on a 25 pt box on its
+design grid, the shape seats 17.5 pt from the right
+and bottom edges, and both filled bubbles paint as
+a solid silhouette with the plus, or the lines, cut
+out in the ground colour behind them. The bottom
+bar seats each glyph at its measured offset. The
+recapture on the worker box (810x1440, dark,
+English, the bottom-bar, floating-button and cutout
+tests passing 7 of 7, the settings-mobile capture
+whole, the core capture stopped after the needed
+surfaces; archived and the settings family
+byte-identical) reads home full-scope anatomy 1.74
+to 1.62 percent with the floating-button band 4.44
+to 3.93 and the bottom-bar band 4.21 to 3.80, seats
+22 of 23 and mask 48.95, so the home frame passes
+the adopted gate whole. Communities full scope
+reads anatomy 0.50 to 0.46 with its bottom-bar band
+4.07 to 3.72, seats 20 of 21, and passes beside it.
+The eight declared-scope surfaces stay passing,
+the bottom-nav sub-pairs reading 0.75 to 0.72 and
+0.89 to 0.88 with seats 11 of 11. No parity item
+rises: the mobile 9:16 item still lacks touch and
+GPU proof, and the communities item keeps its
+earlier basis. No new UI wording, so the i18n pins
+stand. Still UNVERIFIED: the light floating button
+and bottom bar against a native frame, a real GPU
+window, and Windows and macOS.
