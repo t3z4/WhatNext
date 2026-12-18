@@ -40376,6 +40376,53 @@ wording, so the i18n pins stand. Still
 UNVERIFIED: light scheme, a real GPU window,
 and Windows and macOS.
 
+## Chat settings mobile row set lane (batch 107)
+
+The batch 106 header lane left the mobile chat
+settings page painting the desktop row set under
+the phone toolbar: Display, theme, doodle, spell
+check with its dictionary field, replace text,
+enter to send, autoplay and the storage door.
+Unmasked against the frozen Android frame the
+page read 16.67 percent different, 10.29 percent
+strict48 and mean absolute channel error 14.32,
+while the kept chrome read 1.96 percent. The
+mobile construction now stands the frame row
+set whole: Chat settings holds enter to send,
+media visibility, font size, default reactions,
+voice message transcripts and sticker
+suggestions; Archived chats holds keep chats
+archived; chat backup, transfer chats and chat
+history close the page behind full width
+dividers. Rows stand the frame anatomy: text
+seat at 78 pt behind the 46 pt icon seat (empty
+where the frame stands no glyph), section ink
+at 26 pt, and the 56 by 34 switch with the dark
+check thumb while on and the outlined grey
+minus thumb while off. Enter to send, keep
+chats archived and font size settle on the
+standing state, font size drilling to its radio
+picker; the rows with no backing in this client
+open an honest unavailable door instead of
+flipping a value nothing reads. The desktop
+panel keeps the egui row set whole. The chats
+shot fixture stands the frame demo state, enter
+to send off and the small font step. Nine
+catalog keys stand in both locales for the new
+wording.
+
+The recapture on the worker box (810x1440,
+dark, English, the chats anatomy test passing)
+reads 10.99 percent, 9.36 percent strict and
+mean absolute channel error 12.16 unmasked,
+down from 16.67, 10.29 and 14.32, and the kept
+chrome stands at 1.96 percent, 1.52 percent
+strict and 2.97, unchanged. Title ink seats
+land within 11 pt of the frame seats down the
+page. The remaining diff is dominated by the
+title and caption language (English against
+the frame Indonesian) and the frame aspect
+stretch in the diff, so the number stays above
 ## Settings head seat lane (batch 107)
 
 The batch 106 settings diff (26.89 percent over

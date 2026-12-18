@@ -1044,6 +1044,7 @@ pub const EN: &[(&str, &str)] = &[
     ("chats_page.animated_autoplay", "Autoplay animated images"),
     ("chats_page.animated_autoplay_caption", "Make emoji and GIFs move automatically"),
     ("chats_page.archive_all", "Archive all chats"),
+    ("chats_page.archived_chats", "Archived chats"),
     ("chats_page.backup", "Chat backup"),
     ("chats_page.backup_daily", "Daily"),
     ("chats_page.backup_encrypted", "End-to-end encrypted backup"),
@@ -1059,6 +1060,7 @@ pub const EN: &[(&str, &str)] = &[
     ("chats_page.backup_weekly", "Weekly"),
     ("chats_page.chat_settings", "Chat settings"),
     ("chats_page.clear_all", "Clear all chats"),
+    ("chats_page.default_reactions", "Default reactions"),
     ("chats_page.delete_all", "Delete all chats"),
     ("chats_page.display", "Display"),
     ("chats_page.enter_sends", "Enter to send"),
@@ -1075,6 +1077,11 @@ pub const EN: &[(&str, &str)] = &[
     ("chats_page.keep_archived", "Keep chats archived"),
     ("chats_page.keep_archived_caption", "Archived chats stay archived when new messages arrive"),
     ("chats_page.last_backup", "Last backup: {line}"),
+    ("chats_page.media_visibility", "Media visibility"),
+    (
+        "chats_page.media_visibility_caption",
+        "Show newly downloaded media in your device gallery.",
+    ),
     ("chats_page.no_backup", "No backup yet"),
     ("chats_page.preview_answer", "Exactly like native."),
     ("chats_page.preview_question", "How does this look?"),
@@ -1088,8 +1095,16 @@ pub const EN: &[(&str, &str)] = &[
         "Words you use that the dictionary does not know, separated by commas",
     ),
     ("chats_page.spell_personal_hint", "Separate words by commas"),
+    ("chats_page.sticker_suggestions", "Sticker suggestions"),
+    (
+        "chats_page.sticker_suggestions_caption",
+        "See suggested stickers while typing a message",
+    ),
     ("chats_page.theme_system_default", "System default"),
     ("chats_page.title", "Chat"),
+    ("chats_page.transfer_chats", "Transfer chats"),
+    ("chats_page.voice_transcripts", "Voice message transcripts"),
+    ("chats_page.voice_transcripts_caption", "Read new voice messages aloud"),
     ("chats_page.wallpaper", "Chat wallpaper"),
     ("chats_page.wallpaper_accent_tint", "Accent tint"),
     ("chats_page.wallpaper_chat_tint", "Chat tint"),
@@ -3073,6 +3088,7 @@ pub const ID: &[(&str, &str)] = &[
     ("chats_page.animated_autoplay", "Putar otomatis gambar animasi"),
     ("chats_page.animated_autoplay_caption", "Buat emoji dan GIF bergerak secara otomatis"),
     ("chats_page.archive_all", "Arsipkan semua chat"),
+    ("chats_page.archived_chats", "Arsip obrolan"),
     ("chats_page.backup", "Cadangan chat"),
     ("chats_page.backup_daily", "Harian"),
     ("chats_page.backup_encrypted", "Cadangan terenkripsi end-to-end"),
@@ -3088,6 +3104,7 @@ pub const ID: &[(&str, &str)] = &[
     ("chats_page.backup_weekly", "Mingguan"),
     ("chats_page.chat_settings", "Pengaturan chat"),
     ("chats_page.clear_all", "Kosongkan semua chat"),
+    ("chats_page.default_reactions", "Reaksi default"),
     ("chats_page.delete_all", "Hapus semua chat"),
     ("chats_page.display", "Tampilan"),
     ("chats_page.enter_sends", "Enter untuk mengirim"),
@@ -3104,6 +3121,11 @@ pub const ID: &[(&str, &str)] = &[
     ("chats_page.keep_archived", "Tetap arsipkan chat"),
     ("chats_page.keep_archived_caption", "Chat terarsip tetap terarsip saat pesan baru tiba"),
     ("chats_page.last_backup", "Cadangan terakhir: {line}"),
+    ("chats_page.media_visibility", "Visibilitas media"),
+    (
+        "chats_page.media_visibility_caption",
+        "Tampilkan media yang baru terunduh di galeri perangkat Anda.",
+    ),
     ("chats_page.no_backup", "Belum ada cadangan"),
     ("chats_page.preview_answer", "Persis seperti native."),
     ("chats_page.preview_question", "Bagaimana tampilannya?"),
@@ -3117,8 +3139,16 @@ pub const ID: &[(&str, &str)] = &[
         "Kata yang Anda gunakan yang tidak dikenal kamus, dipisahkan dengan koma",
     ),
     ("chats_page.spell_personal_hint", "Pisahkan kata dengan koma"),
+    ("chats_page.sticker_suggestions", "Saran stiker"),
+    (
+        "chats_page.sticker_suggestions_caption",
+        "Lihat stiker yang disarankan ketika mengetik pesan",
+    ),
     ("chats_page.theme_system_default", "Default sistem"),
     ("chats_page.title", "Chat"),
+    ("chats_page.transfer_chats", "Transfer obrolan"),
+    ("chats_page.voice_transcripts", "Transkrip pesan suara"),
+    ("chats_page.voice_transcripts_caption", "Bacakan pesan suara baru"),
     ("chats_page.wallpaper", "Wallpaper chat"),
     ("chats_page.wallpaper_accent_tint", "Nuansa aksen"),
     ("chats_page.wallpaper_chat_tint", "Nuansa chat"),
@@ -4487,7 +4517,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2011, "central catalog key count");
+            assert_eq!(table.len(), 2020, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4529,7 +4559,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (765), with no key in two tables: a duplicate would
+        // (774), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4549,7 +4579,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2247, "1482 egui keys plus 765 GPUI-only");
+        assert_eq!(seen.len(), 2256, "1482 egui keys plus 774 GPUI-only");
     }
 
     #[test]
@@ -19017,6 +19047,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x9897_b7a7_4418_ae78, "a table value changed; see the test note");
+        assert_eq!(hash, 0x4970_5167_b1be_54e0, "a table value changed; see the test note");
     }
 }
