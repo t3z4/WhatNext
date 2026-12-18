@@ -938,7 +938,12 @@ impl Theme {
     /// incoming bubble wearing the raised rung. Those
     /// derived rungs are a ground derivation UNVERIFIED
     /// against a native phone frame, not a measurement, and
-    /// no native value is claimed for them. Light keeps its
+    /// no native value is claimed for them. The one measured
+    /// rung past the ground is the selected chip fill: the
+    /// frozen Android frame paints it #1A3429, over the
+    /// desktop chip token, and the portrait bottom bar pill
+    /// wears the same fill. A custom accent's derived chip
+    /// fill stands untouched. Light keeps its
     /// rungs exactly: its ground is the panel white in both
     /// shapes, so they already rest on it. The caller decides
     /// when the portrait ground applies (the true 9:16 mode,
@@ -953,6 +958,9 @@ impl Theme {
             self.colors.bg_panel_alt = self.colors.panel_step();
             self.colors.bg_search = self.colors.search_step();
             self.colors.bubble_in = self.colors.bg_panel_alt;
+            if self.colors.chip_active.hex == 0x10_3529 {
+                self.colors.chip_active = Color::opaque(0x1a_3429);
+            }
         }
         self
     }
