@@ -1260,18 +1260,20 @@ impl Message {
                     labelled(label("voice.record_label"), &painted)
                 }
             }
-            MessageKind::Audio => labelled(
-                label("message.audio_file"),
-                if let Some(name) = self.document_name.as_deref().filter(|name| !name.is_empty()) {
-                    name
+            MessageKind::Audio => {
+                let detail = if let Some(name) =
+                    self.document_name.as_deref().filter(|name| !name.is_empty())
+                {
+                    name.to_owned()
                 } else if !painted.is_empty() {
-                    &painted
+                    painted.clone()
                 } else if self.voice_secs > 0 {
-                    &voice_duration_label(self.voice_secs)
+                    voice_duration_label(self.voice_secs)
                 } else {
-                    ""
-                },
-            ),
+                    String::new()
+                };
+                labelled(label("message.audio_file"), &detail)
+            }
             MessageKind::Document => labelled(
                 label("message.document"),
                 if painted.is_empty() {
@@ -6647,7 +6649,7 @@ mod tests {
         // An audio file previews as a file, never as a
         // voice message: its name when one stands, else
         // its format label, else its length.
-        let mut audio = model.messages(ChatId(4)).unwrap().pop().unwrap();
+        let mut audio = model.messages_for(ChatId(4)).pop().unwrap();
         audio.kind = MessageKind::Audio;
         audio.body = "MP3".to_owned();
         audio.document_name = Some("Blue in Green.mp3".to_owned());
