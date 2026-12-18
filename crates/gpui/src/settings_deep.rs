@@ -284,6 +284,35 @@ fn mobile_root_row_glyph(icon: Icon) -> f32 {
     mobile_ink_glyph(icon, ink_w)
 }
 
+/// Mobile chat settings row ink widths off the
+/// frozen chat settings frame: the default
+/// reactions smiley ink stands 21.5 pt wide from
+/// x 28 pt to x 49.5 pt, where the standing 24 pt
+/// glyph edge painted it 20.5 pt wide and a point
+/// high of the frame seat. The backup, transfer
+/// and history marks stand past the frame scope
+/// and keep the standing glyph edge.
+fn mobile_chat_row_glyph(icon: Icon) -> f32 {
+    let ink_w = match icon {
+        Icon::Smile => 21.5,
+        _ => return MOBILE_ICON_SIZE,
+    };
+    mobile_ink_glyph(icon, ink_w)
+}
+
+/// Mobile default reactions heart seat: the frame
+/// stands an outline heart at the row's right
+/// edge, ink 17 pt wide from x 366 pt to x 383 pt
+/// and 17 pt tall from y 348.5 pt, where the
+/// capture painted a filled star. The glyph box
+/// that paints that ink width rests 3 pt short of
+/// the trailing pad seat and 1.5 pt above the
+/// title line, so the heart ink lands on the
+/// frame seat beside the title ink.
+pub const MOBILE_CHAT_HEART_INK_W: f32 = 17.0;
+pub const MOBILE_CHAT_HEART_MR: f32 = 3.0;
+pub const MOBILE_CHAT_HEART_MT: f32 = -1.5;
+
 /// Mobile root name chevron seat: the landing frame
 /// stands the account switcher chevron ink 12 pt wide
 /// from x 362 pt to 374 pt, centred near y 251 pt on
@@ -9833,7 +9862,7 @@ fn mobile_chats_body<T: 'static>(
             Some(Icon::Smile.into()),
             label(ChatDoorKind::DefaultReactions.title_key(), ChatDoorKind::DefaultReactions.title(), locale),
             "",
-            Trailing::StarBadge,
+            Trailing::HeartBadge,
             door(ChatDoorKind::DefaultReactions),
             cx,
             on_action,
@@ -12533,7 +12562,7 @@ fn row_a11y(title: &str, subtitle: &str, trailing: &Trailing) -> a11y::A11y {
         }
         Trailing::Chevron
         | Trailing::MobileSwitchDoor(_)
-        | Trailing::StarBadge
+        | Trailing::HeartBadge
         | Trailing::None
         | Trailing::Button(_)
         | Trailing::SecondaryButton(_)
@@ -12617,9 +12646,9 @@ enum Trailing {
     /// accessible node stays a button, never a
     /// switch that settles nothing.
     MobileSwitchDoor(bool),
-    /// The star badge the default reactions row
+    /// The outline heart the default reactions row
     /// carries at its right edge.
-    StarBadge,
+    HeartBadge,
     /// No trailing control, the font size and
     /// voice transcripts rows.
     None,
@@ -12789,7 +12818,18 @@ fn row_inner<T: 'static>(
             // title ink in the frame, so the seat
             // pulls up past the row pad.
             Some(mark) => {
-                icon_seat_sized(theme, mark, MOBILE_ICON_SEAT, MOBILE_ICON_SIZE).mt(px(-4.0))
+                // The smiley ink centre rests 1.5 pt
+                // low of the other marks at the
+                // standing pull-up, so its seat drops
+                // a point onto the frame centre.
+                let (glyph, pull_up) = match mark {
+                    RowMark::Vector(icon) => (
+                        mobile_chat_row_glyph(icon),
+                        if icon == Icon::Smile { -3.0 } else { -4.0 },
+                    ),
+                    RowMark::Letter(_) => (MOBILE_ICON_SIZE, -4.0),
+                };
+                icon_seat_sized(theme, mark, MOBILE_ICON_SEAT, glyph).mt(px(pull_up))
             }
             None => div().w(px(MOBILE_ICON_SEAT)).flex_none(),
         });
@@ -12837,12 +12877,16 @@ fn row_inner<T: 'static>(
         Trailing::MobileSwitch(on) | Trailing::MobileSwitchDoor(on) => {
             el.child(mobile_switch(theme, on))
         }
-        Trailing::StarBadge => el.child(
-            div().flex_none().mt(px(-3.0)).child(icons::element_selected(
-                Icon::Star,
-                MOBILE_ICON_SIZE,
-                theme.colors.text_secondary,
-            )),
+        Trailing::HeartBadge => el.child(
+            div()
+                .flex_none()
+                .mt(px(MOBILE_CHAT_HEART_MT))
+                .mr(px(MOBILE_CHAT_HEART_MR))
+                .child(icons::element_resting(
+                    Icon::Heart,
+                    mobile_ink_glyph(Icon::Heart, MOBILE_CHAT_HEART_INK_W),
+                    theme.colors.text_secondary,
+                )),
         ),
         Trailing::None => el,
         Trailing::Radio(selected) => el.child(radio(theme, selected)),
@@ -13606,6 +13650,28 @@ mod tests {
         assert_eq!(MOBILE_CHAT_ICON_GROUP_GAP, 13.5);
         assert_eq!(MOBILE_CHAT_DIVIDER_GAP, 9.0);
         assert_eq!(MOBILE_CHAT_DIVIDER_H, 0.5);
+        // The default reactions marks paint at the
+        // frame ink widths: the smiley 21.5 pt in
+        // its seat and the outline heart 17 pt at
+        // the trailing seat, each glyph times its
+        // asset ink fraction landing on the width,
+        // and the unmeasured chat marks keep the
+        // standing glyph edge.
+        for (icon, glyph, ink_w) in [
+            (Icon::Smile, mobile_chat_row_glyph(Icon::Smile), 21.5),
+            (
+                Icon::Heart,
+                mobile_ink_glyph(Icon::Heart, MOBILE_CHAT_HEART_INK_W),
+                MOBILE_CHAT_HEART_INK_W,
+            ),
+        ] {
+            let (min_x, _, max_x, _) = icons::ink_bounds(icon, false).expect("chat ink");
+            let painted = glyph * icon.optical() * (max_x - min_x) / icons::VIEW_BOX;
+            assert!((painted - ink_w).abs() < 0.01, "{icon:?} ink {painted}");
+        }
+        assert_eq!(mobile_chat_row_glyph(Icon::Update), MOBILE_ICON_SIZE);
+        assert_eq!(MOBILE_CHAT_HEART_MR, 3.0);
+        assert_eq!(MOBILE_CHAT_HEART_MT, -1.5);
         assert_eq!(
             mobile_divider_ink(Theme::dark()),
             Color::opaque(0x23_282c)
