@@ -366,6 +366,8 @@ mod tests {
             sent_at: 0,
             status: MessageStatus::Read,
             starred: false,
+            kept: false,
+            expires_at: 0,
             pinned: false,
             forwarded: false,
             forwarding_score: 0,

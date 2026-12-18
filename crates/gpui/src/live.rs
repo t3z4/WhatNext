@@ -105,6 +105,10 @@
 //!   them (group author named, own and direct targets
 //!   unnamed, empty emoji clears), apply optimistically,
 //!   and roll back on `StarFailed` / `ReactionFailed`.
+//!   The keep write rides the same rule over the wire
+//!   `KeepMessage`: optimistic, archive kept bit with
+//!   the mirror, `MessageKept` settles from any
+//!   device, `KeepFailed` rolls back and speaks.
 //!   Drafts park per chat in the adapter cache, own
 //!   statuses file apart from the feed, channel and
 //!   broadcast roster rows keep their wire kind, and a
@@ -254,6 +258,7 @@ const ARCHIVE_FLAG_DELETED: i64 = 4;
 const ARCHIVE_FLAG_STARRED: i64 = 8;
 const ARCHIVE_FLAG_PINNED: i64 = 16;
 const ARCHIVE_FLAG_VIEW_ONCE_OPENED: i64 = 32;
+const ARCHIVE_FLAG_KEPT: i64 = 64;
 const ARCHIVE_FLAG_PLAYED: i64 = 128;
 
 /// The archived roster as the adapter consumes it: every
@@ -2656,6 +2661,10 @@ pub struct LiveBackend {
     /// star rule: `MessagePinChanged` confirms,
     /// `PinFailed` restores.
     pending_pins: PendingMap<PendingWrite<bool>>,
+    /// Pre-write kept values awaiting settlement, the
+    /// star rule: `MessageKept` confirms, `KeepFailed`
+    /// restores.
+    pending_keeps: PendingMap<PendingWrite<bool>>,
     /// Pre-revoke field snapshots awaiting settlement:
     /// `MessageRevoked` confirms the tombstone, a
     /// `RevokeMessageFailed` restores the cleared fields.
@@ -3167,6 +3176,7 @@ impl LiveBackend {
             pending_stars: BTreeMap::new(),
             pending_reactions: BTreeMap::new(),
             pending_pins: BTreeMap::new(),
+            pending_keeps: BTreeMap::new(),
             pending_revokes: BTreeMap::new(),
             pending_delete_for_me: BTreeMap::new(),
             pending_edits: BTreeMap::new(),
@@ -4123,6 +4133,8 @@ impl LiveBackend {
                         },
                         starred: cached.is_some_and(|message| message.starred)
                             && !unstarred.contains(&message_id),
+                        kept: cached.is_some_and(|message| message.kept),
+                        expires_at: cached.map_or(0, |message| message.expires_at),
                         pinned: cached.is_some_and(|message| message.pinned),
                         forwarded: cached.is_some_and(|message| message.forwarded),
                         forwarding_score: cached.map_or(0, |message| message.forwarding_score),
@@ -5964,6 +5976,8 @@ impl LiveBackend {
             | WireEvent::RevokeMessageFailed { .. }
             | WireEvent::MessagePinChanged { .. }
             | WireEvent::PinFailed { .. }
+            | WireEvent::MessageKept { .. }
+            | WireEvent::KeepFailed { .. }
                 if self.logged_out => {}
             WireEvent::StarChanged { chat_jid, message_id, starred } => {
                 let key = (chat_jid.clone(), message_id.clone());
@@ -6292,6 +6306,66 @@ impl LiveBackend {
                         }
                     } else if let Some(next) =
                         self.pending_pins.get_mut(&key).and_then(|queue| queue.front_mut())
+                    {
+                        next.0 = confirmed;
+                    }
+                }
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
+            WireEvent::MessageKept { chat_jid, message_id, kept } => {
+                // A keep made on any device, this one
+                // included: the archive bit settles with
+                // the report, mirror or no mirror, or a
+                // restart pages the message back in
+                // unkept and the expiry sweep takes it.
+                let key = (chat_jid.clone(), message_id.clone());
+                pop_pending(&mut self.pending_keeps, &key);
+                self.archive_message_flag(&chat_jid, &message_id, ARCHIVE_FLAG_KEPT, kept);
+                if let Some(message) = self.messages.get_mut(&key) {
+                    if message.kept != kept {
+                        message.kept = kept;
+                        let chat_id = self.ids().chat(&chat_jid);
+                        let port_id = self.ids().message(&chat_jid, &message_id);
+                        self.pending.push(PortEvent::MessageKeepChanged {
+                            chat_id,
+                            message_id: port_id,
+                            kept,
+                        });
+                    }
+                }
+            }
+            WireEvent::KeepFailed { chat_jid, message_id, message } => {
+                // The keep never reached the server: roll
+                // the optimistic standing back to the
+                // last confirmed value, the pin rule, and
+                // speak the wire's words.
+                let key = (chat_jid.clone(), message_id.clone());
+                if let Some((confirmed, optimistic)) = pop_pending(&mut self.pending_keeps, &key) {
+                    let standing = self.messages.get(&key).map(|cached| cached.kept);
+                    if standing == Some(optimistic) && standing != Some(confirmed) {
+                        self.archive_message_flag(
+                            &chat_jid,
+                            &message_id,
+                            ARCHIVE_FLAG_KEPT,
+                            confirmed,
+                        );
+                    }
+                    if standing == Some(optimistic) {
+                        if let Some(cached) = self.messages.get_mut(&key) {
+                            if cached.kept != confirmed {
+                                cached.kept = confirmed;
+                                let chat_id = self.ids().chat(&chat_jid);
+                                let port_id = self.ids().message(&chat_jid, &message_id);
+                                self.pending.push(PortEvent::MessageKeepChanged {
+                                    chat_id,
+                                    message_id: port_id,
+                                    kept: confirmed,
+                                });
+                            }
+                        }
+                    } else if let Some(next) =
+                        self.pending_keeps.get_mut(&key).and_then(|queue| queue.front_mut())
                     {
                         next.0 = confirmed;
                     }
@@ -11274,6 +11348,23 @@ impl LiveBackend {
             sent_at: minutes(live.timestamp),
             status: delivery_status(live.delivery, live.from_me),
             starred: live.starred || archive_flags.is_some_and(|flags| flags & 8 != 0),
+            // The wire upsert carries no kept flag; the
+            // archive bit and the standing mirror are
+            // its record, so an uninformed re-upsert
+            // never un-keeps (the egui flag rule).
+            kept: self.messages.get(&key).map_or_else(
+                || archive_flags.is_some_and(|flags| flags & ARCHIVE_FLAG_KEPT != 0),
+                |message| message.kept,
+            ),
+            // A bare re-upsert stating no expiry keeps
+            // the standing one: turning the timer off
+            // does not un-expire a message already
+            // counting down.
+            expires_at: if live.expires_at != 0 {
+                live.expires_at
+            } else {
+                self.messages.get(&key).map_or(0, |message| message.expires_at)
+            },
             pinned: live.pinned || archive_flags.is_some_and(|flags| flags & 16 != 0),
             forwarded: live.forwarded,
             forwarding_score: live.forwarding_score,
@@ -11780,6 +11871,7 @@ impl LiveBackend {
         self.pending_stars.clear();
         self.pending_reactions.clear();
         self.pending_pins.clear();
+        self.pending_keeps.clear();
         self.pending_revokes.clear();
         self.pending_delete_for_me.clear();
         self.pending_edits.clear();
@@ -14088,6 +14180,15 @@ impl LiveBackend {
             sent_at: minutes(now),
             status: MessageStatus::Sending,
             starred: false,
+            kept: false,
+            // The chat timer's expiry on the mirror
+            // echo too, the archive row's stamp: the
+            // Keep row stands on it before any wire
+            // echo lands.
+            expires_at: {
+                let secs = self.ephemeral_secs(jid);
+                if secs > 0 { now.saturating_add(i64::from(secs)) } else { 0 }
+            },
             pinned: false,
             forwarded: false,
             forwarding_score: 0,
@@ -15283,6 +15384,12 @@ impl BackendPort for LiveBackend {
             // native clock rung.
             status: MessageStatus::Sending,
             starred: false,
+            kept: false,
+            expires_at: if ephemeral_secs > 0 {
+                now.saturating_add(i64::from(ephemeral_secs))
+            } else {
+                0
+            },
             pinned: false,
             forwarded: false,
             forwarding_score: 0,
@@ -15734,6 +15841,37 @@ impl BackendPort for LiveBackend {
         self.archive_message_flag(&key.0, &key.1, ARCHIVE_FLAG_PINNED, pinned);
         let chat_id = self.ids().chat(&key.0);
         self.pending.push(PortEvent::MessagePinChanged { chat_id, message_id: id, pinned });
+        Ok(())
+    }
+
+    fn set_message_kept(&mut self, id: MessageId, kept: bool) -> BackendResult<()> {
+        self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
+        let (key, sender_jid, from_me) = self.message_target(id)?;
+        if self.messages[&key].kept == kept {
+            return Ok(());
+        }
+        if self.messages[&key].expires_at == 0 || self.messages[&key].view_once {
+            return Err(BackendError::Invalid("backend.message_not_disappearing"));
+        }
+        if self.messages[&key].deleted {
+            return Err(BackendError::Invalid("backend.message_not_disappearing"));
+        }
+        self.send(WireCommand::KeepMessage {
+            chat_jid: key.0.clone(),
+            message_id: key.1.clone(),
+            sender_jid,
+            from_me,
+            keep: kept,
+        })?;
+        let previous = self.messages[&key].kept;
+        push_pending(&mut self.pending_keeps, key.clone(), (previous, kept));
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.kept = kept;
+        }
+        self.archive_message_flag(&key.0, &key.1, ARCHIVE_FLAG_KEPT, kept);
+        let chat_id = self.ids().chat(&key.0);
+        self.pending.push(PortEvent::MessageKeepChanged { chat_id, message_id: id, kept });
         Ok(())
     }
 
@@ -16969,6 +17107,8 @@ impl BackendPort for LiveBackend {
                             MessageStatus::Delivered
                         },
                         starred: true,
+                        kept: flags & ARCHIVE_FLAG_KEPT != 0,
+                        expires_at: live.expires_at,
                         pinned: flags & 16 != 0,
                         forwarded: live.forwarded,
                         forwarding_score: live.forwarding_score,
@@ -30852,6 +30992,99 @@ mod tests {
             Err(BackendError::UnknownMessage(MessageId(99)))
         );
         assert!(cmd_rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn keep_write_dispatches_settles_and_rolls_back() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // A disappearing message beside the plain one.
+        let mut disappearing = LiveMessage::text(
+            "m2",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "gone tomorrow",
+            1_700_000_400,
+            false,
+        );
+        disappearing.expires_at = 1_700_086_800;
+        live.apply_wire_event(WireEvent::MessageUpsert(disappearing));
+        live.drain_events();
+        let message_id = live
+            .messages(chat_id)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.expires_at != 0)
+            .unwrap()
+            .id;
+        // The plain message refuses: nothing to exempt,
+        // nothing dispatched.
+        let plain_id = live.messages(chat_id).unwrap()[0].id;
+        assert_eq!(
+            live.set_message_kept(plain_id, true),
+            Err(BackendError::Invalid("backend.message_not_disappearing"))
+        );
+        assert!(cmd_rx.try_recv().is_err());
+
+        live.set_message_kept(message_id, true).unwrap();
+        match cmd_rx.try_recv() {
+            Ok(WireCommand::KeepMessage { chat_jid, message_id, sender_jid, from_me, keep }) => {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(message_id, "m2");
+                assert_eq!(sender_jid, None, "direct chat names no participant");
+                assert!(!from_me);
+                assert!(keep);
+            }
+            other => panic!("expected KeepMessage, got {other:?}"),
+        }
+        assert!(live.messages(chat_id).unwrap()[1].kept, "optimistic keep paints");
+        assert_eq!(
+            live.drain_events(),
+            vec![PortEvent::MessageKeepChanged { chat_id, message_id, kept: true }]
+        );
+        // KeepFailed rolls back and speaks.
+        live.apply_wire_event(WireEvent::KeepFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "m2".to_owned(),
+            message: "keep refused".to_owned(),
+        });
+        assert!(!live.messages(chat_id).unwrap()[1].kept, "KeepFailed rolls back");
+        assert!(live.drain_events().contains(&PortEvent::ActionFailed("keep refused".to_owned())));
+
+        // Keep again; the MessageKept echo settles it
+        // without a second port event, and a bare
+        // re-upsert (no expiry, no kept flag on the
+        // wire) preserves both standings.
+        live.set_message_kept(message_id, true).unwrap();
+        assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::KeepMessage { keep: true, .. })));
+        live.drain_events();
+        live.apply_wire_event(WireEvent::MessageKept {
+            chat_jid: DM.to_owned(),
+            message_id: "m2".to_owned(),
+            kept: true,
+        });
+        assert!(live.drain_events().is_empty(), "the echo confirms, never re-announces");
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m2",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "gone tomorrow",
+            1_700_000_400,
+            false,
+        )));
+        let standing = &live.messages(chat_id).unwrap()[1];
+        assert!(standing.kept, "a bare re-upsert never un-keeps");
+        assert_eq!(standing.expires_at, 1_700_086_800, "nor strips the expiry");
+        // An un-keep from another device lands whole.
+        live.apply_wire_event(WireEvent::MessageKept {
+            chat_jid: DM.to_owned(),
+            message_id: "m2".to_owned(),
+            kept: false,
+        });
+        assert!(!live.messages(chat_id).unwrap()[1].kept);
+        assert!(
+            live.drain_events()
+                .contains(&PortEvent::MessageKeepChanged { chat_id, message_id, kept: false })
+        );
     }
 
     #[test]

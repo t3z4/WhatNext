@@ -5807,6 +5807,9 @@ impl Shell {
                     refresh_rows |= Some(chat_id) == self.open_chat;
                     roster_moved = true;
                 }
+                BackendEvent::MessageKeepChanged { chat_id, .. } => {
+                    refresh_rows |= Some(chat_id) == self.open_chat;
+                }
                 BackendEvent::MessageRevoked { chat_id, message_id } => {
                     refresh_rows |= Some(chat_id) == self.open_chat;
                     roster_moved = true;
@@ -10088,6 +10091,26 @@ impl Shell {
             }
             MessageMenuRow::Unpin => {
                 match self.backend.set_message_pinned(id, false, PinDuration::Days7) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        self.refresh_rows(RowsRefresh::Remeasure);
+                        cx.notify();
+                    }
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
+                }
+            }
+            MessageMenuRow::Keep | MessageMenuRow::Unkeep => {
+                // The optimistic flip paints at once;
+                // a refusal toasts its words, and a
+                // wire KeepFailed rolls the standing
+                // back with its own notice.
+                let kept = row == MessageMenuRow::Keep;
+                match self.backend.set_message_kept(id, kept) {
                     Ok(()) => {
                         self.drain_backend_events();
                         self.refresh_rows(RowsRefresh::Remeasure);

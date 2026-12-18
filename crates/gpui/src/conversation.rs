@@ -6126,6 +6126,12 @@ fn meta_line(theme: Theme, message: &Message, locale: Locale, overlay: bool) -> 
     if message.starred {
         line = line.child(icons::element_selected(Icon::Star, icons::SIZE_BADGE, meta_color));
     }
+    if message.kept {
+        // The kept bookmark beside the time, the
+        // native mark on a disappearing message kept
+        // in the chat.
+        line = line.child(icons::element_selected(Icon::Bookmark, icons::SIZE_BADGE, meta_color));
+    }
     if failed {
         line = line.child(div().child(i18n::t("message.not_sent", locale)));
     }

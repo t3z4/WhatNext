@@ -713,6 +713,17 @@ pub struct Message {
     /// once seen and `Delivered` before that.
     pub status: MessageStatus,
     pub starred: bool,
+    /// Kept in the chat: a disappearing message exempt
+    /// from its chat's timer, the wire keep-in-chat
+    /// standing (core `Message.kept`, the archive
+    /// `FLAG_KEPT` bit). Only meaningful with
+    /// `expires_at` set; the bubble meta carries the
+    /// bookmark mark while it stands.
+    pub kept: bool,
+    /// Unix second at which this message disappears,
+    /// the wire `LiveMessage.expires_at` whole; `0`
+    /// never expires. A kept message stands past it.
+    pub expires_at: i64,
     /// Pinned in the chat by someone, the wire
     /// `LiveMessage.pinned` / core `Message.pinned`.
     pub pinned: bool,
@@ -873,6 +884,8 @@ impl Message {
             sent_at,
             status: MessageStatus::Read,
             starred: false,
+            kept: false,
+            expires_at: 0,
             pinned: false,
             forwarded: false,
             forwarding_score: 0,
@@ -2530,6 +2543,11 @@ impl DemoModel {
         reply.reply_to = Some(MessageId(2));
         reply.quoted_sender = Some("You".to_owned());
         reply.quoted_body = Some("Dinner at my place on Saturday at seven.".to_owned());
+        // One disappearing demo message, labelled by
+        // its expiry alone: the Keep row stands on it
+        // in demo exactly as live, and keeping it
+        // paints the bookmark mark.
+        reply.expires_at = 4_102_444_800;
         // Labelled demo poll and event in the same fields
         // the live adapter fills from the wire kinds and
         // their ballots, so the cards, View votes and the
@@ -4060,6 +4078,19 @@ impl DemoModel {
     pub fn toggle_starred(&mut self, id: MessageId) -> bool {
         match self.message(id) {
             Some(message) => self.set_starred(id, !message.starred),
+            None => false,
+        }
+    }
+
+    /// Keeps or un-keeps a disappearing message, the
+    /// write the port's keep vocabulary carries.
+    /// Returns `false` for an unknown id.
+    pub fn set_kept(&mut self, id: MessageId, kept: bool) -> bool {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
+            Some(message) => {
+                message.kept = kept;
+                true
+            }
             None => false,
         }
     }

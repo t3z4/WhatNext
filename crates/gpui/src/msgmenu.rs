@@ -7,7 +7,8 @@
 //! Reply, Comment (an announcement post alone), React,
 //! Copy text, Edit, Edit event, Cancel event,
 //! Forward, Star, Pin
-//! message, Message info, Report, Report to admins,
+//! message, Keep (a disappearing message alone),
+//! Message info, Report, Report to admins,
 //! Download, and the Delete form last. Report to admins
 //! is the one row the egui menu does not carry; it
 //! stands in the Report position the group surface
@@ -51,6 +52,11 @@ pub enum MessageMenuRow {
     Unstar,
     Pin,
     Unpin,
+    /// Keep a disappearing message in the chat, the
+    /// native row on a message carrying an expiry.
+    Keep,
+    /// Stop keeping it: it rejoins the timer.
+    Unkeep,
     /// The receipt panel for one of my own messages,
     /// the egui row after Pin.
     MessageInfo,
@@ -89,6 +95,8 @@ impl MessageMenuRow {
             Self::Unstar => "menu.unstar",
             Self::Pin => "menu.pin_message",
             Self::Unpin => "menu.unpin_message",
+            Self::Keep => "menu.keep",
+            Self::Unkeep => "menu.unkeep",
             Self::MessageInfo => "menu.message_info",
             Self::Report => "menu.report",
             Self::ReportToAdmins => "menu.report_to_admins",
@@ -247,6 +255,16 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
     if !context.in_channel {
         rows.push(if message.starred { MessageMenuRow::Unstar } else { MessageMenuRow::Star });
         rows.push(if message.pinned { MessageMenuRow::Unpin } else { MessageMenuRow::Pin });
+        // Keep stands on a disappearing message alone:
+        // the expiry the message itself carries gates
+        // it, not the chat's standing timer, so a
+        // message sent before the timer started offers
+        // nothing and one still expiring after the
+        // timer stopped keeps its row. View-once media
+        // is never kept, the forward gate's reason.
+        if message.expires_at != 0 && !message.view_once {
+            rows.push(if message.kept { MessageMenuRow::Unkeep } else { MessageMenuRow::Keep });
+        }
     }
     // Message info reads my own message's receipts:
     // a received message has none of mine to show, and
@@ -399,6 +417,8 @@ mod tests {
             sent_at: 0,
             status: MessageStatus::Read,
             starred: false,
+            kept: false,
+            expires_at: 0,
             pinned: false,
             forwarded: false,
             forwarding_score: 0,
@@ -589,6 +609,34 @@ mod tests {
         let rows = message_menu_rows(&message, Default::default());
         assert!(rows.contains(&MessageMenuRow::Unstar));
         assert!(rows.contains(&MessageMenuRow::Unpin));
+    }
+
+    #[test]
+    fn keep_row_gates_on_the_message_expiry() {
+        // No expiry, no row, whatever the chat timer
+        // stands at; the expiry the message carries
+        // is the gate.
+        let rows = message_menu_rows(&message(false, MessageKind::Text), Default::default());
+        assert!(!rows.contains(&MessageMenuRow::Keep));
+        let mut disappearing = message(false, MessageKind::Text);
+        disappearing.expires_at = 1_700_086_400;
+        let rows = message_menu_rows(&disappearing, Default::default());
+        let pin = rows.iter().position(|row| *row == MessageMenuRow::Pin).unwrap();
+        assert_eq!(rows.get(pin + 1), Some(&MessageMenuRow::Keep), "Keep follows Pin");
+        disappearing.kept = true;
+        let rows = message_menu_rows(&disappearing, Default::default());
+        assert!(rows.contains(&MessageMenuRow::Unkeep));
+        assert!(!rows.contains(&MessageMenuRow::Keep));
+        // View-once media is never kept, and a channel
+        // post carries no keep row.
+        disappearing.kept = false;
+        disappearing.view_once = true;
+        let rows = message_menu_rows(&disappearing, Default::default());
+        assert!(!rows.contains(&MessageMenuRow::Keep));
+        disappearing.view_once = false;
+        let channel = MessageMenuContext { in_channel: true, ..Default::default() };
+        let rows = message_menu_rows(&disappearing, channel);
+        assert!(!rows.contains(&MessageMenuRow::Keep));
     }
 
     #[test]

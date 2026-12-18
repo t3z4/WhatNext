@@ -42985,3 +42985,36 @@ search, 13 on desktop and light, 15 and 67 on the
 live window archive and unarchive restart, 42 on a
 paired profile frame with desktop and light, and 60
 on a real community. Checked parity stays 6 of 110.
+
+## Keep message command gap (batch 129)
+
+The `KeepMessage` gap from the batch 128 audit is
+closed as far as the protocol carries it. The model
+now holds the kept standing and the expiry the wire
+states (`LiveMessage.expires_at`, seeded from the
+archive kept bit on page-in, preserved across a bare
+re-upsert that states neither), and a sent echo in a
+disappearing chat carries the chat timer's expiry on
+the mirror at once. The message menu gains the
+native Keep and Unkeep rows after Pin, gated on the
+expiry the message itself carries rather than the
+chat's standing timer, never on view-once media or
+a channel post, and a kept message paints the
+bookmark mark in the bubble meta. The pick rides
+the port to the wire `KeepMessage` command built
+exactly as the egui toggle builds it, applies
+optimistically, writes the archive kept bit through
+with the mirror, and settles on `MessageKept` from
+any device; `KeepFailed` rolls the standing and
+the bit back and speaks through the error toast.
+The demo backend answers over one labelled
+disappearing demo message and refuses a message
+with no expiry in plain words. What stands
+unproven: the row order and bookmark seat are
+sliced from the native treatment without a native
+frame in the corpus, a live keep against the
+paired account is UNVERIFIED, and the in-session
+expiry sweep the egui shell runs still has no GPUI
+counterpart, so an unkept message past its expiry
+leaves through the archive rather than mid-session.
+No parity item rises; checked parity stays 6 of 110.
