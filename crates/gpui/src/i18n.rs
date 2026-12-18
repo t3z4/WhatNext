@@ -4517,7 +4517,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2011, "central catalog key count");
+            assert_eq!(table.len(), 2020, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4559,7 +4559,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (765), with no key in two tables: a duplicate would
+        // (774), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4579,7 +4579,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2247, "1482 egui keys plus 765 GPUI-only");
+        assert_eq!(seen.len(), 2256, "1482 egui keys plus 774 GPUI-only");
     }
 
     #[test]
@@ -19047,6 +19047,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x9897_b7a7_4418_ae78, "a table value changed; see the test note");
+        assert_eq!(hash, 0xc76c_2f70_5622_1a9e, "a table value changed; see the test note");
     }
 }
