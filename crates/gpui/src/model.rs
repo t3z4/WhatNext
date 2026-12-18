@@ -2230,7 +2230,7 @@ impl DemoModel {
         // tint pair through the existing avatar fallback,
         // never a generated cream disc standing in as a
         // profile photo.
-        emma.about = Some("Slicing interfaces, one panel at a time.".to_owned());
+        emma.about = Some("Coffee first, then the garden.".to_owned());
         // One labelled demo username, in the same field the
         // live adapter fills from the public identity, so
         // the contact dock's `@username` line paints
@@ -2240,15 +2240,15 @@ impl DemoModel {
         emma.favorite = true;
         emma.unread_count = 2;
 
-        let mut studio =
-            Chat::new(2, "Studio Slicing", ChatKind::Group, "Emma, Liam, Sofia, You", at(3, 17, 5));
-        studio.pinned = true;
-        studio.unread_count = 5;
+        let mut hikers =
+            Chat::new(2, "Weekend Hikers", ChatKind::Group, "Emma, Liam, Sofia, You", at(3, 17, 5));
+        hikers.pinned = true;
+        hikers.unread_count = 5;
         // One of the unread tail mentions the account,
         // the labelled demo share the live adapter
         // derives from the tail, so the @ circle paints
         // through the one row path.
-        studio.mention_count = 1;
+        hikers.mention_count = 1;
 
         let mut liam = Chat::new(
             3,
@@ -2267,7 +2267,7 @@ impl DemoModel {
         liam.saved = true;
 
         let mut sofia = Chat::new(4, "Sofia Reyes", ChatKind::Direct, "online", at(3, 9, 31));
-        sofia.about = Some("New sketchbook, same studio.".to_owned());
+        sofia.about = Some("New sketchbook, same old pencils.".to_owned());
         sofia.unread_count = 1;
         sofia.saved = true;
 
@@ -2304,7 +2304,7 @@ impl DemoModel {
         // reference client, the egui convert rule.
         meta_ai.verified = true;
 
-        let chats = vec![emma, studio, meta_ai, liam, sofia, family, noah, ava];
+        let chats = vec![emma, hikers, meta_ai, liam, sofia, family, noah, ava];
 
         let mut photo = Message::incoming(
             4,
@@ -2327,7 +2327,7 @@ impl DemoModel {
         // it either, so the viewer fetch refuses in test
         // mode instead of faking playback.
         let mut video =
-            Message::incoming(13, 1, "Emma Wilson", "the walkthrough clip", at(3, 18, 41));
+            Message::incoming(13, 1, "Emma Wilson", "the garden tour clip", at(3, 18, 41));
         video.kind = MessageKind::Video;
         video.video_secs = 65;
         let mut voice = Message::incoming(9, 4, "Sofia Reyes", "", at(3, 9, 31));
@@ -2341,7 +2341,7 @@ impl DemoModel {
             3,
             1,
             "Emma Wilson",
-            "And the pixel values stay exact.",
+            "And the tomatoes are finally ripe.",
             at(3, 18, 37),
         );
         reacted.reactions = vec![("\u{2764}\u{fe0f}".to_owned(), 2), ("\u{1f44d}".to_owned(), 1)];
@@ -2356,26 +2356,26 @@ impl DemoModel {
         // their ballots, so the cards, View votes and the
         // RSVP row paint demo and live through one path.
         let mut poll =
-            Message::incoming(14, 2, "Liam Carter", "Ship the poll card this week?", at(3, 17, 3));
+            Message::incoming(14, 2, "Liam Carter", "Hike on Saturday morning?", at(3, 17, 3));
         poll.kind = MessageKind::Poll;
         poll.poll = Some(PollMessage {
-            question: "Ship the poll card this week?".to_owned(),
+            question: "Hike on Saturday morning?".to_owned(),
             options: vec![("Yes".to_owned(), 2), ("Not yet".to_owned(), 1)],
             multiple: false,
             my_votes: vec![0],
             correct: None,
             voters: vec![("Liam Carter".to_owned(), vec![0]), ("Sofia Reyes".to_owned(), vec![1])],
         });
-        let mut event = Message::outgoing(15, 2, "Slice review", at(3, 17, 4));
+        let mut event = Message::outgoing(15, 2, "Trailhead meetup", at(3, 17, 4));
         event.kind = MessageKind::Event;
         event.event = Some(EventMessage {
-            name: "Slice review".to_owned(),
-            description: "Bring the latest slices.".to_owned(),
+            name: "Trailhead meetup".to_owned(),
+            description: "Bring water and a hat.".to_owned(),
             start_time: at(5, 19, 0) * 60,
             end_time: at(5, 21, 0) * 60,
             start_wall_minutes: at(5, 19, 0),
             end_wall_minutes: at(5, 21, 0),
-            location: "Lab".to_owned(),
+            location: "Trailhead".to_owned(),
             join_link: String::new(),
             scheduled_call: false,
             extra_guests: true,
@@ -2392,7 +2392,7 @@ impl DemoModel {
                 1,
                 1,
                 "Emma Wilson",
-                "Slicing this in GPUI feels like Tailwind.",
+                "The garden looks lovely after the rain.",
                 at(3, 18, 33),
             ),
             starred,
@@ -2404,7 +2404,7 @@ impl DemoModel {
                 6,
                 2,
                 "Liam Carter",
-                "Menu primitive is next on the list.",
+                "I will bring the trail map.",
                 at(3, 16, 58),
             ),
             poll,
@@ -2413,18 +2413,18 @@ impl DemoModel {
                 7,
                 2,
                 "Sofia Reyes",
-                "Virtual list holds at ten thousand rows.",
+                "I found a shaded route for Saturday.",
                 at(3, 17, 5),
             ),
             Message::outgoing(8, 3, "That sounds good, thanks.", at(3, 16, 12)),
             voice,
             Message::incoming(10, 5, "Mom", "Do not forget dinner.", at(2, 20, 14)),
-            Message::outgoing(11, 6, "See you at the studio tonight.", at(2, 21, 3)),
+            Message::outgoing(11, 6, "See you at the market tonight.", at(2, 21, 3)),
             Message::incoming(
                 12,
                 7,
                 "Ava Thompson",
-                "The mock is in the shared drive.",
+                "I sent the photos to the album.",
                 at(1, 13, 48),
             ),
         ];
@@ -2442,7 +2442,7 @@ impl DemoModel {
                 video_source: None,
                 reactions: Vec::new(),
                 viewers: Vec::new(),
-                caption: "Studio light, no filter".to_owned(),
+                caption: "Morning light, no filter".to_owned(),
                 posted_at: at(3, 17, 50),
                 seen: false,
                 author_muted: false,
@@ -2496,7 +2496,7 @@ impl DemoModel {
                 video_source: None,
                 reactions: Vec::new(),
                 viewers: Vec::new(),
-                caption: "Promo of the week".to_owned(),
+                caption: "Market finds".to_owned(),
                 posted_at: at(2, 19, 0),
                 seen: false,
                 author_muted: true,
@@ -2527,7 +2527,7 @@ impl DemoModel {
                 StatusViewer { address: "Emma Wilson".to_owned(), viewed_at: at(3, 16, 20) },
                 StatusViewer { address: "Liam Carter".to_owned(), viewed_at: at(3, 16, 45) },
             ],
-            caption: "GPUI vocabulary, one rung at a time".to_owned(),
+            caption: "Weekend plans are coming together".to_owned(),
             posted_at: at(3, 16, 0),
             seen: true,
             author_muted: false,
@@ -2553,12 +2553,12 @@ impl DemoModel {
                 invite_code: None,
                 chat_id: None,
                 created_at: 0,
-                last_post: "GPUI spike: shell measurements are in.".to_owned(),
+                last_post: "New stickers and reactions are here.".to_owned(),
                 last_activity: at(3, 12, 0),
             },
             Channel {
                 id: ChannelId(2),
-                name: "Rust Weekly".to_owned(),
+                name: "Morning News".to_owned(),
                 description: String::new(),
                 following: true,
                 role: ChannelRole::Follower,
@@ -2573,28 +2573,28 @@ impl DemoModel {
                 invite_code: None,
                 chat_id: None,
                 created_at: 0,
-                last_post: "This week in Rust, issue 612.".to_owned(),
+                last_post: "Your morning briefing is ready.".to_owned(),
                 last_activity: at(2, 7, 30),
             },
         ];
 
         // Labelled demo fixtures in the same shape the live
-        // adapter derives: Computer Science 26 is admined by this
-        // account with Studio Slicing linked in, a joinable
+        // adapter derives: Outdoor Club is admined by this
+        // account with Weekend Hikers linked in, a joinable
         // subgroup and a member list, so the management
-        // surface paints in demo; Rust Community is a plain
+        // surface paints in demo; Book Club is a plain
         // membership. The invite link starts unfetched, the
         // native order.
         let communities = vec![
             Community {
-                description: Some("Computer science class of 26 community.".to_owned()),
+                description: Some("Weekend walks, trail days and picnics.".to_owned()),
                 member_count: 114,
                 unread_count: 4,
-                announcement: "This week lab session moves to lab 3.".to_owned(),
+                announcement: "Trailhead parking opens at seven on Saturday.".to_owned(),
                 groups: vec![ChatId(2)],
                 other_groups: vec![CommunityOtherGroup {
                     id: ChatId(201),
-                    name: "Physics Lab".to_owned(),
+                    name: "Trail Runners".to_owned(),
                     member_count: Some(38),
                 }],
                 members: vec![
@@ -2626,14 +2626,14 @@ impl DemoModel {
                 own_admin: true,
                 link_candidates: vec![ChatId(5)],
                 last_activity: at(3, 10, 15),
-                ..Community::bare(CommunityId(1), "Computer Science 26".to_owned())
+                ..Community::bare(CommunityId(1), "Outdoor Club".to_owned())
             },
             Community {
-                description: Some("A community for Rust developers.".to_owned()),
+                description: Some("A community for book lovers.".to_owned()),
                 member_count: 2_340,
-                announcement: "Meetup next month downtown.".to_owned(),
+                announcement: "Next meetup is at the library on Friday.".to_owned(),
                 last_activity: at(1, 19, 45),
-                ..Community::bare(CommunityId(2), "Rust Community".to_owned())
+                ..Community::bare(CommunityId(2), "Book Club".to_owned())
             },
         ];
 
@@ -5016,7 +5016,7 @@ mod tests {
         let mut model = DemoModel::demo();
         model.set_search_query("  EMMA ");
         assert_eq!(visible_ids(&model), vec![1]);
-        model.set_search_query("virtual list");
+        model.set_search_query("shaded route");
         assert_eq!(visible_ids(&model), vec![2]);
         model.set_search_query("no such text");
         assert!(model.visible_chats().is_empty());
@@ -5037,7 +5037,7 @@ mod tests {
         let mut model = DemoModel::demo();
         model.set_search_query("brooks noah");
         assert_eq!(visible_ids(&model), vec![6], "archived title, reversed words");
-        model.set_search_query("noah studio");
+        model.set_search_query("noah market");
         assert_eq!(visible_ids(&model), vec![6], "title plus preview word");
         model.set_filter(ChatFilter::Unread);
         model.set_search_query("noah");
@@ -5052,9 +5052,9 @@ mod tests {
         // The preview sender is a search field: the
         // group preview names Sofia, and a name plus a
         // preview word narrows to the one row.
-        model.set_search_query("sofia virtual");
+        model.set_search_query("sofia shaded");
         assert_eq!(visible_ids(&model), vec![2]);
-        model.set_search_query("sofia slicing");
+        model.set_search_query("sofia hikers");
         assert_eq!(visible_ids(&model), vec![2], "sender plus title word");
         // Sealed content never matches: a deleted or
         // view-once body is not a search field.
@@ -5136,7 +5136,7 @@ mod tests {
     #[test]
     fn search_messages_spans_chats_oldest_first() {
         let model = DemoModel::demo();
-        let hits = model.search_messages("studio");
+        let hits = model.search_messages("market");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].chat_id, ChatId(6));
         assert!(model.search_messages("  ").is_empty());
@@ -5383,7 +5383,7 @@ mod tests {
         );
         assert!(!model.toggle_starred(MessageId(99)));
 
-        assert_eq!(model.chat_preview(ChatId(1)).as_deref(), Some("Video: the walkthrough clip"));
+        assert_eq!(model.chat_preview(ChatId(1)).as_deref(), Some("Video: the garden tour clip"));
         assert!(model.delete_message(MessageId(13)));
         assert_eq!(
             model.chat_preview(ChatId(1)).as_deref(),
@@ -5404,7 +5404,7 @@ mod tests {
         let sent = model.message(id).unwrap();
         assert_eq!(sent.reply_to, Some(MessageId(3)));
         assert_eq!(sent.quoted_sender.as_deref(), Some("Emma Wilson"));
-        assert_eq!(sent.quoted_body.as_deref(), Some("And the pixel values stay exact."));
+        assert_eq!(sent.quoted_body.as_deref(), Some("And the tomatoes are finally ripe."));
         // A target in another chat never rides, and the
         // refusal files nothing.
         let before = model.messages_for(ChatId(1)).len();
@@ -5818,11 +5818,11 @@ mod tests {
         assert!(!event.shows_guests());
         // Edit keeps the answers standing.
         let mut fields = event.clone();
-        fields.name = "Slice review moved".to_owned();
+        fields.name = "Trailhead meetup moved".to_owned();
         fields.canceled = true;
         assert!(model.edit_event(MessageId(15), fields));
         let message = model.message(MessageId(15)).unwrap();
-        assert_eq!(message.body, "Slice review moved");
+        assert_eq!(message.body, "Trailhead meetup moved");
         let event = message.event.clone().unwrap();
         assert!(event.canceled);
         assert_eq!((event.going, event.maybe), (1, 2));

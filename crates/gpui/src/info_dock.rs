@@ -7676,8 +7676,8 @@ mod tests {
     }
 
     /// The community standing resolves from the model
-    /// the backend holds: the demo group in Computer Science 26
-    /// 26 names it with no sibling beside it, a sibling
+    /// the backend holds: the demo group in Outdoor Club
+    /// names it with no sibling beside it, a sibling
     /// and the announcement group stand in roster order
     /// with this chat never among them, and a direct
     /// chat, an unknown group and a blank name resolve
@@ -7687,7 +7687,7 @@ mod tests {
         let model = crate::model::DemoModel::demo();
         let (name, siblings) = community_standing(model.communities(), model.chats(), ChatId(2))
             .expect("demo standing");
-        assert_eq!(name, "Computer Science 26");
+        assert_eq!(name, "Outdoor Club");
         assert!(siblings.is_empty(), "the only joined group has no sibling");
         // A synthetic roster: this group, the announcement
         // group and two more joined groups stand in roster
@@ -7738,7 +7738,7 @@ mod tests {
         let siblings = [sibling];
         let mut props = InfoDockProps::new(Theme::dark(), chat);
         props.community =
-            Some(CommunitySection { name: "Computer Science 26", siblings: &siblings });
+            Some(CommunitySection { name: "Outdoor Club", siblings: &siblings });
         let labels: Vec<String> = root_items(&props)
             .iter()
             .filter_map(|item| match item {
@@ -7750,7 +7750,7 @@ mod tests {
         let at = |label: &str| labels.iter().position(|standing| standing == label);
         let exit = at("Exit group").expect("exit row");
         let word = at("Community").expect("community word");
-        let line = at("Community \u{b7} Computer Science 26").expect("community line");
+        let line = at("Community \u{b7} Outdoor Club").expect("community line");
         let row = at(&sibling.name).expect("sibling row");
         assert!(exit < word && word < line && line < row, "{labels:?}");
         props.community = None;
