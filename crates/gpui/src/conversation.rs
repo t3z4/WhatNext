@@ -3422,6 +3422,59 @@ fn system_chip(theme: Theme, label: &str, ink: crate::theme::Color) -> Div {
         .child(label.to_owned())
 }
 
+/// The share of the stream width a system notice chip may
+/// take before its label wraps, the egui
+/// `system_pill_layout` event measure whole: the wrap
+/// width is 85 percent of the available stream width,
+/// the chip padding inside that share.
+const SYSTEM_CHIP_WRAP_SHARE: f32 = 0.85;
+
+/// The widest a system notice chip may paint in a pane of
+/// `pane_width` points beside the stream `margin`: the
+/// native 85 percent share of the stream width between
+/// the margins, so a long pin, album or channel comment
+/// label wraps onto further centered lines instead of
+/// truncating on one. An unknown pane width keeps the
+/// notice card's 560 pt fallback measure, and the row
+/// margins still bound the chip on a narrower pane.
+#[must_use]
+pub fn system_chip_wrap_width(pane_width: f32, margin: f32) -> f32 {
+    if !pane_width.is_finite() || pane_width <= 0.0 {
+        return 560.0;
+    }
+    let margin = if margin.is_finite() { margin.clamp(0.0, 16_384.0) } else { 0.0 };
+    let stream = (pane_width - 2.0 * margin).max(0.0);
+    (stream * SYSTEM_CHIP_WRAP_SHARE).clamp(0.0, 16_384.0)
+}
+
+/// One system notice chip: the date chip's surface and
+/// seat, but the label wraps over as many centered lines
+/// as it needs at the native share of the stream width,
+/// the egui `system_chip` event pill whole. The short
+/// date and unread labels keep the one-line chip above,
+/// whose fixed height the floating date pill seats on;
+/// a typed summary label has no such seat, so it grows
+/// by one caption line per wrapped line inside the same
+/// 12 pt side and 6 pt vertical padding.
+fn system_notice_chip(theme: Theme, label: &str, room: StreamRoom) -> Div {
+    let colors = theme.colors;
+    div()
+        .max_w(px(system_chip_wrap_width(room.pane_width, room.margin)))
+        .min_w(px(0.0))
+        .px(px(theme.spacing.s3))
+        .py(px(theme.spacing.s1_5))
+        .rounded(px(theme.radius.micro))
+        .border_1()
+        .border_color(colors.border.gpui())
+        .bg(colors.bg_panel_alt.gpui())
+        .shadow_sm()
+        .text_color(colors.text_secondary.gpui())
+        .text_size(px(theme.type_scale.caption))
+        .line_height(px(theme.type_scale.leading_caption))
+        .text_center()
+        .child(label.to_owned())
+}
+
 /// The unread divider: a hairline across the stream with the
 /// system pill in the middle carrying the unread count as it
 /// was when the chat was opened, its label the catalog pair
@@ -4059,7 +4112,7 @@ fn message_row<T: 'static>(
         } else {
             i18n::t("conversation.unsupported", locale)
         };
-        let row = system_row(room.margin, 0.0, RUN_GAP, date_chip(theme, label));
+        let row = system_row(room.margin, 0.0, RUN_GAP, system_notice_chip(theme, label, room));
         return match room.locate {
             Some((id, alpha)) if id == message.id => {
                 div().relative().w_full().child(row).child(locate_overlay(theme, alpha))
@@ -8583,6 +8636,64 @@ mod tests {
     }
 
     #[test]
+    fn a_long_system_chip_wraps_at_the_native_share_centered() {
+        // The native measure: 85 percent of the stream
+        // width between the margins, the egui event pill
+        // whole. A phone pane wraps the long demo label
+        // over several lines; a wide pane keeps the same
+        // share instead of stretching edge to edge.
+        assert_eq!(system_chip_wrap_width(390.0, 10.0), 314.5);
+        assert!((system_chip_wrap_width(1200.0, 66.0) - 907.8).abs() < 0.01);
+        assert_eq!(system_chip_wrap_width(390.0, 0.0), 331.5);
+        // An unknown or stray pane keeps the notice
+        // card fallback, and a stray margin rests at
+        // zero instead of eating the whole stream.
+        assert_eq!(system_chip_wrap_width(0.0, 10.0), 560.0);
+        assert_eq!(system_chip_wrap_width(f32::NAN, 10.0), 560.0);
+        assert_eq!(system_chip_wrap_width(390.0, f32::NAN), 331.5);
+        assert_eq!(system_chip_wrap_width(100.0, 60.0), 0.0);
+        // The painted chip wraps and centers: no
+        // truncation, no nowrap, the family padding and
+        // corner, the caption leading each wrapped line
+        // grows by. The short date chip keeps its
+        // one-line seat for the floating pill.
+        let source = include_str!(concat!("conversation", ".rs"));
+        let chip = source
+            .split("fn system_notice_chip")
+            .nth(1)
+            .and_then(|rest| rest.split("fn unread_divider_row").next())
+            .expect("the system notice chip stands in this file");
+        assert!(chip.contains(".text_center()"), "the label centers on every line");
+        assert!(chip.contains("system_chip_wrap_width"), "the chip caps at the native share");
+        assert!(chip.contains(".px(px(theme.spacing.s3))"), "12 pt side padding stands");
+        assert!(chip.contains(".py(px(theme.spacing.s1_5))"), "6 pt vertical padding stands");
+        assert!(!chip.contains(".truncate()"), "a long label never truncates");
+        assert!(!chip.contains("whitespace_nowrap"), "a long label wraps");
+        assert!(!chip.contains("overflow_hidden"), "wrapped lines stay painted");
+        // The labelled demo fixture carries the long
+        // English chip in the group, filed as a system
+        // row with no sender seat, and the group's last
+        // message still names the preview.
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(2)).unwrap().clone();
+        let messages = model.messages_for(ChatId(2));
+        let rows = build_rows(&chat, &messages, model.now_minutes(), None);
+        let chip_row = rows
+            .iter()
+            .filter_map(|row| match row {
+                ConversationRow::Message(row) => Some(row.as_ref()),
+                _ => None,
+            })
+            .find(|row| row.message.kind == MessageKind::System)
+            .expect("the demo group carries the long system chip");
+        assert!(chip_row.message.body.len() > 100, "{}", chip_row.message.body);
+        assert!(chip_row.message.body.contains("pinned a message"));
+        assert!(chip_row.sender_name.is_none());
+        assert!(!chip_row.avatar_column);
+        assert_eq!(model.last_message(ChatId(2)).map(|m| m.id), Some(MessageId(7)));
+    }
+
+    #[test]
     fn unread_divider_sits_above_the_first_unread_incoming() {
         // History: mine, theirs, mine, theirs, theirs,
         // then a notice. With two unread the divider
@@ -8759,7 +8870,8 @@ mod tests {
             .collect();
         // Liam's text and poll share one run, my event
         // carries no name, his interactive messages
-        // open a second run, Sofia closes.
+        // open a second run, the long demo system chip
+        // carries no sender name, Sofia closes.
         assert_eq!(
             names,
             vec![
@@ -8769,12 +8881,14 @@ mod tests {
                 Some("Liam Carter"),
                 None,
                 None,
+                None,
                 Some("Sofia Reyes")
             ]
         );
         // Incoming group bubbles reserve the avatar
         // column; the disc paints on each run's last
-        // bubble, the poll for Liam's run.
+        // bubble, the poll for Liam's run. The system
+        // chip reserves no avatar seat at all.
         let seats: Vec<(bool, bool)> = rows
             .iter()
             .filter_map(|row| match row {
@@ -8791,6 +8905,7 @@ mod tests {
                 (true, false),
                 (true, false),
                 (true, true),
+                (false, false),
                 (true, true)
             ]
         );
@@ -8832,8 +8947,9 @@ mod tests {
             .collect();
         // Both of Liam's run rows carry the landed photo
         // behind the one shared allocation, my own row
-        // keeps absent, and Sofia's seat loads instead of
-        // painting her silhouette while the fetch stands.
+        // and the system chip keep absent, and Sofia's
+        // seat loads instead of painting her silhouette
+        // while the fetch stands.
         assert!(matches!(
             states[0],
             AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
@@ -8847,9 +8963,10 @@ mod tests {
             states[5],
             AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
         ));
-        assert!(matches!(states[6], AvatarPhotoBytes::Loading));
+        assert!(matches!(states[6], AvatarPhotoBytes::Absent));
+        assert!(matches!(states[7], AvatarPhotoBytes::Loading));
         // The lookup ran only where a seat stands: never
-        // for my own bubble.
+        // for my own bubble or the system chip.
         assert_eq!(
             looked_up.borrow().as_slice(),
             ["Liam Carter", "Liam Carter", "Liam Carter", "Liam Carter", "Liam Carter", "Sofia Reyes"]

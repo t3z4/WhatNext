@@ -2957,6 +2957,23 @@ impl DemoModel {
             ],
         });
 
+        // Labelled demo system chip with a long English
+        // typed summary, in the same kind and label field
+        // the live adapter files a pin notice under, so
+        // the centered chip wraps over several lines in
+        // demo exactly as a long live label does, never
+        // truncating on one line. It stands before the
+        // group's last message, so the chat preview keeps
+        // naming that message, the system row rule.
+        let mut pinned_notice = Message::incoming(
+            19,
+            2,
+            "Liam Carter",
+            "Liam Carter pinned a message about the Saturday trailhead meeting point, the parking plan and who brings the trail map for the whole group",
+            at(3, 17, 4),
+        );
+        pinned_notice.kind = MessageKind::System;
+
         let messages = vec![
             Message::incoming(
                 1,
@@ -2982,6 +2999,7 @@ impl DemoModel {
             buttons,
             list,
             carousel,
+            pinned_notice,
             Message::incoming(
                 7,
                 2,
