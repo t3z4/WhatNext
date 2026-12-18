@@ -43545,3 +43545,42 @@ tile still paints a labelled placeholder, never
 the image bytes, because the contract carries no
 bytes. No parity item rises on this lane; checked
 parity stays 6 of 110.
+
+## Near items, shell suite green (batch 133)
+
+The near items 10, 11, 12, 13, 15, 42, 60 and 67
+were re-audited at head 02057a100 for evidence that
+needs no owner frame and no live account. Batch 132
+left four red shell tests standing beside this
+evidence, and all four close here. Two were stale
+fixtures: the photo editor repoint test wrote the
+word jpeg where the editor writes whole JPEG bytes,
+and the local GIF scan test wrote a bare GIF header
+where a saved GIF carries frames and a trailer, so
+the thumbnail source rightly refused both stubs
+under the decode bound; both fixtures now write
+whole image bytes and the thumbnails stand. The
+other two were the send and recording doors beside
+whole-window screens: their finish-beside-Chats
+faces armed a recording state with no recorder,
+which the both-halves finish rule refuses, so the
+faces now arm a silent test recorder beside the
+state and the take finishes whole, the encode
+refusing honestly with nothing recorded. No paint
+moved and no new UI wording stands, so the i18n
+pins stand and the demo copy stays English.
+
+Proof on the worker box at this head: the four
+repaired tests pass, the headless shell suite
+passes 210 of 210 with no failures left beside
+the near evidence, and the near suites pass 287
+of 287 across chat_list,
+communities, model, search, settings_deep, theme,
+avatar, storage and the bottom bar. No item rises:
+10 still waits on real touch and GPU, 11 on
+desktop, light and live profile photos, 12 on
+desktop, light and live search, 13 on desktop and
+light, 15 and 67 on the live window archive and
+unarchive restart, 42 on a paired profile frame
+with desktop and light, and 60 on a real
+community. Checked parity stays 6 of 110.

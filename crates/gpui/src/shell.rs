@@ -41573,7 +41573,15 @@ mod tests {
         let old_temp = pasted.join("pasted-1-1-0.png");
         std::fs::write(&old_temp, b"x").expect("write");
         let edited = pasted.join("pasted-1-1-1.jpg");
-        std::fs::write(&edited, b"jpeg").expect("write");
+        // Whole JPEG bytes, as the editor writes: the
+        // thumbnail source stands only behind a header
+        // inside the decode bound, so a stub naming the
+        // format earns no thumbnail.
+        let mut jpeg: Vec<u8> = Vec::new();
+        image::DynamicImage::new_rgb8(8, 8)
+            .write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg)
+            .expect("encode");
+        std::fs::write(&edited, &jpeg).expect("write");
         let mut entry = staged_entry(1, "photo.png", media::StagedKind::Photo, old_temp.clone());
         repoint_staged_entry(&mut entry, edited.clone(), 2048, &dir);
         assert_eq!(entry.path, edited);
@@ -48660,6 +48668,11 @@ mod tests {
             }
             reset(shell, chats);
             shell.recording = Some(RecordingState::locked(chat));
+            // A whole take stands beside the state, the
+            // finish door's both-halves rule; the silent
+            // recorder encodes nothing and refuses
+            // honestly, but the take still finishes.
+            shell.recorder = Some(voice::Recorder::silent());
             shell.shortcut(ShortcutAction::SendPtt, cx);
             faces.push((
                 "send ptt beside chats finishes",
@@ -48934,6 +48947,11 @@ mod tests {
             }
             reset(shell, chats, false);
             shell.recording = Some(RecordingState::locked(chat));
+            // A whole take stands beside the state, the
+            // finish door's both-halves rule; the silent
+            // recorder encodes nothing and refuses
+            // honestly, but the take still finishes.
+            shell.recorder = Some(voice::Recorder::silent());
             shell.finish_recording(cx);
             faces.push((
                 "finish beside chats finishes",
@@ -55080,10 +55098,21 @@ mod tests {
         let root = std::env::temp_dir().join(format!("whatnext-gpui-gifs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("saved")).unwrap();
-        // A whole GIF header with its logical screen
-        // descriptor: the thumbnail source stands only
-        // behind a header inside the decode bound.
-        std::fs::write(root.join("loop.gif"), b"GIF89a\x01\x00\x01\x00\x00\x00\x00;").unwrap();
+        // A whole GIF, frame and trailer included: the
+        // thumbnail source stands only behind frames
+        // inside the animated decode bound, so a bare
+        // header earns no thumbnail.
+        {
+            let file = std::fs::File::create(root.join("loop.gif")).unwrap();
+            let mut encoder = image::codecs::gif::GifEncoder::new(file);
+            let frame = image::Frame::from_parts(
+                image::RgbaImage::new(2, 2),
+                0,
+                0,
+                image::Delay::from_numer_denom_ms(100, 1),
+            );
+            encoder.encode_frame(frame).unwrap();
+        }
         std::fs::write(root.join("clip.mp4"), b"clip").unwrap();
         std::fs::write(root.join("still.png"), b"still").unwrap();
         std::fs::write(root.join("saved").join("deep.webm"), b"deep").unwrap();
