@@ -8396,6 +8396,14 @@ mod tests {
             &StatusAction::OpenAuthor { author_id: "Emma".to_owned(), open_index: 0 },
             Locale::En
         ));
+        // Opening a run and an Escape with nothing open
+        // hand back unsettled too; the shell answers
+        // those arms itself (shown sync, plain notify)
+        // instead of the unavailable catch-all.
+        let mut fresh = StatusState::new();
+        assert!(!fresh.apply(&StatusAction::Escape, Locale::En));
+        assert!(!fresh.apply(&StatusAction::MyStatusRow { has_mine: true }, Locale::En));
+        assert!(fresh.viewer.as_ref().is_some_and(|viewer| viewer.mine));
         assert!(state.apply(&StatusAction::ToggleViewerMenu, Locale::En));
         assert!(state.viewer.as_ref().is_some_and(|viewer| viewer.menu_open));
         assert!(!state.apply(&StatusAction::Forward { id: "1".to_owned() }, Locale::En));

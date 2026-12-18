@@ -6013,6 +6013,42 @@ impl Shell {
                         self.new_chat_state.settle_lookup_failed(message);
                     }
                 }
+                BackendEvent::ContactSaved { phone } => {
+                    // The landed save continues into the
+                    // number lookup that opens the chat, so
+                    // saving and starting the chat read as
+                    // one action, the egui flow. A backend
+                    // with no directory to look the number
+                    // up in (demo) refuses the lookup at
+                    // dispatch; the save still stands, so
+                    // it is named and the form closes
+                    // instead of failing over a save that
+                    // landed.
+                    if self.new_chat_state.contact.saving {
+                        self.new_chat_state.settle_save_done();
+                        let query = new_chat::LookupQuery::Phone(phone.clone());
+                        self.new_chat_state.begin_lookup(&query);
+                        if self
+                            .backend
+                            .lookup_contact(&ContactLookup::Phone(phone))
+                            .is_err()
+                        {
+                            self.new_chat_state.settle_lookup_resolved();
+                            self.queue_notice(
+                                i18n::t("shell.contact_saved", self.locale).to_owned(),
+                            );
+                            self.new_chat_state.apply(
+                                &NewChatAction::OpenPage(new_chat::NewChatPage::Picker),
+                                &new_chat::Strings::for_locale(self.locale),
+                            );
+                        }
+                    }
+                }
+                BackendEvent::ContactSaveFailed { message } => {
+                    if self.new_chat_state.contact.saving {
+                        self.new_chat_state.settle_save_failed(message);
+                    }
+                }
                 BackendEvent::IncomingCall { call_id, chat_id, video, group } => {
                     let title = self
                         .model()
@@ -17014,6 +17050,17 @@ impl Shell {
                     }
                 }
             }
+            // Opening a run settles in the module and
+            // the shown item synced above (seen mark and
+            // media fetch); there is no backend half left
+            // to run and no toast to speak.
+            StatusAction::OpenAuthor { .. } | StatusAction::MyStatusRow { .. } => {
+                cx.notify();
+            }
+            // Escape with nothing standing open settles
+            // nothing; the module already closed what
+            // stood, so no unavailable line speaks.
+            StatusAction::Escape => cx.notify(),
             _ => self.unavailable("shell.action_status", cx),
         }
         self.sync_status_video_player();
@@ -17467,15 +17514,32 @@ impl Shell {
                 }
             }
             ChannelsAction::Follow(id) => {
-                let followed = id.parse::<u32>().ok().is_some_and(|raw| {
-                    self.backend.set_channel_following(ChannelId(raw), true).is_ok()
-                });
-                if followed {
-                    self.drain_backend_events();
-                    cx.notify();
-                } else {
-                    self.channels_state.note_follow_failed(&id);
-                    self.unavailable("shell.action_follow_channel", cx);
+                // The follow's own refusal speaks in the
+                // backend's words; only an id naming no
+                // channel record at all answers the
+                // unavailable line.
+                let outcome = id
+                    .parse::<u32>()
+                    .ok()
+                    .map(|raw| self.backend.set_channel_following(ChannelId(raw), true));
+                match outcome {
+                    Some(Ok(())) => {
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
+                    Some(Err(error)) => {
+                        self.channels_state.note_follow_failed(&id);
+                        self.toast(
+                            ToastKind::Error,
+                            error.localized(self.locale),
+                            None,
+                            cx,
+                        );
+                    }
+                    None => {
+                        self.channels_state.note_follow_failed(&id);
+                        self.unavailable("shell.action_follow_channel", cx);
+                    }
                 }
             }
             ChannelsAction::SetMuted { id, muted, .. } => {
@@ -18585,9 +18649,48 @@ impl Shell {
                 _ => cx.notify(),
             },
             NewChatAction::SaveContact => {
-                self.new_chat_state.begin_save_contact();
-                self.new_chat_state
-                    .settle_save_failed(i18n::t("shell.contact_save_unavailable", self.locale));
+                // The form's Save runs the contract's
+                // contact save whole: the composed number,
+                // the names as collected, and the sync
+                // switch as `save_on_primary`. A draft the
+                // form itself refuses settles inline in
+                // the form's words and dispatches nothing;
+                // a dispatched save settles only on its
+                // outcome event, the egui rule.
+                if self.new_chat_state.contact.saving {
+                    cx.notify();
+                    return;
+                }
+                let draft = self.new_chat_state.contact.clone();
+                let dial = core::countries::by_iso(&draft.country_iso).map(|c| c.dial.as_str());
+                match draft.validation_error(dial) {
+                    Some(new_chat::ContactError::NameRequired) => {
+                        self.new_chat_state.settle_save_failed(
+                            i18n::t("chats.save_name_required", self.locale),
+                        );
+                    }
+                    Some(new_chat::ContactError::PhoneInvalid) => {
+                        self.new_chat_state
+                            .settle_save_failed(i18n::t("chats.phone_invalid", self.locale));
+                    }
+                    None => {
+                        let phone = dial
+                            .and_then(|dial| new_chat::composed_phone(dial, &draft.phone_national))
+                            .unwrap_or_default();
+                        self.new_chat_state.begin_save_contact();
+                        match self.backend.save_contact(
+                            &phone,
+                            &draft.display_name(),
+                            draft.first_name.trim(),
+                            draft.sync_to_phone,
+                        ) {
+                            Ok(()) => self.drain_backend_events(),
+                            Err(error) => self
+                                .new_chat_state
+                                .settle_save_failed(error.localized(self.locale)),
+                        }
+                    }
+                }
                 cx.notify();
             }
             NewChatAction::CreateGroup => {

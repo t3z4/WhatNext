@@ -42172,3 +42172,74 @@ presented cadence and GPU frame time stay
 UNVERIFIED, and no parity item rises on this
 lane alone. No new UI wording, so the i18n pins
 stand.
+
+## Unavailable toast wiring audit (batch 123)
+
+Every catch-all `self.unavailable` arm and every other
+unavailable toast in the shell stands audited against
+the action enums, each module state's `apply` hand-back
+set, the `BackendPort` trait, and the wire contract in
+`crates/backend`. The business, channels, communities,
+new-chat and search catch-alls are defensive only: every
+variant their `apply` hands back unsettled already has
+its own shell arm, so no painted tap reaches them. The
+status catch-all was reachable and wrong: opening an
+author run, opening My status, and Escape with nothing
+standing open hand back unsettled, so each spoke the
+unavailable line over a viewer that had just opened or
+over nothing at all. Those three arms now answer
+directly (the shown-item sync already ran; Escape
+settles nothing) and the catch-all stands defensive
+like its siblings.
+
+One toast had real backing the shell never called: the
+new-contact form's Save. The wire contract already
+carries `SaveContact` with its `ContactSaved` and
+`ContactSaveFailed` answers, the egui shell dispatches
+it, and the GPUI port simply had no method, so the form
+always settled failed as unavailable. The port now
+carries `save_contact`; the live adapter dispatches the
+wire command under a per-session counter and only the
+matching outcome settles the form, the contact removal
+rule, and a landed save continues into the number
+lookup that opens the chat, the egui flow. The demo
+backend keeps the save in its local saved set and
+answers at once; it invents no chat and its lookup
+still refuses, so the shell names the saved contact and
+closes the form instead of failing over a save that
+landed. A draft the form refuses settles inline in the
+form's own words and dispatches nothing. The channel
+follow refusal also speaks the backend's own error now
+instead of the generic unavailable line; only an id
+naming no channel record keeps that line.
+
+The rest stay unavailable for exact reasons, none
+faked. No wire command stands behind placing or
+updating a business order, editing or deleting a
+catalog item, automatic greeting or away messages
+(including the list-recipient picks the module hands
+back for a picker no contract feeds), or payments, so
+those doors keep their named linked-device lines. The
+contract carries no channel directory fetch and no
+channel report, so directory retry and paging and the
+report submit keep theirs. Broadcast list writes and
+editing a live list's recipients have no linked-device
+command; the demo backend still applies its local
+writes. Settings backup and chat export have no
+backend command; the settings fallback otherwise only
+answers stray actions no page paints (backup toggles
+and frequency, the renderer statement, out-of-set
+advanced picks). The remaining sites name a record
+that is not standing (cart product, share profile over
+the own profile, announcement chat, community parent
+chat, channel post media, gallery media, sticker and
+GIF files, event binding, storage report and row,
+linked-device row, follow id), a backend that cannot
+run the action in this session (log out while
+unlinked), or a shell with no respawn factory or slot
+(start fresh, switch and add account, crash restart,
+connect retry). No parity item rises on this lane
+alone; the contact save is proven by unit tests over
+the live dispatch and outcome matching, the demo local
+save, and the status hand-back set, and a live save
+against a real account stays UNVERIFIED.
