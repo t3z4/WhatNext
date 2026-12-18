@@ -4486,6 +4486,78 @@ mod driver {
         Ok(reports)
     }
 
+    /// CPU headless frame proxy for the mobile home
+    /// surface: one shell window at the 405x720
+    /// framing, warmed up, then repainted and
+    /// rasterized on the CPU for `samples` frames.
+    /// Each report carries the scene build (element
+    /// build, layout, paint into the headless
+    /// renderer) and the CPU raster of the captured
+    /// scene, PNG encoding left out of the raster
+    /// leg and paid once on the last frame, which
+    /// lands in `out_dir` for a byte comparison
+    /// against the standing capture. This is a CPU
+    /// proxy only: no GPU adapter, display tick or
+    /// presented cadence stands behind it, and a
+    /// real GPU frame time stays UNVERIFIED until a
+    /// window on GPU hardware runs the frame probe.
+    pub fn capture_mobile_frame_proxy(
+        out_dir: &Path,
+        samples: usize,
+    ) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let stats = Arc::new(Mutex::new(SceneStats::default()));
+        let factory_stats = Arc::clone(&stats);
+        let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"));
+        let mut cx = HeadlessAppContext::with_platform(text_system, Arc::new(()), move || {
+            Some(Box::new(CpuHeadlessRenderer {
+                atlas: Arc::new(CpuAtlas::new()),
+                stats: Arc::clone(&factory_stats),
+            }) as Box<dyn gpui::PlatformHeadlessRenderer>)
+        });
+        cx.update(|cx| {
+            crate::text_font::register(cx);
+            crate::emoji_font::register(cx);
+            shell::register(cx);
+        });
+        let window = cx.open_window(size(px(405.0), px(720.0)), |window, cx| {
+            cx.new(|cx| shell::Shell::new(window, cx))
+        })?;
+        cx.run_until_parked();
+        cx.advance_clock(Duration::from_millis(32));
+        cx.run_until_parked();
+        let mut reports = Vec::new();
+        for frame in 0..samples + 3 {
+            let scene_started = std::time::Instant::now();
+            let _ = cx.update_window(window.into(), |_, window, _| window.refresh());
+            cx.run_until_parked();
+            let scene_build = scene_started.elapsed();
+            let raster_started = std::time::Instant::now();
+            let image = cx.capture_screenshot(window.into())?;
+            let raster = raster_started.elapsed();
+            if frame < 3 {
+                continue;
+            }
+            let pixels = pixel_stats(&image);
+            let path = out_dir.join("shell-dark-mobile-proxy.png");
+            if frame == samples + 2 {
+                image.save(&path)?;
+            }
+            let file_bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+            let scene = stats.lock().map(|slot| *slot).unwrap_or_default();
+            reports.push(ShotReport {
+                name: format!("shell-dark-mobile-proxy-{frame}"),
+                path,
+                file_bytes,
+                scene,
+                pixels,
+                scene_build,
+                raster,
+            });
+        }
+        Ok(reports)
+    }
+
     /// The business tools home dark in English at the
     /// mobile 9:16 framing (405x720) and the desktop
     /// 440 pt panel (440x900): the frozen
@@ -4650,7 +4722,8 @@ mod driver {
 
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
 pub use driver::{
-    capture_business_home_shots, capture_core_shots, capture_settings_mobile_shots,
+    capture_business_home_shots, capture_core_shots, capture_mobile_frame_proxy,
+    capture_settings_mobile_shots,
 };
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
@@ -4658,8 +4731,8 @@ use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 mod capture_tests {
     use super::{
-        capture_business_home_shots, capture_core_shots, capture_settings_mobile_shots,
-        editor_painted_focus_stops, tray_painted_focus_stops,
+        capture_business_home_shots, capture_core_shots, capture_mobile_frame_proxy,
+        capture_settings_mobile_shots, editor_painted_focus_stops, tray_painted_focus_stops,
     };
 
     /// The editor's painted focus stops in painted
@@ -4735,6 +4808,50 @@ mod capture_tests {
         );
         assert_eq!(stops[9].1, "wave", "tiles announce by file stem");
         assert_eq!(stops[10].1, "nod");
+    }
+
+    /// The mobile home CPU frame proxy: twenty
+    /// warmed repaint and CPU raster frames at
+    /// 810x1440 device pixels, median and p95
+    /// printed per leg. Ignored by default for the
+    /// same reason as the capture runs; the numbers
+    /// are a CPU headless proxy, never a GPU frame
+    /// time, which stays UNVERIFIED without GPU
+    /// hardware behind a real window.
+    #[test]
+    #[ignore = "writes a parity PNG; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_mobile_cpu_frame_proxy() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_mobile_frame_proxy(&out_dir, 20).expect("mobile frame proxy");
+        assert_eq!(reports.len(), 20);
+        for report in &reports {
+            assert_eq!((report.pixels.width, report.pixels.height), (810, 1440));
+            assert!(report.pixels.looks_painted(), "blank frame: {}", report.summary());
+        }
+        let leg = |pick: fn(&super::ShotReport) -> f64| {
+            let mut ms: Vec<f64> = reports.iter().map(pick).collect();
+            ms.sort_by(f64::total_cmp);
+            (ms[ms.len() / 2], ms[(ms.len() * 95).div_ceil(100) - 1], ms[ms.len() - 1])
+        };
+        let (scene_med, scene_p95, scene_max) =
+            leg(|report| report.scene_build.as_secs_f64() * 1000.0);
+        let (raster_med, raster_p95, raster_max) =
+            leg(|report| report.raster.as_secs_f64() * 1000.0);
+        let (total_med, total_p95, total_max) = leg(|report| {
+            (report.scene_build + report.raster).as_secs_f64() * 1000.0
+        });
+        println!(
+            "cpu_frame_proxy samples=20 scene_build_ms median={scene_med:.3} p95={scene_p95:.3} max={scene_max:.3}"
+        );
+        println!(
+            "cpu_frame_proxy samples=20 raster_ms median={raster_med:.3} p95={raster_p95:.3} max={raster_max:.3}"
+        );
+        println!(
+            "cpu_frame_proxy samples=20 total_ms median={total_med:.3} p95={total_p95:.3} max={total_max:.3}"
+        );
+        println!("cpu_frame_proxy gpu=UNVERIFIED no GPU adapter behind the headless renderer");
     }
 
     /// The settings family at the mobile 9:16 framing,

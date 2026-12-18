@@ -42114,3 +42114,61 @@ directory, cart and share-profile without a record).
 None paints dummy data or pretends success, and wiring
 those actions is backend work beyond this lane, so no
 parity item rises and the checked count stands.
+
+## Mobile touch targets and CPU frame proxy (batch 122)
+
+The mobile 9:16 home controls now answer taps on
+the Android 48 pt floor while every painted seat
+stands at the frozen frame's measure. The bottom
+tabs answer on their whole quarter of the bar,
+101.25 by 86 pt at the 405 pt framing and 80 by
+86 pt at a 320 pt panel, never the 68 by 34 pt
+painted pill alone. The floating button paints
+and answers at 60 by 60 pt, chat rows at 82 pt
+tall across the panel, and the search pill at
+52 pt tall. Under the floor painted, the hit
+boxes grow around the paint: filter chips paint
+33.5 pt in a 48.5 pt tall box 12 pt wider than
+the pill, header seats paint 40 pt (28 pt back)
+in 48 pt, the Archived entry paints 45 pt in
+48 pt, and the search clear seat paints 24 pt
+in 48 pt, each growth given back in seat and
+margin so no painted top, foot, centre or pitch
+moves. The desktop construction keeps its own
+32 pt hit floor and painted boxes whole.
+
+Tap routing stands proven headless at the 405x720
+framing through simulated clicks on the real
+panel: camera centre, kebab 2 pt above its
+painted disc, search pill, Unread chip 5 pt above
+its painted pill, Archived entry 1 pt above its
+painted row, first chat row, floating button,
+and the search clear 8 pt left of its painted
+seat each fire the one control under the finger.
+The probe found two real defects and both stand
+fixed: the floating button tap also opened the
+chat row under it, and the search clear tap also
+refocused the pill; both taps now stop at their
+control. The Archived entry and chat rows also
+take the pointer cursor they lacked. On the
+worker box the tap tests pass 4 of 4 and the
+chat-list and bottom-bar suites pass 67 with the
+same 3 failures the clean base carries
+(mobile row anatomy, standing chip labels,
+standing counts), proven pre-existing there.
+
+Paint stands unmoved: the home capture after the
+change is byte-identical to the batch 121 final
+shell-dark-mobile frame, and the five settings
+mobile surfaces are byte-identical to batch 121.
+The CPU headless frame proxy for the mobile home
+surface, twenty warmed repaint and CPU raster
+frames at 810x1440 in the debug profile, reads
+scene build median 388.5 ms, CPU raster median
+782.5 ms, total median 1170.9 ms with p95 total
+1179.6 ms. That is a debug CPU proxy only: the
+box carries no GPU device, so a real GPU window,
+presented cadence and GPU frame time stay
+UNVERIFIED, and no parity item rises on this
+lane alone. No new UI wording, so the i18n pins
+stand.

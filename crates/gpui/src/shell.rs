@@ -2191,6 +2191,19 @@ const RAIL_LOWER: &[NavItem] = &[
 /// The phone bottom bar's tabs in painted order: Chats,
 /// Updates, Communities, Calls (the egui portrait bar).
 /// Exactly four; Settings is not a tab.
+/// One bottom tab's tap target at a panel width:
+/// the tabs share the bar whole (`flex_1` across,
+/// full height down), so each answers on a
+/// quarter of the width by the tab row's height,
+/// 101.25 by 86 pt at the 405 pt phone framing
+/// and still over the 48 pt touch floor at a
+/// 320 pt panel. The painted pill inside stands
+/// at its measured 68 by 34 pt; the tap target
+/// is the tab, never the pill alone.
+fn bottom_tab_tap_target(panel_width: f32) -> (f32, f32) {
+    (panel_width / bottom_items().len() as f32, BOTTOM_BAR_H - 1.0)
+}
+
 fn bottom_items() -> Vec<NavItem> {
     let mut items: Vec<NavItem> =
         NAV_ITEMS.iter().filter(|item| item.bottom.is_some()).copied().collect();
@@ -53202,6 +53215,33 @@ mod tests {
         // The phone order, exactly four tabs; Settings is
         // not a tab and Meta AI stays on the rail.
         assert_eq!(bottom, ["Chats", "Updates", "Communities", "Calls"]);
+    }
+
+    #[test]
+    fn bottom_tab_tap_targets_meet_the_touch_floor() {
+        // Each tab answers on its whole quarter of
+        // the bar, not the painted pill: over the
+        // 48 pt Android touch floor on both axes at
+        // the phone framing and at a narrow 320 pt
+        // panel alike. The paint path shares the
+        // one bottom_bar construction, flex_1 across
+        // and full height down, routing each tap
+        // through pick_nav.
+        assert_eq!(bottom_tab_tap_target(405.0), (101.25, 86.0));
+        for width in [320.0, 360.0, 405.0, 439.0] {
+            let (tab_w, tab_h) = bottom_tab_tap_target(width);
+            assert!(tab_w >= 48.0 && tab_h >= 48.0, "{width} tab {tab_w}x{tab_h}");
+        }
+        let source = include_str!("shell.rs");
+        let start = source.find("fn bottom_bar").expect("bottom bar paints");
+        let end = source[start..]
+            .find("fn settings_element")
+            .map(|offset| start + offset)
+            .expect("settings element follows the bottom bar");
+        let bar = &source[start..end];
+        assert!(bar.contains(".flex_1()"), "{bar}");
+        assert!(bar.contains(".h_full()"), "{bar}");
+        assert!(bar.contains("shell.pick_nav(item.target, cx)"), "{bar}");
     }
 
     #[test]
