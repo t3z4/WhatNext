@@ -42836,6 +42836,67 @@ edit route into them. No parity item rises on this
 lane; live counters on a real channel stay
 UNVERIFIED until a followed channel moves while open.
 
+## Command gaps re-audited (batch 128)
+
+The six standing gaps from the batch 127 audit were
+re-read against the code, and three closed with real
+wiring. `FetchSticker` now rides the shown-row fetch
+beside `FetchPhoto`: the adapter files the sticker
+kind, its archived reference, its fetch state and its
+Lottie mark beside the message, the shell asks for
+the shown image rows under the same auto-download
+gate, and `StickerBytes` upgrades the still frame in
+place while `StickerFetchFailed` settles only a fetch
+still in flight. A view-once sticker and a Lottie
+sticker are never fetched, the egui rules whole, and
+a re-upsert never downgrades landed bytes back to
+the still frame. `WarmChatCache` fires on chat open,
+the egui open rule, fire and forget through the port.
+`ResolveTitles` was not covered by backend healing
+alone: the egui shell reports the healable titles on
+connect and again after the first completed sync,
+and the adapter now reports the same set at the same
+two points, so a placeholder title inherited from an
+earlier session heals without a fresh history sync.
+The demo backend answers all three as honest no-ops:
+it has no wire, no send caches and no placeholder
+titles, and its sticker fixture already stands whole.
+
+The other three stand as documented gaps with their
+blockers named. `KeepMessage` has no surface in
+either shell: the egui toggle is dead code behind
+its tests, and the GPUI model carries no kept flag
+or expiry, so closing it means the model field, the
+archive flag write-through, the `MessageKept` and
+`KeepFailed` settlement, and a menu row gated to
+disappearing chats, sliced against a native frame
+that does not stand in the corpus yet.
+`SendInteractiveResponse` waits on the model: a
+received buttons, list or carousel message still
+files as plain text, its choice ids, flavor and
+button index dropped at conversion, so there is
+nothing honest for a tap to answer with until the
+kind, the button and list surfaces, and the answer
+echo with its retry record land together.
+`FetchStickerByRef` waits on the synced-favorites
+picker tile: the synced filehash set stands adopted
+and persisted, but no tile paints it, and the
+adapter holds no by-hash reference read
+(`sticker_refs_by_filehash` on the egui side) or
+bytes cache to send from. `FetchOlderMessages`
+stands behind the local archive paging as before,
+with the sharper blocker stated: `page_chat_fully`
+pages the archive for jumps, but the shell holds no
+scroll-to-top arm latch, the anchor must be the
+archive's oldest row rather than the cache's, and
+`HistoryPageFetched`, `HistoryBoundary` and
+`HistoryFetchFailed` still fall through the adapter
+unhandled, so the phone page cannot land honestly
+until that trigger and settlement exist. No parity
+item rises on this lane; the three closed commands
+stay UNVERIFIED live until a real sticker fetch, a
+warmed first send and a healed placeholder title
+are watched on the paired account.
 ## Near items, search hover and skeleton seats (batch 128)
 
 The near items 10, 11, 12, 13, 15, 42, 60 and 67

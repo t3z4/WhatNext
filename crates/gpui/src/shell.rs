@@ -6965,7 +6965,13 @@ impl Shell {
         // says never: then bubbles keep their thumbnails
         // and no fetch leaves on its own.
         if self.settings_state.download_photos != settings_deep::AutoDownload::Never {
-            let _ = self.backend.request_photo_bytes(&conversation::shown_photo_ids(&rows));
+            let shown = conversation::shown_photo_ids(&rows);
+            let _ = self.backend.request_photo_bytes(&shown);
+            // Sticker rows share the image kind and the
+            // shown set; the adapter fetches only the
+            // sticker rows among them, once each, the
+            // egui ensure rule beside the photo fetch.
+            let _ = self.backend.request_sticker_bytes(&shown);
         }
         if self.settings_state.download_videos != settings_deep::AutoDownload::Never {
             let _ = self.backend.request_video_posters(&conversation::shown_video_ids(&rows));
@@ -8353,6 +8359,10 @@ impl Shell {
         // tap transition; the drain rebuilds the snapshot
         // with the selection stamped in.
         let _ = self.backend.mark_read(id);
+        // Opening warms the send caches, the egui open
+        // rule, so the first send from this chat does
+        // not pay the preparatory queries inline.
+        let _ = self.backend.warm_chat_cache(id);
         // The conversation header and info dock paint this
         // identity's About and photo.
         let _ = self.backend.request_contact_details(&[id]);
