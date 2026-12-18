@@ -78,7 +78,7 @@
 //! | block / disappearing timer | wire `BlockContact` seeded by `Blocklist`, `SetDisappearingTimer` echoed by `DisappearingChanged`; optimistic with failure rollback |
 //! | channel reaction / follower mute / favorite / block | wire `WatchChannel` armed on stream open with `ChannelCountersUpdated` replacing reaction and poll tallies, `ReactToChannelUpdate`, `SetChannelFollowerMuted`, the roster chat's favorite `ChatAction`, and the JID-generic `BlockContact` on the newsletter address; optimistic with failure rollback |
 //! | typing / presence | wire `SetTyping`, `SetOwnPresence`, `SetPresenceSubscription`, the egui change-only discipline |
-//! | sticker favorites | synced filehashes adopted from `StickerFavoriteChanged` and persisted in the encrypted archive where one stands; the set has no picker tile yet, so `FetchStickerByRef` still waits on that tile and its by-hash reference read; device-local pack favorites persist in the slot document and never claim to sync |
+//! | sticker favorites | synced filehashes adopted from `StickerFavoriteChanged` and persisted in the encrypted archive where one stands; the picker's synced favorites and recents tiles resolve them against the archive's by-hash reference read (the session's sticker references where no archive stands) and fetch their bytes by reference (`FetchStickerByRef`, answered by `StickerRefBytes`); device-local pack favorites persist in the slot document and never claim to sync |
 //! | privacy audience | wire `SetPrivacy` / `SetPrivacyExceptions`, answered by `PrivacyState` with `{category}_exceptions` lists; dispatch first, mirror once the command left |
 //!
 //! Two deliberate differences from the real boundary. First, reads are
@@ -822,6 +822,43 @@ pub enum BackendEvent {
     /// [`BackendPort::synced_sticker_favorites`] and
     /// [`BackendPort::local_sticker_favorites`].
     StickerFavoritesChanged,
+    /// The picker's synced sticker tiles moved: a
+    /// by-reference fetch landed or settled failed, or
+    /// a synced recent-sticker removal landed; readers
+    /// repaint from [`BackendPort::synced_stickers`].
+    SyncedStickersChanged,
+}
+
+/// One synced sticker tile in the picker: a favorite or
+/// recent the account sync named by filehash, resolved
+/// against an archived download reference. `bytes` is
+/// the fetched sticker itself once it lands (`None`
+/// while the by-reference fetch stands in flight or
+/// waits its budget turn); a tile whose fetch settled
+/// failed leaves the read whole, the egui row rule, so
+/// no inert placeholder paints.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncedSticker {
+    /// The sticker's filehash, its sync identity.
+    pub filehash: String,
+    /// The fetched sticker bytes, once landed.
+    pub bytes: Option<std::sync::Arc<[u8]>>,
+    /// Whether the by-reference fetch stands in flight.
+    pub fetching: bool,
+}
+
+/// The picker's synced sticker sections, each in the
+/// archive scan's newest-first order: the account's
+/// favorites, and its recents minus the occurrences
+/// the synced removals cover, bounded to a strip. A
+/// sticker both favorite and recent stands in both
+/// sections, the egui sections whole.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SyncedStickers {
+    /// Favorite tiles.
+    pub favorites: Vec<SyncedSticker>,
+    /// Recent tiles.
+    pub recents: Vec<SyncedSticker>,
 }
 
 /// Lifecycle of the one live call, in the terms the
@@ -2196,6 +2233,34 @@ pub trait BackendPort {
     /// empty.
     fn synced_sticker_favorites(&self) -> Vec<String> {
         Vec::new()
+    }
+
+    /// The picker's synced sticker tiles as they stand:
+    /// favorites and recents resolved against the
+    /// archived references, landed bytes aboard, failed
+    /// fetches left out. A pure read of the standing
+    /// resolution; [`BackendPort::request_synced_stickers`]
+    /// refreshes it and asks for the missing bytes. The
+    /// demo backend syncs no stickers, so the default
+    /// is empty.
+    fn synced_stickers(&self) -> SyncedStickers {
+        SyncedStickers::default()
+    }
+
+    /// Resolves the synced sticker tiles and asks for
+    /// the bytes they still miss, the egui synced
+    /// sections' fetch plan: `refresh` re-reads the
+    /// by-hash reference scan (the picker opening rule,
+    /// once per opening, never per frame), and the
+    /// by-reference fetches (`FetchStickerByRef`) plan
+    /// under a small in-flight budget the settle of
+    /// each fetch refills through a later call with
+    /// `refresh` false. A landed, in-flight or failed
+    /// tile is never re-asked this session. The demo
+    /// backend has no synced stickers, so the default
+    /// is a no-op.
+    fn request_synced_stickers(&mut self, _refresh: bool) -> BackendResult<()> {
+        Ok(())
     }
 
     /// This device's local sticker-pack favorites, by

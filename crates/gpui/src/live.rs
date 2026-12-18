@@ -248,6 +248,68 @@ pub type ArchivePage = Arc<
 /// the chat paged to its start.
 const ARCHIVE_PAGE: usize = 200;
 
+/// How many synced recent stickers the picker shows,
+/// the egui `SYNCED_RECENTS_CAP`: the section is a
+/// strip above the local packs, not a second archive
+/// browser.
+const SYNCED_RECENTS_CAP: usize = 40;
+
+/// How many by-reference sticker fetches may be in
+/// flight at once across the synced sections, the
+/// egui budget: opening the tab queues no burst of
+/// dead references, and the rows refill this budget
+/// as fetches settle.
+const SYNCED_STICKER_FETCH_BUDGET: usize = 6;
+
+/// The cutoff a fresh removal of `filehash` is
+/// recorded with, the egui rule: the newest archived
+/// occurrence's timestamp when the scan holds the
+/// sticker, so the removal covers the occurrences
+/// the archive knows and no more; `now` when it
+/// holds none, so a later use still lands on the
+/// right side of the removal.
+fn recent_removal_cutoff(
+    scan: &[(String, StickerRef, i64)],
+    filehash: &str,
+    now: i64,
+) -> i64 {
+    scan.iter().find(|(hash, _, _)| hash == filehash).map_or(now, |(_, _, ts)| *ts)
+}
+
+/// Whether the synced removal of `filehash`
+/// suppresses its newest occurrence at `newest_ts`:
+/// the removal covers occurrences at or before its
+/// cutoff, and a use after the cutoff is recent
+/// again, the egui rule.
+fn recent_sticker_suppressed(
+    removals: &BTreeMap<String, i64>,
+    filehash: &str,
+    newest_ts: i64,
+) -> bool {
+    removals.get(filehash).is_some_and(|cutoff| newest_ts <= *cutoff)
+}
+
+/// Whether landed by-reference bytes are an image a
+/// tile can paint and a send can carry: WebP, PNG,
+/// JPEG or GIF by magic. A Lottie sticker's bytes are
+/// animation JSON, and an empty answer carries
+/// nothing; neither lands as a tile, so neither is
+/// ever sent on as a sticker.
+fn synced_sticker_bytes_are_image(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0xff, 0xd8, 0xff])
+        || bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a])
+        || (bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP")
+        || bytes.starts_with(b"GIF8")
+}
+
+/// Wall-clock unix seconds, for a removal cutoff the
+/// scan cannot name.
+fn unix_now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(0))
+}
+
 /// The store's message flag bits, restated for the
 /// default build (see [`ArchiveMessageFlagWriter`]).
 const ARCHIVE_FLAG_DELETED: i64 = 4;
@@ -428,6 +490,59 @@ pub fn store_account_sets(store: Arc<std::sync::Mutex<store::Store>>) -> Account
             let store = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             store.set_blocked_jids(&sets.blocked_jids).is_ok()
                 && store.set_sticker_favorites(&sets.sticker_favorites).is_ok()
+        }),
+    }
+}
+
+/// The synced sticker resolution as the adapter
+/// consumes it: the archive's by-hash reference scan
+/// (filehash, reference, newest occurrence, newest
+/// first, mirroring `Store::sticker_refs_by_filehash`)
+/// plus the synced recent-sticker removals' load and
+/// save, mirroring `Store::recent_sticker_removal_cutoffs`
+/// and its setter. Closures, not the store type, for
+/// the same reason [`ArchiveSearch`] is one. A loaded
+/// removal cutoff of `None` is a legacy row stored
+/// before cutoffs existed; the adapter resolves it
+/// against the scan and writes the resolved map back,
+/// the egui migration.
+#[derive(Clone)]
+pub struct SyncedStickerStore {
+    /// The by-hash reference scan.
+    pub refs: Arc<dyn Fn() -> Result<Vec<(String, StickerRef, i64)>, String> + Send + Sync>,
+    /// The persisted removals, filehash to cutoff.
+    pub load_removals: Arc<dyn Fn() -> Vec<(String, Option<i64>)> + Send + Sync>,
+    /// The removals whole, in sorted order.
+    pub save_removals: Arc<dyn Fn(&[(String, i64)]) + Send + Sync>,
+}
+
+/// Binds synced sticker resolution to a real
+/// [`store::Store`]: the by-hash scan and the removal
+/// cutoffs in its encrypted `store_meta`, the tables
+/// the egui picker reads.
+#[cfg(feature = "archive")]
+#[must_use]
+pub fn store_synced_stickers(store: Arc<std::sync::Mutex<store::Store>>) -> SyncedStickerStore {
+    let refs_store = store.clone();
+    let load_store = store.clone();
+    SyncedStickerStore {
+        refs: Arc::new(move || {
+            refs_store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .sticker_refs_by_filehash()
+                .map_err(|error| error.to_string())
+        }),
+        load_removals: Arc::new(move || {
+            load_store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .recent_sticker_removal_cutoffs()
+                .unwrap_or_default()
+        }),
+        save_removals: Arc::new(move |removals| {
+            let store = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _ = store.set_recent_sticker_removal_cutoffs(removals);
         }),
     }
 }
@@ -821,7 +936,7 @@ use crate::backend::{
     ContactLookup, EventDraftFields, GroupActionKind, GroupInfo, GroupJoinRequest, GroupMember,
     GroupPermission, GroupPermissions, GroupReportedMessage, InvitePreview, OutgoingMedia,
     OutgoingMediaKind, OutgoingStatusMedia, PrivacyCategory, PrivacyRecord, QuickReply, SearchHit,
-    StatusContactInfo,
+    StatusContactInfo, SyncedSticker, SyncedStickers,
 };
 use crate::model::{
     apply_actor_reaction, apply_my_reaction, format_clock, is_meta_ai_jid, unread_badge_chat, Call,
@@ -3053,6 +3168,34 @@ pub struct LiveBackend {
     /// id, persisted beside the synced set and never
     /// presented as synced.
     local_sticker_favorites: Vec<u64>,
+    /// Archive resolution for the picker's synced
+    /// sticker tiles, when the host attached it.
+    /// Without it the tiles resolve against this
+    /// session's own sticker references alone.
+    synced_sticker_store: Option<SyncedStickerStore>,
+    /// The standing by-hash reference scan, newest
+    /// first, read once per picker opening; `None`
+    /// until the first request resolves it.
+    synced_sticker_scan: Option<Vec<(String, StickerRef, i64)>>,
+    /// Landed by-reference sticker bytes by filehash,
+    /// kept for the tile paint and the pick's send.
+    /// A landed entry never downgrades: a later answer
+    /// or failure for the same hash leaves it whole.
+    synced_sticker_bytes: BTreeMap<String, Arc<[u8]>>,
+    /// By-reference fetches in flight, by filehash;
+    /// the budget counts these.
+    synced_sticker_fetching: HashSet<String>,
+    /// By-reference fetches settled failed this
+    /// session, by filehash: the tile leaves the
+    /// picker and is never re-asked, the egui row
+    /// rule. Cleared with the account, never by a
+    /// reopening.
+    synced_sticker_failed: HashSet<String>,
+    /// Synced recent-sticker removals, filehash to the
+    /// cutoff its occurrences are judged against: a
+    /// removal covers uses at or before its cutoff,
+    /// and a later use is recent again, the egui rule.
+    recent_sticker_removals: BTreeMap<String, i64>,
     search: Option<ArchiveSearch>,
     /// Jump-to-date archive read, attached with `search`.
     day_search: Option<ArchiveDaySearch>,
@@ -3281,6 +3424,12 @@ impl LiveBackend {
             presence_watch: None,
             synced_sticker_favorites: std::collections::BTreeSet::new(),
             local_sticker_favorites: Vec::new(),
+            synced_sticker_store: None,
+            synced_sticker_scan: None,
+            synced_sticker_bytes: BTreeMap::new(),
+            synced_sticker_fetching: HashSet::new(),
+            synced_sticker_failed: HashSet::new(),
+            recent_sticker_removals: BTreeMap::new(),
             account_sets: None,
             search: None,
             day_search: None,
@@ -3417,6 +3566,47 @@ impl LiveBackend {
             self.persist_account_sets();
         } else {
             self.scrub_plaintext_account_sets();
+        }
+        self
+    }
+
+    /// Attaches the synced sticker resolution (see
+    /// [`store_synced_stickers`]) and seeds the recent
+    /// removals from it. A legacy removal stored
+    /// without a cutoff resolves against the archive
+    /// scan the way a fresh removal resolves, and the
+    /// resolved map writes back so the migration
+    /// happens once, the egui load rule. The scan
+    /// itself is not cached here: the first picker
+    /// opening reads it fresh.
+    #[must_use]
+    pub fn with_synced_stickers(mut self, store: SyncedStickerStore) -> Self {
+        let loaded = (store.load_removals)();
+        if loaded.iter().any(|(_, cutoff)| cutoff.is_none()) {
+            let scan = (store.refs)().unwrap_or_default();
+            let now = unix_now_secs();
+            let mut migrated = false;
+            for (hash, cutoff) in loaded {
+                let cutoff = match cutoff {
+                    Some(cutoff) => cutoff,
+                    None => {
+                        migrated = true;
+                        recent_removal_cutoff(&scan, &hash, now)
+                    }
+                };
+                self.recent_sticker_removals.insert(hash, cutoff);
+            }
+            self.synced_sticker_store = Some(store);
+            if migrated {
+                self.persist_recent_sticker_removals();
+            }
+        } else {
+            for (hash, cutoff) in loaded {
+                if let Some(cutoff) = cutoff {
+                    self.recent_sticker_removals.insert(hash, cutoff);
+                }
+            }
+            self.synced_sticker_store = Some(store);
         }
         self
     }
@@ -4241,7 +4431,25 @@ impl LiveBackend {
                     // every queued event before reporting
                     // the closure, so nothing the backend
                     // said behind its LoggedOut is lost.
-                    self.events_closed = true;
+                    // The settle below stands on the
+                    // closure transition alone: every
+                    // later poll reports the same closure,
+                    // and clearing again would wipe marks
+                    // a restarted run has since made and
+                    // re-ask the whole fetch budget.
+                    if !self.events_closed {
+                        self.events_closed = true;
+                        // A by-reference fetch in flight at
+                        // the run's end never settles: clear
+                        // the in-flight marks so a restarted
+                        // run re-asks, the egui session-end
+                        // rule. Landed bytes and settled
+                        // failures stand.
+                        if !self.synced_sticker_fetching.is_empty() {
+                            self.synced_sticker_fetching.clear();
+                            self.pending.push(PortEvent::SyncedStickersChanged);
+                        }
+                    }
                     break;
                 }
             }
@@ -4804,6 +5012,24 @@ impl LiveBackend {
         self.persist_account_sets();
         if favorites_changed {
             self.pending.push(PortEvent::StickerFavoritesChanged);
+        }
+        // The synced tiles are the ended account's
+        // stickers: scan, landed bytes, fetch marks and
+        // removals leave whole, so nothing paints or
+        // sends under the next link.
+        let synced_changed = self.synced_sticker_scan.is_some()
+            || !self.synced_sticker_bytes.is_empty()
+            || !self.synced_sticker_fetching.is_empty()
+            || !self.synced_sticker_failed.is_empty()
+            || !self.recent_sticker_removals.is_empty();
+        self.synced_sticker_scan = None;
+        self.synced_sticker_bytes.clear();
+        self.synced_sticker_fetching.clear();
+        self.synced_sticker_failed.clear();
+        self.recent_sticker_removals.clear();
+        self.persist_recent_sticker_removals();
+        if synced_changed {
+            self.pending.push(PortEvent::SyncedStickersChanged);
         }
         let lock_changed = self.settings.lock_code.is_some() || self.settings.app_lock_enabled;
         self.settings.lock_code = None;
@@ -8894,6 +9120,69 @@ impl LiveBackend {
                     }
                 }
             }
+            // A stray by-reference answer behind the
+            // `LoggedOut` names the ended account's
+            // sticker: filing its bytes would paint and
+            // send them under the next link, so it drops
+            // whole, the stray answer rule.
+            WireEvent::StickerRefBytes { .. } if self.logged_out => {}
+            WireEvent::StickerRefBytes { filehash, bytes } => {
+                // The bytes are kept for the tile paint
+                // and the pick's send. Landed bytes never
+                // downgrade: a second answer for a hash
+                // already held leaves the first whole,
+                // and a non-image answer (a Lottie
+                // sticker's animation JSON, an empty
+                // body) settles only a fetch still in
+                // flight, failed, so it never paints or
+                // sends as a sticker.
+                let was_fetching = self.synced_sticker_fetching.remove(&filehash);
+                if self.synced_sticker_bytes.contains_key(&filehash) {
+                    if was_fetching {
+                        self.pending.push(PortEvent::SyncedStickersChanged);
+                    }
+                } else if synced_sticker_bytes_are_image(&bytes) {
+                    self.synced_sticker_failed.remove(&filehash);
+                    self.synced_sticker_bytes.insert(filehash, Arc::from(bytes));
+                    self.pending.push(PortEvent::SyncedStickersChanged);
+                } else if was_fetching {
+                    self.synced_sticker_failed.insert(filehash);
+                    self.pending.push(PortEvent::SyncedStickersChanged);
+                }
+            }
+            WireEvent::StickerRefFetchFailed { .. } if self.logged_out => {}
+            WireEvent::StickerRefFetchFailed { filehash } => {
+                // Only a fetch still in flight can fail,
+                // the shown-row rule: a stray failure
+                // poisons no tile nobody asked for, and a
+                // late failure never clobbers landed
+                // bytes. The settled tile leaves the
+                // picker, the egui row rule.
+                if self.synced_sticker_fetching.remove(&filehash)
+                    && !self.synced_sticker_bytes.contains_key(&filehash)
+                {
+                    self.synced_sticker_failed.insert(filehash);
+                    self.pending.push(PortEvent::SyncedStickersChanged);
+                }
+            }
+            WireEvent::RecentStickerRemoved { .. } if self.logged_out => {}
+            WireEvent::RecentStickerRemoved { filehash } => {
+                // The removal suppresses the uses that
+                // predate it and a later use revives the
+                // sticker in Recents; a repeat removal
+                // keeps the later cutoff, the egui rule.
+                // The scan refreshes first so the cutoff
+                // names the newest occurrence the archive
+                // knows, this session's included.
+                self.refresh_synced_sticker_scan();
+                let cutoff = self.synced_sticker_scan.as_ref().map_or_else(unix_now_secs, |scan| {
+                    recent_removal_cutoff(scan, &filehash, unix_now_secs())
+                });
+                let entry = self.recent_sticker_removals.entry(filehash).or_insert(cutoff);
+                *entry = (*entry).max(cutoff);
+                self.persist_recent_sticker_removals();
+                self.pending.push(PortEvent::SyncedStickersChanged);
+            }
             // A stray label report behind the
             // `LoggedOut` names the ended account:
             // filing it would write definitions and
@@ -9902,6 +10191,162 @@ impl LiveBackend {
             message.media_bytes = Some(Arc::from(bytes));
         }
         self.push_chat_upsert(chat_jid);
+    }
+
+    /// Writes the removal map through to the archive
+    /// in stored (sorted) order, so the persisted copy
+    /// always mirrors the in-memory one, the egui
+    /// write-through. Without an archive attached the
+    /// map stands in memory alone.
+    fn persist_recent_sticker_removals(&self) {
+        if let Some(store) = &self.synced_sticker_store {
+            let removals: Vec<(String, i64)> = self
+                .recent_sticker_removals
+                .iter()
+                .map(|(hash, cutoff)| (hash.clone(), *cutoff))
+                .collect();
+            (store.save_removals)(&removals);
+        }
+    }
+
+    /// Re-reads the by-hash reference scan: the
+    /// archive's rows where an archive stands, merged
+    /// with this session's own sticker references, the
+    /// newest occurrence of each filehash winning. The
+    /// session half never carries a view-once or
+    /// Lottie sticker (its meta holds no reference for
+    /// the first and the fetch refuses the second),
+    /// and a hash the session knows as Lottie leaves
+    /// the merged scan whole, so its animation bytes
+    /// are never asked for by reference either. An
+    /// archive read that fails records its reason and
+    /// the session half still resolves, never painting
+    /// as an empty account.
+    fn refresh_synced_sticker_scan(&mut self) {
+        let mut rows: Vec<(String, StickerRef, i64)> = Vec::new();
+        if let Some(store) = &self.synced_sticker_store {
+            match (store.refs)() {
+                Ok(archived) => rows.extend(archived),
+                Err(reason) => {
+                    *self.search_failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                        Some(reason);
+                }
+            }
+        }
+        let mut lottie: HashSet<String> = HashSet::new();
+        for meta in self.message_meta.values() {
+            if !meta.is_sticker || meta.view_once {
+                continue;
+            }
+            let Some(reference) = &meta.sticker_ref else { continue };
+            let filehash = core::model::sticker_filehash(&reference.file_sha256);
+            if filehash.is_empty() {
+                continue;
+            }
+            if meta.sticker_lottie {
+                lottie.insert(filehash);
+            } else {
+                rows.push((filehash, reference.clone(), meta.timestamp));
+            }
+        }
+        rows.retain(|(hash, _, _)| !lottie.contains(hash));
+        rows.sort_by(|a, b| b.2.cmp(&a.2));
+        let mut seen: HashSet<String> = HashSet::new();
+        rows.retain(|(hash, _, _)| seen.insert(hash.clone()));
+        self.synced_sticker_scan = Some(rows);
+    }
+
+    /// The synced sections as they stand, from the
+    /// standing scan: favorites in scan order, recents
+    /// as the scan minus the occurrences the removals
+    /// cover, bounded to the egui strip. A filehash
+    /// the scan holds no reference for stands in
+    /// neither section: there is nothing to fetch it
+    /// with, and a tile that cannot ever paint or send
+    /// would be a dead control. A failed tile leaves
+    /// both sections whole.
+    fn synced_sticker_tiles(&self) -> SyncedStickers {
+        let Some(scan) = &self.synced_sticker_scan else {
+            return SyncedStickers::default();
+        };
+        let tile = |hash: &String| SyncedSticker {
+            filehash: hash.clone(),
+            bytes: self.synced_sticker_bytes.get(hash).cloned(),
+            fetching: self.synced_sticker_fetching.contains(hash),
+        };
+        let favorites = scan
+            .iter()
+            .map(|(hash, _, _)| hash)
+            .filter(|hash| {
+                self.synced_sticker_favorites.contains(*hash)
+                    && !self.synced_sticker_failed.contains(*hash)
+            })
+            .map(tile)
+            .collect();
+        let recents = scan
+            .iter()
+            .filter(|(hash, _, ts)| {
+                !self.synced_sticker_failed.contains(hash)
+                    && !recent_sticker_suppressed(&self.recent_sticker_removals, hash, *ts)
+            })
+            .map(|(hash, _, _)| tile(hash))
+            .take(SYNCED_RECENTS_CAP)
+            .collect();
+        SyncedStickers { favorites, recents }
+    }
+
+    /// The synced sections' fetch plan, the egui
+    /// `synced_sticker_fetch_plan` whole: the tiles
+    /// that still need their bytes, favorites then
+    /// recents, each hash once, limited to the
+    /// in-flight budget still free. A landed,
+    /// in-flight or failed tile never re-asks.
+    fn request_synced_sticker_fetches(&mut self, refresh: bool) -> BackendResult<()> {
+        self.poll();
+        if self.logged_out {
+            return Ok(());
+        }
+        if refresh || self.synced_sticker_scan.is_none() {
+            self.refresh_synced_sticker_scan();
+        }
+        let tiles = self.synced_sticker_tiles();
+        let mut budget = SYNCED_STICKER_FETCH_BUDGET
+            .saturating_sub(self.synced_sticker_fetching.len());
+        let mut planned: HashSet<String> = HashSet::new();
+        for tile in tiles.favorites.iter().chain(tiles.recents.iter()) {
+            if budget == 0 {
+                break;
+            }
+            if tile.bytes.is_some()
+                || tile.fetching
+                || !planned.insert(tile.filehash.clone())
+            {
+                continue;
+            }
+            let Some(reference) = self
+                .synced_sticker_scan
+                .as_ref()
+                .and_then(|scan| scan.iter().find(|(hash, _, _)| hash == &tile.filehash))
+                .map(|(_, reference, _)| reference.clone())
+            else {
+                continue;
+            };
+            self.synced_sticker_fetching.insert(tile.filehash.clone());
+            if self
+                .send(WireCommand::FetchStickerByRef {
+                    filehash: tile.filehash.clone(),
+                    sticker_ref: reference,
+                })
+                .is_err()
+            {
+                self.synced_sticker_fetching.remove(&tile.filehash);
+                self.synced_sticker_failed.insert(tile.filehash.clone());
+                self.pending.push(PortEvent::SyncedStickersChanged);
+                return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
+            }
+            budget -= 1;
+        }
+        Ok(())
     }
 
     /// The shown-row sticker fetch, the egui
@@ -14942,6 +15387,14 @@ impl BackendPort for LiveBackend {
 
     fn synced_sticker_favorites(&self) -> Vec<String> {
         self.synced_sticker_favorites.iter().cloned().collect()
+    }
+
+    fn synced_stickers(&self) -> SyncedStickers {
+        self.synced_sticker_tiles()
+    }
+
+    fn request_synced_stickers(&mut self, refresh: bool) -> BackendResult<()> {
+        self.request_synced_sticker_fetches(refresh)
     }
 
     fn local_sticker_favorites(&self) -> Vec<u64> {
@@ -39351,6 +39804,164 @@ mod tests {
             .filter(|command| matches!(command, WireCommand::ResolveTitles { .. }))
             .collect();
         assert_eq!(synced.len(), 1, "the first sync re-reports once: {synced:?}");
+    }
+
+    #[test]
+    fn synced_sticker_tiles_fetch_by_ref_and_settle() {
+        let (mut live, cmd_rx, _chat_id) = seeded();
+        let hash_of = |seed: u8| core::model::sticker_filehash(&[seed; 32]);
+        let sticker = |live: &mut LiveBackend, id: &str, seed: u8, ts: i64| {
+            let mut message = media_message(id, MediaKind::Sticker, ts);
+            message.sticker_ref = Some(StickerRef {
+                direct_path: format!("/v/sticker-{seed}"),
+                media_key: vec![1; 32],
+                file_sha256: vec![seed; 32],
+                file_enc_sha256: vec![3; 32],
+                file_length: 10,
+            });
+            live.apply_wire_event(WireEvent::MessageUpsert(message));
+        };
+        for seed in 1..=8u8 {
+            sticker(&mut live, &format!("stk-{seed}"), seed, 1_700_000_400 + i64::from(seed));
+        }
+        // A Lottie sticker and a view-once sticker never
+        // enter the by-hash scan, however their
+        // references stand.
+        let mut lottie = media_message("stk-lottie", MediaKind::Sticker, 1_700_000_500);
+        lottie.sticker_lottie = true;
+        lottie.sticker_ref = Some(StickerRef {
+            direct_path: "/v/lottie".to_owned(),
+            media_key: vec![1; 32],
+            file_sha256: vec![9; 32],
+            file_enc_sha256: vec![3; 32],
+            file_length: 10,
+        });
+        live.apply_wire_event(WireEvent::MessageUpsert(lottie));
+        let mut sealed = media_message("stk-sealed", MediaKind::Sticker, 1_700_000_510);
+        sealed.view_once = true;
+        sealed.sticker_ref = Some(StickerRef {
+            direct_path: "/v/sealed".to_owned(),
+            media_key: vec![1; 32],
+            file_sha256: vec![10; 32],
+            file_enc_sha256: vec![3; 32],
+            file_length: 10,
+        });
+        live.apply_wire_event(WireEvent::MessageUpsert(sealed));
+        // The synced favorite set names the newest and
+        // one older sticker; an unresolvable hash stands
+        // in no section.
+        for seed in [8u8, 3] {
+            live.apply_wire_event(WireEvent::StickerFavoriteChanged {
+                filehash: hash_of(seed),
+                favorite: true,
+            });
+        }
+        live.apply_wire_event(WireEvent::StickerFavoriteChanged {
+            filehash: hash_of(42),
+            favorite: true,
+        });
+        live.drain_events();
+        live.request_synced_stickers(true).unwrap();
+        let tiles = live.synced_stickers();
+        assert_eq!(
+            tiles.favorites.iter().map(|tile| tile.filehash.as_str()).collect::<Vec<_>>(),
+            [hash_of(8).as_str(), hash_of(3).as_str()],
+            "favorites resolve in scan order, unresolvable and sealed left out"
+        );
+        assert_eq!(tiles.recents.len(), 8, "recents resolve whole, Lottie and view-once out");
+        // The fetch plan spends the in-flight budget and
+        // no more, favorites first, each hash once.
+        let asked: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(asked.len(), 6, "the budget caps the burst: {asked:?}");
+        assert!(
+            asked.iter().all(|command| matches!(command, WireCommand::FetchStickerByRef { .. })),
+            "every ask is by reference: {asked:?}"
+        );
+        assert!(
+            matches!(&asked[0], WireCommand::FetchStickerByRef { filehash, .. } if *filehash == hash_of(8)),
+            "favorites ask first: {asked:?}"
+        );
+        live.request_synced_stickers(false).unwrap();
+        assert_eq!(cmd_rx.try_iter().count(), 0, "a full budget asks nothing more");
+        // A settled failure leaves the picker and the
+        // freed budget refills on the next request.
+        live.apply_wire_event(WireEvent::StickerRefFetchFailed { filehash: hash_of(7) });
+        assert!(
+            live.drain_events().contains(&PortEvent::SyncedStickersChanged),
+            "the settle announces"
+        );
+        assert!(
+            live.synced_stickers().recents.iter().all(|tile| tile.filehash != hash_of(7)),
+            "the failed tile leaves the section"
+        );
+        live.request_synced_stickers(false).unwrap();
+        let refill: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(refill.len(), 1, "one settle refills one ask: {refill:?}");
+        // Landed bytes stand whole: a second answer and
+        // a late failure never downgrade them.
+        let webp = b"RIFF\x04\0\0\0WEBPsticker".to_vec();
+        live.apply_wire_event(WireEvent::StickerRefBytes {
+            filehash: hash_of(8),
+            bytes: webp.clone(),
+        });
+        live.apply_wire_event(WireEvent::StickerRefBytes {
+            filehash: hash_of(8),
+            bytes: b"RIFF\x04\0\0\0WEBPother".to_vec(),
+        });
+        live.apply_wire_event(WireEvent::StickerRefFetchFailed { filehash: hash_of(8) });
+        let landed = live
+            .synced_stickers()
+            .favorites
+            .into_iter()
+            .find(|tile| tile.filehash == hash_of(8))
+            .expect("the favorite tile stands");
+        assert_eq!(landed.bytes.as_deref(), Some(webp.as_slice()), "landed bytes never downgrade");
+        assert!(!landed.fetching, "the fetch settled");
+        // A non-image answer settles its fetch failed
+        // instead of painting or sending animation
+        // bytes as a sticker.
+        live.apply_wire_event(WireEvent::StickerRefBytes {
+            filehash: hash_of(6),
+            bytes: b"{\"v\":\"5.5.7\"}".to_vec(),
+        });
+        assert!(
+            live.synced_stickers().recents.iter().all(|tile| tile.filehash != hash_of(6)),
+            "the non-image tile leaves the section"
+        );
+        // A stray failure for a hash nobody asked
+        // poisons no tile.
+        live.apply_wire_event(WireEvent::StickerRefFetchFailed { filehash: hash_of(1) });
+        assert!(
+            live.synced_stickers().recents.iter().any(|tile| tile.filehash == hash_of(1)),
+            "the unasked tile stands"
+        );
+        // A synced removal suppresses the recent at its
+        // cutoff; a later use revives it, and the
+        // favorite section never moves.
+        live.apply_wire_event(WireEvent::RecentStickerRemoved { filehash: hash_of(3) });
+        let tiles = live.synced_stickers();
+        assert!(tiles.recents.iter().all(|tile| tile.filehash != hash_of(3)), "removal suppresses");
+        assert!(tiles.favorites.iter().any(|tile| tile.filehash == hash_of(3)), "favorite stands");
+        sticker(&mut live, "stk-3-again", 3, 1_700_000_600);
+        live.request_synced_stickers(true).unwrap();
+        assert!(
+            live.synced_stickers().recents.iter().any(|tile| tile.filehash == hash_of(3)),
+            "a later use is recent again"
+        );
+        // A stray answer behind log out files nothing.
+        live.logged_out = true;
+        live.apply_wire_event(WireEvent::StickerRefBytes {
+            filehash: hash_of(2),
+            bytes: webp,
+        });
+        assert!(
+            live.synced_stickers()
+                .recents
+                .iter()
+                .find(|tile| tile.filehash == hash_of(2))
+                .is_some_and(|tile| tile.bytes.is_none()),
+            "the ended account's bytes drop whole"
+        );
     }
 
     #[test]

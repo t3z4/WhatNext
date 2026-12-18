@@ -6121,6 +6121,40 @@ impl std::fmt::Debug for StickerItem {
     }
 }
 
+/// One synced sticker tile: a favorite or recent the
+/// account sync named by filehash, resolved by the
+/// caller against the archived references. `thumb`
+/// paints once the by-reference bytes land and decode;
+/// until then the labelled wait tile stands and the
+/// cell takes no click and no focus stop, the egui
+/// synced row rule. `sendable` is the landed-bytes
+/// fact alone: a tile whose bytes landed without a
+/// decodable thumb still sends, exactly as the egui
+/// tile does.
+#[derive(Clone)]
+pub struct SyncedStickerItem {
+    /// The sticker's filehash, its sync identity.
+    pub filehash: String,
+    /// Sticker pixels once landed; `None` paints the
+    /// labelled wait tile.
+    pub thumb: Option<ImageSource>,
+    /// Whether the bytes have landed, so a pick sends.
+    pub sendable: bool,
+    /// Whether the by-reference fetch stands in flight.
+    pub fetching: bool,
+}
+
+impl std::fmt::Debug for SyncedStickerItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SyncedStickerItem")
+            .field("filehash", &self.filehash)
+            .field("thumb", &self.thumb.as_ref().map(|_| "<image>"))
+            .field("sendable", &self.sendable)
+            .field("fetching", &self.fetching)
+            .finish()
+    }
+}
+
 /// One sticker pack on this device.
 #[derive(Debug, Clone)]
 pub struct StickerPack {
@@ -7031,6 +7065,9 @@ pub enum MediaAction {
     PickEmoji(String),
     /// Send a sticker.
     PickSticker(u64),
+    /// Send a synced sticker by its filehash; only a
+    /// tile whose bytes landed raises it.
+    PickSyncedSticker(String),
     /// Favorite or unfavorite a sticker.
     ToggleStickerFavorite(u64),
     /// Send a local GIF.
@@ -7194,6 +7231,10 @@ pub struct PickerProps<'a> {
     pub emojis: &'a [EmojiEntry],
     /// Sticker packs on this device.
     pub packs: &'a [StickerPack],
+    /// Synced favorite sticker tiles, above the packs.
+    pub synced_favorites: &'a [SyncedStickerItem],
+    /// Synced recent sticker tiles, above the packs.
+    pub synced_recents: &'a [SyncedStickerItem],
     /// GIFs on this device. No remote catalogue exists.
     pub gifs: &'a [GifItem],
     /// Panel width; grids size off it.
@@ -7213,7 +7254,17 @@ impl<'a> PickerProps<'a> {
         packs: &'a [StickerPack],
         gifs: &'a [GifItem],
     ) -> Self {
-        Self { theme, state, emojis, packs, gifs, width: PICKER_W, locale: Locale::default() }
+        Self {
+            theme,
+            state,
+            emojis,
+            packs,
+            synced_favorites: &[],
+            synced_recents: &[],
+            gifs,
+            width: PICKER_W,
+            locale: Locale::default(),
+        }
     }
 }
 
@@ -10818,7 +10869,16 @@ fn sticker_body<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let state = props.state;
-    if props.packs.is_empty() {
+    // A standing query searches every pack, so no pack
+    // chip stands selected over results it does not own;
+    // clearing the query re-seats the open pack. The
+    // synced sections carry no names, so they stand
+    // aside while searching rather than pretending to
+    // be searched, the egui rule.
+    let searching = !state.query.trim().is_empty();
+    let synced_stand = !searching
+        && (!props.synced_favorites.is_empty() || !props.synced_recents.is_empty());
+    if props.packs.is_empty() && !synced_stand {
         return (
             vec![empty_state(
                 theme,
@@ -10830,10 +10890,112 @@ fn sticker_body<T: 'static>(
             None,
         );
     }
-    // A standing query searches every pack, so no pack
-    // chip stands selected over results it does not own;
-    // clearing the query re-seats the open pack.
-    let searching = !state.query.trim().is_empty();
+    // The synced sections sit above the local packs,
+    // separate from them: favorites and recents are
+    // the account's stickers, the packs below are this
+    // device's files, the egui sections whole. Each
+    // section shows only when non-empty.
+    let cell = if props.width.is_finite() {
+        ((props.width - theme.spacing.s4 * 2.0 - GRID_GAP * (STICKER_COLS - 1) as f32)
+            / STICKER_COLS as f32)
+            .clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    };
+    let mut synced_sections: Vec<AnyElement> = Vec::new();
+    if synced_stand {
+        for (section, label_key, items) in [
+            (0usize, "pickers.favorites", props.synced_favorites),
+            (1usize, "pickers.recents", props.synced_recents),
+        ] {
+            if items.is_empty() {
+                continue;
+            }
+            synced_sections.push(
+                div()
+                    .px(px(theme.spacing.s4))
+                    .pb(px(theme.spacing.s2))
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(i18n::t(label_key, props.locale).to_string())
+                    .into_any_element(),
+            );
+            let row_total = items.len().div_ceil(STICKER_COLS);
+            for (row_index, chunk) in items.chunks(STICKER_COLS).enumerate() {
+                let cells: Vec<AnyElement> = chunk
+                    .iter()
+                    .enumerate()
+                    .map(|(col_index, item)| {
+                        let index =
+                            row_index.saturating_mul(STICKER_COLS).saturating_add(col_index);
+                        let label = i18n::t("stickers.sticker", props.locale).to_string();
+                        let content: AnyElement = match &item.thumb {
+                            Some(source) => sized_image(
+                                theme,
+                                source,
+                                crate::asset_cache::ImageClass::Sticker,
+                                cell,
+                                cell,
+                                ObjectFit::Contain,
+                            ),
+                            None => tile_placeholder(theme, Icon::Sticker, &label, cell)
+                                .into_any_element(),
+                        };
+                        let stop_id = format!("media-synced-sticker-cell-{section}-{index}");
+                        // Only a landed tile is a control:
+                        // a tile still fetching has nothing
+                        // to send yet, so it registers no
+                        // stop and takes no click.
+                        let focused = item.sendable
+                            && register_focus_stop(
+                                &stop_id,
+                                &label,
+                                MediaAction::PickSyncedSticker(item.filehash.clone()),
+                            );
+                        let filehash = item.filehash.clone();
+                        let sendable = item.sendable;
+                        div()
+                            .id(stop_id)
+                            .role(Role::Button)
+                            .aria_label(label)
+                            .size(px(cell))
+                            .flex_none()
+                            .rounded(px(theme.radius.small))
+                            .when(focused, |cell| {
+                                cell.border_2().border_color(colors.focus_ring.gpui())
+                            })
+                            .overflow_hidden()
+                            .when(sendable, |cell| {
+                                cell.cursor_pointer()
+                                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                            })
+                            .child(content)
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                if sendable {
+                                    on_action(
+                                        this,
+                                        MediaAction::PickSyncedSticker(filehash.clone()),
+                                        cx,
+                                    );
+                                }
+                            }))
+                            .into_any_element()
+                    })
+                    .collect();
+                synced_sections.push(
+                    div()
+                        .px(px(theme.spacing.s4))
+                        .when(row_index + 1 < row_total, |row| row.mb(px(GRID_GAP)))
+                        .pb(px(theme.spacing.s2))
+                        .flex()
+                        .gap(px(GRID_GAP))
+                        .children(cells)
+                        .into_any_element(),
+                );
+            }
+        }
+    }
+    let synced_children = synced_sections.len();
     let mut pack_row: Vec<AnyElement> = vec![pack_chip(
         theme,
         0,
@@ -10878,15 +11040,6 @@ fn sticker_body<T: 'static>(
         };
         vec![empty_state(theme, Icon::Sticker, title, body).into_any_element()]
     } else {
-        // A stray pane width rests at an empty cell
-        // instead of painting a negative or non-finite grid.
-        let cell = if props.width.is_finite() {
-            ((props.width - theme.spacing.s4 * 2.0 - GRID_GAP * (STICKER_COLS - 1) as f32)
-                / STICKER_COLS as f32)
-                .clamp(0.0, 16_384.0)
-        } else {
-            0.0
-        };
         let row_total = visible.len().div_ceil(STICKER_COLS);
         let rows: Vec<AnyElement> = visible
             .chunks(STICKER_COLS)
@@ -11016,39 +11169,65 @@ fn sticker_body<T: 'static>(
         },
     );
     let focused = collecting_focused_stop();
-    let focused_child = if crate::r#virtual::stop_suffix(
-        focused.as_deref(),
-        &["media-sticker-pack-"],
-    )
-    .is_some()
+    // The synced rows stand ahead of the pack row, so
+    // every later child index shifts by their count; a
+    // synced cell names its own section and index, and
+    // its row is the label plus the rows before it.
+    let synced_focused_child = focused.as_deref().and_then(|stop| {
+        let rest = stop.strip_prefix("media-synced-sticker-cell-")?;
+        let (section, index) = rest.split_once('-')?;
+        let section: usize = section.parse().ok()?;
+        let index: usize = index.parse().ok()?;
+        let mut child = 0usize;
+        for (standing, items) in
+            [(0usize, props.synced_favorites), (1usize, props.synced_recents)]
+        {
+            if items.is_empty() || searching {
+                continue;
+            }
+            if standing == section {
+                return (index < items.len()).then_some(child + 1 + index / STICKER_COLS);
+            }
+            child += 1 + items.len().div_ceil(STICKER_COLS);
+        }
+        None
+    });
+    let focused_child = if synced_focused_child.is_some() {
+        synced_focused_child
+    } else if crate::r#virtual::stop_suffix(focused.as_deref(), &["media-sticker-pack-"]).is_some()
     {
-        Some(0)
+        Some(synced_children)
     } else {
         crate::r#virtual::stop_suffix(
             focused.as_deref(),
             &["media-sticker-cell-", "media-sticker-favorite-"],
         )
         .filter(|index| *index < visible.len())
-        .map(|index| 2 + index / STICKER_COLS)
+        .map(|index| synced_children + 2 + index / STICKER_COLS)
     };
-    let mut sections = vec![
-        div()
-            .px(px(theme.spacing.s4))
-            .pb(px(theme.spacing.s2))
-            .flex()
-            .gap(px(theme.spacing.s2))
-            .overflow_hidden()
-            .children(pack_row)
-            .into_any_element(),
-        div()
-            .px(px(theme.spacing.s4))
-            .pb(px(theme.spacing.s2))
-            .text_size(px(theme.type_scale.caption))
-            .text_color(colors.text_secondary.gpui())
-            .child(pack_name)
-            .into_any_element(),
-    ];
-    sections.extend(content);
+    let mut sections = synced_sections;
+    if !props.packs.is_empty() {
+        sections.push(
+            div()
+                .px(px(theme.spacing.s4))
+                .pb(px(theme.spacing.s2))
+                .flex()
+                .gap(px(theme.spacing.s2))
+                .overflow_hidden()
+                .children(pack_row)
+                .into_any_element(),
+        );
+        sections.push(
+            div()
+                .px(px(theme.spacing.s4))
+                .pb(px(theme.spacing.s2))
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(pack_name)
+                .into_any_element(),
+        );
+        sections.extend(content);
+    }
     (sections, focused_child)
 }
 
