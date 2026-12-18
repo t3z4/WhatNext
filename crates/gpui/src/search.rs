@@ -30,11 +30,11 @@
 //! search pill where the native page searches itself, then
 //! rows. Below the native panel width the Archived page
 //! paints the phone construction instead: the mobile
-//! ground, the measured back row with the green Select
-//! text, no search pill, and the centred keep-archived
-//! banner between its dividers, its tap opening the
-//! chats settings page. Wording resolves through
-//! [`Strings`]: every field names a catalog key and looks it up in the central
+//! ground, the measured back row with the white kebab
+//! at the right seat, no search pill, and the centred
+//! keep-archived banner between its dividers, its tap
+//! opening the chats settings page. Wording resolves
+//! through [`Strings`]: every field names a catalog key and looks it up in the central
 //! `i18n` catalog, so no copy here can drift from the
 //! catalogs. Label colors resolve through
 //! `business::label_color`, the one palette table, and a label
@@ -122,6 +122,12 @@ const MOBILE_ARCHIVED_HEADER_H: f32 = 53.5;
 const MOBILE_ARCHIVED_BACK_INK_X: f32 = 17.0;
 const MOBILE_ARCHIVED_BACK_INK_W: f32 = 17.5;
 const MOBILE_ARCHIVED_TITLE_X: f32 = 57.0;
+/// Mobile Archived kebab glyph box: the frame's white
+/// dots ink stands near 4 pt wide and 17 pt tall with
+/// its centre near 24 pt from the right edge, the home
+/// header's 24 pt mobile glyph in the 40 pt disc at
+/// the header's 4 pt right pad.
+const MOBILE_ARCHIVED_KEBAB_GLYPH: f32 = 24.0;
 /// Mobile Archived banner height between its two
 /// dividers: the header divider at y 53.5 pt and the
 /// banner divider at y 109 pt, the centred two line
@@ -2353,10 +2359,10 @@ fn no_match_state<T: 'static>(
 /// against the frozen Android frame: the back arrow
 /// ink 17.5 pt wide at x 17 pt in the primary ink,
 /// the title ink at x 57 pt, and the trailing seat
-/// carrying the green Select text (the done disc
-/// while selecting) where the desktop chrome rested
-/// its kebab, over the divider at y 53.5 pt. No
-/// search pill stands under it on the phone page.
+/// carrying the white kebab in the primary ink (the
+/// done disc while selecting), over the divider at
+/// y 53.5 pt. No search pill stands under it on the
+/// phone page.
 fn mobile_archived_header<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -4647,10 +4653,11 @@ fn date_picker_overlay<T: 'static>(
 }
 
 /// The Archived page whole over the standing panel:
-/// the trailing Select text (the done disc while
-/// selecting, nothing over an empty archive), then
-/// the phone construction below the native width or
-/// the desktop header, pill and explainer at it.
+/// below the native width the trailing white kebab
+/// (the done disc while selecting), at it the
+/// trailing Select text (nothing over an empty
+/// archive), then the phone construction or the
+/// desktop header, pill and explainer.
 #[allow(clippy::too_many_arguments)]
 fn archived_panel<T: 'static>(
     panel: Div,
@@ -4675,6 +4682,31 @@ fn archived_panel<T: 'static>(
             cx,
             on_action,
         )
+        .into_any_element()]
+    } else if mobile_panel(theme) {
+        // The frozen Android frame rests a white kebab
+        // at the right seat, never the green Select
+        // text the desktop chrome carries; its tap
+        // opens the selection the kebab menu names.
+        vec![pressable(
+            theme,
+            "search-archived-kebab",
+            a11y::button(i18n::t("conversation.more_options", locale).to_owned()),
+            SearchAction::StartArchivedSelection,
+            cx,
+            on_action,
+        )
+        .size(px(HEADER_DISC))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icons::element_resting(
+            Icon::MoreVert,
+            MOBILE_ARCHIVED_KEBAB_GLYPH,
+            colors.text_primary,
+        ))
         .into_any_element()]
     } else if props.archived.is_empty() {
         Vec::new()
@@ -5514,6 +5546,7 @@ mod tests {
         assert!((ink_x - 17.0).abs() < 0.01, "back ink x {ink_x}");
         assert!((ink_w - 17.5).abs() < 0.01, "back ink width {ink_w}");
         assert!((button_x + HEADER_DISC + title_gap - 57.0).abs() < 0.01, "title seat");
+        assert_eq!(MOBILE_ARCHIVED_KEBAB_GLYPH, 24.0);
         assert_eq!(MOBILE_ARCHIVED_HEADER_H, 53.5);
         assert_eq!(MOBILE_ARCHIVED_HEADER_H + MOBILE_ARCHIVED_BANNER_H, 109.0);
         assert_eq!(MOBILE_ARCHIVED_HEADER_H + MOBILE_ARCHIVED_BANNER_TOP, 68.0);

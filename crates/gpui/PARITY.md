@@ -39932,8 +39932,13 @@ paints the phone construction: the mobile ground
 through the portrait derivation (the measured
 11, 16, 20, never the desktop 22, 23, 23), the
 back arrow ink 17.5 pt wide at x 17 pt, the title
-ink at x 57 pt, the green Select text at the
-right seat, no search pill, and the centred two
+ink at x 57 pt, the white kebab at the right seat
+(the frame's dots ink near 4 pt wide and 17 pt
+tall, centred near 24 pt from the right edge, in
+the primary ink; the green Select text the desktop
+chrome carries never stands on the phone page, and
+the kebab tap opens the selection its menu names),
+no search pill, and the centred two
 line banner between the dividers at y 53.5 pt and
 y 109 pt carrying "These chats stay archived when
 new messages are received. Tap to change." for
@@ -39942,14 +39947,14 @@ the chats settings page. A query typed at desktop
 width never narrows the phone list. At the native
 width the desktop header, pill, explainer, ground
 and query stand byte for byte. Tests pin the back
-seat, the divider and banner seats, the mobile
+seat, the kebab glyph, the divider and banner
+seats, the mobile
 ground and the query gate. The recapture on the
 worker box stands as evidence: before, in the
 true mobile framing, the title ink rested at
 x 45 pt over the search pill fill; after, the
 ground reads 11, 16, 20, the back ink stands at
 x 16.5 to 34.5 pt, the title ink at x 57 pt, the
-green Select ink at x 348.5 to 386.5 pt, the
 banner ink at y 69.5 to 96.5 pt between dividers
 near y 53 pt and y 108.5 pt, and no pill paints.
 Still UNVERIFIED: a fresh numeric diff against
