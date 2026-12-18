@@ -32846,7 +32846,9 @@ mod tests {
         assert_eq!(message.reactions, vec![("\u{2764}\u{fe0f}".to_owned(), 1)]);
         // The channel queue reads the same identity: a
         // bare-heart report confirms the strip-heart
-        // intent and a later queued intent still stands.
+        // intent through the settlement door, so the
+        // queue empties by confirmation and no intent
+        // stands painted over the report.
         let mut queue: BTreeMap<(String, u64), PendingQueue<Option<String>, String>> =
             BTreeMap::new();
         queue
@@ -32856,15 +32858,15 @@ mod tests {
         queue
             .entry(("chan@newsletter".to_owned(), 7))
             .or_default()
-            .push(Some("\u{2764}\u{fe0f}".to_owned()), "\u{1f44d}".to_owned());
+            .push(Some("\u{2764}\u{fe0f}".to_owned()), "\u{2764}".to_owned());
         let standing = queue_adopt_by(
             &mut queue,
             &("chan@newsletter".to_owned(), 7),
             &"\u{2764}".to_owned(),
             |intent, reported| intent == reported || same_reaction(intent, reported),
         );
-        assert_eq!(standing.as_deref(), Some("\u{1f44d}"), "the later intent stands");
-        assert_eq!(queue.len(), 1, "the queue was not superseded whole");
+        assert_eq!(standing, None, "no intent stands over the confirmed report");
+        assert!(queue.is_empty(), "the write settled instead of superseding");
     }
 
     #[test]
