@@ -39221,11 +39221,22 @@ fn stepped_chat(visible: &[ChatId], current: Option<ChatId>, delta: i32) -> Opti
     Some(visible[next])
 }
 
+/// The nav count pill, in the one badge family geometry
+/// the chat row and channel badges already paint: a 20 pt
+/// pill, at least as wide as it is tall so one digit
+/// stands in a circle, 6 pt of side padding so two digits
+/// and the capped form grow the pill instead of crowding
+/// its curve, and the caption line height named outright.
+/// The 18 pt seat this replaces left the 12 pt digit's
+/// line box taller than the pill, so the flex seat shrank
+/// the text and its lower curve clipped away, leaving a
+/// tick where the 6 stood on the rail.
 fn badge_disc(theme: Theme, count: u32) -> Div {
     div()
-        .min_w(px(18.0))
-        .h(px(18.0))
-        .px(px(theme.spacing.s1))
+        .min_w(px(20.0))
+        .h(px(20.0))
+        .flex_none()
+        .px(px(theme.spacing.s1_5))
         .rounded_full()
         .flex()
         .items_center()
@@ -39233,6 +39244,7 @@ fn badge_disc(theme: Theme, count: u32) -> Div {
         .bg(theme.colors.badge_bg.gpui())
         .text_color(theme.colors.badge_text.gpui())
         .text_size(px(theme.type_scale.caption))
+        .line_height(px(theme.type_scale.leading_caption))
         .font_weight(FontWeight::SEMIBOLD)
         .child(if count > 99 { "99+".to_owned() } else { count.to_string() })
 }
@@ -52988,6 +53000,53 @@ mod tests {
         let badge = model.unread_badge_count();
         assert_eq!(nav_marker(chats, false, badge, 0, 0, 0, false), NavMarker::Count(6));
         assert_eq!(nav_marker(chats, true, badge, 0, 0, 0, false), NavMarker::Count(6));
+    }
+
+    #[test]
+    fn nav_badge_disc_keeps_the_digit_whole() {
+        // The badge family seat: 20 pt tall and at least as
+        // wide, 6 pt side padding, and the caption line
+        // height inside the pill, so the digit's line box
+        // is never shrunk by the flex seat and clipped.
+        let theme = Theme::dark();
+        assert_eq!(theme.type_scale.caption, 12.0);
+        assert_eq!(theme.type_scale.leading_caption, 16.0);
+        assert!(theme.type_scale.leading_caption < 20.0);
+        assert_eq!(theme.spacing.s1_5, 6.0);
+        let source = include_str!("shell.rs");
+        let start = source.find("fn badge_disc").expect("badge disc paints");
+        let end = source[start..]
+            .find("#[cfg(test)]")
+            .map(|offset| start + offset)
+            .expect("tests follow the badge disc");
+        let disc = &source[start..end];
+        assert!(disc.contains(".min_w(px(20.0))"), "{disc}");
+        assert!(disc.contains(".h(px(20.0))"), "{disc}");
+        assert!(disc.contains(".px(px(theme.spacing.s1_5))"), "{disc}");
+        assert!(
+            disc.contains(".line_height(px(theme.type_scale.leading_caption))"),
+            "{disc}"
+        );
+        assert!(!disc.contains("18.0"), "no 18 pt seat: {disc}");
+        // Two digits and the capped form grow past the
+        // minimum width on the padding alone; the rail
+        // anchor hangs the pill 6 pt past the 40 pt seat
+        // centred in the 64 pt rail, so even the capped
+        // form ends inside the rail.
+        assert!(disc.contains("\"99+\""), "{disc}");
+        let rail_right = (theme.layout.rail - 40.0) / 2.0 + 40.0 + 6.0;
+        assert_eq!(rail_right, 58.0);
+        assert!(rail_right < theme.layout.rail);
+        // The dot carries no digit and keeps its seat:
+        // 10 pt flush with the rail button's corner.
+        let start = source.find("fn nav_button").expect("rail button paints");
+        let end = source[start..]
+            .find("fn bottom_bar")
+            .map(|offset| start + offset)
+            .expect("bottom bar follows the rail button");
+        let button = &source[start..end];
+        assert!(button.contains(".size(px(10.0))"), "{button}");
+        assert!(button.contains(".top(px(-6.0)).right(px(-6.0))"), "{button}");
     }
 
     #[test]
