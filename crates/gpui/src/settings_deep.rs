@@ -333,6 +333,33 @@ pub const MOBILE_CHAT_HEART_INK_W: f32 = 17.0;
 pub const MOBILE_CHAT_HEART_MR: f32 = 3.0;
 pub const MOBILE_CHAT_HEART_MT: f32 = -1.5;
 
+/// Mobile switch thumb seat: the frame stands the
+/// 26 pt thumb inside a 4.5 pt inset at either
+/// end of the 56 by 34 track. The off track
+/// carries its 2 pt outline inside that inset,
+/// so its pad stands 2.5 pt, where the on track
+/// has no outline and its pad stands the whole
+/// 4.5 pt. One shared 2.5 pt pad rested the on
+/// thumb and its check 2 pt right of the frame
+/// seat, the media visibility and keep chats
+/// archived discs closing 2.5 pt from the track
+/// edge against the off thumb's 4.5 pt.
+pub const MOBILE_SWITCH_THUMB: f32 = 26.0;
+pub const MOBILE_SWITCH_THUMB_INSET: f32 = 4.5;
+pub const MOBILE_SWITCH_OFF_BORDER: f32 = 2.0;
+
+/// The switch track pad for a thumb state: the
+/// inset whole while on, the inset less the
+/// outline while off, so the thumb inset reads
+/// 4.5 pt from either track edge.
+fn mobile_switch_pad(on: bool) -> f32 {
+    if on {
+        MOBILE_SWITCH_THUMB_INSET
+    } else {
+        MOBILE_SWITCH_THUMB_INSET - MOBILE_SWITCH_OFF_BORDER
+    }
+}
+
 /// Mobile root name chevron seat: the landing frame
 /// stands the account switcher chevron ink 12 pt wide
 /// from x 362 pt to 374 pt, centred near y 251 pt on
@@ -13588,17 +13615,20 @@ fn mobile_switch_grey(theme: Theme) -> Color {
 /// thumb while on, the outlined track with a
 /// grey minus thumb while off, seated 17.5 pt
 /// from the right edge by the row pad. The
-/// thumb stands 26 pt inside a 4.5 pt inset,
-/// the frame's disc over the 28 pt disc the
-/// capture painted to the track edge, and the
-/// check and minus glyphs stand 18 pt, the
-/// frame's bolder ink.
+/// thumb stands 26 pt inside a 4.5 pt inset at
+/// either end, the frame's disc over the 28 pt
+/// disc the capture painted to the track edge,
+/// and the check and minus glyphs stand 18 pt,
+/// the frame's bolder ink. The off outline
+/// rides inside the inset, so the off pad is
+/// the inset less the outline and the on pad
+/// is the inset whole.
 fn mobile_switch(theme: Theme, on: bool) -> Div {
     let colors = theme.colors;
     let green = mobile_switch_green(theme);
     let grey = mobile_switch_grey(theme);
     let thumb = div()
-        .size(px(26.0))
+        .size(px(MOBILE_SWITCH_THUMB))
         .rounded_full()
         .flex()
         .items_center()
@@ -13615,7 +13645,7 @@ fn mobile_switch(theme: Theme, on: bool) -> Div {
         .w(px(56.0))
         .h(px(34.0))
         .rounded_full()
-        .px(px(2.5))
+        .px(px(mobile_switch_pad(on)))
         .flex()
         .items_center()
         .when(on, |track| track.justify_end())
@@ -13700,6 +13730,18 @@ mod tests {
         assert_eq!(mobile_chat_row_glyph(Icon::Update), MOBILE_ICON_SIZE);
         assert_eq!(MOBILE_CHAT_HEART_MR, 3.0);
         assert_eq!(MOBILE_CHAT_HEART_MT, -1.5);
+        // The switch thumb stands the same inset
+        // at either end: the on pad is the inset
+        // whole and the off pad plus its outline
+        // is the inset, so neither disc rests
+        // nearer its track edge than the other.
+        assert_eq!(MOBILE_SWITCH_THUMB, 26.0);
+        assert_eq!(MOBILE_SWITCH_THUMB_INSET, 4.5);
+        assert_eq!(mobile_switch_pad(true), 4.5);
+        assert_eq!(
+            mobile_switch_pad(false) + MOBILE_SWITCH_OFF_BORDER,
+            4.5
+        );
         assert_eq!(
             mobile_divider_ink(Theme::dark()),
             Color::opaque(0x23_282c)
