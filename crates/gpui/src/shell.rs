@@ -11729,7 +11729,7 @@ impl Shell {
         // its pick parks the ring on the list rather
         // than a link that no longer paints.
         if self.focus_stop.as_deref() == Some(chat_list::FOCUS_EMPTY_LINK)
-            && matches!(action, ChatListAction::SelectFilter(_) | ChatListAction::ClearLabelFilter)
+            && matches!(action, ChatListAction::SelectFilter(_) | ChatListAction::ClearLabelFilter | ChatListAction::SelectLabel(_))
         {
             self.focus_stop = Some(chat_list::FOCUS_LIST.into());
         }
@@ -11746,6 +11746,23 @@ impl Shell {
                 self.label_filter = None;
                 self.view.set_filter(filter);
                 self.view.set_label_filter(None);
+                self.prune_selection();
+                cx.notify();
+            }
+            ChatListAction::SelectLabel(id) => {
+                // A mobile list chip toggles: the
+                // standing list clears back to All,
+                // another list narrows over the All
+                // base, the labels panel contract.
+                if self.label_filter.as_deref() == Some(&*id) {
+                    self.label_filter = None;
+                    self.view.set_label_filter(None);
+                } else {
+                    self.label_filter = Some(id.to_string());
+                    self.view.set_label_filter(Some(id.to_string()));
+                }
+                self.filter = ChatFilter::All;
+                self.view.set_filter(ChatFilter::All);
                 self.prune_selection();
                 cx.notify();
             }
@@ -33982,6 +33999,14 @@ impl Shell {
                 mobile_panel,
             )
         });
+        let list_chips: Vec<(String, String)> = if mobile_panel && chat_panel_painted {
+            chat_list::mobile_list_chips(self.model())
+                .into_iter()
+                .map(|(id, name, _)| (chat_list::list_chip_stop(&id), name))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let base = focus_entries(
             self.destination,
             self.platform.mode,
@@ -34019,6 +34044,7 @@ impl Shell {
                 label_chip: chip_words
                     .as_ref()
                     .and_then(|words| words.label_chip.as_ref().map(|name| &**name)),
+                list_chips: &list_chips,
                 archived_entry: chip_words.as_ref().and_then(|words| {
                     chat_list::archived_entry_words_counted(
                         self.model(),
@@ -36848,6 +36874,7 @@ fn chat_list_control_answers(stop: &str, archived: bool, mobile_panel: bool) -> 
         | chat_list::FOCUS_SEARCH_CLEAR
         | chat_list::FOCUS_LABEL_CHIP
         | chat_list::FOCUS_ARCHIVED_ENTRY => !archived,
+        _ if stop.starts_with("chat-list-list-chip-") => !archived && mobile_panel,
         _ if chat_list::chip_focus_stop(ChatFilter::All) == Some(stop)
             || chat_list::chip_focus_stop(ChatFilter::Unread) == Some(stop)
             || chat_list::chip_focus_stop(ChatFilter::Favorites) == Some(stop)
@@ -37724,6 +37751,11 @@ struct ChatListControls<'a> {
     chip_labels: [ControlWords<'a>; 4],
     /// The standing label chip's name, while one stands.
     label_chip: Option<&'a str>,
+    /// The mobile strip's custom-list chips in
+    /// painted order, stop and name; empty on the
+    /// desktop construction, whose standing list
+    /// chip rides label_chip beside the chevron.
+    list_chips: &'a [(String, String)],
     /// The Archived entry's painted words, while the
     /// entry stands.
     archived_entry: Option<ControlWords<'a>>,
@@ -39159,7 +39191,18 @@ fn focus_entries(
                             -14 + index as i32,
                         ));
                     }
-                    if let Some(label) = controls.label_chip {
+                    if controls.mobile_panel {
+                        for (stop, name) in controls.list_chips {
+                            entries.push(literal_stop(
+                                standing,
+                                &mut scan,
+                                stop,
+                                name,
+                                FocusGroup::ChatList,
+                                -10,
+                            ));
+                        }
+                    } else if let Some(label) = controls.label_chip {
                         entries.push(literal_stop(
                             standing,
                             &mut scan,
@@ -51928,6 +51971,75 @@ mod tests {
     }
 
     #[test]
+    fn mobile_list_chips_tab_behind_groups() {
+        // The mobile strip's custom-list chips tab in
+        // painted order behind Groups and before the
+        // Archived entry, with no standing label chip
+        // and no lists chevron; a list stop answers
+        // only on the mobile plain list.
+        let list_chips = vec![
+            (chat_list::list_chip_stop("demo-label-family"), "Family".to_owned()),
+            (chat_list::list_chip_stop("demo-label-work"), "Work".to_owned()),
+        ];
+        let controls = Some(ChatListControls {
+            archived: false,
+            mobile_panel: true,
+            selection_count: None,
+            all_archived: false,
+            delete_armed: false,
+            chip_labels: [
+                ControlWords::Text("All"),
+                ControlWords::Text("Unread"),
+                ControlWords::Text("Favorites"),
+                ControlWords::Text("Groups"),
+            ],
+            label_chip: Some("Work"),
+            list_chips: &list_chips,
+            archived_entry: Some(ControlWords::Text("Archived")),
+            search_clear: false,
+            empty_link: None,
+        });
+        let entries = focus_entries(
+            Destination::Chats,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            false,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            controls,
+            &[],
+        );
+        let painted: Vec<&str> = entries
+            .iter()
+            .map(|entry| &*entry.id)
+            .filter(|id| id.starts_with("chat-list-chip") || id.starts_with("chat-list-list") || *id == chat_list::FOCUS_ARCHIVED_ENTRY)
+            .collect();
+        assert_eq!(
+            painted,
+            [
+                chat_list::chip_focus_stop(ChatFilter::All).unwrap(),
+                chat_list::chip_focus_stop(ChatFilter::Unread).unwrap(),
+                chat_list::chip_focus_stop(ChatFilter::Favorites).unwrap(),
+                chat_list::chip_focus_stop(ChatFilter::Groups).unwrap(),
+                "chat-list-list-chip-demo-label-family",
+                "chat-list-list-chip-demo-label-work",
+                chat_list::FOCUS_ARCHIVED_ENTRY,
+            ]
+        );
+        assert!(!entries.iter().any(|entry| &*entry.id == chat_list::FOCUS_LABEL_CHIP));
+        assert!(!entries.iter().any(|entry| &*entry.id == chat_list::FOCUS_FILTER_CHEVRON));
+        let stop = chat_list::list_chip_stop("demo-label-work");
+        assert!(chat_list_control_answers(&stop, false, true));
+        assert!(!chat_list_control_answers(&stop, false, false));
+        assert!(!chat_list_control_answers(&stop, true, true));
+    }
+
+    #[test]
     fn chat_list_controls_tab_before_the_row_list() {
         let ids = |entries: Vec<FocusEntry>| {
             entries.iter().map(|entry| entry.id.to_string()).collect::<Vec<_>>()
@@ -51946,6 +52058,7 @@ mod tests {
                     ControlWords::Counted { name: "Groups", separator: " ", count: 1 },
                 ],
                 label_chip: Some("Work"),
+                list_chips: &[],
                 archived_entry: Some(ControlWords::Counted {
                     name: "Archived",
                     separator: ", ",
@@ -52098,6 +52211,7 @@ mod tests {
                     ControlWords::Text("Groups"),
                 ],
                 label_chip: None,
+                list_chips: &[],
                 archived_entry: None,
                 search_clear: false,
                 empty_link: None,
@@ -52208,6 +52322,7 @@ mod tests {
                     ControlWords::Text("Groups"),
                 ],
                 label_chip: Some("Family"),
+                list_chips: &[],
                 archived_entry: Some(ControlWords::Counted {
                     name: "Archived",
                     separator: ", ",
@@ -52297,6 +52412,7 @@ mod tests {
                     ControlWords::Text("Groups"),
                 ],
                 label_chip: Some("Family"),
+                list_chips: &[],
                 archived_entry: Some(ControlWords::Counted {
                     name: "Archived",
                     separator: ", ",
