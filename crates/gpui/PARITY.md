@@ -41463,3 +41463,58 @@ gate stands unadopted, and no parity item rises.
 No new UI wording, so the i18n pins stand. Still
 UNVERIFIED: light scheme, a real GPU window, and
 Windows and macOS.
+
+## Chat settings mobile reactions badge lane (batch 116)
+
+The chat settings anatomy split stood at 2.63
+percent with 10 of 10 seat zones inside 2 pt,
+total 7.10 percent against the frozen frame 03,
+the worst anatomy band at row2 with 4.06
+percent, the right edge scrollbar strip carrying
+68 percent of the anatomy diff as the transient
+Android overlay counted in the diff and never
+painted. Measuring the batch 115 capture against
+the frame at the 405 pt measure, outside that
+strip and the switch band, whose track geometry
+stands within 0.5 pt of the frame on every edge,
+showed two construction defects. The frame
+stands a filled diamond badge with a star cut
+out of it at the default reactions row's right
+edge, ink 17.5 pt wide from x 366 pt to
+x 383.5 pt and 17.5 pt tall from y 348.5 pt,
+where the capture painted an outline heart of
+half the frame ink, and the drilled page back
+arrow ink stands 18 pt wide from x 17 pt to
+x 35 pt, the root header arrow's own ink width,
+where the drilled seat painted it 16.5 pt wide
+from x 17.5 pt, a point short at the tip and
+the tail. The filled diamond glyph at an 18 pt
+ink width with the filled star over its centre
+in the panel ground now stands the badge, both
+real registry outlines with no traced path, and
+the back arrow paints at the frame ink width.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile chat row and page
+header seat tests passing, the archived,
+settings and settings scrolled surfaces
+byte-identical to the batch 115 capture and
+the profile surface moving only inside the
+back arrow ink box) rests the badge ink from
+x 365 pt to x 383 pt and y 348.5 pt to
+y 364.5 pt and the arrow ink from x 17 pt to
+x 34 pt, inside a point of the frame seats.
+Total reads 7.09 percent against 7.10 before,
+5.77 percent strict48 against 5.78 and mean
+absolute channel error 7.87 against 7.88, the
+anatomy split 2.62 percent against 2.63 with
+10 of 10 seat zones inside 2 pt and the worst
+anatomy band unchanged at row2 with 4.06
+percent, the remaining diff the scrollbar
+strip and the glyph stroke against the frozen
+JPEG. Both numbers stay above the 2 percent
+threshold and claim no parity; the proposed
+anatomy gate stands unadopted and no parity
+item rises. No new UI wording, so the i18n
+pins stand. Still UNVERIFIED: light scheme, a
+real GPU window, and Windows and macOS.
