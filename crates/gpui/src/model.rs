@@ -12,7 +12,7 @@
 //! message is sent or received, which keeps ordering, previews, and
 //! tests fully deterministic.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 pub const MAX_PINNED_CHATS: usize = 3;
@@ -979,7 +979,7 @@ impl Message {
     #[must_use]
     pub fn matches_search(&self, needle: &str) -> bool {
         !needle.is_empty()
-            && self.search_text().is_some_and(|text| text.to_lowercase().contains(needle))
+            && self.search_text().is_some_and(|text| field_matches_token(text, needle))
     }
 
     /// The media bytes a surface may paint for this
@@ -1238,16 +1238,136 @@ pub(crate) fn search_tokens(query: &str) -> Vec<String> {
     query.split_whitespace().map(str::to_lowercase).collect()
 }
 
-/// Whether every search token stands in at least one
-/// of `fields`, case-insensitively: the token half of
-/// the egui `filter_chats` rule over the fields a
-/// caller can state honestly (title, preview, preview
-/// sender, message bodies). An empty token set matches
-/// everything, the resting list.
+/// Whether `field` contains the already-lowercased
+/// `token`, case-insensitively, with the exact answer
+/// `field.to_lowercase().contains(token)` gives and
+/// none of its allocation on the common paths: an
+/// exact hit answers at once, an ASCII field folds by
+/// byte comparison in place, and only a non-ASCII
+/// field that missed exactly pays for the folded copy.
+/// Search runs this over every cached body on the
+/// render path, so folding each body first stood a
+/// full copy of the message cache in front of every
+/// frame a query was standing.
 #[must_use]
-pub(crate) fn tokens_match_fields(tokens: &[String], fields: &[String]) -> bool {
-    let folded: Vec<String> = fields.iter().map(|field| field.to_lowercase()).collect();
-    tokens.iter().all(|token| folded.iter().any(|field| field.contains(token.as_str())))
+pub(crate) fn field_matches_token(field: &str, token: &str) -> bool {
+    if field.contains(token) {
+        return true;
+    }
+    if field.is_ascii() {
+        if !token.is_ascii() || token.is_empty() || field.len() < token.len() {
+            return false;
+        }
+        // Fold into a stack buffer and let the string
+        // search run its memchr prefilter over the
+        // folded bytes: the heap fold this replaced
+        // measured faster than any per-position walk,
+        // and the buffer keeps its speed without its
+        // allocation. A field past the buffer folds on
+        // the heap, the rare long body.
+        let mut buffer = [0_u8; 512];
+        if field.len() <= buffer.len() {
+            buffer[..field.len()].copy_from_slice(field.as_bytes());
+            buffer[..field.len()].make_ascii_lowercase();
+            return std::str::from_utf8(&buffer[..field.len()])
+                .is_ok_and(|folded| folded.contains(token));
+        }
+        return field.to_ascii_lowercase().contains(token);
+    }
+    field.to_lowercase().contains(token)
+}
+
+/// The mask of `tokens` standing in `text`, folded
+/// into `standing`: bit `i` answers token `i`. Only
+/// the tokens not already standing are searched, so
+/// a chat whose first body carries the whole query
+/// never rescans its remaining bodies for it. Callers
+/// keep `tokens` at 64 or fewer; past that the mask
+/// cannot name every token and the field-list rule
+/// answers instead.
+#[must_use]
+pub(crate) fn token_mask_for_text(text: &str, tokens: &[String], standing: u64) -> u64 {
+    let mut mask = standing;
+    for (index, token) in tokens.iter().enumerate() {
+        if mask & (1_u64 << index) == 0 && field_matches_token(text, token) {
+            mask |= 1_u64 << index;
+        }
+    }
+    mask
+}
+
+/// Every token standing, the full mask for `tokens`
+/// at 64 or fewer.
+#[must_use]
+pub(crate) fn full_token_mask(tokens: &[String]) -> u64 {
+    if tokens.len() >= 64 {
+        u64::MAX
+    } else {
+        (1_u64 << tokens.len()) - 1
+    }
+}
+
+/// Whether one chat answers a tokenised search whose
+/// body half already stands as `body_mask`: the title,
+/// the roster preview and its sender, and the cached
+/// last message's preview in both catalog locales and
+/// its sender answer the rest, the
+/// `DemoModel::chat_matches_search` field rule whole.
+/// The roster preview stands only while it can still
+/// name the newest activity: no cached message behind
+/// it, the cached last message's own preview, or an
+/// activity past the cache. A preview an edit, revoke
+/// or delete left behind matches nothing, so sealed
+/// or gone text never surfaces a row. Fields are read
+/// borrowed and the search stops the moment every
+/// token stands, so the owned previews are built only
+/// for a chat the cheap fields left undecided.
+#[must_use]
+pub(crate) fn chat_matches_search_masked(
+    chat: &Chat,
+    tokens: &[String],
+    last: Option<&Message>,
+    body_mask: u64,
+) -> bool {
+    let full = full_token_mask(tokens);
+    let mut mask = token_mask_for_text(&chat.name, tokens, body_mask);
+    if mask == full {
+        return true;
+    }
+    // The last preview builds once and answers both
+    // the stale-preview gate and its own field: per
+    // chat it stood built three times on the search
+    // path, an allocation each.
+    let last_preview = last.map(Message::preview);
+    let preview_stands = match (last, &last_preview) {
+        (Some(message), Some(preview)) => {
+            chat.preview == *preview || chat.last_activity > message.sent_at
+        }
+        _ => true,
+    };
+    if preview_stands {
+        mask = token_mask_for_text(&chat.preview, tokens, mask);
+        if let Some(sender) = &chat.preview_sender {
+            mask = token_mask_for_text(sender, tokens, mask);
+        }
+        if mask == full {
+            return true;
+        }
+    }
+    if let Some(last) = last {
+        if let Some(preview) = &last_preview {
+            mask = token_mask_for_text(preview, tokens, mask);
+        }
+        if mask != full {
+            mask = token_mask_for_text(&last.preview_in(crate::i18n::Locale::Id), tokens, mask);
+        }
+        if mask != full {
+            if let Sender::Other(sender) = &last.sender {
+                mask = token_mask_for_text(sender, tokens, mask);
+            }
+        }
+    }
+    mask == full
 }
 
 // ---------------------------------------------------------------------------
@@ -3136,10 +3256,22 @@ impl DemoModel {
     #[must_use]
     pub fn visible_chats(&self) -> Vec<&Chat> {
         let tokens = search_tokens(&self.search_query);
+        // The phantom gate and the search matcher both
+        // read the message cache, and this list rebuilds
+        // on the render path: one pass over the cache
+        // answers both for the whole roster. Per chat,
+        // each stood a full cache scan, so a roster of
+        // thousands over a six-figure cache paid
+        // chats-times-messages before the first row
+        // painted, every frame a query stood.
+        let phantom_messaged = self.phantom_messaged_ids();
+        let masked = (!tokens.is_empty() && tokens.len() <= 64).then(|| {
+            (self.body_token_masks(&tokens), self.last_messages_by_chat())
+        });
         let mut visible: Vec<&Chat> = self
             .chats
             .iter()
-            .filter(|chat| !self.is_phantom_chat(chat))
+            .filter(|chat| !chat.is_phantom() || phantom_messaged.contains(&chat.id))
             .filter(|chat| self.filter.matches_search(chat, !tokens.is_empty()))
             .filter(|chat| match self.label_filter_label() {
                 Some(label) => label.chat_ids.contains(&chat.id),
@@ -3148,7 +3280,15 @@ impl DemoModel {
                 // until the caller clears the stale id.
                 None => true,
             })
-            .filter(|chat| tokens.is_empty() || self.chat_matches_search(chat, &tokens))
+            .filter(|chat| match &masked {
+                Some((masks, lasts)) => chat_matches_search_masked(
+                    chat,
+                    &tokens,
+                    lasts.get(&chat.id).copied(),
+                    masks.get(&chat.id).copied().unwrap_or(0),
+                ),
+                None => tokens.is_empty() || self.chat_matches_search(chat, &tokens),
+            })
             .collect();
         visible.sort_by(|a, b| {
             b.pinned
@@ -3173,41 +3313,117 @@ impl DemoModel {
     /// every other kind, the mention rule search
     /// already reads by.
     pub(crate) fn chat_matches_search(&self, chat: &Chat, tokens: &[String]) -> bool {
-        let last = self.last_message(chat.id);
-        // The roster preview stands as a search field
-        // only while it can still name the newest
-        // activity: no cached message behind it, the
-        // cached last message's own preview, or an
-        // activity past the cache (history not filled
-        // yet). A preview an edit, revoke or delete
-        // left behind matches nothing, so sealed or
-        // gone text never surfaces a row.
-        let preview_stands = last.is_none_or(|message| {
-            chat.preview == message.preview() || chat.last_activity > message.sent_at
-        });
-        let mut fields = vec![chat.name.clone()];
-        if preview_stands {
-            fields.push(chat.preview.clone());
-            if let Some(sender) = &chat.preview_sender {
-                fields.push(sender.clone());
+        if tokens.len() > 64 {
+            // Past the mask's width the field-list rule
+            // answers, over borrowed fields: no body is
+            // cloned to be searched.
+            let last = self.last_message(chat.id);
+            let preview_stands = last.is_none_or(|message| {
+                chat.preview == message.preview() || chat.last_activity > message.sent_at
+            });
+            let mut fields: Vec<String> = vec![chat.name.clone()];
+            if preview_stands {
+                fields.push(chat.preview.clone());
+                if let Some(sender) = &chat.preview_sender {
+                    fields.push(sender.clone());
+                }
+            }
+            if let Some(last) = last {
+                fields.push(last.preview());
+                fields.push(last.preview_in(crate::i18n::Locale::Id));
+                if let Sender::Other(sender) = &last.sender {
+                    fields.push(sender.clone());
+                }
+            }
+            return tokens.iter().all(|token| {
+                fields.iter().any(|field| field_matches_token(field, token))
+                    || self.messages.iter().any(|message| {
+                        message.chat_id == chat.id
+                            && !message.deleted
+                            && !message.view_once
+                            && field_matches_token(&message.body, token)
+                    })
+            });
+        }
+        let mut body_mask = 0_u64;
+        for message in self.messages.iter().filter(|message| {
+            message.chat_id == chat.id && !message.deleted && !message.view_once
+        }) {
+            body_mask = token_mask_for_text(&message.body, tokens, body_mask);
+            if body_mask == full_token_mask(tokens) {
+                break;
             }
         }
-        if let Some(last) = last {
-            fields.push(last.preview());
-            fields.push(last.preview_in(crate::i18n::Locale::Id));
-            if let Sender::Other(sender) = &last.sender {
-                fields.push(sender.clone());
+        chat_matches_search_masked(chat, tokens, self.last_message(chat.id), body_mask)
+    }
+
+    /// The phantom chats a cached message stands
+    /// behind, answered in one pass over the cache
+    /// instead of one scan per phantom row. Empty
+    /// when no phantom row stands, the resting roster
+    /// paying nothing for the gate.
+    #[must_use]
+    pub(crate) fn phantom_messaged_ids(&self) -> HashSet<ChatId> {
+        let mut waiting: HashSet<ChatId> =
+            self.chats.iter().filter(|chat| chat.is_phantom()).map(|chat| chat.id).collect();
+        if waiting.is_empty() {
+            return waiting;
+        }
+        let mut messaged = HashSet::new();
+        for message in &self.messages {
+            if waiting.remove(&message.chat_id) {
+                messaged.insert(message.chat_id);
+                if waiting.is_empty() {
+                    break;
+                }
             }
         }
-        fields.extend(
-            self.messages
-                .iter()
-                .filter(|message| {
-                    message.chat_id == chat.id && !message.deleted && !message.view_once
-                })
-                .map(|message| message.body.clone()),
-        );
-        tokens_match_fields(tokens, &fields)
+        messaged
+    }
+
+    /// Every chat's body token mask in one pass over
+    /// the cache, the [`Self::chat_matches_search`]
+    /// body rule answered for the whole roster at
+    /// once. A chat whose mask fills stops being
+    /// searched; its remaining bodies cost one map
+    /// read each, never a fold or a clone.
+    #[must_use]
+    pub(crate) fn body_token_masks(&self, tokens: &[String]) -> HashMap<ChatId, u64> {
+        let full = full_token_mask(tokens);
+        let mut masks: HashMap<ChatId, u64> = HashMap::new();
+        // The cache loads chat by chat, so a run of one
+        // chat's messages answers from the standing
+        // mask in hand; the map is touched only when
+        // the run changes, never per message.
+        let mut run: Option<(ChatId, u64)> = None;
+        for message in &self.messages {
+            if message.deleted || message.view_once {
+                continue;
+            }
+            let standing = match run {
+                Some((chat_id, mask)) if chat_id == message.chat_id => mask,
+                _ => {
+                    if let Some((chat_id, mask)) = run.take() {
+                        if mask != 0 {
+                            masks.insert(chat_id, mask);
+                        }
+                    }
+                    masks.get(&message.chat_id).copied().unwrap_or(0)
+                }
+            };
+            let mask = if standing == full {
+                standing
+            } else {
+                token_mask_for_text(&message.body, tokens, standing)
+            };
+            run = Some((message.chat_id, mask));
+        }
+        if let Some((chat_id, mask)) = run {
+            if mask != 0 {
+                masks.insert(chat_id, mask);
+            }
+        }
+        masks
     }
 
     /// Messages matching `query` across every chat, oldest first.
@@ -3409,14 +3625,32 @@ impl DemoModel {
     #[must_use]
     pub fn last_messages_by_chat(&self) -> HashMap<ChatId, &Message> {
         let mut last: HashMap<ChatId, &Message> = HashMap::new();
+        // A run of one chat's messages, the shape the
+        // cache loads in, answers from the standing
+        // message in hand; the map is touched only
+        // when the run changes.
+        let mut run: Option<&Message> = None;
         for message in &self.messages {
-            match last.get(&message.chat_id) {
-                Some(standing)
-                    if (standing.sent_at, standing.id) > (message.sent_at, message.id) => {}
+            let standing = match run {
+                Some(standing) if standing.chat_id == message.chat_id => Some(standing),
                 _ => {
-                    last.insert(message.chat_id, message);
+                    if let Some(standing) = run.take() {
+                        last.insert(standing.chat_id, standing);
+                    }
+                    last.get(&message.chat_id).copied()
                 }
-            }
+            };
+            run = Some(match standing {
+                Some(standing)
+                    if (standing.sent_at, standing.id) > (message.sent_at, message.id) =>
+                {
+                    standing
+                }
+                _ => message,
+            });
+        }
+        if let Some(standing) = run {
+            last.insert(standing.chat_id, standing);
         }
         last
     }
@@ -4904,6 +5138,205 @@ mod tests {
 
     fn visible_ids(model: &DemoModel) -> Vec<u32> {
         model.visible_chats().iter().map(|chat| chat.id.0).collect()
+    }
+
+    /// Brutal load fixture, run by hand in release:
+    /// `cargo test --release -p gpui-app load_127 -- --ignored --nocapture`.
+    /// 2,000 chats with 50 cached messages each, one
+    /// 20,000-message chat, media bytes shared by Arc.
+    /// Every phase prints its median wall time against
+    /// the 8.33 ms frame budget; nothing here asserts
+    /// a time, the numbers are the evidence.
+    #[test]
+    #[ignore = "load measurement, run in release by hand"]
+    fn load_127_roster_search_and_long_chat() {
+        use std::time::Instant;
+        let mut model = DemoModel::empty();
+        let photo: PhotoBytes = Arc::from(vec![7_u8; 50_000].into_boxed_slice());
+        let mut next_id = 1_u64;
+        for chat in 1..=2_000_u32 {
+            let mut row = Chat::new(
+                chat,
+                &format!("Contact {chat}"),
+                ChatKind::Direct,
+                "online",
+                i64::from(chat),
+            );
+            row.preview = "See you at the garden market".to_owned();
+            row.unread_count = chat % 3;
+            model.chats.push(row);
+            for index in 0..50 {
+                let needle = if chat % 500 == 0 && index == 25 { " needleword" } else { "" };
+                let mut message = Message::outgoing(
+                    next_id,
+                    chat,
+                    &format!(
+                        "Message {index} about the garden market and the \
+                         weekend plan with everyone from the office{needle}"
+                    ),
+                    i64::from(chat) * 100 + index,
+                );
+                if index % 10 == 0 {
+                    message.kind = MessageKind::Image;
+                    message.media_bytes = Some(photo.clone());
+                }
+                next_id += 1;
+                model.messages.push(message);
+            }
+        }
+        model.chats.push(Chat::new(9_999, "Long Chat", ChatKind::Group, "many", 999_999));
+        for index in 0..20_000_i64 {
+            model.messages.push(Message::outgoing(
+                next_id,
+                9_999,
+                "A long conversation line about the garden market plan",
+                1_000_000 + index,
+            ));
+            next_id += 1;
+        }
+        assert_eq!(model.chats.len(), 2_001);
+        assert_eq!(model.messages.len(), 120_000);
+
+        fn median_ms(label: &str, runs: usize, mut phase: impl FnMut() -> usize) {
+            let mut samples = Vec::with_capacity(runs);
+            let mut checksum = 0_usize;
+            for _ in 0..runs {
+                let start = Instant::now();
+                checksum = checksum.wrapping_add(phase());
+                samples.push(start.elapsed().as_secs_f64() * 1_000.0);
+            }
+            samples.sort_by(f64::total_cmp);
+            println!(
+                "load127 {label}: median {:.3} ms min {:.3} max {:.3} \
+                 budget8.33 x{:.2} checksum {checksum}",
+                samples[runs / 2],
+                samples[0],
+                samples[runs - 1],
+                samples[runs / 2] / 8.33,
+            );
+        }
+
+        median_ms("visible_chats resting roster", 30, || model.visible_chats().len());
+        model.set_search_query("needleword");
+        median_ms("visible_chats search rare token", 30, || model.visible_chats().len());
+        assert_eq!(model.visible_chats().len(), 4);
+        model.set_search_query("garden market");
+        median_ms("visible_chats search common tokens", 30, || model.visible_chats().len());
+        model.clear_search();
+        median_ms("search_messages rare token", 30, || model.search_messages("needleword").len());
+        median_ms("search_messages common token", 30, || {
+            model.search_messages("garden").len()
+        });
+        median_ms("messages_for long chat 20k", 30, || model.messages_for(ChatId(9_999)).len());
+        median_ms("last_messages_by_chat roster", 30, || model.last_messages_by_chat().len());
+        median_ms("model clone snapshot", 30, || model.clone().messages.len());
+        median_ms("media preview and paintable scan", 30, || {
+            model
+                .messages
+                .iter()
+                .filter(|message| message.paintable_media_bytes().is_some())
+                .map(|message| message.preview().len())
+                .sum()
+        });
+        median_ms("unread badge count", 30, || model.unread_badge_count() as usize);
+    }
+
+    #[test]
+    fn field_matches_token_answers_the_folded_rule() {
+        // The oracle is the rule this matcher replaced:
+        // fold the whole field, then substring. Tokens
+        // stand lowercased, as search_tokens leaves them.
+        for (field, token) in [
+            ("Emma Wilson", "emma"),
+            ("Emma Wilson", "wilson"),
+            ("Garden MARKET", "market"),
+            ("marketplace", "market"),
+            ("CAFÉ", "café"),
+            ("İstanbul", "i̇stanbul"),
+            ("ΟΣ", "ος"),
+            ("Straße", "straße"),
+            ("plain words", "absent"),
+            ("plain words", ""),
+            ("", "word"),
+            ("ÜMLÄUT", "ümläut"),
+        ] {
+            assert_eq!(
+                field_matches_token(field, token),
+                field.to_lowercase().contains(token),
+                "{field:?} / {token:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn masked_search_answers_the_field_list_rule() {
+        // The oracle rebuilds the field list the old
+        // matcher cloned per chat and folds it whole;
+        // the masked path must name the same chats.
+        let mut model = DemoModel::demo();
+        for query in ["emma", "garden market", "photo", "the", "absentword", "emma garden"] {
+            model.set_search_query(query);
+            let tokens = search_tokens(query);
+            let oracle: Vec<u32> = model
+                .chats
+                .iter()
+                .filter(|chat| !model.is_phantom_chat(chat))
+                .filter(|chat| {
+                    let last = model.last_message(chat.id);
+                    let preview_stands = last.is_none_or(|message| {
+                        chat.preview == message.preview()
+                            || chat.last_activity > message.sent_at
+                    });
+                    let mut fields = vec![chat.name.clone()];
+                    if preview_stands {
+                        fields.push(chat.preview.clone());
+                        if let Some(sender) = &chat.preview_sender {
+                            fields.push(sender.clone());
+                        }
+                    }
+                    if let Some(last) = last {
+                        fields.push(last.preview());
+                        fields.push(last.preview_in(crate::i18n::Locale::Id));
+                        if let Sender::Other(sender) = &last.sender {
+                            fields.push(sender.clone());
+                        }
+                    }
+                    fields.extend(
+                        model
+                            .messages
+                            .iter()
+                            .filter(|message| {
+                                message.chat_id == chat.id
+                                    && !message.deleted
+                                    && !message.view_once
+                            })
+                            .map(|message| message.body.clone()),
+                    );
+                    let folded: Vec<String> =
+                        fields.iter().map(|field| field.to_lowercase()).collect();
+                    tokens
+                        .iter()
+                        .all(|token| folded.iter().any(|field| field.contains(token.as_str())))
+                })
+                .map(|chat| chat.id.0)
+                .collect();
+            let mut visible = visible_ids(&model);
+            visible.sort_unstable();
+            let mut oracle = oracle;
+            oracle.sort_unstable();
+            assert_eq!(visible, oracle, "query {query:?}");
+        }
+    }
+
+    #[test]
+    fn search_past_the_mask_width_still_answers() {
+        let mut model = DemoModel::empty();
+        model.chats.push(Chat::new(1, "Contact", ChatKind::Direct, "online", 10));
+        model.messages.push(Message::outgoing(1, 1, "the garden plan", 10));
+        model.set_search_query(&"garden ".repeat(65));
+        assert_eq!(visible_ids(&model), vec![1]);
+        model.set_search_query(&format!("{} absentword", "garden ".repeat(64)));
+        assert!(visible_ids(&model).is_empty());
     }
 
     #[test]

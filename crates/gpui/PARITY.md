@@ -42704,6 +42704,54 @@ surface named here stays UNVERIFIED against a native
 frame, no new UI wording stands, so the i18n pins
 stand, and the demo copy stays English.
 
+## Search load, roster scale (batch 127)
+
+A brutal load fixture now stands in the model tests,
+ignored by default and run in release by hand: 2,000
+chats with 50 cached messages each, one
+20,000-message chat, media bytes shared by Arc,
+120,000 messages in all. Measured on the aarch64 box
+against the 8.33 ms frame budget, median of 30 runs,
+the standing-query chat list was the defect: a rare
+token took 629 ms and common tokens 646 ms per
+`visible_chats` call, 76 to 78 times the budget, on
+the render path for every frame a query stood. The
+matcher cloned every cached body per chat, folded
+each clone whole, and rescanned the whole cache per
+chat for the last message and the phantom gate:
+chats-times-messages with a full copy of the cache
+allocated in front of the frame.
+
+The matcher now answers in one pass over the cache
+for the whole roster. A token mask per chat records
+which query tokens its bodies carry, searched only
+until the mask fills; the last-message index and the
+phantom gate answer in the same single pass; fields
+are read borrowed and the search stops the moment
+every token stands. Case folding keeps the exact
+`to_lowercase` answer: an exact hit answers at once,
+an ASCII field folds into a stack buffer for the
+string search, and only a non-ASCII field that
+missed exactly pays for the folded copy. The demo
+port and the live cache ride the same masked rule,
+the live last-message tie rule unchanged, and a
+query past the mask's 64 tokens falls back to the
+field-list rule over borrowed bodies. After: rare
+token 6.63 ms, common tokens 1.36 ms, both inside
+the budget, with no body cloned or folded on the
+heap. The resting roster stands at 0.025 ms, the
+20,000-message chat reads in 0.20 ms, the
+last-message index in 0.52 ms, and the media
+preview scan in 3.04 ms. Two measured remainders
+stand honestly: `search_messages` for a rare token
+reads 4.97 ms against 3.70 ms before, the exact
+search plus the stack fold against the old heap
+fold, inside the budget with zero allocation; and a
+full model clone stands at 53 ms, the snapshot
+refresh path rather than a frame, left for a
+separate lane. No surface, wording or demo copy
+changed, so the i18n pins stand and parity does not
+move.
 ## Near items, status seats and dispatch prep (batch 127)
 
 The near items 10, 11, 12, 13, 15, 42, 60 and 67 were

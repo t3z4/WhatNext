@@ -14148,17 +14148,51 @@ impl BackendPort for LiveBackend {
         // preview and sender, and message bodies with
         // deleted and view-once content sealed out.
         let tokens = crate::model::search_tokens(query);
-        // Phantom direct rows hide here as in the
-        // painted list, unless a cached message stands
-        // behind the chat, the model rule over this
-        // cache's own facts.
-        let messaged: std::collections::HashSet<&str> = self
+        // One pass over the cache answers the phantom
+        // gate, each chat's last message and the body
+        // half of the search for the whole roster.
+        // Per chat, each stood a full cache scan with
+        // every body cloned and folded, so a standing
+        // query paid chats-times-messages per frame.
+        // The last-message rule is this cache's own: a
+        // later minute wins, and a tie keeps the
+        // message the cache walk reaches last.
+        let phantom_jids: std::collections::HashSet<&str> = self
             .chats
             .iter()
             .filter(|(_, entry)| entry.chat.is_phantom())
             .map(|(jid, _)| jid.as_str())
-            .filter(|jid| self.messages.keys().any(|(chat_jid, _)| chat_jid == jid))
             .collect();
+        let mut messaged: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        let masked = !tokens.is_empty() && tokens.len() <= 64;
+        let full = crate::model::full_token_mask(&tokens);
+        let mut body_masks: std::collections::HashMap<ChatId, u64> =
+            std::collections::HashMap::new();
+        let mut lasts: std::collections::HashMap<ChatId, &Message> =
+            std::collections::HashMap::new();
+        for ((chat_jid, _), message) in &self.messages {
+            if phantom_jids.contains(chat_jid.as_str()) {
+                messaged.insert(chat_jid.as_str());
+            }
+            if masked {
+                match lasts.get(&message.chat_id) {
+                    Some(standing) if message.sent_at < standing.sent_at => {}
+                    _ => {
+                        lasts.insert(message.chat_id, message);
+                    }
+                }
+                if !message.deleted && !message.view_once {
+                    let standing = body_masks.get(&message.chat_id).copied().unwrap_or(0);
+                    if standing != full {
+                        let mask =
+                            crate::model::token_mask_for_text(&message.body, &tokens, standing);
+                        if mask != standing {
+                            body_masks.insert(message.chat_id, mask);
+                        }
+                    }
+                }
+            }
+        }
         let mut visible: Vec<Chat> = self
             .chats
             .iter()
@@ -14170,22 +14204,27 @@ impl BackendPort for LiveBackend {
                     return true;
                 }
                 let chat = &entry.chat;
-                let mut fields = vec![chat.name.clone()];
+                if masked {
+                    return crate::model::chat_matches_search_masked(
+                        chat,
+                        &tokens,
+                        lasts.get(&chat.id).copied(),
+                        body_masks.get(&chat.id).copied().unwrap_or(0),
+                    );
+                }
+                // Past the mask's width the field-list
+                // rule answers, over borrowed bodies.
                 let mut last: Option<&Message> = None;
                 for message in self.messages.values().filter(|m| m.chat_id == chat.id) {
                     if last.is_none_or(|standing| message.sent_at >= standing.sent_at) {
                         last = Some(message);
                     }
-                    if !message.deleted && !message.view_once {
-                        fields.push(message.body.clone());
-                    }
                 }
-                // The roster preview matches only while
-                // it can still name the newest activity,
-                // the model matcher's stale rule.
-                if last.is_none_or(|message| {
+                let preview_stands = last.is_none_or(|message| {
                     chat.preview == message.preview() || chat.last_activity > message.sent_at
-                }) {
+                });
+                let mut fields: Vec<String> = vec![chat.name.clone()];
+                if preview_stands {
                     fields.push(chat.preview.clone());
                     if let Some(sender) = &chat.preview_sender {
                         fields.push(sender.clone());
@@ -14198,7 +14237,15 @@ impl BackendPort for LiveBackend {
                         fields.push(sender.clone());
                     }
                 }
-                crate::model::tokens_match_fields(&tokens, &fields)
+                tokens.iter().all(|token| {
+                    fields.iter().any(|field| crate::model::field_matches_token(field, token))
+                        || self.messages.values().any(|message| {
+                            message.chat_id == chat.id
+                                && !message.deleted
+                                && !message.view_once
+                                && crate::model::field_matches_token(&message.body, token)
+                        })
+                })
             })
             .map(|entry| entry.chat.clone())
             .collect();

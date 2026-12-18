@@ -4987,13 +4987,28 @@ impl BackendPort for DemoBackend {
         // ride the model's own matcher, so the port and
         // the painted list cannot disagree.
         let tokens = crate::model::search_tokens(query);
+        // One pass over the cache answers the phantom
+        // gate and the body half of the search for the
+        // whole roster, the painted list's own rule.
+        let phantom_messaged = self.model.phantom_messaged_ids();
+        let masked = (!tokens.is_empty() && tokens.len() <= 64).then(|| {
+            (self.model.body_token_masks(&tokens), self.model.last_messages_by_chat())
+        });
         let mut visible: Vec<Chat> = self
             .model
             .chats()
             .iter()
-            .filter(|chat| !self.model.is_phantom_chat(chat))
+            .filter(|chat| !chat.is_phantom() || phantom_messaged.contains(&chat.id))
             .filter(|chat| filter.matches_search(chat, !tokens.is_empty()))
-            .filter(|chat| tokens.is_empty() || self.model.chat_matches_search(chat, &tokens))
+            .filter(|chat| match &masked {
+                Some((masks, lasts)) => crate::model::chat_matches_search_masked(
+                    chat,
+                    &tokens,
+                    lasts.get(&chat.id).copied(),
+                    masks.get(&chat.id).copied().unwrap_or(0),
+                ),
+                None => tokens.is_empty() || self.model.chat_matches_search(chat, &tokens),
+            })
             .cloned()
             .collect();
         visible.sort_by(|a, b| {
