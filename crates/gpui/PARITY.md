@@ -97,7 +97,8 @@ only summarises it.
   Updates; focus stops scoped to the painted layout (portrait
   bottom bar, connect whole-window, no conversation stops
   without an open chat, full-screen drawer replaces the
-  pages) with focus rings on the bottom bar and profile;
+  pages) with a focus ring on the profile and brightened
+  ink on the focused bottom tab, never a pill stroke;
   menu, dialog, combobox, slider and toast primitives stamp
   accessibility role, label and state, and the dialog card
   yields on narrow windows instead of overflowing; chat list
@@ -38339,4 +38340,39 @@ so the new tests, the plain home rows against a same
 framing native capture in light and dark, a real GPU
 window, and Windows and macOS all stand unproven. The
 parity map chat list item stands unchecked; this lane
+claims no 1:1 surface.
+
+## Portrait bottom bar active pill lane
+
+Audit over base `c587163f3` against the frozen mobile
+reference (`wa-mobile-ref/01-chat-list.jpg`): the active
+Chats tab painted a green outline stroke around its pill
+and badge. The pill fill already stood correct, the
+filled `chip_active` indicator (dark `#103529`, light
+`#d9fdd3`) with the glyph in `nav_selected_glyph` (dark
+`#d9fdd3`, light `#057e66`) and the semibold primary
+label under it, exactly the native phone bar anatomy.
+The stroke was the keyboard focus ring: the focus stop
+seeds on `nav-chats`, so the seeded ring painted around
+the active tab at rest and read as the active state
+itself. The bottom bar now paints no border or focus
+ring stroke on any tab; Chats, Updates, Communities and
+Calls share the one paint path, so the filled pill is
+the whole active mark on each. Keyboard focus on an
+inactive tab brightens its glyph and label to the
+primary ink with a semibold label instead of stroking
+the pill. The count badge and the unviewed dot keep
+their seats over the pill top right edge, painted after
+the glyph so the fill never covers them.
+
+A source test pins the bottom bar paint path: the
+filled `chip_active` pill, the `nav_selected_glyph`
+ink, no border or focus ring stroke, and the badge
+painting after the glyph. No new UI wording, so the
+i18n pins stand. Still UNVERIFIED: this lane ran no
+build, test, clippy, check or capture by instruction,
+so the new test, the four active tabs against a same
+framing native capture in light and dark, a real GPU
+window, and Windows and macOS all stand unproven. The
+parity map shell item stands unchecked; this lane
 claims no 1:1 surface.

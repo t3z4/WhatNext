@@ -29715,6 +29715,17 @@ impl Shell {
     /// mode paints it, in the nav-bar tokens, never the
     /// rail fill. Four tabs in the phone order (Chats,
     /// Updates, Communities, Calls); Settings is not a tab.
+    /// The active tab's pill is the filled `chip_active`
+    /// indicator the native phone bar paints, with the
+    /// glyph in `nav_selected_glyph` and the semibold
+    /// primary label under it; no tab ever paints an
+    /// outline stroke around the pill. Keyboard focus on
+    /// an inactive tab brightens its glyph and label to
+    /// the primary ink instead, so the ring the seeded
+    /// focus stop would paint never reads as a green
+    /// outline around the active tab. The count badge and
+    /// the dot ride over the pill's top right edge, painted
+    /// after the glyph so the fill never covers them.
     fn bottom_bar(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let colors = theme.colors;
         let entries = bottom_items();
@@ -29740,7 +29751,13 @@ impl Shell {
                     }
                     NavMarker::None => node,
                 };
-                let ink = if active { colors.nav_selected_glyph } else { colors.text_secondary };
+                let ink = if active {
+                    colors.nav_selected_glyph
+                } else if focused {
+                    colors.text_primary
+                } else {
+                    colors.text_secondary
+                };
                 node.apply(div().id(item.id))
                     .flex_1()
                     .h_full()
@@ -29760,9 +29777,6 @@ impl Shell {
                             .items_center()
                             .justify_center()
                             .when(active, |pill| pill.bg(colors.chip_active.gpui()))
-                            .when(focused, |pill| {
-                                pill.border_2().border_color(colors.focus_ring.gpui())
-                            })
                             .child(icons::element(item.icon, 24.0, ink, active))
                             .when(matches!(marker, NavMarker::Count(_)), |pill| {
                                 let NavMarker::Count(count) = marker else { return pill };
@@ -29788,10 +29802,16 @@ impl Shell {
                     .child(
                         div()
                             .text_size(px(theme.type_scale.caption))
-                            .when(active, |label| label.font_weight(FontWeight::SEMIBOLD))
+                            .when(active || focused, |label| {
+                                label.font_weight(FontWeight::SEMIBOLD)
+                            })
                             .text_color(
-                                if active { colors.text_primary } else { colors.text_secondary }
-                                    .gpui(),
+                                if active || focused {
+                                    colors.text_primary
+                                } else {
+                                    colors.text_secondary
+                                }
+                                .gpui(),
                             )
                             .child(item.label(self.locale)),
                     )
@@ -52613,6 +52633,32 @@ mod tests {
         // The phone order, exactly four tabs; Settings is
         // not a tab and Meta AI stays on the rail.
         assert_eq!(bottom, ["Chats", "Updates", "Communities", "Calls"]);
+    }
+
+    #[test]
+    fn bottom_bar_active_pill_is_filled_without_a_stroke() {
+        // Every tab shares the one bottom_bar paint path,
+        // so pinning its source pins Chats, Updates,
+        // Communities and Calls alike: the active pill is
+        // the filled chip_active indicator with the glyph
+        // in nav_selected_glyph, and no tab paints a border
+        // or focus ring stroke around the pill. The badge
+        // and dot stay after the glyph in paint order, over
+        // the pill's top right edge.
+        let source = include_str!("shell.rs");
+        let start = source.find("fn bottom_bar").expect("bottom bar paints");
+        let end = source[start..]
+            .find("fn settings_element")
+            .map(|offset| start + offset)
+            .expect("settings element follows the bottom bar");
+        let bar = &source[start..end];
+        assert!(bar.contains("pill.bg(colors.chip_active.gpui())"), "{bar}");
+        assert!(bar.contains("colors.nav_selected_glyph"), "{bar}");
+        assert!(!bar.contains("border_"), "no pill stroke: {bar}");
+        assert!(!bar.contains("focus_ring"), "no pill ring: {bar}");
+        let glyph = bar.find("icons::element(item.icon").expect("tab glyph paints");
+        let badge = bar.find("badge_disc(theme, count)").expect("tab badge paints");
+        assert!(glyph < badge, "badge paints over the pill fill");
     }
 
     #[test]
