@@ -5957,7 +5957,15 @@ fn interactive_body<T: 'static>(
                         let index =
                             carousel_choice_index(&button_counts, card_index, button_index);
                         card_el = card_el.child(interactive_choice_row(
-                            theme, row, index, Icon::Reply, label, "", weak, on_action,
+                            theme,
+                            row,
+                            index,
+                            Icon::Reply,
+                            label,
+                            "",
+                            ConversationAction::InteractiveChoice(message.id, index),
+                            weak,
+                            on_action,
                         ));
                     }
                     row_el = row_el.child(card_el);
