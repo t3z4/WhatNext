@@ -30321,8 +30321,13 @@ impl Shell {
                 let automatic_messages = business::BusinessActionAvailability::Unavailable(
                     i18n::t("business.automatic_messages_unavailable", self.locale).to_owned(),
                 );
+                // The business panel follows the painted
+                // panel width like settings and
+                // communities, so below the native width
+                // it paints at the phone measure instead
+                // of resting on the 440 pt desktop panel.
                 let props = business::BusinessProps {
-                    theme,
+                    theme: list_theme,
                     state: &self.business_state,
                     own: browse.is_none(),
                     business_name: &business_name,
