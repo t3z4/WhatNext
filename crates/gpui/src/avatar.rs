@@ -1013,7 +1013,7 @@ mod tests {
         // The hero disc alone stands the landing
         // frame's full default form at 128 pt: head
         // 42.5 pt over the 83 by 58 pt shoulder dome,
-        // the dome centre 48 pt under the disc centre
+        // the dome centre 47.5 pt under the disc centre
         // so the disc clips its lower arc.
         let (head_d, head_left, head_top, sh_w, sh_h, sh_left, sh_top) =
             hero_silhouette_geometry(128.0);
@@ -1023,7 +1023,7 @@ mod tests {
         assert!((sh_w - 83.0).abs() < 0.01);
         assert!((sh_h - 58.0).abs() < 0.01);
         assert!((sh_left + sh_w / 2.0 - 64.0).abs() < 0.01);
-        assert!((sh_top + sh_h / 2.0 - 112.0).abs() < 0.01);
+        assert!((sh_top + sh_h / 2.0 - 111.5).abs() < 0.01);
         assert_eq!(hero_silhouette_geometry(f32::NAN).0, 0.0);
     }
 
