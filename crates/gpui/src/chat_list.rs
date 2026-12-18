@@ -10,8 +10,9 @@
 //! labels) scrolling sideways in a narrow panel, the lists
 //! chevron fixed at its right end at the native panel width
 //! and riding the strip's own end below it, the mobile
-//! construction, so no chip rests cut at the panel edge,
-//! the 44 pt Archived
+//! construction, with a right edge fade and a trailing pad
+//! at least the fade's width below the native width so no
+//! chip rests hard cut at the panel edge, the 44 pt Archived
 //! entry row on the plain list only, then the rows. Filter
 //! `Archived` is a destination, not a chip:
 //! the header swaps to the filtered back row (28 pt back disc,
@@ -118,6 +119,22 @@ const CHIP_PAD_X: f32 = 12.0;
 /// Lists chevron disc diameter: the egui dropdown
 /// button's 28 pt disc at the chip row's right end.
 const CHEVRON_DISC: f32 = 28.0;
+/// Width of the mobile chip strip's right edge fade:
+/// the counted chips and the in-strip chevron outgrow
+/// the portrait strip, so the chip resting at the
+/// right edge fades into the panel ground instead of
+/// resting hard cut, and the strip's trailing pad
+/// lets it scroll whole clear of the fade.
+const CHIP_STRIP_FADE_W: f32 = 24.0;
+/// The fade's four stepped alpha bands, left to
+/// right: no gradient paint stands in this shell, so
+/// the panel ground steps in over the clipped chip.
+const CHIP_STRIP_FADE_ALPHAS: [u8; 4] = [48, 96, 160, 224];
+/// Width of the chip strip's trailing pad: at least
+/// the fade's width, so the last chip or the
+/// in-strip chevron scrolls whole clear of the fade
+/// instead of resting under its stepped bands.
+const CHIP_STRIP_END_PAD: f32 = 24.0;
 /// The native list panel width the shell paints at
 /// full measure; below it the panel is the portrait
 /// phone or a yielded window and the chip row takes
@@ -2761,6 +2778,26 @@ fn filter_chips<T: 'static>(
     if chevron_in_strip {
         chips.push(fixed_chevron.take().expect("the chevron stands"));
     }
+    // The mobile strip's right edge fade, in the panel
+    // ground the chips rest on: below the native width
+    // the counted chips and the in-strip chevron
+    // outgrow the strip, so the chip at the right edge
+    // fades out instead of resting hard cut, the phone
+    // construction. At the native width the chevron
+    // stands fixed beside the strip and no fade paints.
+    let fade = div()
+        .absolute()
+        .top(px(0.0))
+        .right(px(0.0))
+        .w(px(CHIP_STRIP_FADE_W))
+        .h(px(CHIP_H))
+        .flex()
+        .children(CHIP_STRIP_FADE_ALPHAS.map(|alpha| {
+            div()
+                .flex_1()
+                .h_full()
+                .bg(Color::with_alpha(colors.bg_panel.hex, alpha).gpui())
+        }));
     div()
         // The chip row keeps its whole height when the
         // panel foot is the portrait bottom bar: the row
@@ -2771,26 +2808,46 @@ fn filter_chips<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s2))
         .child(
-            // One row that scrolls sideways when the panel
-            // is too narrow for the counted chips and the
-            // standing label chip behind them: the row
-            // never wraps and no chip is clipped away
-            // unreachable. At the native width the chevron
-            // stands outside the strip so it never scrolls
-            // away; below it the chevron closes the strip,
-            // so the four counted chips stand whole at
-            // the 405 pt portrait width instead of the
-            // Groups chip resting cut beside a fixed disc.
             div()
-                .id("chat-list-filter-chips")
+                .relative()
                 .flex_1()
                 .min_w(px(0.0))
                 .flex()
-                .items_center()
-                .gap(px(theme.spacing.s2))
-                .overflow_x_scroll()
-                .track_scroll(state.chip_scroll.handle())
-                .children(chips),
+                .child(
+                    // One row that scrolls sideways when the panel
+                    // is too narrow for the counted chips and the
+                    // standing label chip behind them: the row
+                    // never wraps and no chip is clipped away
+                    // unreachable. At the native width the chevron
+                    // stands outside the strip so it never scrolls
+                    // away; below it the chevron closes the strip,
+                    // so the four counted chips stand whole at
+                    // the 405 pt portrait width instead of the
+                    // Groups chip resting cut beside a fixed disc.
+                    // A trailing pad at least the fade's
+                    // width closes the strip, so the last
+                    // chip or the chevron scrolls whole
+                    // clear of the right edge fade instead
+                    // of resting under its stepped bands.
+                    div()
+                        .id("chat-list-filter-chips")
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(theme.spacing.s2))
+                        .overflow_x_scroll()
+                        .track_scroll(state.chip_scroll.handle())
+                        .children(chips)
+                        .child(
+                            div()
+                                .id("chat-list-filter-chips-end")
+                                .flex_none()
+                                .w(px(CHIP_STRIP_END_PAD))
+                                .h(px(CHIP_H)),
+                        ),
+                )
+                .children(chevron_in_strip.then_some(fade)),
         )
         .children(fixed_chevron)
 }
@@ -3911,9 +3968,11 @@ fn row_list<T: 'static>(
         .flex_1()
         .min_w(px(0.0))
         // The list viewport shrinks to the panel seat
-        // instead of running past its foot, and the
-        // bottom inset keeps the last row whole above
-        // the portrait bottom bar at the scroll end.
+        // instead of running past its foot: the portrait
+        // bottom bar stands in flow below the page, so
+        // the seat already ends above the bar and the
+        // last row rests tight over it at the scroll
+        // end, with no spacer counting the bar twice.
         .min_h(px(0.0))
         .w_full()
         .pt(px(theme.spacing.s1))
@@ -7771,6 +7830,34 @@ mod tests {
         let chevron_at =
             strip.rfind(".children(fixed_chevron)").expect("the fixed chevron seat stands");
         assert!(scroll_at < chevron_at, "at the native width the chevron rides outside");
+        // The strip closes with a trailing pad, so the
+        // last chip or the in-strip chevron scrolls
+        // whole clear of the right edge, and below the
+        // native width a right edge fade in the panel
+        // ground softens the chip resting at that edge
+        // instead of leaving it hard cut. The fade
+        // stands only in the mobile construction: at
+        // the native width the fixed chevron seat
+        // paints no fade over the strip.
+        assert!(
+            strip.contains(".id(\"chat-list-filter-chips-end\")"),
+            "the strip trailing pad stands"
+        );
+        assert!(
+            strip.contains(".w(px(CHIP_STRIP_END_PAD))"),
+            "the trailing pad stands at its pinned width"
+        );
+        assert_eq!(CHIP_STRIP_END_PAD, 24.0, "the strip trailing pad width");
+        assert!(
+            CHIP_STRIP_END_PAD >= CHIP_STRIP_FADE_W,
+            "the pad clears the whole fade, chevron included"
+        );
+        assert!(
+            strip.contains(".children(chevron_in_strip.then_some(fade))"),
+            "the edge fade stands only below the native width"
+        );
+        assert_eq!(CHIP_STRIP_FADE_W, 24.0, "the mobile edge fade width");
+        assert_eq!(CHIP_STRIP_FADE_ALPHAS, [48, 96, 160, 224], "the fade steps in");
         // The chip measures its label plus twice the
         // native side padding with the ring inside that
         // seat: padding beside the ring is the seat less
@@ -7815,12 +7902,14 @@ mod tests {
     }
 
     #[test]
-    fn list_foot_inset_keeps_the_last_row_above_the_bottom_bar() {
+    fn list_foot_rests_tight_above_the_in_flow_bottom_bar() {
         // The portrait bottom bar stands in flow under
-        // the panel, so the chip row keeps its height
-        // and the row list shrinks into its seat with a
-        // bottom inset: the last chat row scrolls whole
-        // above the bar instead of under it.
+        // the page, so the chip row keeps its height
+        // and the row list shrinks into its seat above
+        // the bar: the last chat row rests tight over
+        // the bar at the scroll end instead of under
+        // it, and no foot spacer counts the bar's
+        // height a second time behind that row.
         let source = include_str!(concat!("chat_list", ".rs"));
         let chips = source
             .split("fn filter_chips<")
@@ -7841,8 +7930,8 @@ mod tests {
             .and_then(|rest| rest.split("fn row_description").next())
             .expect("the row list stands in this file");
         // The viewport chain whole: shrink floor, full
-        // width, top pad and the bottom inset in one seat,
-        // ahead of the scrolling list child it insets.
+        // width, top pad and the bottom pad in one seat,
+        // ahead of the scrolling list child it seats.
         let viewport = concat!(
             ".min_h(px(0.0))\n",
             "        .w_full()\n",
@@ -7851,9 +7940,19 @@ mod tests {
         );
         let viewport_at = rows
             .find(viewport)
-            .expect("the list viewport shrinks to its seat with its bottom inset");
+            .expect("the list viewport shrinks to its seat with its bottom pad");
         let list_at = rows.find("list(state.scroll.state()").expect("the row list stands");
-        assert!(viewport_at < list_at, "the inset seat wraps the scrolling list");
+        assert!(viewport_at < list_at, "the padded seat wraps the scrolling list");
+        // The list syncs the rows alone: no spacer item
+        // behind the last row and no inset in the
+        // revision, or the in-flow bar's height counts
+        // twice and blank room stands under that row.
+        assert!(
+            rows.contains("state.scroll.sync_keyed(count, \"chat-list-rows\", revision);"),
+            "the rows alone sync, no spacer item"
+        );
+        assert!(!rows.contains("foot_inset"), "no foot spacer stands");
+        assert!(!rows.contains("bottom_inset"), "no bottom inset parameter stands");
     }
 
     #[test]
