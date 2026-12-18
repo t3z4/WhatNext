@@ -757,7 +757,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.always_open", "Always open"),
     ("business.appointment_only", "Appointment only"),
     ("business.appointments_only", "Appointments only"),
-    ("business.automatic_messages_unavailable", "Automatic messages are not available on linked devices yet"),
+    ("business.automatic_messages_unavailable", "Automatic messages are not available in WhatNext yet"),
     ("business.away_caption", "Reply automatically when you're away"),
     ("business.away_send", "Send away message"),
     ("business.away_send_caption", "Automatically reply when you're away"),
@@ -774,7 +774,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.catalog_add_caption", "Add items to showcase your products and services."),
     ("business.catalog_add_item", "Add new item"),
     ("business.catalog_edit_item", "Edit item"),
-    ("business.catalog_edit_unavailable", "Editing the catalog is not available on linked devices yet"),
+    ("business.catalog_edit_unavailable", "Editing the catalog is not available in WhatNext yet"),
     ("business.catalog_empty", "This business shows no catalog items."),
     ("business.catalog_empty_title", "No catalog items"),
     ("business.catalog_failed", "The catalog could not be loaded."),
@@ -844,7 +844,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.order_items", "{count} items"),
     ("business.order_no_token", "This order's message carried no token, so its details cannot be loaded."),
     ("business.order_one_item", "1 item"),
-    ("business.order_place_unavailable", "Placing an order is not available on linked devices yet"),
+    ("business.order_place_unavailable", "Placing an order is not available in WhatNext yet"),
     ("business.order_status_accepted", "Accepted"),
     ("business.order_status_declined", "Declined"),
     ("business.order_status_inquiry", "Inquiry"),
@@ -852,7 +852,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.order_total", "Total"),
     ("business.order_unavailable", "Order unavailable"),
     ("business.order_unavailable_caption", "This order is no longer available."),
-    ("business.order_update_unavailable", "Updating an order is not available on linked devices yet"),
+    ("business.order_update_unavailable", "Updating an order is not available in WhatNext yet"),
     ("business.orders_caption", "Track orders from your catalog"),
     ("business.orders_empty", "No orders yet"),
     ("business.orders_empty_caption", "Orders from your catalog will show here."),
@@ -2803,7 +2803,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.always_open", "Selalu buka"),
     ("business.appointment_only", "Hanya dengan janji temu"),
     ("business.appointments_only", "Hanya dengan janji temu"),
-    ("business.automatic_messages_unavailable", "Pesan otomatis belum tersedia di perangkat tertaut"),
+    ("business.automatic_messages_unavailable", "Pesan otomatis belum tersedia di WhatNext"),
     ("business.away_caption", "Balas otomatis saat Anda tidak tersedia"),
     ("business.away_send", "Kirim pesan di luar jam kerja"),
     ("business.away_send_caption", "Balas otomatis saat Anda tidak tersedia"),
@@ -2820,7 +2820,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.catalog_add_caption", "Tambahkan item untuk menampilkan produk dan layanan Anda."),
     ("business.catalog_add_item", "Tambah item baru"),
     ("business.catalog_edit_item", "Edit item"),
-    ("business.catalog_edit_unavailable", "Mengedit katalog belum tersedia di perangkat tertaut"),
+    ("business.catalog_edit_unavailable", "Mengedit katalog belum tersedia di WhatNext"),
     ("business.catalog_empty", "Bisnis ini tidak menampilkan item katalog."),
     ("business.catalog_empty_title", "Tidak ada item katalog"),
     ("business.catalog_failed", "Katalog tidak dapat dimuat."),
@@ -2890,7 +2890,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.order_items", "{count} item"),
     ("business.order_no_token", "Pesan pesanan ini tidak membawa token, jadi detailnya tidak dapat dimuat."),
     ("business.order_one_item", "1 item"),
-    ("business.order_place_unavailable", "Membuat pesanan belum tersedia di perangkat tertaut"),
+    ("business.order_place_unavailable", "Membuat pesanan belum tersedia di WhatNext"),
     ("business.order_status_accepted", "Diterima"),
     ("business.order_status_declined", "Ditolak"),
     ("business.order_status_inquiry", "Pertanyaan"),
@@ -2898,7 +2898,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.order_total", "Total"),
     ("business.order_unavailable", "Pesanan tidak tersedia"),
     ("business.order_unavailable_caption", "Pesanan ini tidak lagi tersedia."),
-    ("business.order_update_unavailable", "Memperbarui pesanan belum tersedia di perangkat tertaut"),
+    ("business.order_update_unavailable", "Memperbarui pesanan belum tersedia di WhatNext"),
     ("business.orders_caption", "Lacak pesanan dari katalog Anda"),
     ("business.orders_empty", "Belum ada pesanan"),
     ("business.orders_empty_caption", "Pesanan dari katalog Anda akan muncul di sini."),
@@ -19122,6 +19122,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xbe51_24ce_5c90_6af2, "a table value changed; see the test note");
+        assert_eq!(hash, 0x3305_f184_e26d_46ac, "a table value changed; see the test note");
     }
 }

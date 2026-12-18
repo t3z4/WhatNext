@@ -42478,3 +42478,60 @@ the tree stands a promoted build would not adopt an
 egui session. Packaging, updater asset names and the
 egui-only rehearsal lane are inventoried there too.
 Items 109 and 110 do not rise.
+## Remaining unavailable toast inventory (batch 124)
+
+The batch 123 remainder stands audited against the
+pinned whatsapp-rust revision itself, not only the
+backend contract: its 212 generated MEX operations
+(listed and unlisted), the business facade, the
+feature modules, and the proto surface. Nothing left
+wires honestly in a small lane, and each toast now
+names the true limit. The business facade carries
+catalog, collections and order reads plus profile and
+cover writes only. Placing an order is the one near
+miss: the MEX mutation `biz_create_order`
+(`WAWebBizCreateOrderJobMutation`) exists, so the old
+linked-device wording was wrong, but its `products`
+field is an opaque string whose encoding the library
+neither documents nor exercises (no facade, fixture
+or caller), and the order-message follow-up semantics
+stand equally unrecorded, so dispatching it would
+guess at a real purchase. Updating an order, editing
+or deleting a catalog item, and greeting or away
+messages have no MEX operation, no facade method and
+no app-state action in the pinned library at all
+(the proto greeting names are message decorations,
+not settings), and payments keep the batch 123
+inventory verdict. Those four doors now say the
+action is not available in WhatNext yet instead of
+blaming linked devices. Broadcast lists keep their
+linked-device line: the proto carries business
+broadcast list and campaign actions, but the library
+only lists their app-state verbs as known and skipped,
+with no facade, recipient read or send path, and the
+consumer list surface the shell paints has no wire
+behind it, so live writes still refuse and only the
+demo applies its local writes. Settings backup and
+chat export keep their WhatNext lines: the only
+backup operation in the library is the Labyrinth
+end-to-end backup protocol, which is not the settings
+backup toggle and cannot stand behind a Back up now
+tap alone, and export carries no chat id and no
+picker surface, so wiring it is a new surface against
+a native reference, not a toast fix, even though the
+port can read a chat's messages locally. The session
+toasts (start fresh, switch and add account, crash
+restart, connect retry) only speak when no respawn
+factory stands, which is the demo and test shells
+alone; the live shell always carries the factory, so
+no live tap reaches them. The record-not-standing
+sites (cart product, own-profile share, announcement
+and community parent chats, channel post and gallery
+media, sticker and GIF files, event binding, storage
+report and row, linked-device row, follow id, log
+out while unlinked) name a record the tap itself
+cannot resolve, so the honest toast is the correct
+answer there, not a missing wire. No parity item
+rises on this lane; the proof is the inventory above
+plus the wording change in both locales and its shot
+fixture.
