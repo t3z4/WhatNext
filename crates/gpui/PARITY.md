@@ -42704,6 +42704,53 @@ surface named here stays UNVERIFIED against a native
 frame, no new UI wording stands, so the i18n pins
 stand, and the demo copy stays English.
 
+## Near items, status seats and dispatch prep (batch 127)
+
+The near items 10, 11, 12, 13, 15, 42, 60 and 67 were
+attacked again for what needs no owner desktop or light
+frame and no real community data, and no item rises: the
+count stands 6 of 110. The next outside-corpus surface
+whose defect measures against theme.rs is status, the
+largest off-ladder remainder after connect: row titles
+17, eight 13 pt lines (hidden toggle, audience edit,
+card names, viewer age, viewers header and rows), the
+share label 12.5, four 19 pt titles (portrait section,
+font button, privacy sheet, composer picker), the text
+status body 23, two 15 pt stage and caption lines, and
+the composer field 32. They now sit on the TypeScale
+ladder: body, body2, caption, dialog title, headline1,
+dialog body and large title respectively. The three pill
+radii that repeated half their seat height (caption pill
+23 on 46, notice 17, audience pill 20 on 40) paint
+rounded_full. The emoji cell glyph keeps its 22 pt seat,
+a glyph size, not a text rung. Status stays UNVERIFIED
+against a native frame, no new UI wording stands, so the
+i18n pins stand, and the demo copy stays English.
+
+Dispatch preparation for the manual rehearsal lane,
+without dispatching or publishing anything: the workflow
+gains its one input, a platform choice defaulting to all
+four legs, with a single leg selectable for triage after
+a failure and each job gated on that input. Every upload
+now fails on an empty dist instead of warning and passing
+green, rehearsal artifacts keep 14 days instead of the
+default distribution-length retention, and the Windows
+leg re-verifies its SHA256SUMS before upload like the
+other three legs. The guards now pin what a dispatch may
+not widen quietly: exactly that one input with its five
+options, permissions exactly contents read with write-all
+rejected, no persisted checkout credential on any leg,
+the four runner labels exactly once each, each job gated
+on all or its own platform, and the upload contract.
+RELEASE.md carries the dispatch dry-run checklist:
+ref and head recording, guard preflight, what a green
+all-platform run must show per leg, checksum verification
+of the downloaded artifacts, and the limits a green run
+does not prove. The four platform legs on the real
+binary stay UNVERIFIED until the owner orders the first
+dispatch; nothing was dispatched, tagged, or published
+in this batch, and items 109 and 110 do not rise.
+
 ## Backend and frontend wiring audit (batch 127)
 
 The contract was mapped whole against the shell: 156
