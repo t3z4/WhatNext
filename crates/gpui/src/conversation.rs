@@ -24,8 +24,10 @@
 //! up to 760), 8 pt bubble padding, the egui side margin (10 pt
 //! under a 480 pt pane, else 5.5 percent clamped into 14..=72),
 //! run spacing after each bubble (12 closing a sender run or
-//! under a reaction pill, 2 inside one), system chips at 8 pt
-//! corners, scroll pill a 46 pt circle. Consecutive photos and videos from one
+//! under a reaction pill, 2 inside one), the reaction pill
+//! itself 18 pt straddling the bubble's bottom edge half
+//! and half, system chips at 8 pt corners, scroll pill a
+//! 46 pt circle. Consecutive photos and videos from one
 //! sender collapse into the album grid card, a carried link
 //! preview paints its embed card above the body, and official
 //! notices paint their own rows, all the egui stream's shapes.
@@ -164,6 +166,17 @@ const BUBBLE_PAD_Y: f32 = 6.0;
 /// keeps its breathing room above the composer.
 const RUN_GAP: f32 = 12.0;
 const RUN_TIGHT: f32 = 2.0;
+/// How far the reaction pill hangs below its bubble's
+/// bottom edge: half the pill, so the chip straddles
+/// the edge the WhatsApp way, the egui reaction strip
+/// whole (an 18 pt pill whose first row stands at
+/// `rect.bottom() - 9`). The reacted after-space above
+/// is the run gap, so the hanging half keeps 3 pt of
+/// clearance before the next bubble and the pill
+/// paints whole inside its own row, never reaching
+/// past the row into the bubble below or back over
+/// the stream's top edge by its own height.
+pub const REACTION_PILL_OVERHANG: f32 = 9.0;
 /// After-space under a date chip, the encryption
 /// notice and the unread divider: the egui stream's
 /// `SP_2` step after each of those rows.
@@ -3260,7 +3273,8 @@ fn album_row<T: 'static>(
     let reacted: Vec<&MessageRow> =
         items.iter().filter(|row| !row.message.reactions.is_empty()).collect();
     if !reacted.is_empty() {
-        let mut strip = div().absolute().bottom(px(-10.0)).flex().gap(px(theme.spacing.s1));
+        let mut strip =
+            div().absolute().bottom(px(-REACTION_PILL_OVERHANG)).flex().gap(px(theme.spacing.s1));
         strip = if outgoing {
             strip.right(px(theme.spacing.s2))
         } else {
@@ -6200,6 +6214,22 @@ pub fn reaction_tally_text(reactions: &[(String, u32)]) -> (String, Vec<std::ops
     (label, emoji_ranges)
 }
 
+/// The painted height of the reaction pill: its
+/// hairline borders around one caption line, the egui
+/// strip's 18 pt pill whole. The caption leading is
+/// pinned on the pill itself, the system chip pattern,
+/// so this number is the layout height, not an
+/// estimate: unpinned, the text backend's default
+/// line box stands taller than the caption leading
+/// and the pill grows past its seat, which is how the
+/// chip in the `c587163f` capture reached back over
+/// the pinned banner divider and painted with its top
+/// cut flat at the stream's top edge.
+#[must_use]
+pub fn reaction_pill_height(theme: Theme) -> f32 {
+    2.0 + theme.type_scale.leading_caption
+}
+
 /// The reaction pill surface, shared by the bubble pill
 /// and the album strip so the two never drift. The tally
 /// paints as a styled text run, the bubble body pattern,
@@ -6219,22 +6249,24 @@ fn reaction_pill_surface(theme: Theme, reactions: &[(String, u32)]) -> Div {
     let overrides: Vec<_> = emoji_ranges.into_iter().map(|range| (range, family.clone())).collect();
     let mut pill = div()
         .px(px(6.0))
-        .py(px(2.0))
         .rounded_full()
         .border_1()
         .border_color(colors.hairline.gpui())
         .bg(colors.popup.gpui())
         .shadow_sm()
         .text_size(px(theme.type_scale.caption))
+        .line_height(px(theme.type_scale.leading_caption))
         .child(StyledText::new(label).with_font_family_overrides(overrides));
     pill.text_style().font_fallbacks = Some(crate::emoji_font::font_fallbacks());
     pill
 }
 
-/// Reaction pill hanging below the bubble's sender-side
-/// edge, carrying the whole tally.
+/// Reaction pill straddling the bubble's bottom edge
+/// on the sender side, half over the bubble and half
+/// hanging below it, carrying the whole tally.
 fn reaction_pill(theme: Theme, reactions: &[(String, u32)], outgoing: bool) -> Div {
-    let pill = reaction_pill_surface(theme, reactions).absolute().bottom(px(-10.0));
+    let pill =
+        reaction_pill_surface(theme, reactions).absolute().bottom(px(-REACTION_PILL_OVERHANG));
     if outgoing {
         pill.right(px(theme.spacing.s2))
     } else {
@@ -6483,6 +6515,45 @@ mod tests {
         assert_eq!(pill_top, 76.0);
         assert_eq!(pill_top + system_chip_height(theme), 106.0);
         assert!(pill_top >= theme.layout.header);
+    }
+
+    #[test]
+    fn reaction_pill_straddles_the_bubble_edge_inside_its_row() {
+        // The egui strip whole: an 18 pt pill, half over
+        // the bubble's bottom edge and half hanging
+        // below it, inside the reacted row's 12 pt
+        // after-space with 3 pt to spare before the
+        // next bubble. The height is the pinned caption
+        // leading plus the hairlines, never the text
+        // backend's default line box, so the chip cannot
+        // grow back over the pinned banner divider the
+        // way the unpinned pill did in the c587163f
+        // capture, its top cut flat at the stream edge.
+        let theme = Theme::dark();
+        assert_eq!(reaction_pill_height(theme), 18.0);
+        assert_eq!(REACTION_PILL_OVERHANG * 2.0, reaction_pill_height(theme));
+        assert_eq!(bubble_bottom_gap(false, true), 12.0);
+        assert_eq!(bubble_bottom_gap(false, true) - REACTION_PILL_OVERHANG, 3.0);
+        // The surface pins that leading and carries no
+        // vertical padding of its own, so the painted
+        // pill stands at the height above on the bubble
+        // and on the album strip alike.
+        let source = include_str!(concat!("conversation", ".rs"));
+        let surface = source
+            .split("fn reaction_pill_surface")
+            .nth(1)
+            .and_then(|rest| rest.split("fn reaction_pill(").next())
+            .expect("the reaction pill surface stands in this file");
+        assert!(
+            surface.contains(".line_height(px(theme.type_scale.leading_caption))"),
+            "the pill pins the caption leading"
+        );
+        assert!(!surface.contains(".py("), "the pill carries no vertical padding");
+        assert_eq!(
+            source.matches(concat!("bottom(px(-REACTION_PILL_", "OVERHANG))")).count(),
+            2,
+            "the bubble pill and the album strip hang by the one overhang"
+        );
     }
 
     #[test]
