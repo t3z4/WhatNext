@@ -9938,6 +9938,25 @@ mod tests {
         let buttons = find(crate::model::MessageKind::Buttons);
         let list = find(crate::model::MessageKind::ListMsg);
         let carousel = find(crate::model::MessageKind::Carousel);
+        // Every seeded carousel card carries an
+        // English image label, so each card paints
+        // its image tile in the demo.
+        let carousel_message = backend.model().message(carousel).unwrap();
+        let Some(crate::model::InteractiveMessage::Carousel { cards }) =
+            &carousel_message.interactive
+        else {
+            panic!("the seeded carousel carries its cards");
+        };
+        let labels: Vec<Option<&str>> = cards.iter().map(|card| card.image.as_deref()).collect();
+        assert_eq!(
+            labels,
+            [
+                Some("Ridge at sunrise"),
+                Some("Lake in shade"),
+                Some("Pines by the stream"),
+                Some("Summit above the clouds"),
+            ]
+        );
         let echo = backend.answer_interactive(buttons, 0).unwrap();
         let echo_row = backend.model().message(echo).unwrap();
         assert_eq!(echo_row.body, "Book it");

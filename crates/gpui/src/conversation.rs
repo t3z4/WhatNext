@@ -304,6 +304,32 @@ pub fn carousel_choice_index(
         .fold(button_index, |index, count| index.saturating_add(*count))
 }
 
+/// The image label a carousel card paints its tile
+/// for, trimmed: the contract carries a description
+/// or URL label and no image bytes, so a present
+/// non-blank label stands the tile and a blank one
+/// paints nothing instead of an empty tile.
+#[must_use]
+pub fn carousel_image_label(image: Option<&str>) -> Option<&str> {
+    image.map(str::trim).filter(|label| !label.is_empty())
+}
+
+/// One carousel card image tile's size inside a card
+/// of width `card_w`: the card's inner width (the
+/// 8 pt card padding both sides) at the media
+/// tile's fallback proportion, 300 by 200, so the
+/// tile yields with a narrow pane the way the card
+/// does and never paints past the card's edge. A
+/// stray non-finite measure rests at no size.
+#[must_use]
+pub fn carousel_image_tile_size(card_w: f32) -> (f32, f32) {
+    if !card_w.is_finite() {
+        return (0.0, 0.0);
+    }
+    let w = (card_w - 16.0).clamp(0.0, CAROUSEL_CARD_W - 16.0);
+    (w, w * MEDIA_H / MEDIA_W)
+}
+
 /// The stream room one row paints in: the side
 /// margin, the pane width behind it, the width row
 /// furniture beside the bubble (avatar seat, failed
@@ -5930,6 +5956,55 @@ fn interactive_body<T: 'static>(
                         .py(px(theme.spacing.s1_5))
                         .flex()
                         .flex_col();
+                    if let Some(label) = carousel_image_label(card.image.as_deref()) {
+                        // The card image tile at the
+                        // card's head: the contract
+                        // carries a description label
+                        // and no bytes, so the tile is
+                        // the labelled placeholder the
+                        // location tile stands on, the
+                        // image mark over the label on
+                        // the tile rung, never a fake
+                        // photo. The label truncates to
+                        // the tile, so a long URL label
+                        // never widens the card.
+                        let (tile_w, tile_h) = carousel_image_tile_size(one_card_w);
+                        let mut tile = div()
+                            .w(px(tile_w))
+                            .h(px(tile_h))
+                            .flex_none()
+                            .rounded(px(theme.radius.micro))
+                            .overflow_hidden()
+                            .bg(colors.bg_tile.gpui())
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(theme.spacing.s1))
+                            .px(px(theme.spacing.s2))
+                            .child(icons::element_resting(
+                                Icon::Image,
+                                icons::SIZE_LARGE,
+                                colors.text_faint,
+                            ))
+                            .child(
+                                div()
+                                    .max_w(px((tile_w - 16.0).max(0.0)))
+                                    .overflow_hidden()
+                                    .truncate()
+                                    .text_size(px(theme.type_scale.caption))
+                                    .line_height(px(theme.type_scale.leading_caption))
+                                    .text_color(colors.text_secondary.gpui())
+                                    .child(label.to_owned()),
+                            );
+                        if !card.title.is_empty()
+                            || !card.body.is_empty()
+                            || !card.buttons.is_empty()
+                        {
+                            tile = tile.mb(px(theme.spacing.s1_5));
+                        }
+                        card_el = card_el.child(tile);
+                    }
                     if !card.title.is_empty() {
                         card_el = card_el.child(
                             div()
@@ -8619,6 +8694,27 @@ mod tests {
         assert_eq!(carousel_choice_index(&counts, 1, 0), 12);
         assert_eq!(carousel_choice_index(&counts, 1, 1), 13);
         assert_eq!(carousel_choice_index(&counts, 2, 0), 14);
+        // The image tile stands only for a present
+        // non-blank label, trimmed, at the card's
+        // inner width in the media fallback
+        // proportion, yielding with the card and
+        // resting at no size on a stray measure.
+        assert_eq!(carousel_image_label(None), None);
+        assert_eq!(carousel_image_label(Some("")), None);
+        assert_eq!(carousel_image_label(Some("   ")), None);
+        assert_eq!(
+            carousel_image_label(Some("  Ridge at sunrise  ")),
+            Some("Ridge at sunrise")
+        );
+        assert_eq!(carousel_image_tile_size(150.0), (134.0, 134.0 * 200.0 / 300.0));
+        assert_eq!(carousel_image_tile_size(96.0), (80.0, 80.0 * 200.0 / 300.0));
+        assert_eq!(carousel_image_tile_size(16.0), (0.0, 0.0));
+        assert_eq!(carousel_image_tile_size(0.0), (0.0, 0.0));
+        assert_eq!(carousel_image_tile_size(f32::NAN), (0.0, 0.0));
+        assert_eq!(
+            carousel_image_tile_size(400.0),
+            (134.0, 134.0 * 200.0 / 300.0)
+        );
     }
 
     #[test]
