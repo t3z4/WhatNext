@@ -27724,7 +27724,10 @@ impl Shell {
             let page = rowmenu::page_rows(
                 self.chat_list_state.rows_top().unwrap_or(0.0),
                 list_bottom,
-                chat_list::ROW_H,
+                chat_list::row_h(chat_list_mobile_panel(
+                    self.platform.mode,
+                    self.platform.window.width,
+                )),
             );
             let delta = match key {
                 "down" => Some(1),
@@ -27810,7 +27813,13 @@ impl Shell {
                     let y = self
                         .chat_list_state
                         .row_bottom(id)
-                        .unwrap_or(top + (index as f32 + 1.0) * chat_list::ROW_H);
+                        .unwrap_or(
+                            top + (index as f32 + 1.0)
+                                * chat_list::row_h(chat_list_mobile_panel(
+                                    self.platform.mode,
+                                    self.platform.window.width,
+                                )),
+                        );
                     self.open_row_menu(id, rail + 16.0 + 52.0, y, cx);
                     cx.stop_propagation();
                     return;

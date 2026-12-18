@@ -17,8 +17,15 @@
 //! below it, with a right edge fade and a trailing pad
 //! at least the fade's width below the native width so no
 //! chip rests hard cut at the panel edge, the 44 pt Archived
-//! entry row on the plain list only, then the rows. Filter
-//! `Archived` is a destination, not a chip:
+//! entry row on the plain list only, then the rows.
+//! Below that width the rows take the same frame's
+//! measured anatomy too: a 76 pt pitch, a 48 pt avatar
+//! seated 12 pt from the left edge with the text column
+//! at 72 pt, a 16 pt right seat for the time and badge,
+//! the preview in the frame's grey ink and the unread
+//! time and badge in its lighter green, with no divider
+//! between rows. Filter `Archived` is a destination,
+//! not a chip:
 //! the header swaps to the filtered back row (28 pt back disc,
 //! medium 15 title, the egui back-row measures), the search pill
 //! and chip row leave, and the archived explainer stands above
@@ -141,6 +148,24 @@ const MOBILE_CHIP_PAD_X: f32 = 14.0;
 /// camera and kebab glyphs stand near 24 pt, over
 /// the desktop menu step.
 const MOBILE_HEADER_GLYPH: f32 = 24.0;
+/// Mobile chat row height: the frozen frame's avatar
+/// tops stand 186 px apart at its measure, a 76 pt
+/// pitch, over the desktop 72 pt row.
+const MOBILE_ROW_H: f32 = 76.0;
+/// Mobile avatar diameter: measured 118 px on the
+/// frozen frame, 48 pt at this measure, seated with
+/// its left edge 29 px (12 pt) from the panel edge.
+const MOBILE_AVATAR: f32 = 48.0;
+/// Mobile text column offset: the frame's name and
+/// preview ink starts 177 px from the left edge,
+/// 72 pt at this measure, a 12 pt gap past the
+/// avatar's right edge.
+const MOBILE_TEXT_X: f32 = 72.0;
+/// Mobile right seat: the frame's time, badge and
+/// preview ink ends 38 px short of the right edge,
+/// 16 pt at this measure, over the desktop 6 pt pad
+/// that left the trailing cluster hugging the edge.
+const MOBILE_ROW_PAD_RIGHT: f32 = 16.0;
 /// Lists chevron disc diameter: the egui dropdown
 /// button's 28 pt disc at the chip row's right end.
 const CHEVRON_DISC: f32 = 28.0;
@@ -206,6 +231,62 @@ fn chip_selected_ink(theme: Theme) -> Color {
         theme.colors.accent
     }
 }
+
+/// The plain row height for the panel's construction:
+/// the desktop measure at the native width, the frozen
+/// frame's pitch below it. The shell's page step and
+/// menu anchor fallback read this same rule, so a
+/// narrow panel pages by the rows it paints.
+#[must_use]
+pub fn row_h(mobile: bool) -> f32 {
+    if mobile { MOBILE_ROW_H } else { ROW_H }
+}
+
+/// The row measures for the panel's construction: row
+/// height, avatar diameter, text column offset and
+/// right seat, one seam for the row painter, the
+/// avatar seat and their tests. At the native width
+/// every desktop measure stands byte for byte.
+fn row_measures(theme: Theme) -> (f32, f32, f32, f32) {
+    if mobile_panel(theme) {
+        (MOBILE_ROW_H, MOBILE_AVATAR, MOBILE_TEXT_X, MOBILE_ROW_PAD_RIGHT)
+    } else {
+        (ROW_H, theme.layout.avatar_list, TEXT_X, theme.spacing.s1_5)
+    }
+}
+
+/// The preview ink: the desktop secondary token, and in
+/// the mobile dark construction the frozen frame's
+/// measured grey (core near #8E9397) over the far
+/// brighter desktop secondary, which read as a second
+/// title line at phone measure. A custom secondary
+/// stands: only the native dark token takes the
+/// measured ink. Light keeps its token, no light phone
+/// frame stands to measure against.
+fn preview_ink(theme: Theme) -> Color {
+    if mobile_panel(theme) && theme.is_dark() && theme.colors.text_secondary.hex == 0xb0_b0b0 {
+        Color::opaque(0x8e_9397)
+    } else {
+        theme.colors.text_secondary
+    }
+}
+
+/// The unread green: the desktop accent and badge fill,
+/// and in the mobile dark construction the frozen
+/// frame's measured lighter green (badge core near
+/// #5CBD6C, the unread time in the same register) over
+/// the saturated desktop accent. A custom accent or
+/// badge fill stands: only the native dark tokens take
+/// the measured green. Light keeps its tokens, no
+/// light phone frame stands to measure against.
+fn unread_green(theme: Theme, native: Color) -> Color {
+    if mobile_panel(theme) && theme.is_dark() && native.hex == 0x21_c063 {
+        Color::opaque(0x5c_bd6c)
+    } else {
+        native
+    }
+}
+
 /// Unread badge height and minimum width (ui-kit `BADGE_HEIGHT`).
 pub const BADGE_H: f32 = 20.0;
 /// Muted bell glyph size: the egui row draws `BellOff` at
@@ -3904,16 +3985,19 @@ impl RowData {
         self.hovered && !self.selecting && !self.channel
     }
 
-    /// The row's painted height: the parent-line row stands
-    /// taller by the egui step, every other row plain. The
-    /// list sync and the row painter read this one rule, so
-    /// a row's lines and its allocated height cannot
-    /// disagree.
-    fn height(&self) -> f32 {
+    /// The row's painted height at the panel's
+    /// construction: the parent-line row stands taller
+    /// by the egui step over the plain row, every other
+    /// row plain. The list sync revision carries the
+    /// mobile flag beside the parent flag and the row
+    /// painter reads this one rule, so a row's lines, its
+    /// allocated height and a resize across the native
+    /// width cannot disagree.
+    fn height(&self, mobile: bool) -> f32 {
         if self.parent.is_some() {
-            PARENT_ROW_H
+            row_h(mobile) + (PARENT_ROW_H - ROW_H)
         } else {
-            ROW_H
+            row_h(mobile)
         }
     }
 }
@@ -4032,8 +4116,11 @@ fn row_list<T: 'static>(
     // heights, while the scroll position stands (the guide's
     // splice and remeasure rule, through the shared
     // VariableScroll sync the secondary lists use).
-    let revision: Vec<(u32, bool)> =
-        rows.iter().map(|row| (row.id.0, row.parent.is_some())).collect();
+    let mobile = mobile_panel(theme);
+    let revision: Vec<(u32, bool, bool)> = rows
+        .iter()
+        .map(|row| (row.id.0, row.parent.is_some(), mobile))
+        .collect();
     state.scroll.sync_keyed(count, "chat-list-rows", revision);
     // Tab lands on the one list stop, not on a row
     // stop, so the landing reveals the focused row
@@ -4203,7 +4290,7 @@ fn chat_row<T: 'static>(
             // the same rule the communities overview rows use.
             .w_full()
             .min_w(px(0.0))
-            .h(px(row.height()))
+            .h(px(row.height(mobile_panel(theme))))
             .flex()
             .items_center()
             .rounded(px(theme.radius.small))
@@ -4232,7 +4319,7 @@ fn chat_row<T: 'static>(
                     .flex_1()
                     .min_w(px(0.0))
                     .overflow_hidden()
-                    .pr(px(theme.spacing.s1_5))
+                    .pr(px(row_measures(theme).3))
                     .flex()
                     .flex_col()
                     .gap(px(theme.spacing.half))
@@ -4315,7 +4402,8 @@ fn parent_line_photo_states(
     )
 }
 
-/// The 49 pt avatar in its seat, through the shared facade:
+/// The avatar in its seat (49 pt at the native width,
+/// the measured 48 pt below it), through the shared facade:
 /// a delivered profile photo paints as itself, a fetch
 /// still in flight paints the plain loading disc whatever
 /// the kind (on a parent-line row, each composite element
@@ -4329,9 +4417,12 @@ fn parent_line_photo_states(
 /// flower in its measured gradient filling the white
 /// disc. On a parent-line row the community element
 /// keeps its rounded square behind the group circle,
-/// the one special shape. The seat keeps the
-/// text column at [`TEXT_X`] exactly as before.
+/// the one special shape. The seat keeps the text
+/// column at [`TEXT_X`] at the native width and at
+/// the measured mobile offset below it, the avatar
+/// centred in the seat either way.
 fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
+    let (_, avatar_size, text_x, _) = row_measures(theme);
     // The egui dispatch order whole: Meta AI, group,
     // channel, the own account's neutral form, person.
     let kind = if row.meta_ai {
@@ -4359,7 +4450,7 @@ fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
                 &row.name,
                 &group_photo,
                 row.avatar_seed,
-                theme.layout.avatar_list,
+                avatar_size,
                 surface,
             )
             .into_any_element()
@@ -4369,11 +4460,11 @@ fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
             &row.name,
             kind,
             &avatar_photo_state(row.photo.as_ref(), row.photo_loading),
-            theme.layout.avatar_list,
+            avatar_size,
             row.avatar_seed,
         ),
     };
-    let seat = div().w(px(TEXT_X)).flex_none().flex().justify_center().child(mark);
+    let seat = div().w(px(text_x)).flex_none().flex().justify_center().child(mark);
     if !row.pickable() {
         return seat;
     }
@@ -4385,12 +4476,12 @@ fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
     div().relative().child(seat).child(
         div()
             .absolute()
-            .left(px(TEXT_X / 2.0 + 4.0))
+            .left(px(text_x / 2.0 + 4.0))
             // Centre at the avatar centre +15/+15, r 11,
-            // the egui disc: the seat is the 49 pt avatar
+            // the egui disc: the seat is the avatar
             // centred in the row, so the disc top sits at
-            // 49/2 + 15 - 11 inside the seat.
-            .top(px(theme.layout.avatar_list / 2.0 + 4.0))
+            // avatar/2 + 15 - 11 inside the seat.
+            .top(px(avatar_size / 2.0 + 4.0))
             .size(px(22.0))
             .rounded_full()
             .border_1()
@@ -4409,7 +4500,11 @@ fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
 /// of a plain row and on the parent line of a subgroup row.
 fn time_cluster(theme: Theme, row: &RowData) -> Div {
     let colors = theme.colors;
-    let time_ink = if row.unread > 0 && !row.muted { colors.accent } else { colors.text_faint };
+    let time_ink = if row.unread > 0 && !row.muted {
+        unread_green(theme, colors.accent)
+    } else {
+        colors.text_faint
+    };
     div()
         .flex()
         .items_center()
@@ -4456,7 +4551,7 @@ fn parent_line(theme: Theme, row: &RowData, parent: &ParentData) -> Div {
                 .truncate()
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
-                .text_color(theme.colors.text_secondary.gpui())
+                .text_color(preview_ink(theme).gpui())
                 .child(parent.name.clone()),
         )
         .child(time_cluster(theme, row))
@@ -4562,12 +4657,14 @@ fn snippet_line<T: 'static>(
         // line's right end, the visible door to the same
         // menu a right-click opens; the pin and badge
         // rest covered under it while it stands, as in
-        // the reference, and the preview keeps its 38 pt
+        // the reference, and the preview keeps its
         // truncation reserve through a zero-height spacer
         // where the square overlays: the spacer plus the
-        // 6 pt flex gap plus the text column's 6 pt right
-        // padding is the reserve, so the spacer stands
-        // 2 pt narrower than the square. In flow the 28 pt
+        // 6 pt flex gap plus the text column's right
+        // seat (6 pt at the native width, the measured
+        // 16 pt below it) clears the square either way,
+        // so the spacer stands 2 pt narrower than the
+        // square. In flow the 28 pt
         // square raised the text column and shifted the
         // title 4 pt on hover; absolute, nothing moves.
         // Its click anchors the menu under the chevron
@@ -4658,7 +4755,7 @@ fn preview_text(theme: Theme, text: String, query: &str) -> Div {
         .truncate()
         .text_size(px(theme.type_scale.body2))
         .line_height(px(theme.type_scale.leading_body2))
-        .text_color(theme.colors.text_secondary.gpui())
+        .text_color(preview_ink(theme).gpui())
         .child(highlighted_text(theme, &text, query))
 }
 
@@ -4706,7 +4803,7 @@ fn mention_badge(theme: Theme) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .bg(colors.badge_bg.gpui())
+        .bg(unread_green(theme, colors.badge_bg).gpui())
         .text_size(px(theme.type_scale.caption))
         .font_weight(FontWeight::MEDIUM)
         .text_color(colors.badge_text.gpui())
@@ -4729,7 +4826,7 @@ fn unread_badge_colors(theme: Theme, muted: bool) -> (Color, Color) {
     if muted {
         theme.colors.muted_badge()
     } else {
-        (theme.colors.badge_bg, theme.colors.badge_text)
+        (unread_green(theme, theme.colors.badge_bg), theme.colors.badge_text)
     }
 }
 
@@ -7731,7 +7828,13 @@ mod tests {
         assert_eq!(parents, vec![(2, "Outdoor Club")]);
         for row in rows.iter() {
             let want = if row.id.0 == 2 { PARENT_ROW_H } else { ROW_H };
-            assert_eq!(row.height(), want, "row {} height", row.id.0);
+            assert_eq!(row.height(false), want, "row {} height", row.id.0);
+            assert_eq!(
+                row.height(true),
+                want + (MOBILE_ROW_H - ROW_H),
+                "row {} mobile height",
+                row.id.0
+            );
         }
         assert_eq!(PARENT_ROW_H, ROW_H + 17.0);
     }
@@ -8054,6 +8157,63 @@ mod tests {
         );
         assert!(!rows.contains("foot_inset"), "no foot spacer stands");
         assert!(!rows.contains("bottom_inset"), "no bottom inset parameter stands");
+    }
+
+    #[test]
+    fn mobile_chat_row_keeps_the_measured_anatomy() {
+        // Below the native panel width the row takes the
+        // frozen Android frame's measures: a 76 pt pitch
+        // (186 px avatar tops), a 48 pt avatar (118 px)
+        // seated 12 pt from the left edge, the text
+        // column at 72 pt (177 px) and a 16 pt right seat
+        // (38 px). At the native width every desktop
+        // measure stands, in both schemes.
+        assert_eq!(row_h(false), ROW_H);
+        assert_eq!(row_h(true), 76.0);
+        for theme in [Theme::dark(), Theme::light()] {
+            assert_eq!(
+                row_measures(theme),
+                (ROW_H, theme.layout.avatar_list, TEXT_X, theme.spacing.s1_5)
+            );
+            assert_eq!(preview_ink(theme), theme.colors.text_secondary);
+            assert_eq!(unread_badge_colors(theme, false).0, theme.colors.badge_bg);
+            let mut mobile = theme;
+            mobile.layout.chat_list = 405.0;
+            assert_eq!(row_measures(mobile), (76.0, 48.0, 72.0, 16.0));
+            // The avatar's left edge and the gap past it
+            // read off the seat whole.
+            let (_, avatar, text_x, _) = row_measures(mobile);
+            assert_eq!((text_x - avatar) / 2.0, 12.0);
+            assert_eq!(text_x - ((text_x - avatar) / 2.0 + avatar), 12.0);
+        }
+        // In mobile dark the preview wears the measured
+        // grey and the unread badge the measured green;
+        // light keeps its tokens and a custom secondary
+        // or badge fill stands.
+        let mut dark = Theme::dark();
+        dark.layout.chat_list = 405.0;
+        assert_eq!(preview_ink(dark).hex, 0x8e_9397);
+        assert_eq!(unread_badge_colors(dark, false).0.hex, 0x5c_bd6c);
+        assert_eq!(unread_green(dark, dark.colors.accent).hex, 0x5c_bd6c);
+        let mut light = Theme::light();
+        light.layout.chat_list = 405.0;
+        assert_eq!(preview_ink(light), light.colors.text_secondary);
+        assert_eq!(unread_badge_colors(light, false).0, light.colors.badge_bg);
+        dark.colors.text_secondary = Color::opaque(0xa0_a0a0);
+        dark.colors.badge_bg = Color::opaque(0x53_bdeb);
+        assert_eq!(preview_ink(dark).hex, 0xa0_a0a0);
+        assert_eq!(unread_badge_colors(dark, false).0.hex, 0x53_bdeb);
+        // No divider paints between rows in either
+        // construction, the frozen frame's plain ground:
+        // the row painter carries no bottom border.
+        let source = include_str!(concat!("chat_list", ".rs"));
+        let row = source
+            .split("fn chat_row<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn avatar_photo_state").next())
+            .expect("the row painter stands in this file");
+        assert!(!row.contains("border_b"), "no row divider paints");
+        assert!(row.contains("row.height(mobile_panel(theme))"));
     }
 
     #[test]

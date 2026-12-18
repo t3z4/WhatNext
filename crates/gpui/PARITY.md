@@ -38620,3 +38620,76 @@ native capture in light and dark, a real GPU
 window, and Windows and macOS all stand
 unproven. The parity map conversation item stands
 unchecked; this lane claims no 1:1 surface.
+
+## Mobile chat row measured anatomy lane
+
+Audit over base `2a1bdbdf1` against the frozen Android
+chat list frame (`wa-mobile-ref/01-chat-list.jpg`, 921
+by 2048, dark, Indonesian locale) and the mobile
+capture at `c587163f`. Measured on the frame, at the
+same measure the mobile header lane read its 48 pt
+search pill and 32 pt chips from: avatar tops 186 px
+apart, a 76 pt row pitch; the avatar 118 px across,
+48 pt, its left edge 29 px (12 pt) from the panel
+edge; name and preview ink starting 177 px in, the
+text column at 72 pt, a 12 pt gap past the avatar;
+time, badge and preview ink ending 38 px short of
+the right edge, a 16 pt right seat; the unread badge
+48 px across, the standing 20 pt pill; the name near
+white at the standing 16 pt medium, the preview at
+14 pt in a grey core near #8E9397, the read time in
+the same grey register at 12 pt, and the unread time
+and badge fill in a lighter green core near #5CBD6C.
+No divider paints between rows, the plain ground
+whole. What stood wrong was the desktop anatomy
+painted at phone width: a 72 pt pitch, a 49 pt avatar
+seated 9.5 pt from the edge with the text column at
+68 pt, a 6 pt right pad leaving the time and badge
+hugging the edge, the preview in the bright desktop
+secondary #B0B0B0 reading as a second title line, and
+the unread time and badge in the saturated desktop
+accent #21C063.
+
+Below the native 440 pt panel width, the same rule
+the mobile header follows, the row now paints the
+measured anatomy: the 76 pt pitch (the parent-line
+row keeping its 17 pt step over it), the 48 pt avatar
+in a 72 pt seat so its left edge stands 12 pt in and
+the text column keeps a 12 pt gap past it, the 16 pt
+right seat, the preview and parent line in the
+measured grey in dark, and the unread time, mention
+circle and unread badge in the measured green in
+dark. The list sync revision carries the mobile flag
+beside the parent flag, so a resize across the native
+width remeasures instead of painting stale heights,
+and the shell page step and menu anchor fallback read
+the same row height rule. A custom secondary, accent
+or badge fill stands, and light keeps its tokens with
+the measured geometry, no light phone frame standing
+to measure against. At the native width every desktop
+measure and token stands byte for byte, the 72 pt row,
+49 pt avatar, 68 pt text column and 6 pt right pad
+included. The name size and weight, preview and time
+sizes, badge height and the divider-free ground
+already stood as measured and did not move.
+
+Honest bounds: the frozen frame is WhatsApp Android,
+not WhatsApp Web narrow, and the two differ here. Web
+narrow keeps the desktop row register, the tighter
+pitch and right seat and a divider inset under the
+text column; this lane follows the Android frame
+below the native width, so a yielded desktop window
+below 440 pt takes the Android row geometry with the
+mobile header it already took, and no Web narrow
+frame stands in the corpus to slice that surface
+against. The parent-line row has no frozen mobile
+frame, so it keeps its desktop step and line order
+over the measured pitch. The Archived entry row above
+the rows stands as it stood, its own anatomy. No new
+UI wording, so the i18n pins stand. Still UNVERIFIED:
+this lane ran no build, test, clippy, check or capture
+by instruction, so the new test, the mobile rows
+against a same framing native capture in light and
+dark, a real GPU window, and Windows and macOS all
+stand unproven. The parity map chat list item stands
+unchecked; this lane claims no 1:1 surface.
