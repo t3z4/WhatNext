@@ -1146,6 +1146,9 @@ pub(in super::super) fn body_for(
         }
         LiveMessageKind::Location { name, .. } => name.clone(),
         LiveMessageKind::Order { .. } => "Order".to_owned(),
+        LiveMessageKind::Product { title, .. } => {
+            if title.is_empty() { "Product".to_owned() } else { title.clone() }
+        }
         LiveMessageKind::Contact { name, .. } => name.clone(),
         LiveMessageKind::Carousel { body, .. } => body.clone(),
         LiveMessageKind::Buttons { .. } => "Buttons".to_owned(),
@@ -2819,7 +2822,7 @@ fn classify_unwrapped_deep(
                 description: snapshot
                     .and_then(|s| s.description.clone())
                     .unwrap_or_default(),
-                price_amount_1000: snapshot.and_then(|s| s.price_amount_1000),
+                price_amount_1000: snapshot.and_then(|s| s.price_amount1000),
                 currency: snapshot
                     .and_then(|s| s.currency_code.clone())
                     .unwrap_or_default(),

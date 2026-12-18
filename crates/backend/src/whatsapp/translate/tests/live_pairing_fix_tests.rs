@@ -1690,7 +1690,7 @@ fn a_standalone_product_files_as_its_own_kind() {
     let mut snapshot = wa::message::product_message::ProductSnapshot::default();
     snapshot.title = Some("Demo Trail Shoes".to_owned());
     snapshot.description = Some("Lightweight shoes.".to_owned());
-    snapshot.price_amount_1000 = Some(450_000);
+    snapshot.price_amount1000 = Some(450_000);
     snapshot.currency_code = Some("IDR".to_owned());
     snapshot.retailer_id = Some("demo-trail-shoes".to_owned());
     snapshot.product_image = MessageField::some(image);
