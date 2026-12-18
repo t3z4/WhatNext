@@ -39499,3 +39499,40 @@ same framing native capture in light and dark, a
 real GPU window, and Windows and macOS all stand
 unproven. The parity map chat list item stands
 unchecked; this lane claims no 1:1 surface.
+## Mobile home Archived drop lane (batch 97)
+
+Audit over base `91478fa6b` against the batch 96
+anatomy of the mobile home capture and the frozen
+Android chat list frame, the Archived entry seat
+under the chips only. The capture centred the entry
+at y208.75 pt against the frame's y213.75 pt, and
+the chip row's foot to that centre measured
+40.25 pt against the frame's 43.75 pt: the 16 pt
+seat over the 48 pt row dropped the centre a
+nominal 40 pt, 3.5 pt short of the frame's drop,
+with the remaining 1.5 pt of the absolute delta
+riding in the stack above the chips.
+
+Below the native panel width the entry now stands
+19.5 pt under the chips, so its centre drops a
+nominal 43.5 pt from the chip row's foot, the
+frame's painted 43.75 pt drop, and lands a nominal
+212.5 pt down the seated stack. The seat does not
+absorb the stack's own 1.5 pt: seating the centre
+on the frame's absolute y from here would overshoot
+the measured drop once the chip row's foot is
+seated. The row height, icon seat, glyph box, label
+gap, label ink, count, stop and action did not
+move, and at the native width every desktop measure
+stands byte for byte, the 4 pt seat over the 44 pt
+row. Tests pin the 19.5 pt seat, the 43.5 pt drop
+and the 212.5 pt stack centre on the mobile side,
+and the whole desktop tuple at the native width.
+No new UI wording, so the i18n pins stand. Still
+UNVERIFIED: this lane ran no build, test, clippy,
+check or capture by instruction, so the new pins,
+the drop against a same framing native capture in
+light and dark, a real GPU window, and Windows and
+macOS all stand unproven. The parity map chat list
+item stands unchecked; this lane claims no 1:1
+surface.
