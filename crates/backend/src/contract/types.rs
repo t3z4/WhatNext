@@ -795,6 +795,15 @@ pub struct LiveCard {
     pub body: String,
     /// Image description, when present.
     pub image: Option<String>,
+    /// The header media's own thumbnail bytes, when
+    /// the wire carried any: the picture the sender's
+    /// client embedded in the card header, bounded to
+    /// a thumbnail's size by the adapter. The receiver
+    /// never fetches the header media itself, so a
+    /// card whose header carried no thumbnail stands
+    /// on its image label alone.
+    #[serde(default)]
+    pub thumbnail: Option<Vec<u8>>,
     /// Button labels (static).
     pub buttons: Vec<String>,
 }

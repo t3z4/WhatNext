@@ -2123,7 +2123,8 @@ fn carousel_kind(
                 _ => Vec::new(),
             };
             let image = carousel_card_image_label(card);
-            crate::LiveCard { title, body, image, buttons }
+            let thumbnail = carousel_card_thumbnail(card);
+            crate::LiveCard { title, body, image, thumbnail, buttons }
         })
         .collect();
     let body = interactive.body.as_option().and_then(|b| b.text.clone()).unwrap_or_default();
@@ -2185,6 +2186,42 @@ fn carousel_card_image_label(
         Some(Media::JpegThumbnail(bytes)) if !bytes.is_empty() => first_card_label([subtitle]),
         _ => None,
     }
+}
+
+/// The thumbnail bytes of one carousel card, read off
+/// its header media whole: an image or video header's
+/// own JPEG thumbnail, a product header's product
+/// image thumbnail, and a bare JPEG thumbnail header's
+/// bytes themselves. The same bound as every other
+/// wire thumbnail stands: empty bytes and anything
+/// past a thumbnail's size carry nothing, so a hostile
+/// or malformed header cannot grow the card without
+/// bound. A document or location header is not a card
+/// image and carries no bytes, and a header with no
+/// media stands byte-less, its label alone naming the
+/// tile. No fetch stands behind this: the header
+/// media's download reference is not archived per
+/// card, so bytes the sender did not embed never
+/// arrive here.
+fn carousel_card_thumbnail(
+    card: &whatsapp_rust::prelude::wa::message::InteractiveMessage,
+) -> Option<Vec<u8>> {
+    use whatsapp_rust::prelude::wa::message::interactive_message::header::Media;
+    let header = card.header.as_option()?;
+    let bytes = match &header.media {
+        Some(Media::ImageMessage(image)) => image.jpeg_thumbnail.clone(),
+        Some(Media::VideoMessage(video)) => video.jpeg_thumbnail.clone(),
+        Some(Media::ProductMessage(product)) => product
+            .product
+            .as_option()
+            .and_then(|snapshot| snapshot.product_image.as_option())
+            .and_then(|image| image.jpeg_thumbnail.clone()),
+        Some(Media::JpegThumbnail(bytes)) => Some(bytes.clone()),
+        _ => None,
+    };
+    bytes.filter(|bytes| {
+        !bytes.is_empty() && bytes.len() <= super::util::MAX_PHOTO_THUMBNAIL_BYTES
+    })
 }
 
 /// The kind of an interactive message: a carousel when it

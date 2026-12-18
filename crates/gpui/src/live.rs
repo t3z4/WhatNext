@@ -14700,6 +14700,11 @@ fn interactive_from_wire(kind: &LiveMessageKind) -> Option<InteractiveMessage> {
                     title: card.title.clone(),
                     body: card.body.clone(),
                     image: card.image.clone(),
+                    thumbnail: card
+                        .thumbnail
+                        .as_deref()
+                        .filter(|bytes| !bytes.is_empty())
+                        .map(std::sync::Arc::from),
                     buttons: card.buttons.clone(),
                 })
                 .collect(),
@@ -41180,6 +41185,7 @@ mod tests {
                 title: "Ridge loop".to_owned(),
                 body: "Views over the valley.".to_owned(),
                 image: Some("Ridge at sunrise".to_owned()),
+                thumbnail: Some(vec![0xFF, 0xD8, 0xFF, 1]),
                 buttons: vec!["Ridge loop".to_owned()],
             }],
         };
@@ -41190,14 +41196,16 @@ mod tests {
             .into_iter()
             .find(|message| message.kind == MessageKind::Carousel)
             .unwrap();
-        // The wire card's image label stands on the
-        // model whole, so the card paints its image
-        // tile with the real label.
+        // The wire card's image label and thumbnail
+        // bytes stand on the model whole, so the card
+        // paints its image tile with the picture the
+        // header carried.
         assert!(matches!(
             &carousel_row.interactive,
             Some(InteractiveMessage::Carousel { cards })
                 if cards[0].buttons == ["Ridge loop"]
                     && cards[0].image.as_deref() == Some("Ridge at sunrise")
+                    && cards[0].thumbnail.as_deref() == Some(&[0xFF, 0xD8, 0xFF, 1][..])
         ));
         live.answer_interactive(carousel_row.id, 0).unwrap();
         let carded: Vec<WireCommand> = cmd_rx.try_iter().collect();

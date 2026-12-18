@@ -717,6 +717,11 @@ pub struct InteractiveCard {
     pub title: String,
     pub body: String,
     pub image: Option<String>,
+    /// The header media's own thumbnail bytes, the
+    /// wire `LiveCard` thumbnail whole: the tile
+    /// paints this picture when it stands, and the
+    /// image label's placeholder when it does not.
+    pub thumbnail: Option<PhotoBytes>,
     pub buttons: Vec<String>,
 }
 
@@ -2805,30 +2810,41 @@ impl DemoModel {
         let mut carousel =
             Message::incoming(18, 2, "Liam Carter", "Trail cards", at(3, 17, 4));
         carousel.kind = MessageKind::Carousel;
+        // The first row's cards carry thumbnail bytes
+        // in the same field a live wire header
+        // thumbnail lands in, so their tiles paint the
+        // picture; the second row stands label-only,
+        // the labelled placeholder a byte-less card
+        // paints. Both tile forms stand in the demo
+        // whole, in English.
         carousel.interactive = Some(InteractiveMessage::Carousel {
             cards: vec![
                 InteractiveCard {
                     title: "Ridge loop".to_owned(),
                     body: "Views over the valley.".to_owned(),
                     image: Some("Ridge at sunrise".to_owned()),
+                    thumbnail: Some(Arc::from(DEMO_MEDIA_PHOTO_JPEG)),
                     buttons: vec!["Ridge loop".to_owned()],
                 },
                 InteractiveCard {
                     title: "Lake loop".to_owned(),
                     body: "Shade most of the way.".to_owned(),
                     image: Some("Lake in shade".to_owned()),
+                    thumbnail: Some(Arc::from(DEMO_MEDIA_VIDEO_POSTER_JPEG)),
                     buttons: vec!["Lake loop".to_owned()],
                 },
                 InteractiveCard {
                     title: "Forest loop".to_owned(),
                     body: "Pines and a stream crossing.".to_owned(),
                     image: Some("Pines by the stream".to_owned()),
+                    thumbnail: None,
                     buttons: vec!["Forest loop".to_owned()],
                 },
                 InteractiveCard {
                     title: "Summit loop".to_owned(),
                     body: "The long climb to the top.".to_owned(),
                     image: Some("Summit above the clouds".to_owned()),
+                    thumbnail: None,
                     buttons: vec!["Summit loop".to_owned()],
                 },
             ],

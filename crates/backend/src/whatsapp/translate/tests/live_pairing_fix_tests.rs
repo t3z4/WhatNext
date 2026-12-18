@@ -1832,6 +1832,78 @@ fn carousel_card_image_label_comes_from_the_wire_header() {
     );
 }
 
+/// A carousel card's thumbnail bytes come off its
+/// header media whole: an image, video or product
+/// header's own JPEG thumbnail and a bare thumbnail
+/// header's bytes themselves, so the tile paints the
+/// picture the sender embedded. Empty bytes, bytes
+/// past the thumbnail bound, a document header, a
+/// media-less header and a header-less card carry
+/// none, and their labels stand alone.
+#[test]
+fn carousel_card_thumbnail_reads_the_header_media() {
+    use whatsapp_rust::prelude::wa::message::interactive_message::header::Media;
+    use whatsapp_rust::prelude::wa::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    fn card_with_header(media: Option<Media>) -> wa::message::InteractiveMessage {
+        let mut header = wa::message::interactive_message::Header::default();
+        header.title = Some("Trail card".to_owned());
+        header.media = media;
+        let mut card = wa::message::InteractiveMessage::default();
+        card.header = MessageField::some(header);
+        card
+    }
+    let mut image = wa::message::ImageMessage::default();
+    image.jpeg_thumbnail = Some(vec![0xFF, 0xD8, 0xFF, 1]);
+    let mut video = wa::message::VideoMessage::default();
+    video.jpeg_thumbnail = Some(vec![0xFF, 0xD8, 0xFF, 2]);
+    let mut product_image = wa::message::ImageMessage::default();
+    product_image.jpeg_thumbnail = Some(vec![0xFF, 0xD8, 0xFF, 3]);
+    let mut snapshot = wa::message::product_message::ProductSnapshot::default();
+    snapshot.product_image = MessageField::some(product_image);
+    let mut product = wa::message::ProductMessage::default();
+    product.product = MessageField::some(snapshot);
+    let mut oversize = wa::message::ImageMessage::default();
+    oversize.jpeg_thumbnail = Some(vec![0xFF; 256 * 1024 + 1]);
+    let mut carousel = wa::message::interactive_message::CarouselMessage::default();
+    carousel.cards = vec![
+        card_with_header(Some(Media::ImageMessage(Box::new(image)))),
+        card_with_header(Some(Media::VideoMessage(Box::new(video)))),
+        card_with_header(Some(Media::ProductMessage(Box::new(product)))),
+        card_with_header(Some(Media::JpegThumbnail(vec![0xFF, 0xD8, 0xFF, 4]))),
+        card_with_header(Some(Media::JpegThumbnail(Vec::new()))),
+        card_with_header(Some(Media::ImageMessage(Box::new(oversize)))),
+        card_with_header(Some(Media::DocumentMessage(Box::new(
+            wa::message::DocumentMessage::default(),
+        )))),
+        card_with_header(None),
+        wa::message::InteractiveMessage::default(),
+    ];
+    let mut interactive = wa::message::InteractiveMessage::default();
+    interactive.interactive_message = Some(InteractiveOneof::CarouselMessage(Box::new(carousel)));
+    let mut msg = wa::Message::default();
+    msg.interactive_message = MessageField::some(interactive);
+    let (kind, _) = classify_message(&msg);
+    let LiveMessageKind::Carousel { cards, .. } = &kind else {
+        panic!("a bare carousel is a carousel, got {kind:?}");
+    };
+    let thumbnails: Vec<Option<&[u8]>> =
+        cards.iter().map(|card| card.thumbnail.as_deref()).collect();
+    assert_eq!(
+        thumbnails,
+        [
+            Some(&[0xFF, 0xD8, 0xFF, 1][..]),
+            Some(&[0xFF, 0xD8, 0xFF, 2][..]),
+            Some(&[0xFF, 0xD8, 0xFF, 3][..]),
+            Some(&[0xFF, 0xD8, 0xFF, 4][..]),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ]
+    );
+}
+
 /// A table of payloads no arm claims, each asserted to
 /// carry its own truthful label.
 /// Only a payload with nothing recognizable at all keeps
