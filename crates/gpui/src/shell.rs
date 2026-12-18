@@ -30036,16 +30036,6 @@ impl Shell {
         let paint_width = panel_paint_width(width, self.platform.mode, self.platform.window.width);
         let mut list_theme = theme;
         list_theme.layout.chat_list = list_theme.layout.chat_list.min(paint_width);
-        // The chat list's scrollable foot room is the
-        // portrait bottom bar's whole height while that
-        // bar stands, so the last row scrolls whole
-        // above it. The platform layer exposes no
-        // safe-area inset for this window shape, so the
-        // bar height carries no safe-area term; a future
-        // inset grows `BOTTOM_BAR_H` itself and this
-        // foot room follows it whole.
-        let chat_list_bottom_inset =
-            if self.platform.mode.shows_bottom_bar() { BOTTOM_BAR_H } else { 0.0 };
         let content: gpui::AnyElement = match self.destination {
             Destination::Chats => chat_list::render_localized(
                 list_theme,
@@ -30063,7 +30053,6 @@ impl Shell {
                 .then_some(self.focus_stop.as_deref())
                 .flatten(),
                 self.chat_list_loading(),
-                chat_list_bottom_inset,
                 cx,
                 Self::on_chat_list_action,
             )

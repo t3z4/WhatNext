@@ -38137,44 +38137,44 @@ and the books still stand in memory alone for the
 session. Still UNVERIFIED: no build, test, clippy,
 check or capture ran in this lane.
 
-## Mobile list navbar inset lane
+## Mobile chip strip edge fade lane
 
 Audit over base `0b6bf6d2b` against the 405 by 720 pt
-portrait capture: the last visible chat row rested cut
-against the bottom navigation bar and the Groups chip
-rested hard cut at the strip's right edge. The bar
-already stood in flow under the panel and the lists
-chevron already rode the strip's end below the native
-440 pt panel width, but the row list carried no
-scrollable room past its last row and the chip strip
-carried no trailing pad or edge treatment, so both
-edges read as clipping instead of scrolling.
+portrait capture: the Groups chip rested hard cut at
+the chip strip's right edge. The lists chevron already
+rode the strip's end below the native 440 pt panel
+width, but the strip carried no trailing pad or edge
+treatment, so the edge read as clipping instead of
+scrolling. The portrait bottom bar already stands in
+flow under the page, the page seat flexing with a zero
+minimum height and the bar keeping its own height
+below it, so the list seat already ends above the bar
+and the last row rests tight over it; a first cut
+that also carried the bar's 65 pt height as scrollable
+foot room behind the last row counted the bar twice
+and stood 65 pt of blank under that row, so the
+repair removed that spacer whole, its inset parameter
+from the shell through the list render, and its seat
+in the list revision. No safe-area term stands either:
+the platform layer exposes no safe-area inset for
+this window shape, and a future inset grows the bar
+height itself, which the in-flow seat follows whole.
 
-`chat_list.rs` now takes the bottom bar's whole height
-from the shell while the portrait bar stands and
-carries it as one spacer item behind the last row in
-the variable-height list, synced and remeasured with
-the inset in the list revision, so the last row
-scrolls whole above the bar and a resize into or out
-of the portrait shape never paints a stale spacer.
-At the desktop widths no bar stands and no spacer
-paints. The mobile chip strip closes with a trailing
+The mobile chip strip now closes with a 24 pt trailing
 pad and a 24 pt right edge fade in the panel ground,
 so the chip at the right edge fades instead of
-resting hard cut and the last chip or the in-strip
-chevron scrolls whole clear of the edge; at the
-native width the fixed chevron seat paints no fade.
-The platform layer exposes no safe-area inset for
-this window shape, so the bar height carries no
-safe-area term; a future inset grows the bar height
-itself and the foot room follows it whole.
+resting hard cut. The pad stands at least the fade's
+whole width, so the last chip or the in-strip chevron
+scrolls whole clear of the fade's stepped bands
+instead of resting under them; at the native width
+the fixed chevron seat paints no fade.
 
-Tests pin the foot inset rule whole (the bar height
-standing, zero, negative and non-finite insets
-standing no spacer, a runaway inset capping), the
-spacer item and its revision seat, the strip
-trailing pad, and the mobile-only edge fade with its
-width and alpha steps. No new UI wording, so the
+Tests pin the strip trailing pad and its width
+standing at least the fade width, the mobile-only
+edge fade with its width and alpha steps, the chip
+row keeping its height over the in-flow bar, and the
+row list syncing the rows alone with no foot spacer
+or bottom inset parameter. No new UI wording, so the
 i18n pins stand. Still UNVERIFIED: this lane ran no
 build, test, clippy, check or capture by instruction,
 so the new tests, the portrait list foot and chip

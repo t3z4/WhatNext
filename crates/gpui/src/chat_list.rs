@@ -11,10 +11,8 @@
 //! chevron fixed at its right end at the native panel width
 //! and riding the strip's own end below it, the mobile
 //! construction, with a right edge fade and a trailing pad
-//! below the native width so no chip rests hard cut at the
-//! panel edge, and scrollable foot room the portrait
-//! bottom bar's whole height behind the last row,
-//! the 44 pt Archived
+//! at least the fade's width below the native width so no
+//! chip rests hard cut at the panel edge, the 44 pt Archived
 //! entry row on the plain list only, then the rows. Filter
 //! `Archived` is a destination, not a chip:
 //! the header swaps to the filtered back row (28 pt back disc,
@@ -132,6 +130,11 @@ const CHIP_STRIP_FADE_W: f32 = 24.0;
 /// right: no gradient paint stands in this shell, so
 /// the panel ground steps in over the clipped chip.
 const CHIP_STRIP_FADE_ALPHAS: [u8; 4] = [48, 96, 160, 224];
+/// Width of the chip strip's trailing pad: at least
+/// the fade's width, so the last chip or the
+/// in-strip chevron scrolls whole clear of the fade
+/// instead of resting under its stepped bands.
+const CHIP_STRIP_END_PAD: f32 = 24.0;
 /// The native list panel width the shell paints at
 /// full measure; below it the panel is the portrait
 /// phone or a yielded window and the chip row takes
@@ -1509,7 +1512,6 @@ pub fn render<T: 'static>(
         None,
         Some(FOCUS_LIST),
         None,
-        0.0,
         cx,
         on_action,
     )
@@ -1517,11 +1519,6 @@ pub fn render<T: 'static>(
 
 /// [`render`] in the caller's locale: core strings and every
 /// accessibility label resolve through `i18n` for `locale`.
-/// `bottom_inset` is the portrait bottom bar's whole
-/// height while that bar stands under the panel, zero
-/// otherwise: the row list carries it as scrollable
-/// foot room, so the last row scrolls whole above the
-/// bar instead of resting cut against it.
 #[allow(clippy::too_many_arguments)]
 pub fn render_localized<T: 'static>(
     theme: Theme,
@@ -1531,7 +1528,6 @@ pub fn render_localized<T: 'static>(
     selection: Option<&ChatSelection>,
     focused_stop: Option<&str>,
     loading: Option<ChatListLoading>,
-    bottom_inset: f32,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
@@ -1641,7 +1637,6 @@ pub fn render_localized<T: 'static>(
             locale,
             Rc::from(model.search_query()),
             focused_stop,
-            bottom_inset,
             cx,
             on_action,
         ))
@@ -2829,10 +2824,11 @@ fn filter_chips<T: 'static>(
                     // so the four counted chips stand whole at
                     // the 405 pt portrait width instead of the
                     // Groups chip resting cut beside a fixed disc.
-                    // A trailing pad closes the strip, so the
-                    // last chip or the chevron scrolls whole
-                    // clear of the right edge and its fade
-                    // instead of resting flush cut against it.
+                    // A trailing pad at least the fade's
+                    // width closes the strip, so the last
+                    // chip or the chevron scrolls whole
+                    // clear of the right edge fade instead
+                    // of resting under its stepped bands.
                     div()
                         .id("chat-list-filter-chips")
                         .flex_1()
@@ -2847,7 +2843,7 @@ fn filter_chips<T: 'static>(
                             div()
                                 .id("chat-list-filter-chips-end")
                                 .flex_none()
-                                .w(px(theme.spacing.s4))
+                                .w(px(CHIP_STRIP_END_PAD))
                                 .h(px(CHIP_H)),
                         ),
                 )
@@ -3929,16 +3925,6 @@ fn picked_wash(theme: Theme, selected: bool) -> Color {
     colors.accent.mix(under, 0.89)
 }
 
-/// The scrollable foot room under the last row: the
-/// portrait bottom bar's whole height while it stands,
-/// so the last row scrolls whole above the bar, and
-/// nothing at the desktop widths where no bar stands.
-/// A non-finite or negative inset stands no spacer,
-/// and a runaway inset caps at a sane foot room.
-fn list_foot_inset(bottom_inset: f32) -> Option<f32> {
-    (bottom_inset.is_finite() && bottom_inset > 0.0).then(|| bottom_inset.min(512.0))
-}
-
 #[allow(clippy::too_many_arguments)]
 fn row_list<T: 'static>(
     theme: Theme,
@@ -3947,29 +3933,20 @@ fn row_list<T: 'static>(
     locale: Locale,
     query: Rc<str>,
     focused_stop: Option<&str>,
-    bottom_inset: f32,
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
     let count = rows.len();
-    let foot_inset = list_foot_inset(bottom_inset);
     // The variable-height state follows the data: the row
     // sequence's ids and parent flags are the revision, so a
     // reorder, a filter change or a subgroup gaining its
     // parent line remeasures instead of painting stale
     // heights, while the scroll position stands (the guide's
     // splice and remeasure rule, through the shared
-    // VariableScroll sync the secondary lists use). The
-    // foot inset rides the revision beside the rows: the
-    // portrait bar arriving or leaving with a resize
-    // remeasures the spacer item behind the last row
-    // instead of painting its stale height.
+    // VariableScroll sync the secondary lists use).
     let revision: Vec<(u32, bool)> =
         rows.iter().map(|row| (row.id.0, row.parent.is_some())).collect();
-    let item_count = count + usize::from(foot_inset.is_some());
-    state
-        .scroll
-        .sync_keyed(item_count, "chat-list-rows", (revision, foot_inset.map(f32::to_bits)));
+    state.scroll.sync_keyed(count, "chat-list-rows", revision);
     // Tab lands on the one list stop, not on a row
     // stop, so the landing reveals the focused row
     // here, against the count just synced: a row a hand
@@ -3991,11 +3968,11 @@ fn row_list<T: 'static>(
         .flex_1()
         .min_w(px(0.0))
         // The list viewport shrinks to the panel seat
-        // instead of running past its foot, and the
-        // scrollable foot spacer behind the last row,
-        // the portrait bottom bar's whole height,
-        // keeps that row whole above the bar at the
-        // scroll end instead of cut against it.
+        // instead of running past its foot: the portrait
+        // bottom bar stands in flow below the page, so
+        // the seat already ends above the bar and the
+        // last row rests tight over it at the scroll
+        // end, with no spacer counting the bar twice.
         .min_h(px(0.0))
         .w_full()
         .pt(px(theme.spacing.s1))
@@ -4014,17 +3991,6 @@ fn row_list<T: 'static>(
         )
         .child(
             list(state.scroll.state(), move |index, _window, _app| {
-                // The item behind the last row is the
-                // foot spacer alone, never a row: it
-                // paints nothing and stands no stop, it
-                // only gives the scroll the bottom
-                // bar's height of room past the rows.
-                if index >= count {
-                    return div()
-                        .w_full()
-                        .h(px(foot_inset.unwrap_or(0.0)))
-                        .into_any_element();
-                }
                 chat_row(
                     theme,
                     &rows[index],
@@ -7878,6 +7844,15 @@ mod tests {
             "the strip trailing pad stands"
         );
         assert!(
+            strip.contains(".w(px(CHIP_STRIP_END_PAD))"),
+            "the trailing pad stands at its pinned width"
+        );
+        assert_eq!(CHIP_STRIP_END_PAD, 24.0, "the strip trailing pad width");
+        assert!(
+            CHIP_STRIP_END_PAD >= CHIP_STRIP_FADE_W,
+            "the pad clears the whole fade, chevron included"
+        );
+        assert!(
             strip.contains(".children(chevron_in_strip.then_some(fade))"),
             "the edge fade stands only below the native width"
         );
@@ -7927,20 +7902,14 @@ mod tests {
     }
 
     #[test]
-    fn list_foot_inset_keeps_the_last_row_above_the_bottom_bar() {
+    fn list_foot_rests_tight_above_the_in_flow_bottom_bar() {
         // The portrait bottom bar stands in flow under
-        // the panel, so the chip row keeps its height
-        // and the row list shrinks into its seat, and
-        // the list carries the bar's whole height as
-        // scrollable foot room behind the last row:
-        // that row scrolls whole above the bar instead
-        // of resting cut against it. No bar, no spacer.
-        assert_eq!(list_foot_inset(65.0), Some(65.0), "the bar height stands whole");
-        assert_eq!(list_foot_inset(0.0), None, "no bar stands no spacer");
-        assert_eq!(list_foot_inset(-8.0), None, "a negative inset stands nothing");
-        assert_eq!(list_foot_inset(f32::NAN), None, "a non-finite inset stands nothing");
-        assert_eq!(list_foot_inset(f32::INFINITY), None, "an infinite inset stands nothing");
-        assert_eq!(list_foot_inset(4_096.0), Some(512.0), "a runaway inset caps");
+        // the page, so the chip row keeps its height
+        // and the row list shrinks into its seat above
+        // the bar: the last chat row rests tight over
+        // the bar at the scroll end instead of under
+        // it, and no foot spacer counts the bar's
+        // height a second time behind that row.
         let source = include_str!(concat!("chat_list", ".rs"));
         let chips = source
             .split("fn filter_chips<")
@@ -7961,8 +7930,8 @@ mod tests {
             .and_then(|rest| rest.split("fn row_description").next())
             .expect("the row list stands in this file");
         // The viewport chain whole: shrink floor, full
-        // width, top pad and the bottom inset in one seat,
-        // ahead of the scrolling list child it insets.
+        // width, top pad and the bottom pad in one seat,
+        // ahead of the scrolling list child it seats.
         let viewport = concat!(
             ".min_h(px(0.0))\n",
             "        .w_full()\n",
@@ -7971,26 +7940,19 @@ mod tests {
         );
         let viewport_at = rows
             .find(viewport)
-            .expect("the list viewport shrinks to its seat with its bottom inset");
+            .expect("the list viewport shrinks to its seat with its bottom pad");
         let list_at = rows.find("list(state.scroll.state()").expect("the row list stands");
-        assert!(viewport_at < list_at, "the inset seat wraps the scrolling list");
-        // The foot spacer is one extra list item behind
-        // the rows, synced and remeasured with the
-        // inset in the revision, so a resize into or
-        // out of the portrait bar shape never paints a
-        // stale spacer height.
+        assert!(viewport_at < list_at, "the padded seat wraps the scrolling list");
+        // The list syncs the rows alone: no spacer item
+        // behind the last row and no inset in the
+        // revision, or the in-flow bar's height counts
+        // twice and blank room stands under that row.
         assert!(
-            rows.contains("let item_count = count + usize::from(foot_inset.is_some());"),
-            "the spacer stands as one item behind the rows"
+            rows.contains("state.scroll.sync_keyed(count, \"chat-list-rows\", revision);"),
+            "the rows alone sync, no spacer item"
         );
-        assert!(
-            rows.contains("(revision, foot_inset.map(f32::to_bits))"),
-            "the inset rides the list revision"
-        );
-        assert!(
-            rows.contains(".h(px(foot_inset.unwrap_or(0.0)))"),
-            "the spacer stands the bar height tall"
-        );
+        assert!(!rows.contains("foot_inset"), "no foot spacer stands");
+        assert!(!rows.contains("bottom_inset"), "no bottom inset parameter stands");
     }
 
     #[test]
