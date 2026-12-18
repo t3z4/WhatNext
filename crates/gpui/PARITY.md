@@ -44105,3 +44105,45 @@ stands on the egui sticker alone, and a sticker
 tap still opens the message menu where the egui
 tap opens the sticker pack. No parity item rises
 on this lane; checked parity stays 6 of 110.
+## System chip wrap (batch 137)
+
+The system chip batch 136 landed truncated its label
+on one line, so a long typed summary, a pin notice
+naming its subject, an album header or a channel
+comment label, clipped instead of reading whole. The
+notice chip now stands apart from the short date and
+unread chips, whose one-line seat the floating date
+pill measures on: it caps at 85 percent of the stream
+width between the margins, the egui
+`system_pill_layout` event measure, and the label
+wraps over as many centered lines as it needs inside
+the family surface, 12 pt side and 6 pt vertical
+padding, 8 pt corners, the caption leading growing
+the chip one line at a time. The unsupported line
+rides the same wrapping chip, its egui row whole. A
+labelled demo fixture carries a long English pin
+summary in the demo group, filed as a system row with
+no sender seat before the group's last message, so
+the wrap paints in demo and the chat preview keeps
+naming that last message.
+
+Proof on the worker box at this lane's head: the new
+wrap test (the 85 percent measure on phone and wide
+panes, the unknown-pane fallback, the centered
+wrapping surface with no truncation, and the long
+demo chip standing seatless in the group) passes;
+the conversation filter passes 62 of 64, the two
+failures the standing bubble geometry and poll card
+cap pins that fail the same way at the lane base, so
+the lane adds no regression; the model filter passes
+55 of 55 with 1 ignored. The five settings mobile
+surfaces capture at 810 by 1440 dark English byte
+identical to the batch 121 final set, so no adopted
+anatomy moved. Stated remainders: the chip label is
+still the backend's English typed summary,
+unlocalized as batch 136 stated; a live long pin
+watched on the paired account plus a frozen native
+frame for the wrapped chip stay UNVERIFIED, the wrap
+anatomy standing on the egui event pill alone. No
+parity item rises on this lane; checked parity stays
+6 of 110.
