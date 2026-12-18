@@ -252,14 +252,19 @@ pub const ROW_MIN_H: f32 = 52.0;
 /// their first row, the frame's measured gap
 /// where a plain row pitch left both titles
 /// 12 pt high. The group divider itself stands
-/// 9 pt under the row above it.
+/// 11 pt under the row above it, a half point
+/// rule: the capture stood the rule 2 pt high
+/// at a full point in the floating hairline
+/// ink, where the frame measures its top on
+/// the archived section seat below it.
 pub const MOBILE_CHAT_ROW_MIN_H: f32 = 65.0;
 pub const MOBILE_CHAT_ROW_PAD_Y: f32 = 17.0;
 pub const MOBILE_CHAT_TITLE_LH: f32 = 19.0;
 pub const MOBILE_CHAT_SUBTITLE_LH: f32 = 15.5;
 pub const MOBILE_CHAT_TRAILING_PAD: f32 = 17.5;
 pub const MOBILE_CHAT_GROUP_GAP: f32 = 11.5;
-pub const MOBILE_CHAT_DIVIDER_GAP: f32 = 9.0;
+pub const MOBILE_CHAT_DIVIDER_GAP: f32 = 11.0;
+pub const MOBILE_CHAT_DIVIDER_H: f32 = 0.5;
 /// Corner radius slider floor, step and ceiling (egui custom
 /// theme: 0.25 to 2.0 in 0.05 steps, 1.0 is native).
 pub const RADIUS_MIN: f32 = 0.25;
@@ -9803,15 +9808,34 @@ fn mobile_section_label(theme: Theme, label: &'static str) -> Div {
         .child(label)
 }
 
+/// The mobile group divider ink: in the dark
+/// construction the frozen frame's measured
+/// #23282C (35, 40, 44), over the floating
+/// surface hairline #464846 the capture
+/// painted 35 units brighter as a bright
+/// neutral rule. The same native dark guard
+/// as the archived divider stands: a custom
+/// border and light keep the hairline whole,
+/// no light phone frame stands to measure
+/// against.
+fn mobile_divider_ink(theme: Theme) -> Color {
+    if theme.is_dark() && theme.colors.border.hex == 0x26_2828 {
+        Color::opaque(0x23_282c)
+    } else {
+        theme.colors.hairline
+    }
+}
+
 /// The mobile group divider: a full width
-/// hairline, the frozen frame's group rule,
-/// over the desktop divider's inset line.
+/// half point rule in the measured ink, the
+/// frozen frame's group rule, over the
+/// desktop divider's inset line.
 fn mobile_divider(theme: Theme) -> Div {
     div()
         .mt(px(MOBILE_CHAT_DIVIDER_GAP))
-        .h(px(1.0))
+        .h(px(MOBILE_CHAT_DIVIDER_H))
         .w_full()
-        .bg(theme.colors.hairline.gpui())
+        .bg(mobile_divider_ink(theme).gpui())
 }
 
 /// One mobile chat door page: the row subtitle
@@ -13436,7 +13460,16 @@ mod tests {
         );
         assert_eq!(MOBILE_CHAT_TRAILING_PAD, 17.5);
         assert_eq!(MOBILE_CHAT_GROUP_GAP, 11.5);
-        assert_eq!(MOBILE_CHAT_DIVIDER_GAP, 9.0);
+        assert_eq!(MOBILE_CHAT_DIVIDER_GAP, 11.0);
+        assert_eq!(MOBILE_CHAT_DIVIDER_H, 0.5);
+        assert_eq!(
+            mobile_divider_ink(Theme::dark()),
+            Color::opaque(0x23_282c)
+        );
+        assert_eq!(
+            mobile_divider_ink(Theme::light()),
+            Theme::light().colors.hairline
+        );
         assert_eq!(
             mobile_switch_grey(Theme::dark()),
             Color::opaque(0x6d_7578)
