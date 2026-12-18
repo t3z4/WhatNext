@@ -3107,6 +3107,133 @@ fn list_sheet_scroll_max_height(window_height: f32) -> f32 {
     (window_height * 0.6).max(160.0).min((window_height - 96.0).max(0.0))
 }
 
+/// The list selection sheet's popup phase, the egui
+/// `popup_phase` run the sheet stands on there: the
+/// entrance travels on the snappy spring (stiffness
+/// 520, damping 0.92, settled near WA Web's 0.2 s
+/// small-surface span) and the exit on the stiffer
+/// exit spring (760, critically damped, WA Web's
+/// 0.15 s exit class), the sheet and its backdrop
+/// fading on the phase alone, no slide or scale the
+/// egui sheet does not paint. The spring evaluates in
+/// closed form from its start state, so closing
+/// mid-entrance or reopening mid-exit retargets from
+/// the standing value and velocity: the direction
+/// flips with its momentum, never a jump or a restart
+/// from rest, the egui interrupt rule whole.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ListSheetPhase {
+    start: f64,
+    from: f64,
+    velocity: f64,
+    target: f64,
+    stiffness: f64,
+    zeta: f64,
+}
+
+impl ListSheetPhase {
+    /// A fresh entrance from fully faded, the egui
+    /// popup phase opening on the snappy spring.
+    fn enter(now: f64) -> Self {
+        Self::spring_to(now, 0.0, 0.0, 1.0)
+    }
+
+    /// One run toward `target` from a standing value
+    /// and velocity: the entrance spring toward open,
+    /// the exit spring toward closed, the egui
+    /// `phase_run` spring choice.
+    fn spring_to(now: f64, from: f64, velocity: f64, target: f64) -> Self {
+        let (stiffness, zeta) = if target >= 1.0 { (520.0, 0.92) } else { (760.0, 1.0) };
+        Self { start: now, from, velocity, target, stiffness, zeta }
+    }
+
+    /// The run retargeted at `now`: a new run toward
+    /// `target` starting from this run's value and
+    /// velocity there, so an interrupted entrance or
+    /// exit keeps its momentum.
+    fn retarget(&self, now: f64, target: f64) -> Self {
+        let (value, velocity) = self.state_at(now);
+        Self::spring_to(now, value, velocity, target)
+    }
+
+    /// The spring's value and velocity at `now`, in
+    /// closed form, the egui motion run whole. Before
+    /// the start the start state holds.
+    fn state_at(&self, now: f64) -> (f64, f64) {
+        let t = (now - self.start).max(0.0);
+        if t >= 30.0 {
+            return (self.target, 0.0);
+        }
+        let omega = self.stiffness.sqrt();
+        let a = self.from - self.target;
+        if (self.zeta - 1.0).abs() < 1e-9 {
+            // Critically damped: x = target + e^-wt (A + B t).
+            let b = self.velocity + omega * a;
+            let e = (-omega * t).exp();
+            (self.target + e * (a + b * t), e * (b - omega * (a + b * t)))
+        } else {
+            // Underdamped: decaying oscillation around
+            // the target, the entrance's whisper of
+            // overshoot.
+            let wd = omega * (1.0 - self.zeta * self.zeta).sqrt();
+            let b = (self.velocity + self.zeta * omega * a) / wd;
+            let e = (-self.zeta * omega * t).exp();
+            let (sin, cos) = (wd * t).sin_cos();
+            let x = self.target + e * (a * cos + b * sin);
+            let v = e
+                * ((b * wd - self.zeta * omega * a) * cos
+                    - (a * wd + self.zeta * omega * b) * sin);
+            (x, v)
+        }
+    }
+
+    /// The phase to paint at `now`: the spring value
+    /// clamped to the opacity span, the egui sheet's
+    /// `set_opacity` clamp.
+    fn progress(&self, now: f64) -> f32 {
+        let value = self.state_at(now).0;
+        if value.is_nan() {
+            0.0
+        } else {
+            value.clamp(0.0, 1.0) as f32
+        }
+    }
+
+    /// Whether the spring has settled at `now`: close
+    /// enough to the target and slow enough that the
+    /// remaining travel is invisible, with the egui
+    /// run's hard cap so no run repaints forever.
+    fn done(&self, now: f64) -> bool {
+        if now - self.start > 2.0 {
+            return true;
+        }
+        let span = (self.from - self.target).abs();
+        let (value, velocity) = self.state_at(now);
+        (value - self.target).abs() < (span * 0.001).max(0.001)
+            && velocity.abs() < (span * 0.02).max(0.02)
+    }
+}
+
+/// The list sheet backdrop's alpha at phase `p`: the
+/// standing scrim alpha scaled by the phase and
+/// truncated, the egui `modal_backdrop` rule, so the
+/// scrim fades with the sheet instead of cutting.
+fn list_sheet_backdrop_alpha(alpha: u8, p: f32) -> u8 {
+    let p = if p.is_nan() { 0.0 } else { p.clamp(0.0, 1.0) };
+    (f32::from(alpha) * p) as u8
+}
+
+/// What the list selection sheet paints, snapshotted
+/// while it stands open: the exit animation outlives
+/// the choice state, so the title and sections stand
+/// here after a pick, a dismissal or a revocation
+/// clears the choice, the egui list snapshot whole.
+#[derive(Debug, Clone, PartialEq)]
+struct ListSheetSnapshot {
+    title: String,
+    sections: Vec<crate::model::InteractiveListSection>,
+}
+
 /// One choice-dialog row: label, danger ink, glyph.
 type ChoiceRow = (&'static str, bool, Option<Icon>);
 
@@ -4073,6 +4200,17 @@ pub struct Shell {
     /// The choice dialog: delete forms, pin or mute
     /// duration, or a list message's selection sheet.
     msg_choice: Option<MsgChoice>,
+    /// The list selection sheet's painted content,
+    /// refreshed while it stands open and kept through
+    /// its exit fade after the choice clears.
+    list_sheet_snapshot: Option<ListSheetSnapshot>,
+    /// The list selection sheet's popup phase: the
+    /// entrance run while it opens, the resting run
+    /// while it stands, the exit run while it fades.
+    list_sheet_phase: Option<ListSheetPhase>,
+    /// The frame-cadence wake driving the sheet phase
+    /// while it runs; settled, it stands down whole.
+    list_sheet_timer: Option<Task<()>>,
     /// The Message info panel standing over one of my
     /// own messages, bound to its chat so a chat switch
     /// closes it instead of describing another chat's
@@ -4613,6 +4751,9 @@ impl Shell {
             reaction_picker: None,
             picker_highlight: None,
             msg_choice: None,
+            list_sheet_snapshot: None,
+            list_sheet_phase: None,
+            list_sheet_timer: None,
             message_info: None,
             message_selection: None,
             locate_highlight: None,
@@ -4794,6 +4935,11 @@ impl Shell {
                     // context (in-chat search typing)
                     // starts its fade wake here.
                     shell.ensure_locate_timer(cx);
+                    // A list sheet exit armed without a
+                    // context (a revocation clearing the
+                    // choice in the drain) starts its
+                    // frame wake here.
+                    shell.ensure_list_sheet_timer(cx);
                     true
                 })
                 .unwrap_or(false);
@@ -5455,6 +5601,9 @@ impl Shell {
         self.reaction_picker = None;
         self.picker_highlight = None;
         self.msg_choice = None;
+        self.list_sheet_snapshot = None;
+        self.list_sheet_phase = None;
+        self.list_sheet_timer = None;
         self.choice_highlight = None;
         self.voice_speeds.clear();
         self.voice_player = None;
@@ -32677,16 +32826,108 @@ impl Shell {
         }
         self.msg_choice = Some(MsgChoice::ListPick { chat_id, message_id: id });
         self.choice_highlight = None;
+        // Reopening over a sheet still fading out
+        // retargets its phase back to open in the
+        // paint, from the standing value and velocity.
+        self.ensure_list_sheet_timer(cx);
         cx.notify();
     }
 
     /// Close the choice dialog without picking: the
     /// sheet's close button, its backdrop and Escape
-    /// all land here, and none of them dispatches.
+    /// all land here, and none of them dispatches. A
+    /// list sheet fades out from its snapshot instead
+    /// of cutting, the egui exit; the choice itself
+    /// clears at once, so nothing behind the fade
+    /// answers a key or a pick.
     fn close_msg_choice(&mut self, cx: &mut Context<Self>) {
         self.msg_choice = None;
         self.choice_highlight = None;
+        self.ensure_list_sheet_timer(cx);
         cx.notify();
+    }
+
+    /// The shell clock the sheet phase reads, seconds
+    /// since the shell stood up.
+    fn list_sheet_now(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+
+    /// Arm the frame wake driving the list sheet
+    /// phase while it runs: each tick repaints the
+    /// fade, and a settled exit clears the snapshot
+    /// and the phase whole so an idle shell never
+    /// repaints for a dead run, the egui repaint
+    /// discipline. With animation off, or behind the
+    /// app gate where no frame paints the sheet, the
+    /// run lands in its end state at once.
+    fn ensure_list_sheet_timer(&mut self, cx: &mut Context<Self>) {
+        if self.list_sheet_timer.is_some() {
+            return;
+        }
+        let wanted = matches!(self.msg_choice, Some(MsgChoice::ListPick { .. }))
+            || self.list_sheet_snapshot.is_some();
+        if !wanted {
+            return;
+        }
+        self.list_sheet_timer = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(16)).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    let open =
+                        matches!(shell.msg_choice, Some(MsgChoice::ListPick { .. }));
+                    if shell.gate.is_some() || !shell.settings_state.animations {
+                        shell.list_sheet_phase = None;
+                        if !open {
+                            shell.list_sheet_snapshot = None;
+                        }
+                        shell.list_sheet_timer = None;
+                        cx.notify();
+                        return false;
+                    }
+                    let now = shell.list_sheet_now();
+                    match shell.list_sheet_phase {
+                        // The paint has not stood the run
+                        // up yet (the open or close landed
+                        // between frames): hold the wake
+                        // until it does, unless nothing
+                        // stands to fade at all.
+                        None if open || shell.list_sheet_snapshot.is_some() => {
+                            cx.notify();
+                            true
+                        }
+                        None => {
+                            shell.list_sheet_timer = None;
+                            false
+                        }
+                        Some(phase) if phase.done(now) && phase.target < 1.0 => {
+                            shell.list_sheet_snapshot = None;
+                            shell.list_sheet_phase = None;
+                            shell.list_sheet_timer = None;
+                            cx.notify();
+                            false
+                        }
+                        // Settled open: keep the resting
+                        // run so a later close retargets
+                        // from rest, and stop repainting.
+                        // A settled run under a cleared
+                        // choice is the exit the paint has
+                        // not retargeted yet: hold.
+                        Some(phase) if phase.done(now) && open => {
+                            shell.list_sheet_timer = None;
+                            false
+                        }
+                        Some(_) => {
+                            cx.notify();
+                            true
+                        }
+                    }
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
     }
 
     /// Settle one choice-dialog pick. The dialog bound
@@ -32704,6 +32945,11 @@ impl Shell {
         self.leave_caption_edit("conversation");
         let Some(choice) = self.msg_choice.take() else { return };
         self.choice_highlight = None;
+        if matches!(choice, MsgChoice::ListPick { .. }) {
+            // The pick answers at once; the sheet
+            // fades out from its snapshot behind it.
+            self.ensure_list_sheet_timer(cx);
+        }
         match choice {
             MsgChoice::DeleteForms { chat_id, message_id, everyone, for_me } => {
                 let mut forms: Vec<bool> = Vec::new();
@@ -32892,16 +33138,28 @@ impl Shell {
     /// plain rows and Cancel, the egui sheet anatomy
     /// on the dialog scrim. A list pick paints its
     /// own bottom selection sheet instead, the native
-    /// construction, never the centred card.
+    /// construction, never the centred card, and a
+    /// list sheet still fading out paints from its
+    /// snapshot after the choice cleared.
     fn msg_choice_overlay(
         &mut self,
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        let choice = self.msg_choice?;
-        if let MsgChoice::ListPick { chat_id, message_id } = choice {
-            return self.list_sheet_overlay(theme, chat_id, message_id, cx);
+        let Some(choice) = self.msg_choice else {
+            if self.list_sheet_snapshot.is_some() {
+                return self.list_sheet_overlay(theme, cx);
+            }
+            return None;
+        };
+        if let MsgChoice::ListPick { .. } = choice {
+            return self.list_sheet_overlay(theme, cx);
         }
+        // Another choice stands where the sheet stood:
+        // the sheet leaves whole, never fading over
+        // the centred card.
+        self.list_sheet_snapshot = None;
+        self.list_sheet_phase = None;
         let colors = theme.colors;
         let (title, rows): (&str, Vec<ChoiceRow>) = match choice {
             MsgChoice::DeleteForms { everyone, for_me, .. } => {
@@ -33042,31 +33300,76 @@ impl Shell {
     /// section's heading in a capped scroll, and one
     /// tap answers. Dismissal is the close button,
     /// the backdrop or Escape; there is no Cancel
-    /// row, and dismissal dispatches nothing. A
-    /// message that left the list kind while the
-    /// sheet stood closes it whole instead of
-    /// painting rows it no longer offers.
+    /// row, and dismissal dispatches nothing. The
+    /// sheet fades on the egui popup phase, in on the
+    /// snappy spring and out on the exit spring, the
+    /// backdrop alpha riding the same phase; the
+    /// snapshot outlives the choice through the exit,
+    /// its rows disabled while it fades, and
+    /// reopening mid-exit or closing mid-entrance
+    /// retargets the run from its standing value and
+    /// velocity. With animation off the sheet lands
+    /// in its end state on the same frame. A message
+    /// that left the list kind while the sheet stood
+    /// closes the choice and fades the snapshot out
+    /// instead of painting rows it no longer offers
+    /// as pickable.
     fn list_sheet_overlay(
         &mut self,
         theme: Theme,
-        chat_id: ChatId,
-        message_id: MessageId,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        let Some(message) = self.list_sheet_message(chat_id, message_id) else {
-            self.msg_choice = None;
-            self.choice_highlight = None;
-            return None;
+        let mut open = false;
+        if let Some(MsgChoice::ListPick { chat_id, message_id }) = self.msg_choice {
+            if let Some(message) = self.list_sheet_message(chat_id, message_id) {
+                let title = message.display_text().to_owned();
+                if let Some(crate::model::InteractiveMessage::List { sections, .. }) =
+                    message.interactive
+                {
+                    self.list_sheet_snapshot = Some(ListSheetSnapshot { title, sections });
+                    open = true;
+                }
+            }
+            if !open {
+                self.msg_choice = None;
+                self.choice_highlight = None;
+            }
+        }
+        let snapshot = self.list_sheet_snapshot.clone()?;
+        let phase_p = if self.settings_state.animations {
+            let now = self.list_sheet_now();
+            let phase = match (open, self.list_sheet_phase) {
+                (true, None) => ListSheetPhase::enter(now),
+                (true, Some(phase)) if phase.target < 1.0 => phase.retarget(now, 1.0),
+                (false, Some(phase)) if phase.target >= 1.0 => phase.retarget(now, 0.0),
+                (_, Some(phase)) => phase,
+                (false, None) => {
+                    self.list_sheet_snapshot = None;
+                    return None;
+                }
+            };
+            self.list_sheet_phase = Some(phase);
+            if !open && phase.done(now) {
+                self.list_sheet_snapshot = None;
+                self.list_sheet_phase = None;
+                return None;
+            }
+            if !phase.done(now) {
+                self.ensure_list_sheet_timer(cx);
+            }
+            phase.progress(now)
+        } else {
+            self.list_sheet_phase = None;
+            if !open {
+                self.list_sheet_snapshot = None;
+                return None;
+            }
+            1.0
         };
-        let title = message.display_text().to_owned();
-        let Some(crate::model::InteractiveMessage::List { sections, .. }) = message.interactive
-        else {
-            self.msg_choice = None;
-            self.choice_highlight = None;
-            return None;
-        };
+        let title = snapshot.title;
+        let sections = snapshot.sections;
         let colors = theme.colors;
-        let highlighted = self.choice_highlight;
+        let highlighted = if open { self.choice_highlight } else { None };
         let mut sheet_rows: Vec<gpui::AnyElement> = Vec::new();
         let mut index = 0_usize;
         for section in sections {
@@ -33100,11 +33403,14 @@ impl Shell {
                         .justify_center()
                         .px(px(theme.spacing.s4))
                         .rounded(px(theme.radius.micro))
-                        .cursor_pointer()
+                        .when(open, |row_el| {
+                            row_el
+                                .cursor_pointer()
+                                .hover(move |style| style.bg(hover.gpui()))
+                        })
                         .when(highlighted == Some(pick), |row_el| {
                             row_el.bg(colors.context_menu_hover().gpui())
                         })
-                        .hover(move |style| style.bg(hover.gpui()))
                         .child(
                             div()
                                 .text_size(px(theme.type_scale.body2))
@@ -33132,6 +33438,7 @@ impl Shell {
         }
         let card = a11y::dialog(title.clone())
             .apply(div().id("shell-list-sheet-card"))
+            .opacity(phase_p)
             .w(px(list_sheet_width(self.platform.window.width)))
             .p(px(theme.layout.popover_padding))
             .flex()
@@ -33165,9 +33472,10 @@ impl Shell {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .cursor_pointer()
-                            .hover(move |style| {
-                                style.bg(colors.context_menu_hover().gpui())
+                            .when(open, |close_el| {
+                                close_el.cursor_pointer().hover(move |style| {
+                                    style.bg(colors.context_menu_hover().gpui())
+                                })
                             })
                             .child(icons::element_resting(
                                 Icon::X,
@@ -33207,7 +33515,11 @@ impl Shell {
                     .items_end()
                     .justify_center()
                     .pb(px(theme.spacing.s4))
-                    .bg(colors.modal_backdrop.gpui())
+                    .bg(Color::with_alpha(
+                        colors.modal_backdrop.hex,
+                        list_sheet_backdrop_alpha(colors.modal_backdrop.alpha, phase_p),
+                    )
+                    .gpui())
                     .child(card),
             )
             .with_priority(3)
@@ -55139,6 +55451,52 @@ mod tests {
         assert_eq!(list_sheet_scroll_max_height(f32::NAN), 0.0);
     }
 
+    #[test]
+    fn list_sheet_phase_fades_on_the_egui_springs_and_interrupts() {
+        // The entrance starts faded, rises on the
+        // snappy spring and settles open.
+        let enter = ListSheetPhase::enter(10.0);
+        assert_eq!(enter.progress(10.0), 0.0);
+        let mid = enter.progress(10.08);
+        assert!(mid > 0.3 && mid < 1.0, "mid-entrance {mid}");
+        assert!(!enter.done(10.08));
+        assert!(enter.done(10.6), "the entrance settles");
+        assert!(enter.progress(10.6) > 0.999);
+        // Closing mid-entrance retargets to the exit
+        // spring from the standing value and velocity:
+        // no jump at the flip, then the fade falls and
+        // settles closed.
+        let exit = enter.retarget(10.08, 0.0);
+        assert!((exit.state_at(10.08).0 - enter.state_at(10.08).0).abs() < 1e-9);
+        assert!((exit.state_at(10.08).1 - enter.state_at(10.08).1).abs() < 1e-9);
+        assert!(exit.progress(10.16) < exit.progress(10.08));
+        assert!(exit.done(10.6), "the exit settles");
+        assert!(exit.progress(10.6) < 0.001);
+        // Reopening mid-exit retargets back the same
+        // way, momentum kept, and settles open again.
+        let reopened = exit.retarget(10.16, 1.0);
+        assert!((reopened.state_at(10.16).0 - exit.state_at(10.16).0).abs() < 1e-9);
+        assert!((reopened.state_at(10.16).1 - exit.state_at(10.16).1).abs() < 1e-9);
+        assert!(reopened.progress(10.24) > reopened.progress(10.16));
+        assert!(reopened.done(10.9), "the reopen settles");
+        assert!(reopened.progress(10.9) > 0.999);
+        // A close from rest exits on the exit spring:
+        // still fading at the WA 0.15 s exit span,
+        // settled shortly after, never a cut.
+        let resting_exit = enter.retarget(11.0, 0.0);
+        assert_eq!(resting_exit.progress(11.0), 1.0);
+        let at_span = resting_exit.progress(11.15);
+        assert!(at_span > 0.0 && at_span < 0.2, "exit span {at_span}");
+        assert!(resting_exit.done(11.6));
+        // The backdrop alpha rides the phase with the
+        // egui truncation, clamped at both ends.
+        assert_eq!(list_sheet_backdrop_alpha(217, 1.0), 217);
+        assert_eq!(list_sheet_backdrop_alpha(217, 0.5), 108);
+        assert_eq!(list_sheet_backdrop_alpha(128, 0.0), 0);
+        assert_eq!(list_sheet_backdrop_alpha(128, f32::NAN), 0);
+        assert_eq!(list_sheet_backdrop_alpha(128, 2.0), 128);
+    }
+
     /// Batch 130 list sheet: the demo list message's
     /// opener opens the selection sheet and answers
     /// nothing, cancel answers nothing, a pick inside
@@ -55231,6 +55589,67 @@ mod tests {
                 assert_eq!(echo.body, "Book it");
                 assert_eq!(echo.reply_to, Some(MessageId(16)));
             }
+        });
+    }
+
+    /// Batch 131 list sheet exit: closing fades the
+    /// sheet out from its snapshot after the choice
+    /// clears, reopening mid-exit retargets the phase
+    /// back to open, a settled exit paints nothing,
+    /// and with animation off the sheet cuts whole.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn list_sheet_exit_fades_from_the_snapshot_and_reopens() {
+        with_headless_shell(|shell, cx| {
+            shell.destination = Destination::Chats;
+            shell.open_chat = Some(ChatId(2));
+            let theme = Theme::dark();
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(17)),
+                cx,
+            );
+            assert!(shell.msg_choice_overlay(theme, cx).is_some());
+            assert!(shell.list_sheet_snapshot.is_some());
+            let enter = shell.list_sheet_phase.expect("the entrance stands");
+            assert_eq!(enter.target, 1.0);
+            // Dismissal clears the choice at once and
+            // the snapshot keeps painting the exit.
+            shell.close_msg_choice(cx);
+            assert_eq!(shell.msg_choice, None);
+            assert!(shell.msg_choice_overlay(theme, cx).is_some());
+            let exit = shell.list_sheet_phase.expect("the exit stands");
+            assert_eq!(exit.target, 0.0);
+            // Reopening mid-exit retargets back to
+            // open instead of restarting the fade.
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(17)),
+                cx,
+            );
+            assert!(shell.msg_choice_overlay(theme, cx).is_some());
+            let reopened = shell.list_sheet_phase.expect("the reopen stands");
+            assert_eq!(reopened.target, 1.0);
+            // A settled exit clears the snapshot and
+            // paints nothing.
+            shell.close_msg_choice(cx);
+            assert!(shell.msg_choice_overlay(theme, cx).is_some());
+            let settled = shell.list_sheet_now() - 10.0;
+            shell.list_sheet_phase =
+                Some(ListSheetPhase::spring_to(settled, 1.0, 0.0, 0.0));
+            assert!(shell.msg_choice_overlay(theme, cx).is_none());
+            assert!(shell.list_sheet_snapshot.is_none());
+            assert!(shell.list_sheet_phase.is_none());
+            // Animation off: the sheet lands in its
+            // end state on the same frame, no fade.
+            shell.settings_state.animations = false;
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(17)),
+                cx,
+            );
+            assert!(shell.msg_choice_overlay(theme, cx).is_some());
+            assert!(shell.list_sheet_phase.is_none());
+            shell.close_msg_choice(cx);
+            assert!(shell.msg_choice_overlay(theme, cx).is_none());
+            assert!(shell.list_sheet_snapshot.is_none());
         });
     }
 
