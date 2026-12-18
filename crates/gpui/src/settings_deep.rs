@@ -138,10 +138,12 @@ pub const MOBILE_PAGE_HEADER_H: f32 = 53.5;
 /// Mobile drilled-page back arrow ink seat and
 /// width: the frame's arrow ink stands 16.5 pt
 /// wide from x 17.5 pt to x 34 pt, and the title
-/// ink starts at x 56.5 pt.
+/// ink starts at x 56.5 pt, the seat standing
+/// half a point left so the painted ink lands
+/// on it.
 pub const MOBILE_PAGE_BACK_INK_X: f32 = 17.5;
 pub const MOBILE_PAGE_BACK_INK_W: f32 = 16.5;
-pub const MOBILE_PAGE_TITLE_X: f32 = 56.5;
+pub const MOBILE_PAGE_TITLE_X: f32 = 55.5;
 /// Mobile drilled-page back hit disc: the standing
 /// 40 pt header disc, seated so its glyph ink
 /// lands on the frame's seat above.
@@ -6039,7 +6041,7 @@ fn header<T: 'static>(
             // on 11, 16, 20), never the desktop
             // border rung.
             bar.pr(px(theme.spacing.s4))
-                .pb(px(4.0))
+                .pb(px(5.0))
                 .border_b_1()
                 .border_color(
                     theme
@@ -14923,7 +14925,7 @@ mod tests {
         let ink_w = glyph * (max_x - min_x) / icons::VIEW_BOX;
         assert!((ink_x - 17.5).abs() < 0.01, "back ink x {ink_x}");
         assert!((ink_w - 16.5).abs() < 0.01, "back ink width {ink_w}");
-        assert!((button_x + MOBILE_PAGE_BACK_DISC + title_gap - 56.5).abs() < 0.01, "title seat");
+        assert!((button_x + MOBILE_PAGE_BACK_DISC + title_gap - 55.5).abs() < 0.01, "title seat");
         assert_eq!(MOBILE_PAGE_HEADER_H, 53.5);
         assert_eq!(MOBILE_PAGE_BACK_DISC, 40.0);
         let desktop = Theme::for_scheme(Scheme::Dark);
