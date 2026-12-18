@@ -38564,3 +38564,59 @@ native capture in light and dark, a real GPU window,
 and Windows and macOS all stand unproven. The parity
 map chat list item stands unchecked; this lane claims
 no 1:1 surface.
+
+## Reaction chip clear of the pinned divider lane
+
+Audit over base `4032b0eb2` against the capture
+`c587163f`: the reacted bubble stands mostly above
+the stream's top edge in the tail anchored frame,
+and its reaction chip paints overlapping the pinned
+banner divider with its top cut flat at that edge,
+the heart monochrome and the thumbs up a tofu box
+beside it. The tofu half is the capture box, which
+carried no color emoji font, so registration logged
+the DejaVu answer with no color glyph table and
+found nothing to register. The box now carries
+Noto Color Emoji at the per user candidate path
+the registration already searches, and fontconfig
+answers it for `emoji`, so the recapture after
+this lane merges can prove the color paint through
+the standing headless shots command instead of
+resting on the fallback list.
+
+The clipped top is the pill's own anatomy. The
+surface carried vertical padding and no pinned
+line height, so the text backend's default line
+box stood taller than the caption leading and the
+pill grew past the seat its 10 pt overhang named,
+reaching back over the divider by its own height.
+The egui strip this ports stands exact: an 18 pt
+pill whose first row straddles the bubble's bottom
+edge half and half, inside the reacted row's 12 pt
+after-space. The pill now pins the caption leading
+on itself, the system chip pattern, carries no
+vertical padding, and stands at that 18 pt height
+by construction, hairlines around one caption
+line. Both seats, the bubble pill and the album
+strip, hang by the one named overhang, half the
+pill below the edge, keeping 3 pt of clearance
+before the next bubble and painting whole inside
+the reacted row. A bubble scrolled further still
+clips at the stream edge like any scrolled row;
+what this lane removes is the pill outgrowing its
+seat into the divider in the standing frame.
+
+Tests pin the anatomy: the 18 pt height, the
+overhang at half of it, the reacted after-space
+and its 3 pt clearance, the pinned leading with
+no vertical padding on the surface, and both
+seats hanging by the one overhang. No new UI
+wording, so the i18n pins stand. Still
+UNVERIFIED: this lane ran no build, test, clippy,
+check or capture by instruction, so the new test,
+the whole chip below the divider and the color
+emoji in a recapture after merge, a same framing
+native capture in light and dark, a real GPU
+window, and Windows and macOS all stand
+unproven. The parity map conversation item stands
+unchecked; this lane claims no 1:1 surface.
