@@ -41217,3 +41217,47 @@ no parity item rises. No new UI wording, so
 the i18n pins stand. Still UNVERIFIED: light
 scheme, a real GPU window, and Windows and
 macOS.
+
+## Home mobile header seat lane (batch 114)
+
+Home stood at anatomy 1.53 percent with seat
+checks 7 of 7 against the frozen frame 01, the
+worst anatomy band at row0 with 2.47 percent
+and its right region row0 col3 at 5.14 percent,
+ahead of row4 col0 at 3.56. Measuring the
+batch 113 capture against the frame at the
+405 pt measure showed one construction defect
+in the header right seats: both glyphs rested
+exactly 1 pt right of the frame at the same
+ink width, height and top, the camera ink at
+325.5 to 347 pt against the frame 324.5 to
+346 and the kebab ink at 379.5 to 384 pt
+against 378.5 to 383, their 22 by 20 and 5 by
+18 pt ink boxes otherwise whole. The mobile
+header row now rides 12 pt into the panel
+16 pt side pad where it rode 13, so the kebab
+disc closes 4 pt from the panel edge with its
+centre 24 pt in and the camera ink lands on
+the frame edges at the standing 45.5 pt seat
+pitch. No glyph size, gap or desktop measure
+changes, and the title keeps its left seat.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile header seat test
+passing) rests the camera ink at 324.5 to
+346 pt and the kebab ink at 378.5 to 383 pt,
+the frame edges whole. The anatomy split
+reads 1.44 percent against 1.53 before,
+strict48 0.93 against 1.03, seat checks 7 of
+7, the worst anatomy band at row2 with 2.05
+percent against row0 at 2.47, and row0 col3
+at 3.52 percent against 5.14, the remaining
+diff the glyph stroke against the frozen
+JPEG. Total in scope reads 7.30 percent
+against 7.35 and the full total 13.16 against
+13.18, both above the 2 percent threshold on
+demo language and inventory, the proposed
+anatomy gate stands unadopted, and no parity
+item rises. No new UI wording, so the i18n
+pins stand. Still UNVERIFIED: light scheme, a
+real GPU window, and Windows and macOS.
