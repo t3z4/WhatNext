@@ -21783,7 +21783,7 @@ mod tests {
         // every write dispatched below.
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::SyncCompleted);
-        let mut asked = 0;
+        let mut asked = 0usize;
         while let Ok(command) = cmd_rx.try_recv() {
             if matches!(command, WireCommand::RebuildLabels) {
                 asked = asked.saturating_add(1);
@@ -31293,7 +31293,7 @@ mod tests {
         }
         assert_eq!(live.set_pinned(ids[3], true), Err(BackendError::PinLimitReached));
         // Three pin commands left, the refused fourth did not.
-        let mut commands = 0;
+        let mut commands = 0usize;
         while cmd_rx.try_recv().is_ok() {
             commands = commands.saturating_add(1);
         }

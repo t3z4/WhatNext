@@ -851,28 +851,27 @@ impl StopIndex {
             Some(slot) => slot.hash != hash || !eq(&slot.id),
             None => false,
         };
-        match &mut self.slots[at] {
-            Some(slot) => {
-                if replace {
-                    slot.hash = hash;
-                    slot.id = id;
-                }
-                slot.index = index;
-                slot.generation = self.fresh_generation();
-                slot.shares = 1;
-                slot.extra_shares = None;
+        let fresh = self.fresh_generation();
+        if self.slots[at].is_some() {
+            let slot = self.slots[at].as_mut().expect("the seat stands");
+            if replace {
+                slot.hash = hash;
+                slot.id = id;
             }
-            None => {
-                self.slots[at] = Some(StopSlot {
-                    hash,
-                    id,
-                    index,
-                    generation: self.fresh_generation(),
-                    shares: 1,
-                    extra_shares: None,
-                });
-                self.occupied += 1;
-            }
+            slot.index = index;
+            slot.generation = fresh;
+            slot.shares = 1;
+            slot.extra_shares = None;
+        } else {
+            self.slots[at] = Some(StopSlot {
+                hash,
+                id,
+                index,
+                generation: fresh,
+                shares: 1,
+                extra_shares: None,
+            });
+            self.occupied += 1;
         }
         self.admitted_slots.push(at);
     }
@@ -1012,10 +1011,11 @@ impl StopIndex {
             let hash = hash_id(&stop.id);
             let probe = self.probe(hash, |seated| seated == &*stop.id);
             if let Some(at) = probe.slot {
+                let fresh = self.fresh_generation();
                 if let Some(slot) = &mut self.slots[at] {
                     slot.id = stop.id.clone();
                     slot.index = index;
-                    slot.generation = self.fresh_generation();
+                    slot.generation = fresh;
                     slot.shares = 1;
                     slot.extra_shares = None;
                 }
@@ -2130,7 +2130,7 @@ fn registry_label(
     if total > LABEL_STACK_BYTES {
         return std::rc::Rc::from(exact_label(total, fill).into_boxed_str());
     }
-    with_stack_spelling(total, fill, std::rc::Rc::from)
+    with_stack_spelling(total, fill, |spelling: &str| std::rc::Rc::from(spelling))
 }
 
 /// The parts joined straight into the shared
@@ -2166,7 +2166,7 @@ fn joined_word(parts: &[&str]) -> SharedString {
                 push(part);
             }
         },
-        SharedString::from,
+        |spelling: &str| SharedString::from(spelling),
     )
 }
 
@@ -2482,7 +2482,11 @@ fn register_stop<'a>(
 /// a duplicate and a paint collecting nothing no
 /// lookup, and the standing pair shares whole on a
 /// replay instead of copying afresh.
-fn register_button_stop(id: &str, label: impl FnOnce() -> &str, action: SettingsAction) {
+fn register_button_stop<'a>(
+    id: &str,
+    label: impl FnOnce() -> &'a str,
+    action: SettingsAction,
+) {
     let _ = register_stop(StopId::Text(id), || StopLabel::Text(label()), action, || None, false);
 }
 
@@ -2516,10 +2520,10 @@ fn register_joined_button_stop(id: &str, parts: &[&str], action: SettingsAction)
 /// prefix stands, and builds straight into its
 /// allocation only where no standing stop or ring
 /// shares it.
-fn register_indexed_button_stop(
+fn register_indexed_button_stop<'a>(
     prefix: &str,
     index: usize,
-    label: impl FnOnce() -> &str,
+    label: impl FnOnce() -> &'a str,
     action: SettingsAction,
 ) {
     let _ = register_stop(
@@ -2591,9 +2595,9 @@ fn register_digit_button_stop(
 /// actions copy behind the same guard, so a
 /// duplicate group and a paint collecting nothing
 /// copy no action the registry would only drop.
-fn register_segment_stop(
+fn register_segment_stop<'a>(
     id: &str,
-    label: impl FnOnce() -> &str,
+    label: impl FnOnce() -> &'a str,
     action: SettingsAction,
     segment: impl FnOnce() -> SegmentFocus,
 ) {
@@ -12885,7 +12889,7 @@ mod tests {
         );
         let back_id = standing_stop_id(&nowhere_ring, "settings-deep-back")
             .expect("the stop behind the duplicate answers");
-        assert!(std::rc::ptr_eq(&back_id, &nowhere_ring[0].id));
+        assert!(std::rc::Rc::ptr_eq(&back_id, &nowhere_ring[0].id));
         let left_id = standing_stop_id(&nowhere_ring, "settings-deep-nowhere")
             .expect("the duplicate left standing answers");
         assert!(std::rc::Rc::ptr_eq(&left_id, &nowhere_ring[1].id));
@@ -14842,8 +14846,8 @@ mod tests {
             });
             assert_eq!(stops.len(), 1 + LanguageChoice::ALL.len());
             let field = &stops[0];
-            assert_eq!(field.id, "language");
-            assert_eq!(field.label, title, "the field registers its title alone");
+            assert_eq!(&*field.id, "language");
+            assert_eq!(&*field.label, title, "the field registers its title alone");
             assert_eq!(field.action, SettingsAction::ToggleLanguageMenu);
             assert_eq!(field.segment, None);
             for (index, ((stop, choice), wording)) in
@@ -14851,10 +14855,10 @@ mod tests {
             {
                 assert_eq!(&*stop.id, format!("language-{index}"));
                 assert_eq!(
-                    stop.label, wording,
+                    &*stop.label, wording,
                     "menu rows register the wording derived from their choice"
                 );
-                assert_ne!(stop.label, title, "a menu row never registers the title");
+                assert_ne!(&*stop.label, title, "a menu row never registers the title");
                 assert_eq!(stop.action, SettingsAction::SetLanguage(choice));
                 assert_eq!(stop.segment, None);
             }

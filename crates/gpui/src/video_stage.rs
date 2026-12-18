@@ -651,7 +651,7 @@ pub fn render_transport<T: 'static, F, R>(
     cx: &mut Context<T>,
     on_action: F,
     register_stop: &mut R,
-) -> Div
+) -> Stateful<Div>
 where
     F: Fn(&mut T, TransportAction, &mut Context<T>) + Clone + 'static,
     R: FnMut(&str, &str, TransportAction) -> bool,
@@ -842,6 +842,7 @@ where
     // through to the stage toggle or tap zone behind
     // it, the buttons' nested-control rule whole.
     let mut bar = div()
+        .id("video-transport-bar")
         .w_full()
         .h(px(TRANSPORT_H))
         .pl(px(PLAY_INSET))

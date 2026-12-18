@@ -631,7 +631,7 @@ struct StandingCounts {
 /// read them; an empty link resolved ahead of
 /// them leaves that leg standing open for the
 /// phase that asks.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 struct FrameLegs {
     generation: u64,
     /// The roster stamp the counts and tally
@@ -796,7 +796,7 @@ impl ChatListState {
                     }
                     legs.all_archived
                 }
-                standing => {
+                mut standing => {
                     let (tally, all_archived) = {
                         let mut cache = self.standing_counts.borrow_mut();
                         // The stamp standing names the
@@ -7569,7 +7569,7 @@ mod tests {
             .filter_map(|row| row.parent.as_ref().map(|parent| (row.id.0, parent.name.as_str())))
             .collect();
         assert_eq!(parents, vec![(2, "Computer Science 26")]);
-        for row in &rows {
+        for row in rows.iter() {
             let want = if row.id.0 == 2 { PARENT_ROW_H } else { ROW_H };
             assert_eq!(row.height(), want, "row {} height", row.id.0);
         }
@@ -7714,8 +7714,11 @@ mod tests {
         let parent = parent_data("Design Community", Some(&announcement));
         assert!(parent.photo_loading);
         let rows = snapshot(&model, Locale::En, None, None, None);
-        let mut row =
-            rows.into_iter().find(|row| row.id == subgroup_id).expect("subgroup row stands");
+        let mut row = rows
+            .iter()
+            .find(|row| row.id == subgroup_id)
+            .expect("subgroup row stands")
+            .clone();
         assert_eq!(
             row.parent.as_ref().map(|parent| parent.name.as_str()),
             Some("Design Community")

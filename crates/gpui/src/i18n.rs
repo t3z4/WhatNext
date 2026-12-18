@@ -4965,7 +4965,7 @@ mod tests {
                 out[at..end].fill(b' ');
                 at = end;
             } else if source[at..].starts_with("/*") {
-                let mut depth = 1;
+                let mut depth = 1usize;
                 let mut end = at + 2;
                 while end < bytes.len() && depth > 0 {
                     if source[end..].starts_with("/*") {
@@ -5309,7 +5309,7 @@ mod tests {
         // own verification lookups over the keys it
         // enumerated, stand outside it. Every key
         // enumerated here asserts, with no allowance.
-        let mut checked = 0;
+        let mut checked = 0usize;
         for (file, owner, key) in &keys {
             checked = checked.saturating_add(1);
             if owner == "central" {
@@ -17946,7 +17946,7 @@ mod tests {
         let catalog: Vec<&str> =
             all_tables().iter().flat_map(|(_, en, _)| en.iter().map(|(key, _)| *key)).collect();
         let mut allowance: Vec<(&str, &str, usize)> = NON_CATALOG.to_vec();
-        let mut checked = 0;
+        let mut checked = 0usize;
         for (file, source) in SOURCES {
             let source = blank_comments(source);
             let source = if *file == "i18n.rs" {

@@ -1284,6 +1284,18 @@ mod driver {
     use crate::status::{self, AudienceRecord, FeedLoad, StatusAction, StatusProps, StatusState};
     use crate::theme::{Scheme, Theme};
 
+    /// One staged fixture entry naming its item in place,
+    /// the shape `render_staged` reads through `AsRef`.
+    struct StagedFixtureEntry {
+        item: media::StagedItem,
+    }
+
+    impl AsRef<media::StagedItem> for StagedFixtureEntry {
+        fn as_ref(&self) -> &media::StagedItem {
+            &self.item
+        }
+    }
+
     /// Every surface the driver composes from public module
     /// renders over the deterministic demo model, in one
     /// scheme. The shell itself only exposes its default
@@ -3771,10 +3783,12 @@ mod driver {
                             hd: false,
                         },
                     ];
+                    let entries: Vec<StagedFixtureEntry> =
+                        items.into_iter().map(|item| StagedFixtureEntry { item }).collect();
                     let props = media::StagedProps {
                         theme,
                         locale: self.locale,
-                        items: &items[..],
+                        items: &entries[..],
                         caption: "Weekend plans",
                         sending: false,
                         caption_focused: false,
@@ -4359,7 +4373,10 @@ mod driver {
             let (element, stops) =
                 photo_editor::collect_focus_stops(|| photo_editor::render(&props, cx, ignore));
             *self.stops.lock().expect("probe stops") =
-                stops.into_iter().map(|stop| (stop.id, stop.label)).collect();
+                stops
+                    .into_iter()
+                    .map(|stop| (stop.id.to_string(), stop.label.to_string()))
+                    .collect();
             element
         }
     }
@@ -4406,10 +4423,16 @@ mod driver {
     #[cfg(test)]
     impl Render for TrayProbe {
         fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let entries: Vec<StagedFixtureEntry> = self
+                .items
+                .iter()
+                .cloned()
+                .map(|item| StagedFixtureEntry { item })
+                .collect();
             let props = media::StagedProps {
                 theme: Theme::for_scheme(Scheme::Dark),
                 locale: Locale::En,
-                items: &self.items[..],
+                items: &entries[..],
                 caption: "",
                 sending: self.sending,
                 caption_focused: false,
@@ -4698,14 +4721,14 @@ mod capture_tests {
         let painted = tray_painted_focus_stops(album.clone(), false);
         assert_eq!(&painted[..], &staged_focus_stops(&album, Locale::En, false)[..]);
         assert!(
-            !painted.iter().any(|stop| stop.id == "media-staged-view-once"),
+            !painted.iter().any(|stop| &*stop.id == "media-staged-view-once"),
             "an album paints no view-once stop"
         );
 
         let painted = tray_painted_focus_stops(single.clone(), true);
         assert_eq!(&painted[..], &staged_focus_stops(&single, Locale::En, true)[..]);
         assert!(
-            !painted.iter().any(|stop| stop.id == "media-staged-send"),
+            !painted.iter().any(|stop| &*stop.id == "media-staged-send"),
             "disabled Sending paints no stop"
         );
     }

@@ -1783,7 +1783,7 @@ fn collecting_focused_name() -> u64 {
         };
         stops
             .iter()
-            .find(|stop| stop.id == focused)
+            .find(|stop| &*stop.id == focused)
             .map_or(0, |stop| {
                 crate::r#virtual::key_hash(&(
                     &*stop.id,
@@ -4046,7 +4046,7 @@ fn overview_body<T: 'static>(
             let focused_block = focused
                 .as_deref()
                 .and_then(|id| {
-                    stops.iter().find(|(stop, _)| stop.id == id).map(|(_, block)| *block)
+                    stops.iter().find(|(stop, _)| &*stop.id == id).map(|(_, block)| *block)
                 });
             props
             .state
@@ -5040,7 +5040,7 @@ fn home_body<T: 'static>(
             let focused = collecting_focused_stop();
             let focused_item = focused
                 .as_deref()
-                .and_then(|id| stops.iter().find(|(stop, _)| stop.id == id).map(|(_, item)| *item));
+                .and_then(|id| stops.iter().find(|(stop, _)| &*stop.id == id).map(|(_, item)| *item));
             props
             .state
             .home_scroll
@@ -7465,7 +7465,7 @@ mod batch12_child_width_tests {
         assert_eq!(children.1, ([true, false], true));
         let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["communities-standing-first", "communities-standing-second"]);
-        assert_eq!(stops[0].label, "First");
+        assert_eq!(&*stops[0].label, "First");
     }
 
 
@@ -7499,7 +7499,7 @@ mod batch12_child_width_tests {
         assert_eq!(focused, Some(1));
         let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["communities-piece-first", "communities-piece-second"]);
-        assert_eq!(stops[1].label, "Second");
+        assert_eq!(&*stops[1].label, "Second");
     }
 
     #[test]
@@ -7520,10 +7520,10 @@ mod batch12_child_width_tests {
         assert_eq!(rings, [false, true, false, false]);
         let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["communities-first", "communities-second", "communities-blank"]);
-        assert_eq!(stops[0].label, "First");
+        assert_eq!(&*stops[0].label, "First");
         // A blank label falls back to the id, so the
         // registry never rejects the stop unnamed.
-        assert_eq!(stops[2].label, "communities-blank");
+        assert_eq!(&*stops[2].label, "communities-blank");
     }
 
     #[test]
@@ -7578,7 +7578,7 @@ mod batch12_child_width_tests {
         store_sheet_focus_stops(stops);
         let parked = take_sheet_focus_stops();
         assert_eq!(parked.len(), 1);
-        assert_eq!(parked[0].id, "communities-sheet-close-0");
+        assert_eq!(&*parked[0].id, "communities-sheet-close-0");
         assert!(take_sheet_focus_stops().is_empty());
     }
 }

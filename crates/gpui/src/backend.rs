@@ -1661,7 +1661,7 @@ pub fn is_gpui_slot(id: &str) -> bool {
 /// previous slot's session store by accident.
 #[must_use]
 pub fn next_gpui_slot(taken: &[String]) -> String {
-    let mut n = 2;
+    let mut n = 2usize;
     loop {
         let candidate = format!("gpui-{n}");
         // On a folding file system a taken `GPUI-2`
@@ -1904,7 +1904,7 @@ pub fn move_stranded_gpui_slot(
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let mut backup = slot_dir.join(format!("stranded-{stamp}"));
-    let mut n = 1;
+    let mut n = 1usize;
     while backup.exists() {
         n = n.saturating_add(1);
         backup = slot_dir.join(format!("stranded-{stamp}-{n}"));
