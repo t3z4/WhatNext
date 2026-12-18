@@ -41349,3 +41349,55 @@ unadopted and no parity item rises. No new UI
 wording, so the i18n pins stand. Still
 UNVERIFIED: light scheme, a real GPU window,
 and Windows and macOS.
+
+## Chat settings mobile switch thumb seat lane (batch 115)
+
+The chat settings anatomy split stood at 2.69
+percent with 10 of 10 seat zones inside 2 pt,
+total 7.13 percent against the frozen frame 03,
+the worst anatomy band at row2 with 4.38
+percent and its right region row2 col3 at
+10.44, the right edge scrollbar strip carrying
+55 percent of the anatomy diff as the transient
+Android overlay counted in the diff and never
+painted. Measuring the batch 114 capture against
+the frame at the 405 pt measure, outside that
+strip, showed one construction defect in the
+switch band: the on thumb disc rested 2 pt
+right of the frame seat, its left edge at
+x 359 pt and its right edge closing 2.5 pt
+from the track edge, where the frame disc
+stands from x 357.5 pt with a 4 pt rim and the
+off thumb keeps a 4.5 pt inset behind its 2 pt
+outline. One shared 2.5 pt track pad seated
+both states, so the off inset read whole and
+the on inset lost the outline it never paints.
+The on pad now stands the whole 4.5 pt inset
+and the off pad the inset less the outline,
+so the media visibility and keep chats
+archived discs and their checks rest on the
+frame seat and the off switches stand byte
+for byte.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile chat seat test
+passing, the other four settings surfaces
+byte-identical to the batch 114 capture) rests
+the on disc from x 357 pt to x 382.5 pt with
+the green rim closing at the track edge, inside
+0.5 pt of the frame. Total reads 7.10 percent
+against 7.13 before, 5.78 percent strict48
+against 5.82 and mean absolute channel error
+7.88 against 7.93, the anatomy split 2.63
+percent against 2.69 with 10 of 10 seat zones
+inside 2 pt, the worst anatomy band at row2
+with 4.06 percent against 4.38 and row2 col3
+at 9.69 against 10.44, the remaining diff the
+scrollbar strip and the glyph stroke against
+the frozen JPEG. Both numbers stay above the
+2 percent threshold and claim no parity; the
+proposed anatomy gate stands unadopted and no
+parity item rises. No new UI wording, so the
+i18n pins stand. Still UNVERIFIED: light
+scheme, a real GPU window, and Windows and
+macOS.
