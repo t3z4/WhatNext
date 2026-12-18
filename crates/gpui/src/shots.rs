@@ -1627,7 +1627,8 @@ mod driver {
             | MessageKind::ListMsg
             | MessageKind::Carousel
             | MessageKind::Unavailable
-            | MessageKind::Notice => search::HitKind::Text,
+            | MessageKind::Notice
+            | MessageKind::System => search::HitKind::Text,
         }
     }
 

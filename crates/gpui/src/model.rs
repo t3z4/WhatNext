@@ -473,6 +473,14 @@ pub enum MessageKind {
     /// and the body carries its own text. Never a
     /// participant bubble, the core `Notice` kind whole.
     Notice,
+    /// A typed summary the wire stated instead of
+    /// content (a pin or unpin, an album header, a
+    /// channel comment with no readable inner body, a
+    /// group invite): the body carries its label and
+    /// the stream paints one centered system chip,
+    /// never a participant bubble, the core `System`
+    /// kind whole.
+    System,
 }
 
 /// Which official notice a [`MessageKind::Notice`]
@@ -1094,7 +1102,11 @@ impl Message {
 
     #[must_use]
     pub fn is_outgoing(&self) -> bool {
+        // A system row or an official notice is nobody's
+        // outgoing message, even when the pin that
+        // raised it was mine, the core `is_mine` rule.
         self.sender == Sender::Me
+            && !matches!(self.kind, MessageKind::System | MessageKind::Notice)
     }
 
     /// Whether this message's disappearing timer has
@@ -1174,7 +1186,8 @@ impl Message {
             | MessageKind::Event
             | MessageKind::Order
             | MessageKind::Unavailable
-            | MessageKind::Notice => None,
+            | MessageKind::Notice
+            | MessageKind::System => None,
         }
     }
 
@@ -1239,7 +1252,8 @@ impl Message {
                 | MessageKind::ListMsg
                 | MessageKind::Carousel
                 | MessageKind::Unavailable
-                | MessageKind::Notice => label("view_once.label").to_owned(),
+                | MessageKind::Notice
+                | MessageKind::System => label("view_once.label").to_owned(),
             };
         }
         // Previews read the painted text: mention display
@@ -1294,7 +1308,8 @@ impl Message {
             | MessageKind::ListMsg
             | MessageKind::Carousel
             | MessageKind::Unavailable
-            | MessageKind::Notice => painted,
+            | MessageKind::Notice
+            | MessageKind::System => painted,
         }
     }
 

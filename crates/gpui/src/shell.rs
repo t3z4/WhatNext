@@ -10154,6 +10154,7 @@ impl Shell {
                 crate::model::MessageKind::Notice
                     | crate::model::MessageKind::Unsupported
                     | crate::model::MessageKind::Unavailable
+                    | crate::model::MessageKind::System
             )
         {
             return;
@@ -38009,7 +38010,8 @@ fn hit_kind(message: &crate::model::Message) -> search::HitKind {
         | MessageKind::ListMsg
         | MessageKind::Carousel
         | MessageKind::Unavailable
-        | MessageKind::Notice => {
+        | MessageKind::Notice
+        | MessageKind::System => {
             search::HitKind::Text
         }
     }

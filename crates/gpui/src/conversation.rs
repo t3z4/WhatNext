@@ -1110,7 +1110,9 @@ pub fn unread_divider_for(unread: u32, messages: &[&Message]) -> Option<UnreadDi
         if remaining == 0 {
             break;
         }
-        if !message.is_outgoing() && message.kind != MessageKind::Notice {
+        if !message.is_outgoing()
+            && !matches!(message.kind, MessageKind::Notice | MessageKind::System)
+        {
             first = Some(message.id);
             remaining = remaining.saturating_sub(1);
         }
@@ -1403,13 +1405,19 @@ pub fn build_rows_localized(
     // `group_key` rule.
     let make_row = |index: usize, message: &Message| -> MessageRow {
         let day = message.sent_at.div_euclid(24 * 60);
-        let participant = !matches!(message.kind, MessageKind::Notice | MessageKind::Unsupported);
+        let participant = !matches!(
+            message.kind,
+            MessageKind::Notice | MessageKind::Unsupported | MessageKind::System
+        );
         let first_in_run = !participant
             || index == 0
             || divider.is_some_and(|divider| divider.first_unread_id == message.id)
             || {
                 let prev = messages[index - 1];
-                matches!(prev.kind, MessageKind::Notice | MessageKind::Unsupported)
+                matches!(
+                    prev.kind,
+                    MessageKind::Notice | MessageKind::Unsupported | MessageKind::System
+                )
                     || !same_sender_identity(prev, message)
                     || prev.sent_at.div_euclid(24 * 60) != day
             };
@@ -1425,7 +1433,10 @@ pub fn build_rows_localized(
         let avatar_column =
             participant && chat.is_group() && matches!(message.sender, Sender::Other(_));
         let last_in_run = messages.get(index + 1).is_none_or(|next| {
-            matches!(next.kind, MessageKind::Notice | MessageKind::Unsupported)
+            matches!(
+                next.kind,
+                MessageKind::Notice | MessageKind::Unsupported | MessageKind::System
+            )
                 || !same_sender_identity(next, message)
                 || next.sent_at.div_euclid(24 * 60) != day
                 || divider.is_some_and(|divider| divider.first_unread_id == next.id)
@@ -1826,7 +1837,8 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                     | MessageKind::ListMsg
                     | MessageKind::Carousel
                     | MessageKind::Unavailable
-                    | MessageKind::Notice => None,
+                    | MessageKind::Notice
+                    | MessageKind::System => None,
                 };
                 match label {
                     Some(label) => {
@@ -3991,23 +4003,25 @@ fn message_row<T: 'static>(
     // centered cards, the passcode notice keeps its
     // incoming-bubble silhouette, the egui stream
     // interception whole.
-    if message.kind == MessageKind::Unsupported {
-        // One quiet centered system line carrying the
-        // not-supported notice, never a participant
-        // bubble with a sender header and no per-kind
-        // subtitle: the payload kind (a live location
-        // share above all) stays in the preview and
-        // search body, the egui stream row whole.
+    if matches!(message.kind, MessageKind::Unsupported | MessageKind::System) {
+        // One quiet centered system chip, never a
+        // participant bubble with a sender header: the
+        // unsupported line carries the not-supported
+        // notice (its payload kind stays in the preview
+        // and search body), and a typed summary carries
+        // its own label, so a pin, an album header or a
+        // channel comment reads as the native system
+        // row, the egui `system_chip` whole.
         // A locate can target this row: the wash
         // covers the whole notice row expanded past
         // it, the egui notice rect, never only the
         // centered chip.
-        let row = system_row(
-            room.margin,
-            0.0,
-            RUN_GAP,
-            date_chip(theme, i18n::t("conversation.unsupported", locale)),
-        );
+        let label = if message.kind == MessageKind::System {
+            message.display_text()
+        } else {
+            i18n::t("conversation.unsupported", locale)
+        };
+        let row = system_row(room.margin, 0.0, RUN_GAP, date_chip(theme, label));
         return match room.locate {
             Some((id, alpha)) if id == message.id => {
                 div().relative().w_full().child(row).child(locate_overlay(theme, alpha))
@@ -4616,7 +4630,7 @@ fn message_body<T: 'static>(
         // `message_row` and never reach the bubble
         // body; the text fallback keeps the match
         // total without inventing a second anatomy.
-        MessageKind::Notice | MessageKind::Unsupported => {
+        MessageKind::Notice | MessageKind::Unsupported | MessageKind::System => {
             text_body(theme, row, weak, on_action, None, room.search_term)
         }
         // The undecryptable placeholder: the standard
@@ -8280,6 +8294,46 @@ mod tests {
         assert_eq!(wash.hex, 0x21_c063);
         assert_eq!(wash.alpha, 70);
         assert_eq!(LOCATE_OVERLAY_EXPAND, 3.0);
+    }
+
+    #[test]
+    fn a_system_summary_breaks_the_run_and_carries_no_sender_seat() {
+        // A pin notice between two bubbles from one
+        // sender: the chip row stands as a message row
+        // with no sender name or avatar column, and the
+        // bubbles around it close and open their runs,
+        // the egui system row whole.
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(1)).unwrap().clone();
+        let theirs = |id: u64, sent_at: i64| {
+            let mut message = Message::outgoing(id, 1, "hi", sent_at);
+            message.sender = Sender::Other("Ana".to_owned());
+            message
+        };
+        let mut pin = theirs(2, 101);
+        pin.kind = MessageKind::System;
+        pin.body = "Pinned a message".to_owned();
+        let messages = [theirs(1, 100), pin, theirs(3, 102)];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let rows = build_rows_localized(&chat, &refs, 200, None, Locale::En, None);
+        let bubbles: Vec<&MessageRow> = rows
+            .iter()
+            .filter_map(|row| match row {
+                ConversationRow::Message(row) => Some(row.as_ref()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bubbles.len(), 3);
+        assert_eq!(bubbles[1].message.kind, MessageKind::System);
+        assert_eq!(bubbles[1].message.body, "Pinned a message");
+        assert!(bubbles[1].sender_name.is_none());
+        assert!(!bubbles[1].avatar_column);
+        assert!(bubbles[0].last_in_run, "the chip closes the run before it");
+        assert!(bubbles[2].first_in_run, "the chip opens a fresh run after it");
+        // The chip never anchors or consumes the unread
+        // divider, the notice rule.
+        let divider = unread_divider_for(1, &refs).expect("one unread anchors");
+        assert_eq!(divider.first_unread_id, MessageId(3));
     }
 
     #[test]

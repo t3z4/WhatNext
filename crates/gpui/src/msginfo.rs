@@ -315,7 +315,8 @@ pub fn visible_text(message: &Message) -> &str {
         | MessageKind::Event
         | MessageKind::Order
         | MessageKind::Unavailable
-        | MessageKind::Notice => "",
+        | MessageKind::Notice
+        | MessageKind::System => "",
     }
 }
 
