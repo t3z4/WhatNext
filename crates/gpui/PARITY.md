@@ -42750,3 +42750,40 @@ does not prove. The four platform legs on the real
 binary stay UNVERIFIED until the owner orders the first
 dispatch; nothing was dispatched, tagged, or published
 in this batch, and items 109 and 110 do not rise.
+
+## Backend and frontend wiring audit (batch 127)
+
+The contract was mapped whole against the shell: 156
+backend commands, 237 backend events, the 235 port
+methods and the 89 port events. Every port event is
+handled in the shell, every port method has a live
+implementation, no empty click handler and no
+unimplemented marker stands in the GPUI sources, and
+the unavailable toasts keep the batch 124 inventory
+verdict. Eight commands the egui shell sends were
+never named in the GPUI sources. Two of them were a
+real hole as a pair: opening a channel never armed
+`WatchChannel`, so reaction and poll counters only
+moved on the next history page, and the answering
+`ChannelCountersUpdated` event fell through the
+adapter unhandled. Opening a channel stream now arms
+the watch ahead of the history fetch, the egui open
+rule, fire and forget with the backend deduping the
+arm per session, and the counters event replaces the
+named update's reaction summary and poll tallies
+whole, poll options matched by the SHA-256 of their
+label, with the stray report behind log out dropping
+whole. The other six read as standing gaps, not dead
+doors: `KeepMessage` and `SendInteractiveResponse`
+have no GPUI surface yet, `FetchSticker` and
+`FetchStickerByRef` wait on the sticker fetch seam
+the backend table already names, `FetchOlderMessages`
+stands behind the local archive paging, `WarmChatCache`
+is a prefetch accelerator only, and `ResolveTitles`
+is covered by the backend session healing unresolved
+titles on connect. `create_channel_poll` and
+`edit_channel_post` have no direct shell caller
+because the composer poll builder and the message
+edit route into them. No parity item rises on this
+lane; live counters on a real channel stay
+UNVERIFIED until a followed channel moves while open.

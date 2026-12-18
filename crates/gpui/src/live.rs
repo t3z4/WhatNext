@@ -6512,6 +6512,71 @@ impl LiveBackend {
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
+            // A stray counters report behind the
+            // `LoggedOut` names the ended account's
+            // channel: filing it would paint that
+            // account's tallies under the next link, so
+            // it drops whole, the stray answer rule.
+            WireEvent::ChannelCountersUpdated { .. } if self.logged_out => {}
+            WireEvent::ChannelCountersUpdated { counters } => {
+                // The live counters replace the named
+                // update's reaction summary and poll
+                // tallies whole, the egui apply rule:
+                // poll options match by the SHA-256 of
+                // their label, the one identity the wire
+                // carries for them. An update this
+                // session does not hold files nothing;
+                // its next history page carries the
+                // standing tallies.
+                let keys: Vec<(String, String)> = self
+                    .message_meta
+                    .iter()
+                    .filter(|((chat_jid, _), meta)| {
+                        chat_jid == &counters.jid && meta.server_id == Some(counters.server_id)
+                    })
+                    .map(|(key, _)| key.clone())
+                    .collect();
+                for key in &keys {
+                    if let Some(meta) = self.message_meta.get_mut(key) {
+                        meta.reactions = counters.reactions.clone();
+                        if let Some(poll) = &mut meta.poll {
+                            for option in &mut poll.options {
+                                let digest = core::update::sha256_hex(option.label.as_bytes());
+                                for (hash, votes) in &counters.poll_votes {
+                                    let hash_hex: String =
+                                        hash.iter().map(|byte| format!("{byte:02x}")).collect();
+                                    if digest == hash_hex {
+                                        option.votes = *votes;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(message) = self.messages.get_mut(key) {
+                        message.reactions = counters.reactions.clone();
+                        if let Some(poll) = &mut message.poll {
+                            for (label, votes) in &mut poll.options {
+                                let digest = core::update::sha256_hex(label.as_bytes());
+                                for (hash, count) in &counters.poll_votes {
+                                    let hash_hex: String =
+                                        hash.iter().map(|byte| format!("{byte:02x}")).collect();
+                                    if digest == hash_hex {
+                                        *votes = *count;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                for key in &keys {
+                    self.archive_message_reactions(key);
+                }
+                if !keys.is_empty() {
+                    if let Some(snapshot) = self.channel_snapshot(&counters.jid) {
+                        self.pending.push(PortEvent::ChannelUpdated(snapshot));
+                    }
+                }
+            }
             WireEvent::ChannelReactionSet { jid, server_id, emoji } => {
                 let standing = queue_adopt(
                     &mut self.pending_channel_reactions,
@@ -20165,6 +20230,15 @@ impl BackendPort for LiveBackend {
             .ok_or(BackendError::UnknownChannel(id))?;
         let channel_name =
             self.channels.get(&jid).map_or_else(String::new, |entry| entry.channel.name.clone());
+        // Opening the stream arms its live counters for
+        // the rest of the session, the egui open rule:
+        // reaction and poll tallies then move as they
+        // change instead of waiting for the next history
+        // page. Fire and forget, the contract rule: the
+        // backend dedupes the arm per session and a
+        // refused subscription degrades to the history
+        // fetch below, which stays the guaranteed path.
+        let _ = self.send(WireCommand::WatchChannel { jid: jid.clone() });
         self.send(WireCommand::FetchChannelHistory { jid, channel_name, count: 30, before: None })
     }
 
@@ -39948,6 +40022,102 @@ mod tests {
         assert!(!live.channels()[0].blocked);
         live.apply_wire_event(WireEvent::Blocklist(vec![CHANNEL.to_owned()]));
         assert!(live.channels()[0].blocked);
+    }
+
+    #[test]
+    fn channel_open_arms_watch_and_counters_replace_tallies() {
+        let (mut live, cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            CHANNEL,
+            "City News",
+            LiveChatKind::Channel,
+            1_700_000_100,
+        )));
+        live.apply_wire_event(WireEvent::ChannelsListed {
+            channels: vec![LiveChannel {
+                jid: CHANNEL.to_owned(),
+                name: "City News".to_owned(),
+                description: String::new(),
+                followers: 10,
+                verified: false,
+                role: backend::LiveChannelRole::Owner,
+                muted: false,
+                follower_muted: false,
+                invite_code: None,
+                created_at: 0,
+            }],
+        });
+        let channel_id = live.channels()[0].id;
+        let mut poll = LiveMessage::text(
+            "poll1",
+            CHANNEL,
+            Some("City News".to_owned()),
+            "Weekend?",
+            1_700_000_200,
+            false,
+        );
+        poll.server_id = Some(104);
+        poll.kind = LiveMessageKind::Poll {
+            question: "Weekend?".to_owned(),
+            options: vec![("Saturday".to_owned(), 2), ("Sunday".to_owned(), 1)],
+            multiple: false,
+            my_votes: Vec::new(),
+            correct: None,
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(poll));
+        live.drain_events();
+
+        // Opening the stream arms the live counters
+        // ahead of the history page, the egui open rule.
+        live.request_channel_history(channel_id).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::WatchChannel { ref jid }) if jid == CHANNEL
+        ));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchChannelHistory { ref jid, count: 30, before: None, .. })
+                if jid == CHANNEL
+        ));
+
+        // The counters replace the reaction summary and
+        // the poll tallies whole, options matched by the
+        // SHA-256 of their label.
+        let saturday = core::update::sha256_hex(b"Saturday");
+        let mut hash = [0_u8; 32];
+        for (index, byte) in hash.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&saturday[index * 2..index * 2 + 2], 16).unwrap();
+        }
+        live.apply_wire_event(WireEvent::ChannelCountersUpdated {
+            counters: backend::LiveChannelCounters {
+                jid: CHANNEL.to_owned(),
+                server_id: 104,
+                reactions: vec![("\u{1f44d}".to_owned(), 7)],
+                poll_votes: vec![(hash, 9)],
+            },
+        });
+        let posts = live.channel_posts(channel_id);
+        assert_eq!(posts[0].reactions, vec![("\u{1f44d}".to_owned(), 7)]);
+        let poll = posts[0].poll.as_ref().expect("poll standing");
+        assert_eq!(poll.options[0].votes, 9);
+        assert_eq!(poll.options[1].votes, 1);
+        assert!(live
+            .drain_events()
+            .iter()
+            .any(|event| matches!(event, PortEvent::ChannelUpdated(_))));
+
+        // Counters for an update this session does not
+        // hold file nothing and announce nothing.
+        live.apply_wire_event(WireEvent::ChannelCountersUpdated {
+            counters: backend::LiveChannelCounters {
+                jid: CHANNEL.to_owned(),
+                server_id: 999,
+                reactions: vec![("\u{1f44d}".to_owned(), 1)],
+                poll_votes: Vec::new(),
+            },
+        });
+        assert!(live.drain_events().is_empty());
     }
 
     #[test]
