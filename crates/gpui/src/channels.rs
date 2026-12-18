@@ -5033,6 +5033,37 @@ fn channel_header<T: 'static>(
 /// the pill shape the emoji against the color emoji
 /// family itself and leave the count on the text face,
 /// the conversation chip pattern.
+/// The tally as pills paint it: one entry per
+/// reaction, presentation form aside, so a summary
+/// split across the bare and emoji-presentation heart
+/// paints the one heart pill with the joined count,
+/// the conversation tally fold. The painted glyph
+/// keeps the variation-selector form where any entry
+/// carries it. An empty glyph is a removal on the
+/// wire and a zero count stands for nobody: neither
+/// paints, and neither spends a shown seat.
+fn folded_reactions(reactions: &[(String, u32)]) -> Vec<(String, u32)> {
+    let mut folded: Vec<(String, u32)> = Vec::new();
+    for (emoji, count) in reactions {
+        if emoji.is_empty() || *count == 0 {
+            continue;
+        }
+        match folded
+            .iter_mut()
+            .find(|(seen, _)| crate::model::same_reaction(seen, emoji))
+        {
+            Some((seen, total)) => {
+                *total = total.saturating_add(*count);
+                if !seen.contains('\u{fe0f}') && emoji.contains('\u{fe0f}') {
+                    *seen = emoji.clone();
+                }
+            }
+            None => folded.push((emoji.clone(), *count)),
+        }
+    }
+    folded
+}
+
 fn reaction_pill_label(emoji: &str, count: u32) -> (String, std::ops::Range<usize>) {
     let glyph = if emoji == "\u{2764}" { "\u{2764}\u{fe0f}" } else { emoji };
     (format!("{glyph} {count}"), 0..glyph.len())
@@ -5446,12 +5477,13 @@ fn post_row<T: 'static>(
             on_action,
         ));
     column = column.child(node.apply(bubble_row));
-    if !post.reactions.is_empty() {
+    let folded = folded_reactions(&post.reactions);
+    if !folded.is_empty() {
         let mut pills = div().px(px(theme.spacing.s4)).flex().gap(px(theme.spacing.s1_5));
-        for (index, (emoji, count)) in post.reactions.iter().take(REACTIONS_SHOWN).enumerate() {
+        for (index, (emoji, count)) in folded.iter().take(REACTIONS_SHOWN).enumerate() {
             pills = pills.child(reaction_pill(theme, post, index, emoji, *count, cx, on_action));
         }
-        if post.reactions.len() > REACTIONS_SHOWN {
+        if folded.len() > REACTIONS_SHOWN {
             pills = pills.child(
                 div()
                     .min_h(px(28.0))
@@ -5463,7 +5495,7 @@ fn post_row<T: 'static>(
                     .items_center()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_secondary.gpui())
-                    .child(format!("+{}", post.reactions.len() - REACTIONS_SHOWN)),
+                    .child(format!("+{}", folded.len() - REACTIONS_SHOWN)),
             );
         }
         column = column.child(pills);
@@ -7991,6 +8023,27 @@ mod tests {
         // the count, so only the glyph shapes against
         // the color emoji family.
         assert_eq!(reaction_pill_label("\u{1f44d}", 3), ("\u{1f44d} 3".to_owned(), 0..4));
+    }
+
+    #[test]
+    fn folded_reactions_join_the_split_heart_into_one_pill() {
+        // A summary split across the bare and
+        // emoji-presentation heart paints one pill with
+        // the joined count at the first-seen seat, in
+        // emoji presentation; a removal glyph and a zero
+        // count paint nothing and spend no shown seat.
+        let split = vec![
+            ("\u{2764}".to_owned(), 2),
+            ("\u{1f44d}".to_owned(), 1),
+            ("\u{2764}\u{fe0f}".to_owned(), 3),
+            (String::new(), 5),
+            ("\u{1f622}".to_owned(), 0),
+        ];
+        assert_eq!(
+            folded_reactions(&split),
+            vec![("\u{2764}\u{fe0f}".to_owned(), 5), ("\u{1f44d}".to_owned(), 1)]
+        );
+        assert!(folded_reactions(&[]).is_empty());
     }
 
     #[test]

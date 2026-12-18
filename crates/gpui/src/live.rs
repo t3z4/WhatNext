@@ -2274,13 +2274,37 @@ fn queue_adopt<K: Ord, P, I: Clone + PartialEq>(
     key: &K,
     reported: &I,
 ) -> Option<I> {
-    let standing = queue_confirm(map, key, |intent| intent == reported);
+    queue_adopt_by(map, key, reported, |intent, reported| intent == reported)
+}
+
+/// [`queue_adopt`] under a caller identity: reaction
+/// intents settle under [`same_reaction`], so a report
+/// in the other presentation form confirms the write
+/// instead of superseding the queue whole.
+fn queue_adopt_by<K: Ord, P, I: Clone>(
+    map: &mut BTreeMap<K, PendingQueue<P, I>>,
+    key: &K,
+    reported: &I,
+    same: impl Fn(&I, &I) -> bool,
+) -> Option<I> {
+    let standing = queue_confirm(map, key, |intent| same(intent, reported));
     match standing {
-        Some(intent) if intent != *reported => {
+        Some(intent) if !same(&intent, reported) => {
             map.remove(key);
             None
         }
         other => other,
+    }
+}
+
+/// Whether two optional reaction standings are the one
+/// standing: both clear, or one reaction under
+/// [`same_reaction`], presentation form aside.
+fn same_reaction_opt(a: Option<&str>, b: Option<&str>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => same_reaction(a, b),
+        (None, None) => true,
+        _ => false,
     }
 }
 
@@ -6510,23 +6534,35 @@ impl LiveBackend {
                     if actor == "Me" {
                         // My echo settles the oldest queued
                         // write only when it states that
-                        // write's optimistic emoji; another
-                        // actor never touches my queue, and
-                        // a mismatched echo is another
-                        // device moving my standing.
+                        // write's optimistic emoji, in
+                        // either presentation form: an echo
+                        // of the bare heart confirms a strip
+                        // heart write, never a mismatched
+                        // move. Another actor never touches
+                        // my queue, and a mismatched echo is
+                        // another device moving my standing,
+                        // unless it states the standing
+                        // reaction in its other form, which
+                        // moves nothing and must never read
+                        // as a tap toggling it off.
                         let echo = (!emoji.is_empty()).then(|| emoji.clone());
                         let settles = self
                             .pending_reactions
                             .get(&key)
                             .and_then(|queue| queue.front())
-                            .is_some_and(|(_, optimistic)| *optimistic == echo);
+                            .is_some_and(|(_, optimistic)| {
+                                same_reaction_opt(optimistic.as_deref(), echo.as_deref())
+                            });
                         if settles {
                             pop_pending(&mut self.pending_reactions, &key);
                         }
                         if !settles {
                             if let Some(message) = self.messages.get_mut(&key) {
                                 let next = (!emoji.is_empty()).then(|| emoji.clone());
-                                if message.my_reaction != next {
+                                if !same_reaction_opt(
+                                    message.my_reaction.as_deref(),
+                                    next.as_deref(),
+                                ) {
                                     let (tally, mine) = match &next {
                                         Some(tapped) => apply_my_reaction(
                                             &message.reactions,
@@ -7356,10 +7392,16 @@ impl LiveBackend {
                 }
             }
             WireEvent::ChannelReactionSet { jid, server_id, emoji } => {
-                let standing = queue_adopt(
+                // The report settles under the reaction
+                // identity, presentation form aside, the
+                // message echo rule: a bare-heart report
+                // confirms a strip-heart write and keeps
+                // any later queued intent standing.
+                let standing = queue_adopt_by(
                     &mut self.pending_channel_reactions,
                     &(jid.clone(), server_id),
                     &emoji,
+                    |intent, reported| intent == reported || same_reaction(intent, reported),
                 );
                 let painted = standing.unwrap_or(emoji);
                 let keys: Vec<(String, String)> = self
@@ -13197,7 +13239,13 @@ impl LiveBackend {
         }
         let mut counts: Vec<(String, u32)> = Vec::new();
         for standing in entry.reaction_actors.values() {
-            if let Some((_, count)) = counts.iter_mut().find(|(e, _)| e == standing) {
+            // One tally per reaction, presentation form
+            // aside: actors split across the bare and
+            // emoji-presentation heart recount as the
+            // one heart entry the summary paints.
+            if let Some((_, count)) =
+                counts.iter_mut().find(|(e, _)| same_reaction(e, standing))
+            {
                 *count = count.saturating_add(1);
             } else {
                 counts.push((standing.clone(), 1));
@@ -32769,6 +32817,54 @@ mod tests {
         let message = &live.messages(chat_id).unwrap()[0];
         assert_eq!(message.my_reaction, None, "the chain restores the first confirmed value");
         assert_eq!(message.reactions, vec![("\u{1f44d}".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn heart_echo_in_the_other_presentation_form_settles_never_toggles() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let message_id = live.messages(chat_id).unwrap()[0].id;
+        let echo = |emoji: &str| WireEvent::ReactionUpdate {
+            chat_jid: DM.to_owned(),
+            message_id: "m1".to_owned(),
+            actor: "Me".to_owned(),
+            emoji: emoji.to_owned(),
+        };
+        // The strip heart write settles on its bare-heart
+        // echo: the queue empties and the standing tally
+        // keeps the one heart instead of toggling off.
+        live.set_message_reaction(message_id, Some("\u{2764}\u{fe0f}")).unwrap();
+        live.apply_wire_event(echo("\u{2764}"));
+        let message = &live.messages(chat_id).unwrap()[0];
+        assert_eq!(message.my_reaction.as_deref(), Some("\u{2764}\u{fe0f}"));
+        assert_eq!(message.reactions, vec![("\u{2764}\u{fe0f}".to_owned(), 1)]);
+        assert!(live.pending_reactions.is_empty(), "the echo settled the write");
+        // Another device restating the standing heart in
+        // the bare form moves nothing either.
+        live.apply_wire_event(echo("\u{2764}"));
+        let message = &live.messages(chat_id).unwrap()[0];
+        assert_eq!(message.my_reaction.as_deref(), Some("\u{2764}\u{fe0f}"));
+        assert_eq!(message.reactions, vec![("\u{2764}\u{fe0f}".to_owned(), 1)]);
+        // The channel queue reads the same identity: a
+        // bare-heart report confirms the strip-heart
+        // intent and a later queued intent still stands.
+        let mut queue: BTreeMap<(String, u64), PendingQueue<Option<String>, String>> =
+            BTreeMap::new();
+        queue
+            .entry(("chan@newsletter".to_owned(), 7))
+            .or_default()
+            .push(None, "\u{2764}\u{fe0f}".to_owned());
+        queue
+            .entry(("chan@newsletter".to_owned(), 7))
+            .or_default()
+            .push(Some("\u{2764}\u{fe0f}".to_owned()), "\u{1f44d}".to_owned());
+        let standing = queue_adopt_by(
+            &mut queue,
+            &("chan@newsletter".to_owned(), 7),
+            &"\u{2764}".to_owned(),
+            |intent, reported| intent == reported || same_reaction(intent, reported),
+        );
+        assert_eq!(standing.as_deref(), Some("\u{1f44d}"), "the later intent stands");
+        assert_eq!(queue.len(), 1, "the queue was not superseded whole");
     }
 
     #[test]
