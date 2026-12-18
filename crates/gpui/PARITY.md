@@ -38828,3 +38828,75 @@ against a same framing native capture in light and
 dark, a real GPU window, and Windows and macOS all
 stand unproven. The parity map chat list item stands
 unchecked; this lane claims no 1:1 surface.
+
+## Color emoji capture registration lane
+
+Audit over base `7433e856a` against the batch 87 capture
+at `2a1bdbdf1` on a box carrying Noto Color Emoji at the
+per-user font path. Registration logged the family as
+already resolvable from system fonts and registered
+nothing, yet the reaction chip painted a white heart
+beside a tofu thumbs up. A shaping probe against the
+pinned gpui_ce_wgpu 0.1.0 CosmicTextSystem, the text
+system the Linux platform and the headless capture both
+construct, isolated the cause in that backend's family
+loader: it removes every face whose charmap carries no
+`m` from its font database and returns no font id, a
+hack aimed at icon fonts. No color emoji face carries
+`m`, so naming Noto Color Emoji in the shell fallback
+list or as the reaction run family deleted the face it
+named; the probe watched the family vanish from the
+backend's own name list after one such load, while a
+run naming no emoji family painted the thumbs up in
+color through the backend shaping fallback and kept
+the heart on the monochrome face carrying U+2764.
+
+Linux registration now reads the device file (the
+fontconfig emoji answer first, then the known distro
+and per-user paths), validates its color glyph tables
+as before, extends its cmap in memory so `m` maps to a
+real glyph, and registers that copy even when the
+family already resolves. The extension stretches the
+format 12 group or format 4 delta segment ending
+nearest below `m`, only when the glyph landing on `m`
+stands inside the face glyph count, and rewrites the
+cmap checksum and head adjustment so the copy stays a
+well-formed font file. Loading the family then removes
+the system face and keeps the registered copy, whose
+postscript name still marks it as the known emoji
+face. The stretched mappings reach only ASCII below
+`m`, which that backend never routes to a fallback
+face, so no text glyph changes. A face already mapping
+`m` registers byte for byte; a collection or a cmap
+with no safe range to stretch registers nothing on
+this path and the shared flow reports as before.
+Windows and macOS keep the shared flow whole, since
+their native text systems carry no such loader rule.
+
+The first capture rerun then painted the thumbs up
+yellow beside a still white heart, which isolated a
+second silent failure in the pill itself: GPUI applies
+a font family override only to a text run lying whole
+inside the override range, and the pill label carried
+no highlights, so it stood as one run whole and the
+override never landed. The thumbs up painted in color
+only through the backend shaping fallback, the one
+glyph the text face lacks, while the heart shaped
+monochrome on that face. Both reaction pills, the
+conversation tally and the channel pill, now paint
+through one emoji styled text helper that lays a
+default highlight on each emoji range, splitting the
+runs exactly at the emoji boundaries and changing no
+ink, so the family override lands on the emoji runs
+and the counts stay on the text face.
+
+Tests pin the digit group stretch with the groups
+above it unmoved, the whole-font checksum invariant, a
+face already mapping `m` left byte for byte, refusal
+of collections, truncation and a stretch past the
+glyph count, and the format 4 delta stretch with its
+glyph-array twin refused. No new UI wording, so the
+i18n pins stand. Still UNVERIFIED: a real GPU window
+on a device, and Windows and macOS. The parity map
+emoji items stand unchecked; this lane claims no 1:1
+surface.

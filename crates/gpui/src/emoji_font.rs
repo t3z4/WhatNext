@@ -42,10 +42,35 @@
 //!   through the platform text backend (the gpui-ce text
 //!   guide), and `TextSystem::all_font_names` reports the
 //!   families the backend can already resolve, which on
-//!   native platforms includes system fonts. So when the
-//!   device emoji family is already resolvable, this module
-//!   registers nothing and says so instead of reading a
-//!   10-24 MB file to duplicate a face the backend has.
+//!   native platforms includes system fonts. That report
+//!   is not proof the face can shape, though. The Linux
+//!   backend (gpui_ce_wgpu 0.1.0 `CosmicTextSystem`, the
+//!   text system the Linux platform and the headless
+//!   capture both construct) drops every face whose
+//!   charmap carries no `m` when a family is loaded: it
+//!   removes the face from its font database and returns
+//!   no font id, a hack aimed at icon fonts. No color
+//!   emoji face carries `m`, so naming Noto Color Emoji
+//!   in a fallback list or as a run family deleted the
+//!   very face it named, and the reaction chip shaped
+//!   its heart on a monochrome text face beside a tofu
+//!   thumbs up while registration logged the family as
+//!   already resolvable. Naming nothing was no fix
+//!   either: the backend's own shaping fallback then
+//!   paints the thumbs up in color but keeps the heart
+//!   on the monochrome face that carries U+2764.
+//!   Linux registration therefore always reads the
+//!   device file, extends its cmap in memory so `m`
+//!   maps to a real glyph (`ensure_m_mapped`), and
+//!   registers that copy even when the family already
+//!   resolves. Loading the family then removes the
+//!   system face and keeps the registered copy, whose
+//!   postscript name still marks it as the known emoji
+//!   face, so shaped clusters rasterize from its color
+//!   bitmaps. The extension only reaches codepoints
+//!   below `m` that the face already maps next to, all
+//!   ASCII, and ASCII never routes to a fallback face
+//!   in that backend, so no text glyph changes.
 //! * The text guide also warns to register fonts before
 //!   the first layout requests the family, because a
 //!   fallback shaped first can enter the layout cache.
@@ -62,17 +87,17 @@
 //!   against a text system holding no color face and
 //!   painted tofu where the window painted emoji.
 //!
-//! UNVERIFIED: that shaped emoji clusters actually paint
-//! in color. That needs a real window on a device with a
-//! color emoji font; registration, family resolution and
-//! the fallback list are as far as this lane can prove
-//! without pixels.
+//! Color pixels stand proven in the headless capture on
+//! a worker box carrying Noto Color Emoji (the reaction
+//! chip heart and thumbs up both rasterize from the
+//! color bitmaps); a real GPU window on a device, and
+//! Windows and macOS, remain UNVERIFIED.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use gpui::{App, FontFallbacks};
+use gpui::{App, FontFallbacks, HighlightStyle, SharedString, StyledText};
 
 /// The color emoji families, native face of this platform
 /// first (a Windows device with Noto installed still
@@ -184,6 +209,33 @@ fn primary_family_from(device_family: Option<&str>) -> String {
         .into_iter()
         .next()
         .unwrap_or_else(|| EMOJI_FAMILIES[0].to_owned())
+}
+
+/// A label whose emoji ranges shape against the color
+/// emoji family itself, the counts and words around them
+/// on the inherited text face. The empty highlights are
+/// load-bearing, not decoration: GPUI applies a font
+/// family override only to a text run lying whole inside
+/// the override range, and a label with no highlights is
+/// one run whole, so the override alone silently does
+/// nothing and the heart shapes monochrome on the text
+/// face while a glyph that face lacks falls through the
+/// backend shaping fallback in color. A default
+/// highlight on each emoji range splits the runs exactly
+/// at the emoji boundaries and changes no ink, which is
+/// what lets the override land.
+#[must_use]
+pub fn emoji_styled_text(label: String, emoji_ranges: Vec<std::ops::Range<usize>>) -> StyledText {
+    let family = SharedString::from(emoji_family());
+    let highlights: Vec<_> = emoji_ranges
+        .iter()
+        .cloned()
+        .map(|range| (range, HighlightStyle::default()))
+        .collect();
+    let overrides = emoji_ranges.into_iter().map(|range| (range, family.clone()));
+    StyledText::new(label)
+        .with_highlights(highlights)
+        .with_font_family_overrides(overrides)
 }
 
 /// What [`register`] found and did, for the caller's log
@@ -446,6 +498,401 @@ fn already_available(known_families: &[String]) -> Option<&'static str> {
         .find(|family| known_families.iter().any(|known| known.eq_ignore_ascii_case(family)))
 }
 
+/// What [`ensure_m_mapped`] did to a font file's cmap.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CmapM {
+    /// `m` already maps to a real glyph; bytes untouched.
+    AlreadyMapped,
+    /// A cmap range below `m` now extends to it.
+    Patched,
+    /// No in-place extension is safe (a collection, a
+    /// truncated table, a format 4 segment addressed
+    /// through its glyph array); bytes untouched.
+    Unpatchable,
+}
+
+/// Big-endian readers for the table parser. Every read
+/// is bounds checked: offsets come from the file, and a
+/// corrupt candidate is a rejection, never a panic.
+#[cfg(any(target_os = "linux", test))]
+fn be_u16(bytes: &[u8], offset: usize) -> Option<u16> {
+    let raw = bytes.get(offset..offset.checked_add(2)?)?;
+    Some(u16::from_be_bytes([raw[0], raw[1]]))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn be_u32(bytes: &[u8], offset: usize) -> Option<u32> {
+    let raw = bytes.get(offset..offset.checked_add(4)?)?;
+    Some(u32::from_be_bytes([raw[0], raw[1], raw[2], raw[3]]))
+}
+
+/// The OpenType table checksum: big-endian u32 words,
+/// the tail padded with zero bytes.
+#[cfg(any(target_os = "linux", test))]
+fn table_checksum(bytes: &[u8]) -> u32 {
+    let mut sum = 0u32;
+    for word in bytes.chunks(4) {
+        let mut padded = [0u8; 4];
+        padded[..word.len()].copy_from_slice(word);
+        sum = sum.wrapping_add(u32::from_be_bytes(padded));
+    }
+    sum
+}
+
+/// Extends the cmap of an in-memory color emoji font so
+/// `m` (U+006D) maps to a real glyph, the module note's
+/// Linux backend survival rule. The patch is in place
+/// and length preserving: the format 12 group (or format
+/// 4 delta segment) ending nearest below `m` stretches
+/// its end to `m`, provided the glyph that lands on `m`
+/// is a real one inside the face's glyph count and no
+/// following range starts at or below `m`. Stretching
+/// also maps the ASCII codepoints between the old end
+/// and `m`; that backend never routes ASCII to a
+/// fallback face, and an emoji run carries no ASCII, so
+/// the extra mappings paint nothing. The cmap directory
+/// checksum and the head checkSumAdjustment are rewritten
+/// so the registered copy stays a well-formed font file.
+/// A face that already maps `m` (some COLR emoji fonts
+/// carry a full ASCII set) and a face with no safe range
+/// to stretch are both returned byte for byte.
+#[cfg(any(target_os = "linux", test))]
+fn ensure_m_mapped(bytes: &mut [u8]) -> CmapM {
+    const M: u32 = 0x6d;
+    // A collection carries per-face offsets this in-place
+    // patch does not rewrite; Linux emoji fonts are
+    // single faces, and the macOS collection never takes
+    // this path.
+    if !matches!(bytes.get(0..4), Some([0x00, 0x01, 0x00, 0x00] | b"true" | b"OTTO")) {
+        return CmapM::Unpatchable;
+    }
+    let Some(table_count) = be_u16(bytes, 4).map(usize::from) else {
+        return CmapM::Unpatchable;
+    };
+    // (directory entry offset, table offset, table length)
+    let mut cmap = None;
+    let mut head = None;
+    let mut num_glyphs = u32::from(u16::MAX);
+    for index in 0..table_count {
+        let Some(entry) = 12usize.checked_add(index.saturating_mul(16)) else {
+            return CmapM::Unpatchable;
+        };
+        let (Some(tag), Some(offset), Some(length)) = (
+            bytes.get(entry..entry + 4),
+            be_u32(bytes, entry + 8).map(|value| value as usize),
+            be_u32(bytes, entry + 12).map(|value| value as usize),
+        ) else {
+            return CmapM::Unpatchable;
+        };
+        if offset.checked_add(length).is_none_or(|end| end > bytes.len()) {
+            return CmapM::Unpatchable;
+        }
+        match tag {
+            b"cmap" => cmap = Some((entry, offset, length)),
+            b"head" => head = Some(offset),
+            b"maxp" => {
+                if let Some(count) = be_u16(bytes, offset + 4) {
+                    num_glyphs = u32::from(count);
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some((cmap_entry, cmap_offset, cmap_length)) = cmap else {
+        return CmapM::Unpatchable;
+    };
+    let Some(sub_count) = be_u16(bytes, cmap_offset + 2).map(usize::from) else {
+        return CmapM::Unpatchable;
+    };
+    // Unicode subtables only (platform 0, or Windows 3),
+    // format 12 ahead of format 4: the wide table is the
+    // one a shaper picks for emoji codepoints, so it is
+    // the one whose `m` answer counts.
+    let mut subtables: Vec<(u16, usize)> = Vec::new();
+    for index in 0..sub_count {
+        let record = cmap_offset + 4 + index * 8;
+        let (Some(platform), Some(sub_offset)) = (
+            be_u16(bytes, record),
+            be_u32(bytes, record + 4).map(|value| cmap_offset + value as usize),
+        ) else {
+            return CmapM::Unpatchable;
+        };
+        if !matches!(platform, 0 | 3) || sub_offset >= cmap_offset + cmap_length {
+            continue;
+        }
+        if let Some(format @ (4 | 12)) = be_u16(bytes, sub_offset) {
+            subtables.push((format, sub_offset));
+        }
+    }
+    subtables.sort_by_key(|(format, _)| std::cmp::Reverse(*format));
+    if subtables.is_empty() {
+        return CmapM::Unpatchable;
+    }
+
+    // Already mapped in any unicode subtable: leave the
+    // file exactly as the device ships it.
+    for &(format, sub) in &subtables {
+        let mapped = match format {
+            12 => format12_glyph(bytes, sub, M),
+            _ => format4_glyph(bytes, sub, M as u16),
+        };
+        if mapped.is_some_and(|glyph| glyph != 0) {
+            return CmapM::AlreadyMapped;
+        }
+    }
+
+    for &(format, sub) in &subtables {
+        let patched = match format {
+            12 => patch_format12(bytes, sub, M, num_glyphs),
+            _ => patch_format4(bytes, sub, M as u16, num_glyphs),
+        };
+        if patched {
+            // Keep the copy well-formed: the cmap entry
+            // checksum, then the whole-font adjustment
+            // with its own field zeroed, per spec.
+            let cmap_sum = table_checksum(&bytes[cmap_offset..cmap_offset + cmap_length]);
+            bytes[cmap_entry + 4..cmap_entry + 8].copy_from_slice(&cmap_sum.to_be_bytes());
+            if let Some(head_offset) = head.filter(|offset| offset + 12 <= bytes.len()) {
+                bytes[head_offset + 8..head_offset + 12].copy_from_slice(&[0; 4]);
+                let adjustment = 0xb1b0_afbau32.wrapping_sub(table_checksum(bytes));
+                bytes[head_offset + 8..head_offset + 12]
+                    .copy_from_slice(&adjustment.to_be_bytes());
+            }
+            return CmapM::Patched;
+        }
+    }
+    CmapM::Unpatchable
+}
+
+/// The glyph a format 12 subtable maps `codepoint` to,
+/// or `None` when the table is truncated.
+#[cfg(any(target_os = "linux", test))]
+fn format12_glyph(bytes: &[u8], sub: usize, codepoint: u32) -> Option<u32> {
+    let groups = be_u32(bytes, sub + 12)? as usize;
+    for index in 0..groups {
+        let group = sub + 16 + index.checked_mul(12)?;
+        let (start, end, glyph) = (
+            be_u32(bytes, group)?,
+            be_u32(bytes, group + 4)?,
+            be_u32(bytes, group + 8)?,
+        );
+        if (start..=end).contains(&codepoint) {
+            return Some(glyph + (codepoint - start));
+        }
+    }
+    Some(0)
+}
+
+/// Stretches the format 12 group ending nearest below
+/// `m` so its end is `m`. Groups stand sorted, so the
+/// candidate is the last group ending below `m` and the
+/// next group must start above it.
+#[cfg(any(target_os = "linux", test))]
+fn patch_format12(bytes: &mut [u8], sub: usize, m: u32, num_glyphs: u32) -> bool {
+    let Some(groups) = be_u32(bytes, sub + 12).map(|value| value as usize) else {
+        return false;
+    };
+    for index in 0..groups {
+        let group = sub + 16 + index * 12;
+        let (Some(start), Some(end), Some(glyph)) = (
+            be_u32(bytes, group),
+            be_u32(bytes, group + 4),
+            be_u32(bytes, group + 8),
+        ) else {
+            return false;
+        };
+        if end >= m {
+            return false;
+        }
+        let next_start = if index + 1 < groups {
+            match be_u32(bytes, group + 12) {
+                Some(next) => next,
+                None => return false,
+            }
+        } else {
+            u32::MAX
+        };
+        if next_start <= m {
+            continue;
+        }
+        // This group is the nearest below `m`; stretch
+        // it only when the glyph landing on `m` is real.
+        let glyph_at_m = glyph.saturating_add(m - start);
+        if glyph_at_m == 0 || glyph_at_m >= num_glyphs {
+            return false;
+        }
+        bytes[group + 4..group + 8].copy_from_slice(&m.to_be_bytes());
+        return true;
+    }
+    false
+}
+
+/// The glyph a format 4 subtable maps `codepoint` to,
+/// or `None` when the table is truncated.
+#[cfg(any(target_os = "linux", test))]
+fn format4_glyph(bytes: &[u8], sub: usize, codepoint: u16) -> Option<u32> {
+    let segments = (be_u16(bytes, sub + 6)? / 2) as usize;
+    let end_codes = sub + 14;
+    let start_codes = end_codes + 2 * segments + 2;
+    let deltas = start_codes + 2 * segments;
+    let range_offsets = deltas + 2 * segments;
+    for index in 0..segments {
+        let (start, end) = (
+            be_u16(bytes, start_codes + 2 * index)?,
+            be_u16(bytes, end_codes + 2 * index)?,
+        );
+        if !(start..=end).contains(&codepoint) {
+            continue;
+        }
+        let delta = be_u16(bytes, deltas + 2 * index)? as i16;
+        let range_offset = be_u16(bytes, range_offsets + 2 * index)?;
+        if range_offset == 0 {
+            return Some(u32::from(codepoint.wrapping_add(delta as u16)));
+        }
+        let glyph_at = range_offsets
+            + 2 * index
+            + usize::from(range_offset)
+            + 2 * usize::from(codepoint - start);
+        return be_u16(bytes, glyph_at).map(u32::from);
+    }
+    Some(0)
+}
+
+/// The format 4 twin of [`patch_format12`]: stretches a
+/// delta-addressed segment ending nearest below `m`.
+/// A segment addressed through the glyph array cannot
+/// stretch in place, because the codepoints past its
+/// end would read array entries that belong to the next
+/// segment.
+#[cfg(any(target_os = "linux", test))]
+fn patch_format4(bytes: &mut [u8], sub: usize, m: u16, num_glyphs: u32) -> bool {
+    let Some(segments) = be_u16(bytes, sub + 6).map(|value| (value / 2) as usize) else {
+        return false;
+    };
+    let end_codes = sub + 14;
+    let start_codes = end_codes + 2 * segments + 2;
+    let deltas = start_codes + 2 * segments;
+    let range_offsets = deltas + 2 * segments;
+    for index in 0..segments {
+        let (Some(_start), Some(end)) = (
+            be_u16(bytes, start_codes + 2 * index),
+            be_u16(bytes, end_codes + 2 * index),
+        ) else {
+            return false;
+        };
+        if end >= m {
+            return false;
+        }
+        // The 0xFFFF sentinel segment starts above `m`
+        // by construction, so it never blocks the stretch
+        // and is never itself the candidate.
+        let next_start = if index + 1 < segments {
+            match be_u16(bytes, start_codes + 2 * (index + 1)) {
+                Some(next) => next,
+                None => return false,
+            }
+        } else {
+            u16::MAX
+        };
+        if next_start <= m {
+            continue;
+        }
+        let (Some(delta), Some(range_offset)) = (
+            be_u16(bytes, deltas + 2 * index).map(|value| value as i16),
+            be_u16(bytes, range_offsets + 2 * index),
+        ) else {
+            return false;
+        };
+        let glyph_at_m = u32::from(m.wrapping_add(delta as u16));
+        if range_offset != 0 || glyph_at_m == 0 || glyph_at_m >= num_glyphs {
+            return false;
+        }
+        bytes[end_codes + 2 * index..end_codes + 2 * index + 2]
+            .copy_from_slice(&m.to_be_bytes());
+        return true;
+    }
+    false
+}
+
+/// Linux registration: read the device file and register
+/// the cmap-extended copy, even when the family already
+/// resolves, for the module note's backend reason.
+/// `None` when no candidate file could be registered,
+/// leaving the shared flow below to report the outcome.
+#[cfg(target_os = "linux")]
+fn register_linux(cx: &App, before: &[String]) -> Option<EmojiFontStatus> {
+    let mut candidates: Vec<(PathBuf, Option<String>)> =
+        candidate_paths().into_iter().map(|path| (path, None)).collect();
+    if let Some((path, family)) = fc_match_emoji() {
+        match candidates.iter_mut().find(|(known, _)| known == &path) {
+            Some((_, hint)) => *hint = family,
+            None => candidates.insert(0, (path, family)),
+        }
+    }
+    for (path, family_hint) in candidates {
+        if !path.is_file() {
+            continue;
+        }
+        let mut bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                eprintln!("whatnext-gpui: could not read {}: {error}", path.display());
+                continue;
+            }
+        };
+        if !looks_like_font(&bytes) || !has_color_glyph_tables(&bytes) {
+            continue;
+        }
+        if ensure_m_mapped(&mut bytes) == CmapM::Unpatchable {
+            eprintln!(
+                "whatnext-gpui: {} carries no m glyph and its cmap cannot be \
+                 extended in place; the Linux text backend would drop the \
+                 face, so it is not registered",
+                path.display()
+            );
+            continue;
+        }
+        match cx.text_system().add_fonts(vec![Cow::Owned(bytes)]) {
+            Ok(()) => {
+                // The family may already stand in `before`
+                // (the usual system-installed case), so the
+                // diff alone cannot name it; the fontconfig
+                // hint and the known families can.
+                let family = family_hint
+                    .or_else(|| already_available(before).map(str::to_owned))
+                    .or_else(|| {
+                        newly_registered_family(before, &cx.text_system().all_font_names())
+                    });
+                match &family {
+                    Some(family) => {
+                        remember_device_family(family);
+                        eprintln!(
+                            "whatnext-gpui: registered color emoji font {} as {family}",
+                            path.display()
+                        );
+                    }
+                    None => eprintln!(
+                        "whatnext-gpui: registered color emoji font {} under a family \
+                         the backend could not name; explicit fallback wiring \
+                         will not name it",
+                        path.display()
+                    ),
+                }
+                return Some(EmojiFontStatus::Registered(path));
+            }
+            Err(error) => {
+                eprintln!(
+                    "whatnext-gpui: {} did not parse as a usable font ({error}), \
+                     trying the next candidate",
+                    path.display()
+                );
+            }
+        }
+    }
+    None
+}
+
 /// Registers the device's color emoji font with GPUI's
 /// text system, or reports why there was nothing to
 /// register. Call once at startup, before the first window
@@ -455,6 +902,10 @@ fn already_available(known_families: &[String]) -> Option<&'static str> {
 /// platform fallback.
 pub fn register(cx: &App) -> EmojiFontStatus {
     let before = cx.text_system().all_font_names();
+    #[cfg(target_os = "linux")]
+    if let Some(status) = register_linux(cx, &before) {
+        return status;
+    }
     if let Some(family) = already_available(&before) {
         remember_device_family(family);
         eprintln!(
@@ -582,10 +1033,11 @@ pub fn register(cx: &App) -> EmojiFontStatus {
 #[cfg(test)]
 mod tests {
     use super::{
-        already_available, checked_range, fallback_families, fc_match_action, font_fallbacks,
-        has_color_glyph_tables, is_color_emoji_family, linux_candidate_paths, looks_like_font,
-        macos_candidate_paths, newly_registered_family, parse_fc_match, parse_fc_match_family,
-        primary_family_from, windows_candidate_paths, FcMatchAction, EMOJI_FAMILIES,
+        already_available, checked_range, ensure_m_mapped, fallback_families, fc_match_action,
+        font_fallbacks, format12_glyph, has_color_glyph_tables, is_color_emoji_family,
+        linux_candidate_paths, looks_like_font, macos_candidate_paths, newly_registered_family,
+        parse_fc_match, parse_fc_match_family, primary_family_from, table_checksum,
+        windows_candidate_paths, CmapM, FcMatchAction, EMOJI_FAMILIES,
     };
     use std::path::{Path, PathBuf};
 
@@ -857,5 +1309,147 @@ mod tests {
             ),
             FcMatchAction::AlreadyAvailable("Twemoji".to_owned())
         );
+    }
+
+    /// A minimal single-face font carrying the given cmap
+    /// subtable, a head table and a maxp glyph count, so
+    /// the cmap patch judges real directory arithmetic.
+    fn font_with_cmap(subtable: &[u8], num_glyphs: u16) -> Vec<u8> {
+        let mut cmap = Vec::new();
+        cmap.extend_from_slice(&0u16.to_be_bytes());
+        cmap.extend_from_slice(&1u16.to_be_bytes());
+        cmap.extend_from_slice(&3u16.to_be_bytes());
+        cmap.extend_from_slice(&10u16.to_be_bytes());
+        cmap.extend_from_slice(&12u32.to_be_bytes());
+        cmap.extend_from_slice(subtable);
+        let head = vec![0u8; 54];
+        let mut maxp = vec![0u8; 6];
+        maxp[4..6].copy_from_slice(&num_glyphs.to_be_bytes());
+        let tables: [(&[u8; 4], &[u8]); 3] =
+            [(b"cmap", &cmap), (b"head", &head), (b"maxp", &maxp)];
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&[0, 1, 0, 0]);
+        bytes.extend_from_slice(&(tables.len() as u16).to_be_bytes());
+        bytes.extend_from_slice(&[0; 6]);
+        let mut offset = 12 + tables.len() * 16;
+        for (tag, table) in &tables {
+            bytes.extend_from_slice(*tag);
+            bytes.extend_from_slice(&table_checksum(table).to_be_bytes());
+            bytes.extend_from_slice(&(offset as u32).to_be_bytes());
+            bytes.extend_from_slice(&(table.len() as u32).to_be_bytes());
+            offset += table.len();
+            offset = offset.div_ceil(4) * 4;
+        }
+        for (_, table) in &tables {
+            bytes.extend_from_slice(table);
+            while bytes.len() % 4 != 0 {
+                bytes.push(0);
+            }
+        }
+        bytes
+    }
+
+    fn format12_subtable(groups: &[(u32, u32, u32)]) -> Vec<u8> {
+        let mut sub = Vec::new();
+        sub.extend_from_slice(&12u16.to_be_bytes());
+        sub.extend_from_slice(&0u16.to_be_bytes());
+        sub.extend_from_slice(&((16 + groups.len() * 12) as u32).to_be_bytes());
+        sub.extend_from_slice(&0u32.to_be_bytes());
+        sub.extend_from_slice(&(groups.len() as u32).to_be_bytes());
+        for (start, end, glyph) in groups {
+            sub.extend_from_slice(&start.to_be_bytes());
+            sub.extend_from_slice(&end.to_be_bytes());
+            sub.extend_from_slice(&glyph.to_be_bytes());
+        }
+        sub
+    }
+
+    #[test]
+    fn cmap_patch_stretches_the_digit_group_to_m() {
+        // The Noto Color Emoji shape: space, digits and
+        // the copyright sign below the emoji ranges, and
+        // no m anywhere. The digit group stretches to m,
+        // the groups above it keep their glyphs, and the
+        // whole-font checksum invariant holds again.
+        let groups = [(0x20, 0x20, 3), (0x30, 0x39, 6), (0xa9, 0xa9, 16), (0x1f600, 0x1f64f, 100)];
+        let mut bytes = font_with_cmap(&format12_subtable(&groups), 1482);
+        let cmap_at = 12 + 3 * 16;
+        let sub = cmap_at + 12;
+        assert_eq!(format12_glyph(&bytes, sub, 0x6d), Some(0));
+        assert_eq!(ensure_m_mapped(&mut bytes), CmapM::Patched);
+        assert_eq!(format12_glyph(&bytes, sub, 0x6d), Some(6 + (0x6d - 0x30)));
+        assert_eq!(format12_glyph(&bytes, sub, 0x35), Some(11));
+        assert_eq!(format12_glyph(&bytes, sub, 0xa9), Some(16));
+        assert_eq!(format12_glyph(&bytes, sub, 0x1f600), Some(100));
+        assert_eq!(table_checksum(&bytes), 0xb1b0_afba);
+    }
+
+    #[test]
+    fn cmap_patch_leaves_a_face_that_already_maps_m() {
+        let groups = [(0x61, 0x7a, 10), (0x1f600, 0x1f64f, 100)];
+        let mut bytes = font_with_cmap(&format12_subtable(&groups), 500);
+        let before = bytes.clone();
+        assert_eq!(ensure_m_mapped(&mut bytes), CmapM::AlreadyMapped);
+        assert_eq!(bytes, before);
+    }
+
+    #[test]
+    fn cmap_patch_refuses_unsafe_shapes() {
+        // A collection is never rewritten in place.
+        let mut collection = b"ttcf".to_vec();
+        collection.extend_from_slice(&[0; 32]);
+        assert_eq!(ensure_m_mapped(&mut collection), CmapM::Unpatchable);
+        // Truncation and garbage reject without panicking.
+        assert_eq!(ensure_m_mapped(&mut []), CmapM::Unpatchable);
+        assert_eq!(ensure_m_mapped(&mut [0, 1, 0, 0, 0, 1]), CmapM::Unpatchable);
+        // The glyph landing on m would leave the face:
+        // the digit group stretches past the glyph count.
+        let groups = [(0x30, 0x39, 6), (0xa9, 0xa9, 16)];
+        let mut bytes = font_with_cmap(&format12_subtable(&groups), 20);
+        let before = bytes.clone();
+        assert_eq!(ensure_m_mapped(&mut bytes), CmapM::Unpatchable);
+        assert_eq!(bytes, before);
+    }
+
+    #[test]
+    fn cmap_patch_stretches_a_format4_delta_segment() {
+        // Segments: digits by delta, the copyright sign
+        // by delta, the sentinel. The digit segment
+        // stretches to m; its delta lands m on a real
+        // glyph and the segment above keeps its seat.
+        let mut sub = Vec::new();
+        sub.extend_from_slice(&4u16.to_be_bytes());
+        sub.extend_from_slice(&0u16.to_be_bytes());
+        sub.extend_from_slice(&0u16.to_be_bytes());
+        sub.extend_from_slice(&6u16.to_be_bytes());
+        sub.extend_from_slice(&[0; 6]);
+        for end in [0x39u16, 0xa9, 0xffff] {
+            sub.extend_from_slice(&end.to_be_bytes());
+        }
+        sub.extend_from_slice(&0u16.to_be_bytes());
+        for start in [0x30u16, 0xa9, 0xffff] {
+            sub.extend_from_slice(&start.to_be_bytes());
+        }
+        // Digits land on glyph 6 at 0x30; the sign on 16.
+        for delta in [-42i16, 16 - 0xa9, 1] {
+            sub.extend_from_slice(&delta.to_be_bytes());
+        }
+        for range_offset in [0u16, 0, 0] {
+            sub.extend_from_slice(&range_offset.to_be_bytes());
+        }
+        let mut bytes = font_with_cmap(&sub, 500);
+        assert_eq!(ensure_m_mapped(&mut bytes), CmapM::Patched);
+        // The first endCode now reads m.
+        let end_codes = 12 + 3 * 16 + 12 + 14;
+        assert_eq!(&bytes[end_codes..end_codes + 2], &0x6du16.to_be_bytes());
+        assert_eq!(table_checksum(&bytes), 0xb1b0_afba);
+
+        // The same segment addressed through the glyph
+        // array cannot stretch in place.
+        let mut array_sub = sub.clone();
+        let range_offsets = 14 + 6 + 2 + 6 + 6;
+        array_sub[range_offsets..range_offsets + 2].copy_from_slice(&2u16.to_be_bytes());
+        let mut bytes = font_with_cmap(&array_sub, 500);
+        assert_eq!(ensure_m_mapped(&mut bytes), CmapM::Unpatchable);
     }
 }
