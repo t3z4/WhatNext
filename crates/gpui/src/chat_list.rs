@@ -363,12 +363,14 @@ const MOBILE_FAB_RADIUS: f32 = 16.0;
 /// seat floats the button over that bar.
 const MOBILE_FAB_INSET: f32 = 17.0;
 /// Mobile floating button glyph size: the filled WDS
-/// chat-plus mark on a 28 pt box, so its ink stands
-/// near 25 pt wide inside the 60 pt green shape, the
-/// large dark bubble the Android button carries. The
-/// resting outline asset at the 24 pt header step read
-/// as a small boxed compose mark in the capture.
-const MOBILE_FAB_GLYPH: f32 = 28.0;
+/// chat-plus mark on a 24 pt box. Measured dark ink
+/// inside the frozen frame's green shape stands 21.5
+/// pt wide and 16.5 pt tall; the earlier 28 pt box
+/// painted 25 by 18.5 pt ink, a 3 pt seat miss on the
+/// right edge in the batch 121 full-scope reading, so
+/// the box takes the header glyph step and the ink
+/// lands near 21.4 by 15.9 pt at the same centre.
+const MOBILE_FAB_GLYPH: f32 = 24.0;
 /// Lists chevron disc diameter: the egui dropdown
 /// button's 28 pt disc at the chip row's right end.
 const CHEVRON_DISC: f32 = 28.0;
@@ -6563,8 +6565,8 @@ mod tests {
         // The frozen Android frame's floating button
         // whole: a clean green 60 pt rounded square
         // seated 17 pt from the right and bottom panel
-        // edges, the filled chat-plus bubble on a 28 pt
-        // box over the 24 pt header glyph step, never
+        // edges, the filled chat-plus bubble on a 24 pt
+        // box at the header glyph step, never
         // the desktop header's 40 pt disc. It
         // stands on the mobile home list alone: the
         // native width keeps its header disc, Archived
@@ -6573,7 +6575,7 @@ mod tests {
         assert_eq!(MOBILE_FAB_SIZE, 60.0);
         assert_eq!(MOBILE_FAB_RADIUS, 16.0);
         assert_eq!(MOBILE_FAB_INSET, 17.0);
-        assert_eq!(MOBILE_FAB_GLYPH, 28.0);
+        assert_eq!(MOBILE_FAB_GLYPH, 24.0);
         for theme in [Theme::dark(), Theme::light()] {
             assert!(!mobile_fab_stands(theme, false, false), "no button at the native width");
             let mut mobile = theme;
