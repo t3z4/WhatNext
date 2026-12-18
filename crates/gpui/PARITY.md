@@ -40627,3 +40627,52 @@ threshold and claim no parity; no parity item
 rises. No new UI wording, so the i18n pins stand.
 Still UNVERIFIED: light scheme, a real GPU
 window, and Windows and macOS.
+## Chat settings mobile seat lane (batch 110)
+
+The chat settings full read 10.99 percent
+different, 9.36 percent strict48 and mean
+absolute channel error 12.16 against the frozen
+frame 03 after the batch 107 row set lane, the
+anatomy split at 7.20 percent with 3 of 10 seat
+zones inside 2 pt. Measuring the capture
+against the frame at the 405 pt measure showed
+every row title 4 to 10 pt low: the title to
+subtitle ink pitch stood 23 to 25 pt against
+the frame 19 pt, the subtitle line pitch 19 to
+21 pt against 16 to 17 pt, and the switch
+centred in the full row where the frame seats
+its top 4 pt above the title ink, so the media
+and keep switches stood 19 and 20 pt low. The
+on-switch track also painted the desktop accent
+#21C063 where the frame stands the measured
+#5CBD6C, a green token delta of 59. The mobile
+chat rows now stand top-seated on a 17 pt pad
+with a 68 pt floor, title line 20 pt, no gap
+and subtitle line 17 pt, the section label
+resting the first title ink 37 pt under the
+section ink, the glyph and star seats pulled
+up to the frame ink, and the switch track and
+check taking the measured green in dark behind
+the native accent guard, a custom accent and
+light standing whole. The desktop panel rows
+keep their centred construction byte for byte.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile chat seat test
+passing) reads full 9.17 percent, 7.41 percent
+strict and 10.05, the anatomy split 5.39
+percent with 6 of 10 seat zones inside 2 pt
+and the green token delta at 0. The remaining
+seat misses stand at the font size row 5.5 pt
+low and the reactions, archived section and
+keep rows 5 pt high, the frame font row pitch
+standing taller than its neighbours. The
+remaining diff is dominated by the English
+demo copy against the frame Indonesian and the
+frame right-edge scrollbar. The number stays
+above the 2 percent threshold and claims no
+parity; no parity item rises, and the proposed
+anatomy gate is not adopted. No new UI
+wording, so the i18n pins stand. Still
+UNVERIFIED: light scheme, a real GPU window,
+and Windows and macOS.
