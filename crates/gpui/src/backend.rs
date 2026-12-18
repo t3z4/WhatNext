@@ -31,6 +31,7 @@
 //! | draft | parked per-chat composer text, the egui `chat_drafts` map; no wire command |
 //! | star / reaction write | wire `StarMessage` / `React`, optimistic with failure rollback |
 //! | keep write | wire `KeepMessage` on a disappearing message, optimistic with `KeepFailed` rollback; `MessageKept` from any device settles the model and the archive kept bit |
+//! | expiry sweep | no wire command: the shell's once-a-second drain gate asks the port to sweep disappearing messages whose timer ran out in-session; kept messages stand, due rows leave the model and the archive, and `MessageDeleted` plus the recomputed chat row announce each removal |
 //! | clear / delete chat | wire `ClearChat` / `DeleteChat`, applied only on the confirming event |
 //! | leave group | wire `LeaveGroup`, optimistic archive with failure rollback |
 //! | status reaction | wire `React` to the status broadcast, optimistic with rollback |
@@ -4243,6 +4244,37 @@ pub trait BackendPort {
     /// flight is refused, never queued over it.
     fn update_settings(&mut self, settings: Settings) -> BackendResult<()>;
 
+    /// Sweeps disappearing messages whose timer has
+    /// run out at `now` (unix seconds) out of the
+    /// standing model, in-session and without a
+    /// restart, the egui expiry pass: a kept message
+    /// stands past its timer, a due unkept message
+    /// leaves the model (and the archive, where one
+    /// stands), and each removal queues the ordinary
+    /// [`BackendEvent::MessageDeleted`] beside the
+    /// recomputed chat row, so the shell's deletion
+    /// routing closes whatever named the message.
+    /// Answers whether anything was swept. The shell
+    /// asks at most once a second from its drain, and
+    /// an implementation whose next deadline stands
+    /// in the future answers from that deadline
+    /// alone, never a scan per frame. The default
+    /// holds no disappearing messages and sweeps
+    /// nothing.
+    fn sweep_expired_messages(&mut self, _now: i64) -> bool {
+        false
+    }
+
+    /// The next second an unkept message expires, when
+    /// the backend knows one stands: the shell's
+    /// idle wake arms against it instead of waking
+    /// every second to ask. `None` names no known
+    /// deadline, never a promise that none can land;
+    /// the sweep itself stays the authority.
+    fn next_expiry_at(&self) -> Option<i64> {
+        None
+    }
+
     /// Takes every queued event, oldest first. The shell drains once
     /// per frame and routes each event to the surfaces it touches.
     fn drain_events(&mut self) -> Vec<BackendEvent>;
@@ -4899,6 +4931,17 @@ impl DemoBusiness {
 pub struct DemoBackend {
     model: DemoModel,
     events: Vec<BackendEvent>,
+    /// The next unkept expiry second standing, the
+    /// sweep gate: `0` before the first sweep has
+    /// read the model, `i64::MAX` when no timer
+    /// stands, so a sweep ahead of the deadline is
+    /// one comparison and never a model scan. A
+    /// stale early deadline (a message kept or
+    /// deleted since) costs one scan that recomputes
+    /// it; an unkeep and a send into a disappearing
+    /// chat pull it earlier at once, so it never
+    /// stands late.
+    next_expiry_at: i64,
     /// Minted label ids stay deterministic in demo.
     next_label_id: u64,
     business: DemoBusiness,
@@ -4943,6 +4986,7 @@ impl Default for DemoBackend {
         Self {
             model: DemoModel::empty(),
             events: Vec::new(),
+            next_expiry_at: 0,
             next_label_id: 1,
             business: DemoBusiness::empty(),
             broadcasts: Vec::new(),
@@ -5121,6 +5165,7 @@ impl DemoBackend {
         Self {
             model,
             events: vec![BackendEvent::Connected],
+            next_expiry_at: 0,
             next_label_id: 1,
             business,
             broadcasts: Vec::new(),
@@ -5163,6 +5208,7 @@ impl DemoBackend {
         }
         let id =
             self.model.receive_message(chat_id, sender, body).ok_or(BackendError::EmptyMessage)?;
+        self.stamp_send_expiry(chat_id, id);
         if let Some(message) = self.model.last_message(chat_id) {
             self.events.push(BackendEvent::MessageReceived {
                 message: Box::new(message.clone()),
@@ -5184,6 +5230,43 @@ impl DemoBackend {
     fn push_chat_upsert(&mut self, id: ChatId) {
         if let Some(chat) = self.model.chat(id) {
             self.events.push(BackendEvent::ChatUpserted(chat.clone()));
+        }
+    }
+
+    /// Pulls the sweep deadline earlier to one
+    /// message's expiry: the gate never stands late
+    /// behind a timer that just landed or re-armed.
+    /// A kept message and a message with no timer
+    /// name no deadline.
+    fn note_expiry_candidate(&mut self, expires_at: i64, kept: bool) {
+        if !kept && expires_at > 0 && (self.next_expiry_at == 0 || expires_at < self.next_expiry_at)
+        {
+            self.next_expiry_at = expires_at;
+        }
+    }
+
+    /// Stamps a just-filed demo message with its
+    /// chat's disappearing timer on the wall clock,
+    /// the live echo rule: the demo model's own
+    /// clock is the fixture's, so the stamp reads
+    /// real time here or the sweep would take a
+    /// fresh send at once. A chat with no timer and
+    /// a view-once message stamp nothing.
+    fn stamp_send_expiry(&mut self, chat_id: ChatId, message_id: MessageId) {
+        let secs = self.model.chat(chat_id).map_or(0, |chat| chat.disappearing_secs);
+        if secs == 0 {
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX));
+        if let Some(message) = self.model.message_mut(message_id) {
+            if message.view_once {
+                return;
+            }
+            message.expires_at = now.saturating_add(i64::from(secs));
+            let expires_at = message.expires_at;
+            self.note_expiry_candidate(expires_at, false);
         }
     }
 
@@ -5484,6 +5567,7 @@ impl BackendPort for DemoBackend {
         let had_draft = !self.model.draft(chat_id).is_empty();
         let id =
             self.model.send_reply_to(chat_id, body, reply_to).ok_or(BackendError::EmptyMessage)?;
+        self.stamp_send_expiry(chat_id, id);
         if !mentions.is_empty() {
             // The demo echo paints the picked spans as
             // mentions, the live echo's display rule: each
@@ -5559,6 +5643,7 @@ impl BackendPort for DemoBackend {
         let had_draft = !self.model.draft(chat_id).is_empty();
         let id =
             self.model.send_comment_to(chat_id, parent, body).ok_or(BackendError::EmptyMessage)?;
+        self.stamp_send_expiry(chat_id, id);
         if had_draft {
             self.events.push(BackendEvent::DraftChanged { chat_id, draft: String::new() });
         }
@@ -5665,6 +5750,7 @@ impl BackendPort for DemoBackend {
             .model
             .send_poll_to(chat_id, question, &labels, _multiple)
             .ok_or(BackendError::EmptyMessage)?;
+        self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
         Ok(())
@@ -5682,6 +5768,7 @@ impl BackendPort for DemoBackend {
             .model
             .send_event_to(chat_id, demo_event_standing(fields, false))
             .ok_or(BackendError::EmptyMessage)?;
+        self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
         Ok(())
@@ -5738,6 +5825,7 @@ impl BackendPort for DemoBackend {
             .model
             .send_reply_to(chat_id, &label, Some(id))
             .ok_or(BackendError::Invalid("backend.interactive_not_answerable"))?;
+        self.stamp_send_expiry(chat_id, echo);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: echo });
         self.push_chat_upsert(chat_id);
         Ok(echo)
@@ -5795,6 +5883,7 @@ impl BackendPort for DemoBackend {
                 .model
                 .send_voice_to(chat_id, media.seconds, waveform)
                 .ok_or(BackendError::UnknownChat(chat_id))?;
+            self.stamp_send_expiry(chat_id, id);
             self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
             self.push_chat_upsert(chat_id);
             return Ok(id);
@@ -5849,6 +5938,7 @@ impl BackendPort for DemoBackend {
                 ));
             }
         }
+        self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
         Ok(id)
@@ -5873,6 +5963,7 @@ impl BackendPort for DemoBackend {
             .model
             .send_typed_to(chat_id, crate::model::MessageKind::Location, name.trim(), None, false)
             .ok_or(BackendError::UnknownChat(chat_id))?;
+        self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
         Ok(id)
@@ -5890,6 +5981,7 @@ impl BackendPort for DemoBackend {
         }
         let id =
             self.model.send_contact_to(chat_id, name, phone).ok_or(BackendError::EmptyMessage)?;
+        self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
         Ok(id)
@@ -5905,6 +5997,7 @@ impl BackendPort for DemoBackend {
         }
         self.require_chat(to)?;
         let copy = self.model.forward_message_to(id, to).ok_or(BackendError::UnknownMessage(id))?;
+        self.stamp_send_expiry(to, copy);
         self.events.push(BackendEvent::MessageSent { chat_id: to, message_id: copy });
         self.push_chat_upsert(to);
         Ok(())
@@ -6002,7 +6095,12 @@ impl BackendPort for DemoBackend {
             return Ok(());
         }
         let chat_id = message.chat_id;
+        let expires_at = message.expires_at;
         self.model.set_kept(id, kept);
+        // Unkeeping re-arms the timer the kept
+        // standing exempted: the sweep gate pulls
+        // earlier at once, never late.
+        self.note_expiry_candidate(expires_at, kept);
         self.events.push(BackendEvent::MessageKeepChanged { chat_id, message_id: id, kept });
         Ok(())
     }
@@ -6390,6 +6488,7 @@ impl BackendPort for DemoBackend {
             .model
             .forward_status_to(id, to)
             .ok_or(BackendError::Invalid("backend.status_not_forwardable"))?;
+        self.stamp_send_expiry(to, copy);
         self.events.push(BackendEvent::MessageSent { chat_id: to, message_id: copy });
         self.push_chat_upsert(to);
         Ok(())
@@ -7643,6 +7742,38 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn sweep_expired_messages(&mut self, now: i64) -> bool {
+        // Ahead of the deadline the answer is the
+        // deadline alone; the model scan stands only
+        // once a timer falls due (or before the first
+        // sweep has read the model at all).
+        if self.next_expiry_at != 0 && now < self.next_expiry_at {
+            return false;
+        }
+        let swept = self.model.expire_messages(now);
+        self.next_expiry_at = self.model.next_message_expiry().unwrap_or(i64::MAX);
+        if swept.is_empty() {
+            return false;
+        }
+        let mut touched: Vec<ChatId> = Vec::new();
+        for (chat_id, message_id) in swept {
+            self.receipts.remove(&message_id);
+            self.events.push(BackendEvent::MessageDeleted { chat_id, message_id });
+            if !touched.contains(&chat_id) {
+                touched.push(chat_id);
+            }
+        }
+        for chat_id in touched {
+            self.push_chat_upsert(chat_id);
+        }
+        true
+    }
+
+    fn next_expiry_at(&self) -> Option<i64> {
+        (self.next_expiry_at != 0 && self.next_expiry_at != i64::MAX)
+            .then_some(self.next_expiry_at)
+    }
+
     fn drain_events(&mut self) -> Vec<BackendEvent> {
         std::mem::take(&mut self.events)
     }
@@ -8241,6 +8372,43 @@ mod tests {
             backend.set_message_kept(MessageId(99), true),
             Err(BackendError::UnknownMessage(MessageId(99)))
         );
+    }
+
+    #[test]
+    fn expiry_sweep_removes_due_demo_message_and_spares_kept() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // Message 5 expires at the demo stamp; ahead
+        // of it the sweep answers from the deadline
+        // and queues nothing.
+        assert!(!backend.sweep_expired_messages(4_102_444_799));
+        assert!(backend.drain_events().is_empty());
+        assert_eq!(backend.next_expiry_at(), Some(4_102_444_800));
+        // Kept, it stands past the stamp whole.
+        backend.set_message_kept(MessageId(5), true).unwrap();
+        backend.drain_events();
+        assert!(!backend.sweep_expired_messages(4_102_444_800));
+        assert!(backend.messages(ChatId(1)).unwrap().iter().any(|m| m.id == MessageId(5)));
+        // Unkept, the same second sweeps it in-session
+        // and announces the deletion plus the chat row.
+        backend.set_message_kept(MessageId(5), false).unwrap();
+        backend.drain_events();
+        assert!(backend.sweep_expired_messages(4_102_444_800));
+        let events = backend.drain_events();
+        assert_eq!(
+            events[0],
+            BackendEvent::MessageDeleted { chat_id: ChatId(1), message_id: MessageId(5) }
+        );
+        assert!(matches!(events[1], BackendEvent::ChatUpserted(_)));
+        assert!(backend.messages(ChatId(1)).unwrap().iter().all(|m| m.id != MessageId(5)));
+        assert_eq!(backend.next_expiry_at(), None);
+        // A send into a disappearing chat stamps the
+        // timer, so it joins the sweep standing.
+        backend.set_disappearing_timer(ChatId(1), 86_400).unwrap();
+        let id = backend.send_message(ChatId(1), "gone tomorrow", None, &[]).unwrap();
+        let sent = backend.model.message(id).unwrap();
+        assert!(sent.expires_at > 1_700_000_000, "the demo send carries a real expiry");
+        assert_eq!(backend.next_expiry_at(), Some(sent.expires_at));
     }
 
     #[test]

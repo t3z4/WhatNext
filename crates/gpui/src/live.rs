@@ -145,6 +145,16 @@
 //!   starts. Message edits dispatch first, apply
 //!   optimistically with the edited mark, and roll back on
 //!   `EditMessageFailed`, the egui settlement.
+//! * Disappearing messages expire in-session on the
+//!   poll cadence: an unkept message whose timer ran
+//!   out leaves the cache, the archive and its
+//!   per-message records whole, a kept message stands
+//!   past its timer, and the removal announces through
+//!   the ordinary deletion event beside the recomputed
+//!   chat row. Ahead of the next deadline the sweep is
+//!   one comparison, never a cache scan per frame; the
+//!   archive-side pass for rows the cache no longer
+//!   retains rides a minute cadence.
 //! * Block, disappearing timer, channel reaction and
 //!   follower mute, and channel favorite settle the egui
 //!   way: dispatch first, apply optimistically, roll back
@@ -436,6 +446,44 @@ pub type ArchiveFavorites =
 /// so a restart seeds the standing the mirror settled
 /// instead of waiting on the phone sync to restate it.
 pub type ArchiveFavoriteWriter = Arc<dyn Fn(&str, bool) + Send + Sync>;
+
+/// The archive-side expiry pass, mirroring
+/// `Store::delete_expired_messages`: every unkept
+/// row whose timer ran out by the given unix second
+/// leaves the archive, kept rows standing, and the
+/// removed `(chat JID, message id)` pairs answer
+/// whole. Rows the session cache no longer retains
+/// stand in no mirror index, so this pass is the
+/// only mechanism that can ever delete them, the
+/// egui archive net. It attaches apart from
+/// [`ArchiveAccess`] so the expiry lane stands
+/// alone; without it the cache sweep still runs and
+/// archive-only rows leave at their page-in sweep.
+pub type ArchiveExpirySweeper =
+    Arc<dyn Fn(i64) -> Vec<(String, String)> + Send + Sync>;
+
+/// Binds the archive expiry pass to a real
+/// [`store::Store`]. A failed pass answers empty and
+/// logs, never a fabricated removal: the next
+/// cadence retries against the standing rows.
+#[cfg(feature = "archive")]
+#[must_use]
+pub fn store_expiry_sweeper(
+    store: Arc<std::sync::Mutex<store::Store>>,
+) -> ArchiveExpirySweeper {
+    Arc::new(move |now| {
+        let store = store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match u64::try_from(now).map_err(|_| "negative clock".to_owned()).and_then(|now| {
+            store.delete_expired_messages(now).map_err(|error| error.to_string())
+        }) {
+            Ok(removed) => removed,
+            Err(error) => {
+                eprintln!("whatnext-gpui: archive expiry sweep failed: {error}");
+                Vec::new()
+            }
+        }
+    })
+}
 
 /// The archive reads and writes together, as one host
 /// attach.
@@ -3286,6 +3334,21 @@ pub struct LiveBackend {
     /// failure restores settle in the archive column
     /// the roster seed overlays at the next launch.
     archive_save_favorite: Option<ArchiveFavoriteWriter>,
+    /// The archive-side expiry pass, attached apart
+    /// from the archive reads; `None` keeps the sweep
+    /// to the session cache.
+    archive_expiry: Option<ArchiveExpirySweeper>,
+    /// The next unkept expiry second standing in the
+    /// cache, the sweep gate: `0` before the first
+    /// sweep has read the cache, `i64::MAX` when no
+    /// timer stands. A filing or an unkeep pulls it
+    /// earlier at once; a stale early deadline costs
+    /// one scan that recomputes it.
+    next_expiry_at: i64,
+    /// The last second the archive-side expiry pass
+    /// ran; the pass stands on a minute cadence, the
+    /// egui reconciliation net, never per poll.
+    last_archive_expiry_sweep: i64,
     /// Roster rows queued for the next archive batch:
     /// one poll drains the pairing history burst whole,
     /// and the batch flushes as one commit at its end.
@@ -3511,6 +3574,9 @@ impl LiveBackend {
             archive_delete_chat: None,
             archive_rename_chat: None,
             archive_save_favorite: None,
+            archive_expiry: None,
+            next_expiry_at: 0,
+            last_archive_expiry_sweep: 0,
             archive_pending_chats: Vec::new(),
             archive_pending_messages: Vec::new(),
             archive_batching: false,
@@ -3605,6 +3671,16 @@ impl LiveBackend {
         self.archive_delete_chat = Some(access.delete_chat);
         self.archive_rename_chat = Some(access.rename_chat);
         self.archive_save_favorite = Some(access.save_favorite);
+        self
+    }
+
+    /// Attaches the archive-side expiry pass (see
+    /// [`store_expiry_sweeper`]): rows the cache no
+    /// longer retains leave the archive on the sweep's
+    /// minute cadence, kept rows standing.
+    #[must_use]
+    pub fn with_expiry_archive(mut self, sweeper: ArchiveExpirySweeper) -> Self {
+        self.archive_expiry = Some(sweeper);
         self
     }
 
@@ -4327,6 +4403,204 @@ impl LiveBackend {
         }
     }
 
+    /// Pulls the sweep deadline earlier to one
+    /// message's expiry: a filing or an unkeep never
+    /// leaves the gate standing late behind a timer
+    /// that just landed. A kept message and a message
+    /// with no timer name no deadline.
+    fn note_expiry_candidate(&mut self, expires_at: i64, kept: bool) {
+        if !kept && expires_at > 0 && (self.next_expiry_at == 0 || expires_at < self.next_expiry_at)
+        {
+            self.next_expiry_at = expires_at;
+        }
+    }
+
+    /// The in-session disappearing-messages sweep,
+    /// the egui expiry pass on this adapter's cache:
+    /// every unkept message whose timer ran out at
+    /// `now` (unix seconds) leaves the cache, the
+    /// archive and every per-message record beside
+    /// them, kept messages standing past their
+    /// timers, and each removal queues the ordinary
+    /// `MessageDeleted` beside the touched chat's
+    /// recomputed row. Ahead of the next deadline the
+    /// answer is the deadline alone, so the poll
+    /// cadence pays one comparison, never a cache
+    /// scan per frame; the scan stands only once a
+    /// timer falls due. The archive-side pass rides
+    /// a minute cadence beside it, deleting rows the
+    /// cache no longer retains, which no mirror scan
+    /// can reach. Behind the log-out latch nothing
+    /// sweeps or announces: the ended account's rows
+    /// are the next session's seed, the deletion
+    /// rule whole. Answers whether anything left.
+    fn sweep_expired_messages(&mut self, now: i64) -> bool {
+        if self.logged_out {
+            return false;
+        }
+        let archive_due = self.archive_expiry.is_some()
+            && (self.last_archive_expiry_sweep == 0
+                || now >= self.last_archive_expiry_sweep.saturating_add(60));
+        if self.next_expiry_at != 0 && now < self.next_expiry_at && !archive_due {
+            return false;
+        }
+        // The cache pass: due rows out whole, the
+        // next deadline read off what remains in the
+        // same scan.
+        let mut due: Vec<(String, String)> = Vec::new();
+        let mut next_expiry_at = i64::MAX;
+        for (key, message) in &self.messages {
+            if message.is_expired(now) {
+                due.push(key.clone());
+            } else if !message.kept && message.expires_at > 0 {
+                next_expiry_at = next_expiry_at.min(message.expires_at);
+            }
+        }
+        self.next_expiry_at = next_expiry_at;
+        let mut touched: Vec<String> = Vec::new();
+        for key in &due {
+            let Some(message) = self.messages.remove(key) else {
+                continue;
+            };
+            self.message_meta.remove(key);
+            self.archive_delete_message(&key.0, &key.1);
+            self.forget_expired_message(key, message.id);
+            self.pending.push(PortEvent::MessageDeleted {
+                chat_id: message.chat_id,
+                message_id: message.id,
+            });
+            if !touched.contains(&key.0) {
+                touched.push(key.0.clone());
+            }
+        }
+        // The archive pass on its minute cadence: a
+        // queued upsert files first, so the batch
+        // cannot resurrect a row the pass takes.
+        let mut archive_removed: Vec<(String, String)> = Vec::new();
+        if archive_due {
+            self.last_archive_expiry_sweep = now;
+            self.flush_archive_writes();
+            if let Some(sweeper) = &self.archive_expiry {
+                archive_removed = sweeper(now);
+            }
+            for key in &archive_removed {
+                // A row the cache still holds was kept
+                // there or not yet due there; the
+                // archive bit is the pass's authority
+                // and the cache row stands until its
+                // own sweep, never deleted on the
+                // archive's word alone.
+                if self.messages.contains_key(key) {
+                    continue;
+                }
+                if let Some(id) = self.ids().known_message(&key.0, &key.1) {
+                    self.forget_expired_message(key, id);
+                } else {
+                    self.message_labels.remove(key);
+                    self.registered_secrets.remove(key);
+                }
+                // An archive-only row can be its chat's
+                // preview source while the cache stands
+                // empty; that row recomputes below. A
+                // chat holding cached messages previews
+                // from them and stands untouched.
+                let cache_empty = self
+                    .chats
+                    .get(&key.0)
+                    .is_some_and(|entry| {
+                        !self.messages.values().any(|message| message.chat_id == entry.chat.id)
+                    });
+                if cache_empty && !touched.contains(&key.0) {
+                    touched.push(key.0.clone());
+                }
+            }
+        }
+        if due.is_empty() && archive_removed.is_empty() {
+            return false;
+        }
+        for jid in touched {
+            self.refresh_preview_after_expiry(&jid);
+        }
+        true
+    }
+
+    /// One expired message's per-message records out
+    /// beside its row: receipt history, label
+    /// associations, registered secrets, archive
+    /// star targets and every pending write snapshot,
+    /// so no failure restore files an expired message
+    /// back and no helper map grows by one entry per
+    /// message ever expired.
+    fn forget_expired_message(&mut self, key: &(String, String), id: MessageId) {
+        crate::msginfo::forget_receipt(&mut self.receipt_log, &mut self.receipt_log_order, id);
+        self.message_labels.remove(key);
+        self.registered_secrets.remove(key);
+        self.archive_star_targets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&id);
+        self.archive_unstarred
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&id);
+        self.pending_stars.remove(key);
+        self.pending_reactions.remove(key);
+        self.pending_pins.remove(key);
+        self.pending_keeps.remove(key);
+        self.pending_revokes.remove(key);
+        self.pending_delete_for_me.remove(key);
+        self.pending_edits.remove(key);
+        self.pending_poll_votes.remove(key);
+        self.pending_event_rsvps.remove(key);
+        self.pending_event_edits.remove(key);
+    }
+
+    /// One touched chat's roster row after the sweep:
+    /// activity and preview recompute from the newest
+    /// cached message remaining, nothing remaining
+    /// clearing the preview whole, and the row
+    /// announces and writes through so a restart
+    /// cannot resurrect an expired body as the stored
+    /// preview, the egui removal rule.
+    fn refresh_preview_after_expiry(&mut self, jid: &str) {
+        let Some(chat_id) = self.chats.get(jid).map(|entry| entry.chat.id) else {
+            return;
+        };
+        let last = self
+            .messages
+            .values()
+            .filter(|message| message.chat_id == chat_id)
+            .max_by_key(|message| (message.sent_at, message.id))
+            .map(|message| {
+                (
+                    message.sent_at,
+                    message.preview(),
+                    match &message.sender {
+                        Sender::Other(sender) => Some(sender.clone()),
+                        Sender::Me => None,
+                    },
+                    message.is_outgoing().then_some(message.status),
+                )
+            });
+        if let Some(entry) = self.chats.get_mut(jid) {
+            match last {
+                Some((sent_at, preview, sender, delivery)) => {
+                    entry.chat.last_activity = sent_at;
+                    entry.chat.preview = preview;
+                    entry.chat.preview_sender = sender;
+                    entry.chat.preview_delivery = delivery;
+                }
+                None => {
+                    entry.chat.preview.clear();
+                    entry.chat.preview_sender = None;
+                    entry.chat.preview_delivery = None;
+                }
+            }
+        }
+        self.push_chat_upsert(jid);
+        self.queue_resolved_chat_row(jid);
+    }
+
     /// Archive hits as port hits, oldest first (the archive
     /// answers newest first). Identities intern through the
     /// same table wire messages use, so a hit and its cached
@@ -4527,6 +4801,13 @@ impl LiveBackend {
         }
         self.archive_batching = false;
         self.flush_archive_writes();
+        // Disappearing messages whose timer ran out
+        // leave in-session on this cadence, kept ones
+        // standing: a history row filed already due
+        // sweeps in the poll that filed it, and ahead
+        // of the next deadline the sweep is one
+        // comparison, never a cache scan per frame.
+        self.sweep_expired_messages(now);
         // The egui frame rule: a handover that failed
         // to leave retries on the next poll, marker
         // unset until it actually goes.
@@ -6621,6 +6902,8 @@ impl LiveBackend {
                 if let Some(message) = self.messages.get_mut(&key) {
                     if message.kept != kept {
                         message.kept = kept;
+                        let expires_at = message.expires_at;
+                        self.note_expiry_candidate(expires_at, kept);
                         let chat_id = self.ids().chat(&chat_jid);
                         let port_id = self.ids().message(&chat_jid, &message_id);
                         self.pending.push(PortEvent::MessageKeepChanged {
@@ -6651,6 +6934,8 @@ impl LiveBackend {
                         if let Some(cached) = self.messages.get_mut(&key) {
                             if cached.kept != confirmed {
                                 cached.kept = confirmed;
+                                let expires_at = cached.expires_at;
+                                self.note_expiry_candidate(expires_at, confirmed);
                                 let chat_id = self.ids().chat(&chat_jid);
                                 let port_id = self.ids().message(&chat_jid, &message_id);
                                 self.pending.push(PortEvent::MessageKeepChanged {
@@ -6679,6 +6964,7 @@ impl LiveBackend {
                 if let Some((snapshot, meta)) = pop_pending(&mut self.pending_delete_for_me, &key) {
                     let chat_id = snapshot.chat_id;
                     let port_id = snapshot.id;
+                    self.note_expiry_candidate(snapshot.expires_at, snapshot.kept);
                     self.messages.insert(key.clone(), snapshot);
                     match meta {
                         Some(meta) => {
@@ -12184,6 +12470,7 @@ impl LiveBackend {
             }
         }
         self.messages.insert(key.clone(), message.clone());
+        self.note_expiry_candidate(message.expires_at, message.kept);
         // A parent post landing after its comments
         // backfills their borrowed quote headers, the
         // borrow's second chance: a comment filed before
@@ -14929,6 +15216,7 @@ impl LiveBackend {
         // its sealed-safe preview, never the raw body:
         // a view-once caption stays sealed on the row.
         let preview = message.preview();
+        self.note_expiry_candidate(message.expires_at, message.kept);
         self.messages.insert(key.clone(), message);
         if self.archive_save_message.is_some() {
             let mut archived =
@@ -16131,6 +16419,7 @@ impl BackendPort for LiveBackend {
                 interactive_answer: None,
             },
         );
+        self.note_expiry_candidate(message.expires_at, message.kept);
         self.messages.insert(key.clone(), message);
         // The pending echo files into the archive before
         // the send can resolve, the egui rule: no wire
@@ -16562,6 +16851,8 @@ impl BackendPort for LiveBackend {
         push_pending(&mut self.pending_keeps, key.clone(), (previous, kept));
         if let Some(message) = self.messages.get_mut(&key) {
             message.kept = kept;
+            let expires_at = message.expires_at;
+            self.note_expiry_candidate(expires_at, kept);
         }
         self.archive_message_flag(&key.0, &key.1, ARCHIVE_FLAG_KEPT, kept);
         let chat_id = self.ids().chat(&key.0);
@@ -21436,6 +21727,15 @@ impl BackendPort for LiveBackend {
             .as_ref()
             .filter(|(_, deadline)| std::time::Instant::now() < *deadline)
             .map(|(payload, _)| payload.clone())
+    }
+
+    fn sweep_expired_messages(&mut self, now: i64) -> bool {
+        LiveBackend::sweep_expired_messages(self, now)
+    }
+
+    fn next_expiry_at(&self) -> Option<i64> {
+        (self.next_expiry_at != 0 && self.next_expiry_at != i64::MAX)
+            .then_some(self.next_expiry_at)
     }
 
     fn drain_events(&mut self) -> Vec<PortEvent> {
@@ -31891,7 +32191,7 @@ mod tests {
             1_700_000_400,
             false,
         );
-        disappearing.expires_at = 1_700_086_800;
+        disappearing.expires_at = 4_102_444_800;
         live.apply_wire_event(WireEvent::MessageUpsert(disappearing));
         live.drain_events();
         let message_id = live
@@ -31958,7 +32258,7 @@ mod tests {
         )));
         let standing = &live.messages(chat_id).unwrap()[1];
         assert!(standing.kept, "a bare re-upsert never un-keeps");
-        assert_eq!(standing.expires_at, 1_700_086_800, "nor strips the expiry");
+        assert_eq!(standing.expires_at, 4_102_444_800, "nor strips the expiry");
         // An un-keep from another device lands whole.
         live.apply_wire_event(WireEvent::MessageKept {
             chat_jid: DM.to_owned(),
@@ -31970,6 +32270,95 @@ mod tests {
             live.drain_events()
                 .contains(&PortEvent::MessageKeepChanged { chat_id, message_id, kept: false })
         );
+    }
+
+    #[test]
+    fn expiry_sweep_takes_due_unkept_spares_kept_and_nets_the_archive() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let deleted: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+        let deleted_capture = deleted.clone();
+        live = live.with_archive(ArchiveAccess {
+            delete_message: Arc::new(move |chat_jid, message_id| {
+                deleted_capture
+                    .lock()
+                    .unwrap()
+                    .push((chat_jid.to_owned(), message_id.to_owned()));
+            }),
+            ..archive_access()
+        });
+        let archive_calls: Arc<Mutex<Vec<i64>>> = Arc::new(Mutex::new(Vec::new()));
+        let archive_capture = archive_calls.clone();
+        live = live.with_expiry_archive(Arc::new(move |now| {
+            archive_capture.lock().unwrap().push(now);
+            vec![(DM.to_owned(), "archive-only".to_owned())]
+        }));
+        // A kept message and a newer due message, both
+        // on the same timer.
+        let mut kept = LiveMessage::text(
+            "m3",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "kept secret",
+            1_700_000_500,
+            false,
+        );
+        kept.expires_at = 1_700_086_800;
+        live.apply_wire_event(WireEvent::MessageUpsert(kept));
+        live.apply_wire_event(WireEvent::MessageKept {
+            chat_jid: DM.to_owned(),
+            message_id: "m3".to_owned(),
+            kept: true,
+        });
+        let mut due = LiveMessage::text(
+            "m2",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "gone tomorrow",
+            1_700_000_600,
+            false,
+        );
+        due.expires_at = 1_700_086_800;
+        live.apply_wire_event(WireEvent::MessageUpsert(due));
+        std::mem::take(&mut live.pending);
+        assert_eq!(live.next_expiry_at(), Some(1_700_086_800));
+        // Ahead of the deadline the cache stands; the
+        // archive net runs its first pass and takes
+        // the archive-only row, the preview untouched
+        // while cached messages stand.
+        assert!(live.sweep_expired_messages(1_700_086_799));
+        assert_eq!(live.messages(chat_id).unwrap().len(), 3);
+        assert_eq!(archive_calls.lock().unwrap().len(), 1);
+        // Inside the minute cadence and ahead of the
+        // deadline the sweep is the deadline alone:
+        // no scan, no archive pass, no event.
+        assert!(!live.sweep_expired_messages(1_700_086_799));
+        assert_eq!(archive_calls.lock().unwrap().len(), 1);
+        assert!(live.pending.is_empty());
+        // The expiry second itself sweeps the due
+        // message in-session: cache, archive row and
+        // preview all move, the kept message stands.
+        assert!(live.sweep_expired_messages(1_700_086_800));
+        let bodies: Vec<String> =
+            live.messages(chat_id).unwrap().iter().map(|m| m.body.clone()).collect();
+        assert_eq!(bodies, vec!["Sure, I will send the notes", "kept secret"]);
+        assert!(deleted.lock().unwrap().contains(&(DM.to_owned(), "m2".to_owned())));
+        assert_eq!(live.chat(chat_id).unwrap().preview, "kept secret");
+        assert!(
+            live.pending.iter().any(|event| matches!(event, PortEvent::MessageDeleted { .. })),
+            "the removal announces through the deletion event"
+        );
+        assert_eq!(live.next_expiry_at(), None, "a kept message names no deadline");
+        // Unkeeping re-arms the timer; the next sweep
+        // past it takes the message whole.
+        live.apply_wire_event(WireEvent::MessageKept {
+            chat_jid: DM.to_owned(),
+            message_id: "m3".to_owned(),
+            kept: false,
+        });
+        assert_eq!(live.next_expiry_at(), Some(1_700_086_800));
+        assert!(live.sweep_expired_messages(1_700_086_860));
+        assert_eq!(live.messages(chat_id).unwrap().len(), 1);
+        assert_eq!(live.chat(chat_id).unwrap().preview, "Sure, I will send the notes");
     }
 
     #[test]

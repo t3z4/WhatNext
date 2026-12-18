@@ -43148,3 +43148,45 @@ expiry sweep the egui shell runs still has no GPUI
 counterpart, so an unkept message past its expiry
 leaves through the archive rather than mid-session.
 No parity item rises; checked parity stays 6 of 110.
+## In-session expiry sweep (batch 130)
+
+The remainder the batch 129 keep lane named is
+closed: the in-session expiry sweep the egui shell
+runs now has its GPUI counterpart, so an unkept
+disappearing message leaves mid-session instead of
+through the archive at restart. The model carries
+the core expiry rule whole (a kept message stands
+past its timer, no timer never expires, the expiry
+second itself is due) and sweeps due rows with the
+touched chats' activity and roster previews
+recomputed from what remains. The port gains the
+sweep verb: the shell asks at most once a second
+from its drain, and each backend answers ahead of
+its next deadline from the deadline alone, so no
+frame or poll pays a scan; a filing, a send echo
+and an unkeep pull the deadline earlier at once,
+so the gate never stands late, and a stale early
+deadline costs one scan that recomputes it. Live,
+the sweep rides the poll cadence, due rows leave
+the cache, the archive and their per-message
+records (receipts, labels, secrets, pending write
+snapshots) whole, and each removal announces
+through the ordinary deletion event beside the
+recomputed chat row, so reply and comment targets,
+pickers, choices and menus naming the message close
+with it. The archive-side pass for rows the cache
+no longer retains rides a minute cadence through
+the store's own expired-row delete, kept rows
+standing there too. Demo answers over its labelled
+disappearing message, a send into a disappearing
+chat stamps the timer on the wall clock, and a
+deadline-armed idle wake (a minute cap while no
+deadline stands near) sweeps a due message without
+input, where live already wakes on its poll. Behind
+the app gate the drain halts and the sweep waits
+with it, the egui lock rule. What stands unproven:
+a live expiry watched on the paired account stays
+UNVERIFIED, and a saved download file of an expired
+message is not removed by this lane, where the egui
+sweep removes it. No parity item rises; checked
+parity stays 6 of 110.

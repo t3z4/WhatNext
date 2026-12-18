@@ -1843,6 +1843,31 @@ impl CallDecoderPool {
     }
 }
 
+/// The wall clock in unix seconds, the expiry
+/// sweep's clock.
+fn unix_now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// How long the demo expiry wake sleeps before
+/// asking again: just past a near deadline, so the
+/// sweep takes it on that wake, and a minute while
+/// no deadline stands near, so a timer filed
+/// meanwhile re-arms within the minute and the idle
+/// window never wakes per second for nothing.
+fn expiry_timer_delay_ms(next_expiry_at: Option<i64>, now: i64) -> u64 {
+    match next_expiry_at {
+        Some(deadline) if deadline > now => {
+            let wait_ms = (deadline - now).saturating_mul(1_000).saturating_add(50);
+            u64::try_from(wait_ms).unwrap_or(60_000).min(60_000)
+        }
+        Some(_) => 50,
+        None => 60_000,
+    }
+}
+
 /// The backend poll cadence: while remote call video
 /// flows the drain stands at video rate, so access units
 /// present as they land instead of bunching behind a
@@ -3265,6 +3290,17 @@ pub struct Shell {
     search_query: String,
     /// Live event poll cadence while the window idles.
     poll_timer: Option<Task<()>>,
+    /// The last unix second the disappearing-messages
+    /// expiry sweep was asked for, so the per-frame
+    /// drain asks at most once a second and the
+    /// backend's deadline gate answers the rest.
+    last_expiry_sweep: i64,
+    /// The demo idle wake for the expiry sweep: demo
+    /// stands no live poll timer, so this wakes the
+    /// drain at the next deadline (a minute cap while
+    /// none stands near) and a due message leaves
+    /// without input or a restart.
+    expiry_timer: Option<Task<()>>,
     /// Last frame start for the Advanced frame rate
     /// cap, the egui throttle's stamp.
     last_frame_at: Option<Instant>,
@@ -4301,6 +4337,8 @@ impl Shell {
             label_filter: None,
             search_query: String::new(),
             poll_timer: None,
+            last_expiry_sweep: 0,
+            expiry_timer: None,
             last_frame_at: None,
             scheme,
             locale,
@@ -4607,8 +4645,50 @@ impl Shell {
             shell.tray_step(cx, false);
             shell.start_poll_timer(cx);
             shell.maybe_silent_update_check(cx);
+        } else {
+            // Demo stands no live poll, so the expiry
+            // sweep gets its own idle wake: a due
+            // disappearing message leaves while the
+            // window idles, never only on the next
+            // input or a restart.
+            shell.start_expiry_timer(cx);
         }
         shell
+    }
+
+    /// Wake the drain at the next disappearing
+    /// deadline in demo, where no live poll stands:
+    /// the sleep reads the backend's deadline each
+    /// round, capped at a minute so a timer filed
+    /// meanwhile is never slept past by more than
+    /// that, and landing just past a near deadline
+    /// so the sweep takes it on that wake. The drain
+    /// itself gates the sweep to once a second and
+    /// the backend gates the scan behind its
+    /// deadline, so the wake is the only cost.
+    fn start_expiry_timer(&mut self, cx: &mut Context<Self>) {
+        self.expiry_timer = Some(cx.spawn(async move |this, cx| loop {
+            let delay = this
+                .update(cx, |shell, _| {
+                    expiry_timer_delay_ms(shell.backend.next_expiry_at(), unix_now_seconds())
+                })
+                .unwrap_or(60_000);
+            cx.background_executor().timer(Duration::from_millis(delay)).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    if shell.app_locked() {
+                        return true;
+                    }
+                    if shell.drain_backend_events() {
+                        cx.notify();
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
     }
 
     /// Poll the live backend while the window idles, so
@@ -5373,6 +5453,21 @@ impl Shell {
     /// mutations so the next read is never stale. Returns
     /// whether events arrived.
     fn drain_backend_events(&mut self) -> bool {
+        // Disappearing messages whose timer ran out
+        // leave in-session on this cadence, kept ones
+        // standing: asked at most once a second from
+        // here, and the backend answers ahead of its
+        // next deadline from the deadline alone, so a
+        // frame never pays a scan. The removals queue
+        // as ordinary deletions and route below with
+        // everything else this drain carries. Behind
+        // the app gate the drain itself halts, the
+        // egui lock rule, and the sweep waits with it.
+        let now = unix_now_seconds();
+        if now != self.last_expiry_sweep {
+            self.last_expiry_sweep = now;
+            self.backend.sweep_expired_messages(now);
+        }
         // The ceremony thread and the pairing-code clock
         // move on this cadence too: progress, a PIN
         // prompt, a finished assertion and an expired
@@ -5822,10 +5917,24 @@ impl Shell {
                     }
                     if self.reaction_picker == Some(message_id) {
                         self.reaction_picker = None;
+                        self.picker_highlight = None;
                     }
                     if matches!(self.msg_choice, Some(MsgChoice::DeleteForms { message_id: id, .. } | MsgChoice::PinDuration { message_id: id, .. }) if id == message_id)
                     {
                         self.msg_choice = None;
+                        self.choice_highlight = None;
+                    }
+                    // A menu naming the message closes
+                    // with it: an expiry sweep deletes
+                    // without a gesture, so no menu may
+                    // stand over content that is gone,
+                    // the revoked rule.
+                    if matches!(
+                        self.menu,
+                        Some(MenuKind::Message(id) | MenuKind::FailedMessage(id))
+                            if id == message_id
+                    ) {
+                        self.close_menu();
                     }
                 }
                 BackendEvent::MessagePinChanged { chat_id, .. } => {
@@ -49797,6 +49906,14 @@ mod tests {
         assert_eq!(poll_delay_ms(true, false), 33);
         assert_eq!(poll_delay_ms(false, true), 50);
         assert_eq!(poll_delay_ms(false, false), 200);
+        // The demo expiry wake lands just past a near
+        // deadline, asks at once past a due one, and
+        // rests a minute while none stands near.
+        assert_eq!(expiry_timer_delay_ms(Some(1_005), 1_000), 5_050);
+        assert_eq!(expiry_timer_delay_ms(Some(1_000), 1_000), 50);
+        assert_eq!(expiry_timer_delay_ms(Some(999), 1_000), 50);
+        assert_eq!(expiry_timer_delay_ms(Some(9_999), 1_000), 60_000);
+        assert_eq!(expiry_timer_delay_ms(None, 1_000), 60_000);
     }
 
     #[test]

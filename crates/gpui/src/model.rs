@@ -1074,6 +1074,19 @@ impl Message {
         self.sender == Sender::Me
     }
 
+    /// Whether this message's disappearing timer has
+    /// run out at `now` (unix seconds), the core
+    /// `Message::is_expired` rule whole: a kept
+    /// message stands past its timer, and a message
+    /// with no timer (`expires_at` zero or negative,
+    /// the corrupt-row shape) never expires. The
+    /// expiry second itself is due, so a sweep at
+    /// exactly `expires_at` takes the message.
+    #[must_use]
+    pub fn is_expired(&self, now: i64) -> bool {
+        !self.kept && self.expires_at > 0 && self.expires_at <= now
+    }
+
     /// The forwarded line the bubble head carries, and
     /// whether it is the many-times variant: driven by
     /// the message's own forward metadata, the plain
@@ -4600,6 +4613,84 @@ impl DemoModel {
         true
     }
 
+    /// The next second an unkept message in this model
+    /// expires, or `None` when no disappearing timer
+    /// stands: the sweep gate's deadline, so a caller
+    /// on a frame or poll cadence pays one comparison
+    /// while the deadline stands in the future and
+    /// scans only once it falls due. A kept message
+    /// names no deadline, the [`Message::is_expired`]
+    /// exemption whole.
+    #[must_use]
+    pub fn next_message_expiry(&self) -> Option<i64> {
+        self.messages
+            .iter()
+            .filter(|message| !message.kept && message.expires_at > 0)
+            .map(|message| message.expires_at)
+            .min()
+    }
+
+    /// The in-session disappearing-messages sweep:
+    /// every message whose timer has run out at `now`
+    /// (unix seconds) leaves the model whole, kept
+    /// messages standing past their timers, and each
+    /// touched chat's activity and roster preview
+    /// recompute from what remains, so neither points
+    /// at an expired ghost. Label associations naming
+    /// a swept message leave with it. Answers the
+    /// swept `(chat, message)` pairs in model order,
+    /// empty when nothing was due; the caller supplies
+    /// the clock, so the pass is testable without
+    /// sleeping, the core expiry rule.
+    pub fn expire_messages(&mut self, now: i64) -> Vec<(ChatId, MessageId)> {
+        let swept: Vec<(ChatId, MessageId)> = self
+            .messages
+            .iter()
+            .filter(|message| message.is_expired(now))
+            .map(|message| (message.chat_id, message.id))
+            .collect();
+        if swept.is_empty() {
+            return swept;
+        }
+        self.messages_mut().retain(|message| !message.is_expired(now));
+        for label in self.labels_mut() {
+            label.message_ids.retain(|id| !swept.iter().any(|(_, swept_id)| swept_id == id));
+        }
+        let mut touched: Vec<ChatId> = Vec::new();
+        for (chat_id, _) in &swept {
+            if !touched.contains(chat_id) {
+                touched.push(*chat_id);
+            }
+        }
+        for chat_id in touched {
+            let last = self.last_message(chat_id).map(|message| {
+                (
+                    message.sent_at,
+                    message.preview(),
+                    match &message.sender {
+                        Sender::Other(sender) => Some(sender.clone()),
+                        Sender::Me => None,
+                    },
+                    message.is_outgoing().then_some(message.status),
+                )
+            });
+            self.edit_chat(chat_id, |chat| match last {
+                Some((sent_at, preview, sender, delivery)) => {
+                    chat.last_activity = sent_at;
+                    chat.preview = preview;
+                    chat.preview_sender = sender;
+                    chat.preview_delivery = delivery;
+                }
+                None => {
+                    chat.preview.clear();
+                    chat.preview_sender = None;
+                    chat.preview_delivery = None;
+                }
+            });
+        }
+        swept
+    }
+
     /// Clears one chat's messages, keeping starred ones
     /// when `keep_starred` stands, the clear confirmation's
     /// checkbox rule. The chat row, its settings and its
@@ -6240,6 +6331,44 @@ mod tests {
             Some("Photo: the table is all set for Saturday")
         );
         assert!(!model.delete_message(MessageId(5)));
+    }
+
+    #[test]
+    fn expiry_sweep_takes_due_unkept_and_spares_kept() {
+        let mut model = DemoModel::demo();
+        // Message 5 is the demo disappearing message;
+        // message 13 stands newer in the same chat, so
+        // its expiry moves the roster preview back.
+        model.message_mut(MessageId(5)).unwrap().expires_at = 1_000;
+        model.message_mut(MessageId(13)).unwrap().expires_at = 2_000;
+        assert_eq!(model.next_message_expiry(), Some(1_000));
+        // Before the deadline nothing is due.
+        assert!(model.expire_messages(999).is_empty());
+        assert!(model.message(MessageId(5)).is_some());
+        // The expiry second itself is due.
+        assert_eq!(model.expire_messages(1_000), vec![(ChatId(1), MessageId(5))]);
+        assert!(model.message(MessageId(5)).is_none(), "the due message leaves the model");
+        assert_eq!(model.next_message_expiry(), Some(2_000));
+        // A kept message stands past its timer whole,
+        // and names no deadline while kept.
+        assert!(model.set_kept(MessageId(13), true));
+        assert_eq!(model.next_message_expiry(), None);
+        assert!(model.expire_messages(9_999).is_empty());
+        assert!(model.message(MessageId(13)).is_some(), "the kept message survives");
+        // Unkeeping re-arms the same timer: the next
+        // sweep at its second takes it and the preview
+        // recomputes from what remains.
+        assert!(model.set_kept(MessageId(13), false));
+        assert_eq!(model.next_message_expiry(), Some(2_000));
+        assert_eq!(model.expire_messages(2_000), vec![(ChatId(1), MessageId(13))]);
+        assert_eq!(
+            model.chat(ChatId(1)).unwrap().preview,
+            "Photo: the table is all set for Saturday"
+        );
+        // No timer and a corrupt negative stamp never expire.
+        model.message_mut(MessageId(4)).unwrap().expires_at = -5;
+        assert!(model.expire_messages(i64::MAX).is_empty());
+        assert!(model.message(MessageId(4)).is_some());
     }
 
     #[test]
