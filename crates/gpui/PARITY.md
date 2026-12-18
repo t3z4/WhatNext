@@ -40423,6 +40423,78 @@ page. The remaining diff is dominated by the
 title and caption language (English against
 the frame Indonesian) and the frame aspect
 stretch in the diff, so the number stays above
+## Settings head seat lane (batch 107)
+
+The batch 106 settings diff (26.89 percent over
+the head mask to 40 percent, 13.96 full) kept its
+worst region in the head. Measuring the capture
+against the frozen landing frame 05 at the 405 pt
+measure showed the construction defects behind
+it: the 128 pt disc stood in flow under the
+thought bubble with its top at 131 pt against the
+frame's 70 pt tucked behind the bubble, the
+bubble stretched to 232 pt against the frame's
+near 130 pt ellipsized cap, the search and edit
+glyphs sat at the panel seats (ink centres x 317
+and 368.5 pt, y 32 pt) against the frame centres
+(x 275.6 and 379.3 pt, y 24 pt) with the frame QR
+seat closed up, the back ink sat at x 36 pt
+against 25.8 pt, and the doodle band ran to
+214 pt against the frame's 176 pt. The disc now
+paints absolute behind the bubble at the frame
+seat with a flow spacer keeping the name and row
+seats, the bubble caps at 132 pt and ellipsizes,
+the header glyphs stand 24 pt in their 40 pt hit
+discs at the frame ink centres with the QR seat
+standing empty between search and edit (no QR
+glyph or door stands in the registry), and the
+doodle band ends at 176 pt in one phase with the
+header band at the seam.
+
+The recapture on the worker box (810x1440, dark,
+English, the mobile root seat test passing) reads
+19.51 percent, 8.84 percent strict48 and mean
+absolute channel error 15.97 over the same head
+mask, and 11.01 percent, 6.11 percent strict and
+9.96 full. The scrolled root against frame 04
+reads 7.57 percent full, down from 7.69, so the
+shared header seats do not regress the collapsed
+construction. The remaining diff is dominated by
+the doodle pattern content, the small default
+person glyph inside the disc, and the demo name
+and language against the frame's account. The
+number stays above the 2 percent threshold and
+claims no parity; no parity item rises. No new UI
+wording, so the i18n pins stand. Still
+UNVERIFIED: light scheme, a real GPU window, and
+Windows and macOS.
+
+## Archived title banner ink lane (batch 107)
+
+The kept archived chrome (header plus banner,
+top 270 px) read 7.57 percent different, 5.82
+percent strict48 and mean absolute channel
+error 8.53 against the frozen frame after the
+batch 106 divider and seat lane, worst in the
+header band. The mobile Archived title painted
+the desktop panel heading step at semibold,
+a 2.5 pt stem against the frozen frame's near
+2 pt stem and 15.5 to 31.5 pt cap ink. The
+title now stands the phone toolbar step the
+drilled settings pages stand, dialog title at
+medium, behind one seam the painted title and
+its seat test both read. The banner, divider
+ink, back seat and kebab stand unchanged.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile archived seat test
+passing) reads 7.39 percent, 5.62 percent
+strict and mean absolute channel error 8.10
+over the same mask, the banner band unchanged
+at 5.62 percent. The remaining diff is
+dominated by the title and banner language
+(Archived against the frame's Indonesian) and
+glyph raster seams, so the number stays above
 the 2 percent threshold and claims no parity.
 Still UNVERIFIED: light scheme, a real GPU
 window, and Windows and macOS. No parity item
