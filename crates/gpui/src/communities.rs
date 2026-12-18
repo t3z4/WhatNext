@@ -232,15 +232,22 @@ const MOBILE_HEADER_LABEL_GAP: f32 = 15.0;
 /// the row above it (batch 110: at 24 pt the header
 /// and child tiles stood a point under the frame
 /// tops at 160, 247 and 333.5 pt), a full width
-/// divider closes the header 13 pt under the tile, and the announcement
-/// and group rows stand flush at an 86 pt pitch with
-/// a 44 pt avatar centred in the 52 pt tile column,
-/// so their labels share the header label seat. The
-/// desktop connector indent does not paint here.
+/// divider closes the header 15 pt under the tile
+/// at 227 pt, and the announcement and group rows
+/// stand flush at an 86 pt pitch with a 44 pt
+/// avatar in the 52 pt tile column, so their labels
+/// share the header label seat. The child content
+/// stands 19 pt under its row top and 23 pt over
+/// its row bottom (batch 111: centred content put
+/// the divider at 225 pt to land the tiles, the
+/// whole worst anatomy band), so a 4 pt bottom pad
+/// seats it 2 pt over centre. The desktop
+/// connector indent does not paint here.
 const MOBILE_SECTION_TOP: f32 = 23.0;
-const MOBILE_SECTION_HEADER_BOTTOM: f32 = 13.0;
+const MOBILE_SECTION_HEADER_BOTTOM: f32 = 15.0;
 const MOBILE_CHILD_ROW_H: f32 = 86.0;
 const MOBILE_CHILD_AVATAR: f32 = 44.0;
+const MOBILE_CHILD_BOTTOM_PAD: f32 = 4.0;
 /// Mobile See all row: the chevron centred in the
 /// tile column and the label on the group label
 /// seat, in the secondary ink, at the frame's 58 pt
@@ -3379,6 +3386,7 @@ fn group_row<T: 'static>(
     action: CommunitiesAction,
     position: usize,
     total: usize,
+    overview: bool,
     weak: &gpui::WeakEntity<T>,
     on_action: CommunitiesHandler<T>,
 ) -> Div {
@@ -3584,6 +3592,9 @@ fn group_row<T: 'static>(
         .pl(px(if mobile { MOBILE_ROW_PAD_LEFT } else { theme.spacing.s4 }))
         .pr(px(theme.spacing.s4))
         .when(!mobile, |row| row.py(px(theme.spacing.s2)))
+        .when(mobile && overview, |row| {
+            row.pb(px(MOBILE_CHILD_BOTTOM_PAD))
+        })
         .flex()
         .items_center()
         .gap(px(if mobile {
@@ -4030,6 +4041,7 @@ fn overview_community<T: 'static>(
             CommunitiesAction::OpenChat(announcement.id.clone()),
             position,
             child_total,
+            true,
             weak,
             on_action,
         ));
@@ -4047,6 +4059,7 @@ fn overview_community<T: 'static>(
             CommunitiesAction::OpenChat(group.id.clone()),
             position,
             child_total,
+            true,
             weak,
             on_action,
         ));
@@ -4997,6 +5010,7 @@ fn home_item<T: 'static>(
             action.clone(),
             *position,
             *total,
+            false,
             weak,
             on_action,
         )
@@ -6866,7 +6880,7 @@ mod tests {
         let mut mobile = Theme::dark().portrait_ground();
         mobile.layout.chat_list = 405.0;
         assert_eq!(MOBILE_SECTION_TOP, 23.0);
-        assert_eq!(MOBILE_SECTION_HEADER_BOTTOM, 13.0);
+        assert_eq!(MOBILE_SECTION_HEADER_BOTTOM, 15.0);
         assert_eq!(MOBILE_CHILD_ROW_H, 86.0);
         assert_eq!(MOBILE_CHILD_AVATAR, 44.0);
         assert_eq!(MOBILE_SEE_ALL_H, 58.0);
@@ -6878,14 +6892,16 @@ mod tests {
             "the child and See all label seat"
         );
         // The section rhythm lands the divider and the
-        // first avatar inside two points of the frame:
-        // New community row end, section top, tile,
-        // header bottom, divider, half the child row
-        // less half the avatar.
+        // first avatar on the frame seats: New
+        // community row end, section top, tile, header
+        // bottom, divider, then the child content
+        // centred in the row less its bottom pad.
         let new_row_end = MOBILE_HEADER_H + MOBILE_NEW_ROW_TOP + MOBILE_TILE + 2.0 + 14.0;
         let divider = new_row_end + MOBILE_SECTION_TOP + MOBILE_TILE + MOBILE_SECTION_HEADER_BOTTOM;
-        assert!((divider - 227.0).abs() <= 2.0, "divider seat {divider}");
-        let avatar_top = divider + 1.0 + (MOBILE_CHILD_ROW_H - MOBILE_CHILD_AVATAR) / 2.0;
+        assert_eq!(divider, 227.0, "the frame divider seat");
+        let avatar_top = divider
+            + 1.0
+            + (MOBILE_CHILD_ROW_H - MOBILE_CHILD_BOTTOM_PAD - MOBILE_CHILD_AVATAR) / 2.0;
         assert_eq!(avatar_top, 247.0, "the frame avatar seat");
         // The header tile top stands on the frame seat:
         // new row end plus the section top is 160 pt.
