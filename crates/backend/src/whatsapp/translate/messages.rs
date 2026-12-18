@@ -2124,7 +2124,8 @@ fn carousel_kind(
             };
             let image = carousel_card_image_label(card);
             let thumbnail = carousel_card_thumbnail(card);
-            crate::LiveCard { title, body, image, thumbnail, buttons }
+            let image_ref = super::util::carousel_card_image_ref(card);
+            crate::LiveCard { title, body, image, thumbnail, image_ref, buttons }
         })
         .collect();
     let body = interactive.body.as_option().and_then(|b| b.text.clone()).unwrap_or_default();
@@ -2199,10 +2200,9 @@ fn carousel_card_image_label(
 /// bound. A document or location header is not a card
 /// image and carries no bytes, and a header with no
 /// media stands byte-less, its label alone naming the
-/// tile. No fetch stands behind this: the header
-/// media's download reference is not archived per
-/// card, so bytes the sender did not embed never
-/// arrive here.
+/// tile. Bytes the sender did not embed arrive
+/// through the card picture fetch instead, by the
+/// header reference the card carries beside these.
 fn carousel_card_thumbnail(
     card: &whatsapp_rust::prelude::wa::message::InteractiveMessage,
 ) -> Option<Vec<u8>> {

@@ -36,13 +36,14 @@ pub(super) use meta::{
 };
 #[allow(unused_imports)]
 pub(super) use refs::{
-    document_download_params, document_ref_of, download_document_by_ref, fetch_photo_by_ref,
+    carousel_card_image_ref, carousel_card_image_ref_of, document_download_params, document_ref_of,
+    download_document_by_ref, fetch_carousel_card_image_by_ref, fetch_photo_by_ref,
     fetch_photo_bytes, fetch_poster_by_ref, fetch_poster_bytes, fetch_sticker_by_ref,
     fetch_sticker_bytes, fetch_video_file_by_ref, fetch_video_to_file, fetch_voice_by_ref,
     fetch_voice_bytes, photo_download_params, photo_ref_of, poster_download_params, poster_ref_of,
     sticker_download_params, sticker_ref_of, video_dimensions_of, video_download_params,
     video_ref_of, video_thumbnail_of, voice_download_params, voice_ref_of, voice_waveform_of,
-    MAX_VIDEO_THUMBNAIL_BYTES, POSTER_DECLARED_BYTES,
+    CARD_IMAGE_BUDGET_BYTES, MAX_VIDEO_THUMBNAIL_BYTES, POSTER_DECLARED_BYTES,
 };
 #[allow(unused_imports)]
 pub(super) use secrets::{

@@ -1904,6 +1904,96 @@ fn carousel_card_thumbnail_reads_the_header_media() {
     );
 }
 
+/// A carousel card without embedded thumbnail bytes
+/// carries its header picture reference whole: an
+/// image header and a product header's product image
+/// name their photo by direct path and media key, a
+/// video header names its hosted poster frame and
+/// never the video file, and an incomplete header, a
+/// bare thumbnail, a document header and a
+/// media-less header name nothing fetchable, so
+/// their cards stand on their labels alone.
+#[test]
+fn carousel_card_image_ref_reads_the_header_media() {
+    use whatsapp_rust::prelude::wa::message::interactive_message::header::Media;
+    use whatsapp_rust::prelude::wa::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    fn card_with_header(media: Option<Media>) -> wa::message::InteractiveMessage {
+        let mut header = wa::message::interactive_message::Header::default();
+        header.title = Some("Trail card".to_owned());
+        header.media = media;
+        let mut card = wa::message::InteractiveMessage::default();
+        card.header = MessageField::some(header);
+        card
+    }
+    fn complete_image(path: &str) -> wa::message::ImageMessage {
+        let mut image = wa::message::ImageMessage::default();
+        image.direct_path = Some(path.to_owned());
+        image.media_key = Some(vec![7u8; 32]);
+        image.file_sha256 = Some(vec![8u8; 32]);
+        image.file_enc_sha256 = Some(vec![9u8; 32]);
+        image.file_length = Some(4096);
+        image
+    }
+    let mut video = wa::message::VideoMessage::default();
+    video.direct_path = Some("/v/card-video".to_owned());
+    video.thumbnail_direct_path = Some("/v/card-poster".to_owned());
+    video.media_key = Some(vec![7u8; 32]);
+    video.thumbnail_sha256 = Some(vec![8u8; 32]);
+    video.thumbnail_enc_sha256 = Some(vec![9u8; 32]);
+    let mut snapshot = wa::message::product_message::ProductSnapshot::default();
+    snapshot.product_image = MessageField::some(complete_image("/v/card-product"));
+    let mut product = wa::message::ProductMessage::default();
+    product.product = MessageField::some(snapshot);
+    let mut incomplete = complete_image("/v/card-incomplete");
+    incomplete.media_key = Some(vec![7u8; 16]);
+    let mut carousel = wa::message::interactive_message::CarouselMessage::default();
+    carousel.cards = vec![
+        card_with_header(Some(Media::ImageMessage(Box::new(complete_image("/v/card-photo"))))),
+        card_with_header(Some(Media::VideoMessage(Box::new(video)))),
+        card_with_header(Some(Media::ProductMessage(Box::new(product)))),
+        card_with_header(Some(Media::ImageMessage(Box::new(incomplete)))),
+        card_with_header(Some(Media::JpegThumbnail(vec![0xFF, 0xD8, 0xFF, 4]))),
+        card_with_header(Some(Media::DocumentMessage(Box::default()))),
+        card_with_header(None),
+    ];
+    let mut interactive = wa::message::InteractiveMessage::default();
+    interactive.interactive_message = Some(InteractiveOneof::CarouselMessage(Box::new(carousel)));
+    let mut msg = wa::Message::default();
+    msg.interactive_message = MessageField::some(interactive);
+    let (kind, _) = classify_message(&msg);
+    let LiveMessageKind::Carousel { cards, .. } = &kind else {
+        panic!("a bare carousel is a carousel, got {kind:?}");
+    };
+    let paths: Vec<Option<&str>> = cards
+        .iter()
+        .map(|card| match &card.image_ref {
+            Some(crate::LiveCardImageRef::Photo(reference)) => Some(reference.direct_path.as_str()),
+            Some(crate::LiveCardImageRef::Poster(reference)) => {
+                Some(reference.direct_path.as_str())
+            }
+            None => None,
+        })
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            Some("/v/card-photo"),
+            Some("/v/card-poster"),
+            Some("/v/card-product"),
+            None,
+            None,
+            None,
+            None,
+        ]
+    );
+    assert!(matches!(cards[0].image_ref, Some(crate::LiveCardImageRef::Photo(_))));
+    assert!(matches!(cards[1].image_ref, Some(crate::LiveCardImageRef::Poster(_))));
+    // The proto-cache read the fetch dispatch uses
+    // names the same card reference by index.
+    assert_eq!(super::super::util::carousel_card_image_ref_of(&msg, 1), cards[1].image_ref);
+    assert_eq!(super::super::util::carousel_card_image_ref_of(&msg, 9), None);
+}
+
 /// A table of payloads no arm claims, each asserted to
 /// carry its own truthful label.
 /// Only a payload with nothing recognizable at all keeps

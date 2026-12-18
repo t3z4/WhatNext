@@ -720,8 +720,16 @@ pub struct InteractiveCard {
     /// The header media's own thumbnail bytes, the
     /// wire `LiveCard` thumbnail whole: the tile
     /// paints this picture when it stands, and the
-    /// image label's placeholder when it does not.
+    /// image label's placeholder when it does not. A
+    /// fetched header picture lands in this same
+    /// field, upgrading the placeholder whole.
     pub thumbnail: Option<PhotoBytes>,
+    /// The header picture can be fetched: the wire
+    /// card carried a complete download reference, or
+    /// the demo card stands behind the demo fetch.
+    /// A card with neither bytes nor a fetch stands
+    /// on its label alone and is never asked about.
+    pub image_fetchable: bool,
     pub buttons: Vec<String>,
 }
 
@@ -2829,10 +2837,11 @@ impl DemoModel {
         // The first row's cards carry thumbnail bytes
         // in the same field a live wire header
         // thumbnail lands in, so their tiles paint the
-        // picture; the second row stands label-only,
-        // the labelled placeholder a byte-less card
-        // paints. Both tile forms stand in the demo
-        // whole, in English.
+        // picture at once; the second row carries no
+        // bytes and stands fetchable, so its tiles
+        // paint the labelled placeholder until the
+        // card picture fetch lands its picture, the
+        // live byte-less card whole, in English.
         carousel.interactive = Some(InteractiveMessage::Carousel {
             cards: vec![
                 InteractiveCard {
@@ -2840,6 +2849,7 @@ impl DemoModel {
                     body: "Views over the valley.".to_owned(),
                     image: Some("Ridge at sunrise".to_owned()),
                     thumbnail: Some(Arc::from(DEMO_MEDIA_PHOTO_JPEG)),
+                    image_fetchable: false,
                     buttons: vec!["Ridge loop".to_owned()],
                 },
                 InteractiveCard {
@@ -2847,6 +2857,7 @@ impl DemoModel {
                     body: "Shade most of the way.".to_owned(),
                     image: Some("Lake in shade".to_owned()),
                     thumbnail: Some(Arc::from(DEMO_MEDIA_VIDEO_POSTER_JPEG)),
+                    image_fetchable: false,
                     buttons: vec!["Lake loop".to_owned()],
                 },
                 InteractiveCard {
@@ -2854,6 +2865,7 @@ impl DemoModel {
                     body: "Pines and a stream crossing.".to_owned(),
                     image: Some("Pines by the stream".to_owned()),
                     thumbnail: None,
+                    image_fetchable: true,
                     buttons: vec!["Forest loop".to_owned()],
                 },
                 InteractiveCard {
@@ -2861,6 +2873,7 @@ impl DemoModel {
                     body: "The long climb to the top.".to_owned(),
                     image: Some("Summit above the clouds".to_owned()),
                     thumbnail: None,
+                    image_fetchable: true,
                     buttons: vec!["Summit loop".to_owned()],
                 },
             ],

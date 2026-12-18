@@ -57,6 +57,7 @@ fn group_carousel() -> LiveMessage {
                 body: "Valid 30 days, all networks.".to_owned(),
                 image: None,
                 thumbnail: None,
+                image_ref: None,
                 buttons: vec!["Detail".to_owned()],
             },
             crate::LiveCard {
@@ -64,6 +65,7 @@ fn group_carousel() -> LiveMessage {
                 body: "Valid 30 days + bonus night quota.".to_owned(),
                 image: None,
                 thumbnail: None,
+                image_ref: None,
                 buttons: vec!["Detail".to_owned(), "Buy".to_owned()],
             },
         ],

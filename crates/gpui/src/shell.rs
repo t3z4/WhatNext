@@ -7444,6 +7444,14 @@ impl Shell {
             // sticker rows among them, once each, the
             // egui ensure rule beside the photo fetch.
             let _ = self.backend.request_sticker_bytes(&shown);
+            // Carousel cards without an embedded
+            // thumbnail fetch their header picture
+            // under the same photo choice: the tile
+            // is a picture, so Never keeps its
+            // labelled placeholder and no fetch leaves.
+            let _ = self
+                .backend
+                .request_carousel_card_images(&conversation::shown_carousel_ids(&rows));
         }
         if self.settings_state.download_videos != settings_deep::AutoDownload::Never {
             let _ = self.backend.request_video_posters(&conversation::shown_video_ids(&rows));

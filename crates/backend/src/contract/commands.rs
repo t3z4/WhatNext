@@ -1325,6 +1325,30 @@ pub enum BackendCommand {
         /// Archived poster reference, when the caller has one.
         poster_ref: Option<PosterRef>,
     },
+    /// Fetch one carousel card's header picture for
+    /// display, for a card whose header carried no
+    /// embedded thumbnail. Answered with
+    /// `CarouselCardImageBytes` or
+    /// `CarouselCardImageFetchFailed`, both naming the
+    /// card index. The bytes travel in memory only and
+    /// stand under a tile budget: a header picture
+    /// declared past it is refused, never downloaded
+    /// whole for a card tile. When the message is no
+    /// longer in the session's protocol cache, the
+    /// caller passes the archived
+    /// [`LiveCardImageRef`] it stored with the card;
+    /// without either source the fetch fails.
+    FetchCarouselCardImage {
+        /// Chat JID.
+        chat_jid: String,
+        /// Protocol ID of the carousel message.
+        message_id: String,
+        /// The card's index in wire order.
+        card_index: u32,
+        /// Archived header picture reference, when the
+        /// caller has one.
+        image_ref: Option<LiveCardImageRef>,
+    },
     /// Fetch the profile picture of one contact, group,
     /// community, or channel for display. Answered with
     /// `AvatarBytes` when the identity has a picture,

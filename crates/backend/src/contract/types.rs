@@ -786,6 +786,20 @@ pub enum CallPhase {
     Ended,
 }
 
+/// The persistable CDN reference of one carousel
+/// card's header picture: an image or product header
+/// names its photo, a video header names its hosted
+/// poster frame, never the video file itself. It
+/// carries a media key, so it belongs in the
+/// encrypted archive only, the [`PhotoRef`] rule.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum LiveCardImageRef {
+    /// The header image itself.
+    Photo(PhotoRef),
+    /// The header video's hosted poster frame.
+    Poster(PosterRef),
+}
+
 /// One card of a live carousel message.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LiveCard {
@@ -798,12 +812,21 @@ pub struct LiveCard {
     /// The header media's own thumbnail bytes, when
     /// the wire carried any: the picture the sender's
     /// client embedded in the card header, bounded to
-    /// a thumbnail's size by the adapter. The receiver
-    /// never fetches the header media itself, so a
-    /// card whose header carried no thumbnail stands
-    /// on its image label alone.
+    /// a thumbnail's size by the adapter. A card whose
+    /// header carried no thumbnail fetches its picture
+    /// through [`LiveCard::image_ref`] instead, and
+    /// stands on its image label alone only when no
+    /// complete reference stands either.
     #[serde(default)]
     pub thumbnail: Option<Vec<u8>>,
+    /// The header picture's re-download reference,
+    /// when the wire header carried a complete one:
+    /// what a card without embedded thumbnail bytes
+    /// fetches its picture by. Defaulted so rows
+    /// archived before the field existed still read
+    /// back, standing label-only as they did.
+    #[serde(default)]
+    pub image_ref: Option<LiveCardImageRef>,
     /// Button labels (static).
     pub buttons: Vec<String>,
 }
