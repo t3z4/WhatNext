@@ -2081,6 +2081,8 @@ pub const EN: &[(&str, &str)] = &[
     ("settings.mobile_notifications_sub", "Messages, groups & call ringtones"),
     ("settings.mobile_parental", "Parental controls"),
     ("settings.mobile_parental_sub", "Settings for your family"),
+    ("settings.mobile_qr_code", "QR code"),
+    ("settings.mobile_qr_code_sub", "Your contact QR code"),
     ("settings.mobile_subscription", "Subscription"),
     ("settings.mobile_subscription_sub", "Explore premium benefits"),
     ("settings.never", "Never"),
@@ -4125,6 +4127,8 @@ pub const ID: &[(&str, &str)] = &[
     ("settings.mobile_notifications_sub", "Pesan, grup & nada dering panggilan"),
     ("settings.mobile_parental", "Kontrol orang tua"),
     ("settings.mobile_parental_sub", "Pengaturan untuk keluarga Anda"),
+    ("settings.mobile_qr_code", "Kode QR"),
+    ("settings.mobile_qr_code_sub", "Kode QR kontak Anda"),
     ("settings.mobile_subscription", "Langganan"),
     ("settings.mobile_subscription_sub", "Jelajahi keuntungan premium"),
     ("settings.never", "Tidak pernah"),
@@ -5840,8 +5844,11 @@ mod tests {
         // mobile search hint lane: the mobile home pill
         // names its Android placeholder key at the
         // search hint helper site (+1), one catalog row
-        // added.
-        assert_eq!(checked, 3214, "statically named lookup keys scanned");
+        // added. 3216 at the batch 111 settings QR seat
+        // lane: the header QR seat names its key at the
+        // focus stop and the accessible name sites (+2),
+        // two catalog rows added.
+        assert_eq!(checked, 3216, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18408,8 +18415,12 @@ mod tests {
         // or removed. 8175 at the mobile search hint
         // lane: the new catalog row stands in both
         // tables (+2) and the search hint helper names
-        // its key (+1).
-        assert_eq!(checked, 8175, "key-shaped literal sites scanned");
+        // its key (+1). 8183 at the batch 111 settings
+        // QR seat lane: the two new catalog rows stand
+        // in both tables (+4) and the QR door names its
+        // title and subtitle keys and the header seat
+        // names its title key twice (+4).
+        assert_eq!(checked, 8183, "key-shaped literal sites scanned");
     }
 
     #[test]

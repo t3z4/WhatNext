@@ -1,6 +1,6 @@
 //! Icon facade for the GPUI rewrite: one [`Icon`] enum, one
 //! render entry point ([`element`]), no hand-drawn paths and
-//! no glyph fallback. Every one of the 137 icons paints as
+//! no glyph fallback. Every one of the 139 icons paints as
 //! vector paths on the shared 24 by 24 grid ([`VIEW_BOX`])
 //! through a GPUI canvas and `PathBuilder`, in exactly the
 //! two families the egui shell uses:
@@ -26,7 +26,7 @@
 //!   manifest entries `ic-switch-account` (rescaled from
 //!   the 960 grid) and `ic-lock-person`, renamed to the
 //!   packaging stem convention, not redrawn.
-//! * The other 127 glyphs are Material Symbols Rounded
+//! * The other 129 glyphs are Material Symbols Rounded
 //!   outlines from `icons_data.rs`, extracted mechanically
 //!   from the bundled subset fonts
 //!   (`crates/ui-kit/assets/fonts/material-symbols.ttf`, FILL
@@ -37,11 +37,12 @@
 //!   each variant is the egui `glyph()` table below, the same
 //!   table `scripts/check-icons.py` fences against those
 //!   fonts; the extraction maps font units onto the 24 grid.
-//!   84 of the 127 outlines differ between FILL 0 and FILL 1;
-//!   the rest are identical by upstream design. Twenty-one of
+//!   85 of the 129 outlines differ between FILL 0 and FILL 1;
+//!   the rest are identical by upstream design. Twenty-three of
 //!   the Material glyphs (the settings contrast, database
 //!   and history trio, the emoji category, the ten-second
-//!   seek set and the nine mobile settings root glyphs) are
+//!   seek set, the nine mobile settings root glyphs and the
+//!   mobile settings QR and contacts glyphs) are
 //!   not in the bundled subset fonts yet; their
 //!   outlines were extracted by the same mechanical route
 //!   from the official variable font the subset is built
@@ -311,6 +312,8 @@ pub enum Icon {
     ShieldPerson,
     AccessibilityNew,
     Language,
+    QrCode,
+    Contacts,
 }
 
 /// Every icon in declaration order: the inventory the
@@ -454,6 +457,8 @@ pub const ALL_ICONS: &[Icon] = &[
     Icon::ShieldPerson,
     Icon::AccessibilityNew,
     Icon::Language,
+    Icon::QrCode,
+    Icon::Contacts,
 ];
 
 /// Which asset family paints an [`Icon`].
@@ -668,6 +673,8 @@ impl Icon {
             Icon::ShieldPerson => material("shield_person"),
             Icon::AccessibilityNew => material("accessibility_new"),
             Icon::Language => material("language"),
+            Icon::QrCode => material("qr_code"),
+            Icon::Contacts => material("contacts"),
         }
     }
 
@@ -943,6 +950,8 @@ impl Icon {
             Icon::ShieldPerson => '\u{f650}', // shield_person
             Icon::AccessibilityNew => '\u{e92c}', // accessibility_new
             Icon::Language => '\u{ea07}', // language
+            Icon::QrCode => '\u{ef6b}', // qr_code
+            Icon::Contacts => '\u{e0ba}', // contacts
         }
     }
 
@@ -2102,10 +2111,10 @@ mod tests {
 
     #[test]
     fn every_icon_maps_to_vector_paths_on_the_shared_grid() {
-        // 137 variants: the ten WDS glyphs plus 127 Material
+        // 139 variants: the ten WDS glyphs plus 129 Material
         // outlines. No variant may fall back to a font glyph.
-        assert_eq!(ALL_ICONS.len(), 137);
-        assert_eq!(crate::icons_data::MATERIAL_PATHS.len(), 127);
+        assert_eq!(ALL_ICONS.len(), 139);
+        assert_eq!(crate::icons_data::MATERIAL_PATHS.len(), 129);
         let mut material_filled_differs = 0usize;
         for icon in ALL_ICONS {
             for selected in [false, true] {
@@ -2163,7 +2172,7 @@ mod tests {
         // by upstream design (a check mark has no outline
         // form). Pin the count so a stale generated table
         // fails here instead of silently flattening states.
-        assert_eq!(material_filled_differs, 84);
+        assert_eq!(material_filled_differs, 85);
     }
 
     #[test]

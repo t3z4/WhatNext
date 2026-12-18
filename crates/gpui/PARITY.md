@@ -40911,4 +40911,52 @@ parity; the proposed anatomy gate stands
 unadopted and no parity item rises. No new UI
 wording, so the i18n pins stand. Still
 UNVERIFIED: light scheme, a real GPU window,
+
+## Settings mobile QR and lists glyph lane (batch 111)
+
+Settings stood the worst measurable anatomy surface
+left after batch 110 outside the chat settings lane:
+root anatomy 1.94 percent at total 8.99 against the
+frozen landing frame 05, ahead of home at 1.54,
+archived at 1.21 with its seat checks failing and
+communities at 0.80. Measuring the capture against
+the frame at the 405 pt measure showed the header
+QR seat standing empty between search and edit,
+where the frame ink stands x 317.5 to 337 pt and
+y 14 to 33.5 pt, and the Lists row painting the
+single contact page glyph at x 30.5 to 47 pt with
+174 pt of ink where the frame stacked cards stand
+x 28 to 49 pt with 244 pt of ink. The mobile root
+now stands the QR seat between search and edit at
+an 11.6 pt disc gap, opening the honest unavailable
+door because no own-QR page stands in this client
+yet, and the Lists row paints the stacked contacts
+glyph. Both glyphs are Material Symbols Rounded
+outlines extracted by the standing mechanical route
+from the official variable font pinned to the same
+axes, qr_code and contacts; the registry grows to
+139 icons, 129 of them Material. The Subscription
+diamond stands whole: every star-bearing candidate
+measured a worse ink overlap against the frame
+shield than the diamond already painting.
+
+The recapture on the worker box (810x1440, dark,
+English, the mobile root seat and row order tests
+and the icon registry test passing) stands the QR
+ink at x 318 to 336.5 pt and y 14.5 to 33 pt, the
+search ink back on its frame seat at x 266 to
+285 pt, and the Lists ink at x 28 to 49 pt with
+252 pt of ink. The root reads total 8.95 against
+8.99 before, anatomy 1.93 against 1.94, worst band
+row2 at 2.91 and seat checks 6 of 7, the bubble
+text centre still 3 pt left and the doodle pattern
+zone still covering the QR seat in the anatomy
+split. The scrolled pair reads total 5.68 against
+5.73, anatomy 1.35 against 1.44, worst band 2.56
+and seat checks 9 of 9. The proposed anatomy gate
+stands unadopted and both totals stay above the
+2 percent threshold, so no parity item rises. Two
+catalog rows stand in both tables for the QR door
+wording, the i18n pins moving to 3216 and 8183.
+Still UNVERIFIED: light scheme, a real GPU window,
 and Windows and macOS.
