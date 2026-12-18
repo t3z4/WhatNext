@@ -56,9 +56,12 @@
 //!
 //! Rows render through GPUI's variable-height `list` (docs.rs
 //! gpui-ce, lists-and-scrolling guide): a plain row is
-//! [`ROW_H`] tall and a community subgroup row carrying its
-//! parent line is [`PARENT_ROW_H`] tall, the egui three-line
-//! construction, so one height cannot serve both. The
+//! [`ROW_H`] tall and, at the native width, a community
+//! subgroup row carrying its parent line is
+//! [`PARENT_ROW_H`] tall, the egui three-line construction,
+//! so one height cannot serve both. Below the native width
+//! the frozen phone frame rests every row at the plain
+//! pitch with no parent line, subgroup rows included. The
 //! callback builds only the viewport plus overdraw, and the
 //! caller-owned [`ChatListState`] keeps the list state across
 //! frames, synced to the row sequence's identity and parent
@@ -4643,16 +4646,34 @@ impl RowData {
         self.hovered && !self.selecting && !self.channel
     }
 
+    /// Whether the community parent line paints at the
+    /// panel's construction, one seam for the row
+    /// height, the text column, the trailing clusters
+    /// and the avatar form. At the native width the
+    /// egui three-line row stands whole. Below it the
+    /// frozen phone frame rests every chat row on the
+    /// plain two-line construction at the 82 pt pitch,
+    /// group rows included, with no community line
+    /// over the name, so a subgroup row paints plain
+    /// there and its community stands in the
+    /// communities surface and the conversation, not
+    /// as a third list line.
+    fn parent_line_paints(&self, mobile: bool) -> bool {
+        self.parent.is_some() && !mobile
+    }
+
     /// The row's painted height at the panel's
     /// construction: the parent-line row stands taller
-    /// by the egui step over the plain row, every other
-    /// row plain. The list sync revision carries the
-    /// mobile flag beside the parent flag and the row
-    /// painter reads this one rule, so a row's lines, its
-    /// allocated height and a resize across the native
-    /// width cannot disagree.
+    /// by the egui step over the plain row where the
+    /// parent line paints, every other row plain, the
+    /// mobile subgroup row included. The list sync
+    /// revision carries the mobile flag beside the
+    /// parent flag and the row painter reads this one
+    /// rule, so a row's lines, its allocated height
+    /// and a resize across the native width cannot
+    /// disagree.
     fn height(&self, mobile: bool) -> f32 {
-        if self.parent.is_some() {
+        if self.parent_line_paints(mobile) {
             row_h(mobile) + (PARENT_ROW_H - ROW_H)
         } else {
             row_h(mobile)
@@ -5009,9 +5030,14 @@ fn chat_row<T: 'static>(
                     .flex()
                     .flex_col()
                     .gap(px(theme.spacing.half))
-                    .when_some(row.parent.clone(), |column, parent| {
-                        column.child(parent_line(theme, row, &parent))
-                    })
+                    .when_some(
+                        row.parent
+                            .clone()
+                            .filter(|_| row.parent_line_paints(mobile)),
+                        |column, parent| {
+                            column.child(parent_line(theme, row, &parent))
+                        },
+                    )
                     .child(title_line(theme, row, query))
                     .child(snippet_line(theme, row, surface, locale, query, weak, on_action)),
             ),
@@ -5125,8 +5151,15 @@ fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
     };
     // A parent-line row wears the community composite: the
     // community square behind, the group circle over its
-    // bottom right, ringed in the row's surface.
-    let mark = match &row.parent {
+    // bottom right, ringed in the row's surface. Below the
+    // native width no parent line paints, so the subgroup
+    // row wears the plain group circle on the measured
+    // avatar seat like every other phone row.
+    let mark = match &row
+        .parent
+        .as_ref()
+        .filter(|_| row.parent_line_paints(mobile_panel(theme)))
+    {
         Some(parent) => {
             let (community_photo, group_photo) = parent_line_photo_states(row, parent);
             crate::avatar::community_composite_state(
@@ -5294,7 +5327,7 @@ fn title_line(theme: Theme, row: &RowData, query: &str) -> Div {
                     )))
                 }),
         )
-        .child(if row.parent.is_some() {
+        .child(if row.parent_line_paints(mobile_panel(theme)) {
             badge_stack(theme, row)
         } else {
             time_cluster(theme, row)
@@ -5433,13 +5466,14 @@ fn snippet_line<T: 'static>(
         return line;
     }
     // The pin keeps the snippet line's right end on every
-    // row; the badge stack joins it there only on a plain
-    // row, risen to the title line on a parent-line row, so
+    // row; the badge stack joins it there on a plain row,
+    // the mobile subgroup row included, risen to the
+    // title line only where the parent line paints, so
     // the snippet keeps the full width there.
     if row.pinned {
         line = line.child(icons::element_resting(Icon::Pin, PIN_GLYPH_SIZE, colors.text_faint));
     }
-    if row.parent.is_none() && (row.mentioned || row.unread > 0) {
+    if !row.parent_line_paints(mobile_panel(theme)) && (row.mentioned || row.unread > 0) {
         line = line.child(badge_stack(theme, row));
     }
     line
@@ -8913,10 +8947,27 @@ mod tests {
         for row in rows.iter() {
             let want = if row.id.0 == 2 { PARENT_ROW_H } else { ROW_H };
             assert_eq!(row.height(false), want, "row {} height", row.id.0);
+            // Below the native width the frozen phone
+            // frame rests every row at the plain 82 pt
+            // pitch with no community line over the
+            // name, so the subgroup row stands plain
+            // there too and only the desktop row keeps
+            // the egui three-line height.
             assert_eq!(
                 row.height(true),
-                want + (MOBILE_ROW_H - ROW_H),
+                MOBILE_ROW_H,
                 "row {} mobile height",
+                row.id.0
+            );
+            assert!(
+                !row.parent_line_paints(true),
+                "row {} mobile parent line",
+                row.id.0
+            );
+            assert_eq!(
+                row.parent_line_paints(false),
+                row.id.0 == 2,
+                "row {} desktop parent line",
                 row.id.0
             );
         }

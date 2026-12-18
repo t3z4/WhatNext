@@ -41118,3 +41118,56 @@ anatomy gate stands unadopted and no parity
 item rises. No new UI wording, so the i18n
 pins stand. Still UNVERIFIED: light scheme,
 a real GPU window, and Windows and macOS.
+
+## Home mobile subgroup row lane (batch 113)
+
+Home stood the worst anatomy surface of the
+home, communities and archived set at 1.54
+percent, total in scope 7.36 and full total
+14.51 against the frozen frame 01, with the
+worst anatomy region at row7 col0. Measuring
+the batch 110 capture against the frame at the
+405 pt measure showed the cause below the
+first row: the demo subgroup row painted the
+egui three-line construction whole on the
+phone, community name over the group name at
+a 99 pt pitch with the community square
+composite avatar, where every frame row rests
+at the plain 82 pt pitch on two lines with a
+round avatar, group rows included. The avatar
+tops stood 256, 347.5, 437, 519 and 601 pt
+against the frame 255.5, 337.5, 419.5, 502.5
+and 583.5, so every row under the subgroup
+sat near 17 pt low and the last visible row
+lost its preview under the bottom bar. Below
+the native width the subgroup row now paints
+plain like every other phone row: no parent
+line, the plain group circle on the measured
+avatar seat, the timestamp on the title line
+and the badge stack back on the snippet line
+past the pin, all through the one
+parent-line seam the row height, text column,
+trailing clusters and avatar form read. At
+the native width the egui three-line row
+stands byte for byte, desktop having no
+frozen reference frame to measure against.
+
+The recapture on the worker box (810x1440,
+dark, English, the community parent line test
+passing) rests the avatar tops at 256, 338,
+420, 502 and 584 pt, the 82 pt pitch whole
+and inside 0.5 pt of the frame seats. The
+anatomy split reads 1.53 percent against
+1.54 before, seat checks 7 of 7 and the
+chrome pair standing whole at 7.35 percent,
+because the declared scope closes at 345 pt
+over the first row and the repair lands
+mostly below it: the full total reads 13.18
+against 14.51 before and the out-of-scope
+strip 18.54 against 21.1. Both totals stay
+above the 2 percent threshold on demo
+language and inventory, the proposed anatomy
+gate stands unadopted, and no parity item
+rises. No new UI wording, so the i18n pins
+stand. Still UNVERIFIED: light scheme, a
+real GPU window, and Windows and macOS.
