@@ -379,15 +379,15 @@ fn entry_label_ink(theme: Theme) -> Color {
 }
 /// The selected chip's ink: the desktop accent, and
 /// in the mobile dark construction the frozen
-/// frame's pale green label ink (measured near
-/// #AAC6AF) over the accent, which reads far too
+/// frame's pale green label ink (measured
+/// #EAFFED) over the accent, which reads far too
 /// saturated at phone measure. A custom accent
 /// stands: only the native dark accent takes the
 /// measured ink. Light keeps the accent, no light
 /// phone frame stands to measure against.
 fn chip_selected_ink(theme: Theme) -> Color {
     if mobile_panel(theme) && theme.is_dark() && theme.colors.accent.hex == 0x21_c063 {
-        Color::opaque(0xaa_c6af)
+        Color::opaque(0xea_ffed)
     } else {
         theme.colors.accent
     }
@@ -3180,9 +3180,10 @@ fn filter_chips<T: 'static>(
             let stop = chip_focus_stop(filter).expect("a chip filter stands a stop");
             let focused = focused_stop == Some(stop);
             // The mobile dark unselected label rests
-            // on the faint rung, measured near #92979B
-            // on the frozen frame, and the selected
-            // label takes the pale measured ink; the
+            // on the faint rung, the portrait ground's
+            // measured #989CA0 secondary ink, and the
+            // selected label takes the pale measured
+            // ink; the
             // desktop row keeps its secondary and
             // accent inks whole.
             let (fill, ink, hover) = if selected {
@@ -6006,7 +6007,7 @@ mod tests {
         assert_eq!(search_hint(false, Locale::Id), "Cari atau mulai obrolan baru");
         let mut dark = Theme::dark();
         dark.layout.chat_list = 405.0;
-        assert_eq!(chip_selected_ink(dark).hex, 0xaa_c6af);
+        assert_eq!(chip_selected_ink(dark).hex, 0xea_ffed);
         // A custom accent keeps its own selected ink.
         dark.colors.accent = Color::opaque(0x53_bdeb);
         assert_eq!(chip_selected_ink(dark), dark.colors.accent);

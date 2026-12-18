@@ -938,12 +938,20 @@ impl Theme {
     /// incoming bubble wearing the raised rung. Those
     /// derived rungs are a ground derivation UNVERIFIED
     /// against a native phone frame, not a measurement, and
-    /// no native value is claimed for them. The one measured
-    /// rung past the ground is the selected chip fill: the
-    /// frozen Android frame paints it #1A3429, over the
-    /// desktop chip token, and the portrait bottom bar pill
-    /// wears the same fill. A custom accent's derived chip
-    /// fill stands untouched. Light keeps its
+    /// no native value is claimed for them. The measured
+    /// rungs past the ground are the selected chip fill and
+    /// the text inks: the frozen Android frame paints the
+    /// chip #1A3429, over the desktop chip token, and the
+    /// portrait bottom bar pill wears the same fill, while
+    /// its primary text stands at #FCFEFF and its secondary
+    /// text, the search hint and the unselected chip label
+    /// among them, at the blue-grey #989CA0, over the
+    /// desktop table's neutral #EDEDED primary and its
+    /// #B0B0B0 / #8F8F8F muted ramp. Only the native dark
+    /// tokens take the measured inks: a custom accent's
+    /// derived chip fill and a custom text token stand
+    /// untouched, and the desktop dark table keeps its
+    /// measured rungs whole. Light keeps its
     /// rungs exactly: its ground is the panel white in both
     /// shapes, so they already rest on it. The caller decides
     /// when the portrait ground applies (the true 9:16 mode,
@@ -952,14 +960,37 @@ impl Theme {
     /// never a second step.
     #[must_use]
     pub fn portrait_ground(mut self) -> Self {
+        // A theme already standing on the mobile ground
+        // with a derived search rung keeps that rung: the
+        // search step mixes toward the primary ink, which
+        // the portrait text below brightens, so deriving
+        // again on re-apply would step the rung a second
+        // time. A desktop search rung still derives, even
+        // on a panel already standing on the mobile ground.
+        let search_derived = self.colors.bg_panel == self.colors.bg_mobile_ground
+            && self.colors.bg_search.hex != 0x2e_2f2f;
         self.colors.bg_panel = self.colors.bg_mobile_ground;
         if self.scheme == Scheme::Dark {
             self.colors.bg_chat = self.colors.bg_mobile_ground;
             self.colors.bg_panel_alt = self.colors.panel_step();
-            self.colors.bg_search = self.colors.search_step();
+            if !search_derived {
+                self.colors.bg_search = self.colors.search_step();
+            }
             self.colors.bubble_in = self.colors.bg_panel_alt;
             if self.colors.chip_active.hex == 0x10_3529 {
                 self.colors.chip_active = Color::opaque(0x1a_3429);
+            }
+            // The measured Android inks, native tokens
+            // only, after the rung derivations above so
+            // the search fill keeps the tone it painted.
+            if self.colors.text_primary.hex == 0xed_eded {
+                self.colors.text_primary = Color::opaque(0xfc_feff);
+            }
+            if self.colors.text_secondary.hex == 0xb0_b0b0 {
+                self.colors.text_secondary = Color::opaque(0x98_9ca0);
+            }
+            if self.colors.text_faint.hex == 0x8f_8f8f {
+                self.colors.text_faint = Color::opaque(0x98_9ca0);
             }
         }
         self
@@ -1254,6 +1285,25 @@ mod tests {
         };
         let portrait = Theme::dark().portrait_ground();
         assert_eq!(rungs(portrait), (0x0b_1014, 0x0b_1014, 0x1a_1f22, 0x24_282c, 0x1a_1f22));
+        // The portrait text inks are the frozen Android
+        // frame's measured tones, and the desktop dark
+        // table keeps its neutral ramp whole.
+        assert_eq!(portrait.colors.text_primary.hex, 0xfc_feff);
+        assert_eq!(portrait.colors.text_secondary.hex, 0x98_9ca0);
+        assert_eq!(portrait.colors.text_faint.hex, 0x98_9ca0);
+        assert_eq!(Theme::dark().colors.text_primary.hex, 0xed_eded);
+        assert_eq!(Theme::dark().colors.text_secondary.hex, 0xb0_b0b0);
+        assert_eq!(Theme::dark().colors.text_faint.hex, 0x8f_8f8f);
+        // A custom text token stands untouched on the
+        // portrait ground, token by token.
+        let mut custom = Theme::dark();
+        custom.colors.text_primary = Color::opaque(0x53_bdeb);
+        custom.colors.text_secondary = Color::opaque(0xa0_a0a0);
+        custom.colors.text_faint = Color::opaque(0x70_7070);
+        let custom = custom.portrait_ground();
+        assert_eq!(custom.colors.text_primary.hex, 0x53_bdeb);
+        assert_eq!(custom.colors.text_secondary.hex, 0xa0_a0a0);
+        assert_eq!(custom.colors.text_faint.hex, 0x70_7070);
         // Re-applying derives the same rungs, never a second
         // step, and no rung outside the five moves.
         assert_eq!(portrait.portrait_ground().colors, portrait.colors);

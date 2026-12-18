@@ -39456,3 +39456,46 @@ against a same framing native capture in light and
 dark, a real GPU window, and Windows and macOS
 all stand unproven. The parity map chat list item
 stands unchecked; this lane claims no 1:1 surface.
+## Mobile dark text colour tokens lane
+
+Audit over base `b61c913e9` against the batch 95
+anatomy of that head's mobile home capture and the
+frozen Android chat list frame, the dark text inks
+only. The title primary ink painted the desktop
+table's neutral #EDEDED (237,237,237) against the
+frame's #FCFEFF (252,254,255), the search hint and
+the unselected chip label painted the faint rung's
+#8F8F8F (143 grey) against the frame's blue-grey
+#989CA0 (152,156,160), and the selected chip label
+painted #AAC6AF (170,198,175) against the frame's
+#EAFFED (234,255,237). No frozen WDS token in the
+repo carries these Android inks: the desktop dark
+table in `crates/core/src/theme.rs` and its GPUI
+port stand on the WhatsApp Windows rungs, so the
+measured inks ride the portrait ground derivation
+beside the measured selected chip fill it already
+carries, native dark tokens only.
+
+On the portrait ground the native primary ink now
+stands at #FCFEFF and the native secondary and
+faint inks at #989CA0, so the search hint, the
+unselected chip label, the row preview and the
+Archived glyph all read in the frame's secondary
+tone, and the mobile selected chip label stands at
+#EAFFED. The rung derivations run before the ink
+swap and a derived search rung stands on re-apply,
+so the search pill fill keeps #24282C and the
+portrait derivation stays idempotent. The desktop
+dark table keeps #EDEDED / #B0B0B0 / #8F8F8F whole,
+the light table is untouched, and a custom text
+token or a custom accent keeps its own ink token
+by token. The Archived label still wears the
+primary ink against the frame's secondary tone;
+that seat stands outside this lane. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED:
+this lane ran no build, test, clippy, check or
+capture by instruction, so the new inks against a
+same framing native capture in light and dark, a
+real GPU window, and Windows and macOS all stand
+unproven. The parity map chat list item stands
+unchecked; this lane claims no 1:1 surface.
