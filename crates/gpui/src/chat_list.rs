@@ -15,8 +15,10 @@
 //! button seated 16 pt from the right and bottom edges
 //! over the rows (in portrait the panel ends above the
 //! bottom navigation bar, so the button floats over
-//! that bar), a 48 pt search pill and one 32 pt chip
-//! row (All plain, Unread and Groups counted, Favorites
+//! that bar), the header row at the panel top with a
+//! 52 pt search pill 11 pt under it on a 13 pt side
+//! margin and one 32 pt chip row 26 pt under the pill
+//! (All plain, Unread and Groups counted, Favorites
 //! plain, the Android counted labels) scrolling
 //! sideways with no lists chevron disc, the next chip
 //! resting cut at the right edge under its fade, where
@@ -156,11 +158,39 @@ const CHIP_PAD_X: f32 = 12.0;
 /// taller than the desktop 40 pt disc row, and the
 /// plain header seats centre in it.
 const MOBILE_HEADER_H: f32 = 48.0;
-/// Mobile search pill height: measured 118 px on the
-/// 921 px wide frozen frame, the 48 pt phone search
-/// bar at this panel's measure, over the desktop
-/// 40 pt pill.
-const MOBILE_SEARCH_H: f32 = 48.0;
+/// Mobile search pill height: the batch 95 anatomy
+/// measures the frozen frame's pill at 51.5 pt
+/// against the capture's 48 pt, so the phone search
+/// bar stands 52 pt at this panel's measure, over
+/// the desktop 40 pt pill.
+const MOBILE_SEARCH_H: f32 = 52.0;
+/// Mobile search pill seat under the header row:
+/// with no panel top pad below the native width the
+/// 48 pt header row plus this 11 pt seat puts the
+/// pill top at the frame's measured 59 pt, where
+/// the desktop top pad and the old 12 pt seat left
+/// it at 68 pt.
+const MOBILE_SEARCH_TOP_GAP: f32 = 11.0;
+/// Mobile search pill side margin: the anatomy
+/// measures the frame's pill 13 pt from each panel
+/// edge against the capture's 16 pt left and 17 pt
+/// right, the panel side pad and its right border,
+/// so the pill wrapper pulls out of the panel pad
+/// to this margin on both sides.
+const MOBILE_SEARCH_MARGIN: f32 = 13.0;
+/// Mobile search pill side padding inside the pill:
+/// the wider pill on its 13 pt margin keeps the
+/// search glyph and hint at their measured seats
+/// only with 24 pt inside, over the 20 pt the
+/// narrower pill carried.
+const MOBILE_SEARCH_PAD_X: f32 = 24.0;
+/// Mobile chip row seat under the search pill: the
+/// anatomy measures the frame's pill-to-chips gap
+/// at 26.5 pt against the capture's 16 pt, so the
+/// chip row stands 26 pt under the pill and its
+/// top lands at the measured 137 pt with the pill
+/// top and height above it.
+const MOBILE_CHIP_TOP_GAP: f32 = 26.0;
 /// Mobile filter chip height: measured 76 px on the
 /// frozen frame, 32 pt at this measure, over the
 /// desktop 28 pt chip.
@@ -264,6 +294,20 @@ fn chip_measures(theme: Theme) -> (f32, f32) {
         (CHIP_H, CHIP_PAD_X)
     }
 }
+
+/// The panel's top pad for the panel's construction,
+/// one seam for the panel painter and its tests.
+/// Below the native width the header row stands at
+/// the panel top itself, the frozen frame's seat
+/// under the cropped status bar, so the title and
+/// header glyphs centre at the measured drop and
+/// the search pill top lands at 59 pt with its own
+/// seat; the desktop top pad stands byte for byte
+/// at the native width.
+fn panel_top_pad(theme: Theme) -> f32 {
+    if mobile_panel(theme) { 0.0 } else { theme.spacing.s2 }
+}
+
 /// The Archived entry row's seat under the chips and
 /// its height, one seam for the row painter and its
 /// tests. At the native width the desktop seat and
@@ -1761,7 +1805,7 @@ pub fn render_localized<T: 'static>(
         .flex()
         .flex_col()
         .px(px(theme.spacing.s4))
-        .pt(px(theme.spacing.s2))
+        .pt(px(panel_top_pad(theme)))
         .bg(theme.colors.bg_panel.gpui())
         .border_r_1()
         .border_color(theme.colors.border.gpui())
@@ -2223,7 +2267,7 @@ fn search_pill<T: 'static>(
                 .id(FOCUS_SEARCH)
                 .h(px(if mobile { MOBILE_SEARCH_H } else { theme.layout.search_pill }))
                 .rounded_full()
-                .px(px(if mobile { theme.spacing.s5 } else { theme.spacing.s4 }))
+                .px(px(if mobile { MOBILE_SEARCH_PAD_X } else { theme.spacing.s4 }))
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s3))
@@ -2308,11 +2352,23 @@ fn search_pill<T: 'static>(
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChatListAction::FocusSearch, cx);
         }));
-    // The mobile pill seats further under the title
-    // row than the desktop pill under its header, the
-    // frozen frame's airier stack.
+    // The mobile pill seats 11 pt under the title
+    // row on a 13 pt margin from each panel edge,
+    // pulled out of the panel side pad and its right
+    // border, the frozen frame's measured stack; the
+    // desktop pill keeps its seat inside the pad.
     div()
-        .pt(px(if mobile { theme.spacing.s3 } else { theme.spacing.s2 }))
+        .pt(px(if mobile { MOBILE_SEARCH_TOP_GAP } else { theme.spacing.s2 }))
+        .ml(px(if mobile {
+            MOBILE_SEARCH_MARGIN - theme.spacing.s4
+        } else {
+            0.0
+        }))
+        .mr(px(if mobile {
+            MOBILE_SEARCH_MARGIN - theme.spacing.s4 - 1.0
+        } else {
+            0.0
+        }))
         .child(pill)
 }
 
@@ -3214,10 +3270,10 @@ fn filter_chips<T: 'static>(
         // panel foot is the portrait bottom bar: the row
         // list below absorbs the shrink, never the chips.
         .flex_none()
-        // The mobile chip row seats further under the
-        // search pill than the desktop row, the frozen
-        // frame's airier stack.
-        .pt(px(if mobile { theme.spacing.s4 } else { theme.spacing.s1_5 }))
+        // The mobile chip row seats 26 pt under the
+        // search pill, the frozen frame's measured
+        // gap, over the desktop row's tight seat.
+        .pt(px(if mobile { MOBILE_CHIP_TOP_GAP } else { theme.spacing.s1_5 }))
         .flex()
         .items_center()
         .gap(px(theme.spacing.s2))
@@ -5707,12 +5763,21 @@ mod tests {
     fn mobile_header_search_and_chips_keep_the_measured_anatomy() {
         // Below the native panel width the stack takes
         // the frozen Android frame's measures: a 48 pt
-        // header row and search pill, 32 pt chips on a
-        // 14 pt side seat, 24 pt header glyphs, and in
-        // dark the pale selected chip ink. At the
-        // native width every desktop measure stands.
+        // header row at the panel top, a 52 pt search
+        // pill 11 pt under it on a 13 pt side margin
+        // with 24 pt inside, the chip row 26 pt under
+        // the pill, 32 pt chips on a 14 pt side seat,
+        // 24 pt header glyphs, and in dark the pale
+        // selected chip ink. The vertical rhythm lands
+        // the pill top at the measured 59 pt and the
+        // chip top at 137 pt. At the native width
+        // every desktop measure stands.
         assert_eq!(MOBILE_HEADER_H, 48.0);
-        assert_eq!(MOBILE_SEARCH_H, 48.0);
+        assert_eq!(MOBILE_SEARCH_H, 52.0);
+        assert_eq!(MOBILE_SEARCH_TOP_GAP, 11.0);
+        assert_eq!(MOBILE_SEARCH_MARGIN, 13.0);
+        assert_eq!(MOBILE_SEARCH_PAD_X, 24.0);
+        assert_eq!(MOBILE_CHIP_TOP_GAP, 26.0);
         assert_eq!(MOBILE_HEADER_GLYPH, 24.0);
         // The brand title stands bold at the headline
         // step on the mobile header, over the desktop
@@ -5728,9 +5793,23 @@ mod tests {
             assert_eq!(entry_measures(theme), (theme.spacing.s1, ENTRY_ROW_H));
             assert_eq!(entry_measures(theme), (4.0, 44.0));
             assert_eq!(chip_selected_ink(theme), theme.colors.accent);
+            assert_eq!(panel_top_pad(theme), theme.spacing.s2);
             let mut mobile = theme;
             mobile.layout.chat_list = 405.0;
             assert!(mobile_panel(mobile));
+            assert_eq!(panel_top_pad(mobile), 0.0);
+            assert_eq!(
+                panel_top_pad(mobile) + MOBILE_HEADER_H + MOBILE_SEARCH_TOP_GAP,
+                59.0
+            );
+            assert_eq!(
+                panel_top_pad(mobile)
+                    + MOBILE_HEADER_H
+                    + MOBILE_SEARCH_TOP_GAP
+                    + MOBILE_SEARCH_H
+                    + MOBILE_CHIP_TOP_GAP,
+                137.0
+            );
             assert_eq!(chip_measures(mobile), (MOBILE_CHIP_H, MOBILE_CHIP_PAD_X));
             assert_eq!((MOBILE_CHIP_H, MOBILE_CHIP_PAD_X), (32.0, 14.0));
             // Below the native width the entry row seats
@@ -8461,7 +8540,7 @@ mod tests {
         // The outer row's own chain, not any inner chip's
         // flex_none: the row seat pairs flex_none with its
         // top pad and the strip child, in that order.
-        let row_seat = ".flex_none()\n        // The mobile chip row seats further under the\n        // search pill than the desktop row, the frozen\n        // frame's airier stack.\n        .pt(px(if mobile { theme.spacing.s4 } else { theme.spacing.s1_5 }))";
+        let row_seat = ".flex_none()\n        // The mobile chip row seats 26 pt under the\n        // search pill, the frozen frame's measured\n        // gap, over the desktop row's tight seat.\n        .pt(px(if mobile { MOBILE_CHIP_TOP_GAP } else { theme.spacing.s1_5 }))";
         let seat_at = chips.find(row_seat).expect("the chip row never compresses");
         let strip_at =
             chips.find(".id(\"chat-list-filter-chips\")").expect("the chip strip stands");

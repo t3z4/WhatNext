@@ -39343,3 +39343,42 @@ in light and dark, a real GPU window, and Windows
 and macOS all stand unproven. The parity map chat
 list item stands unchecked; this lane claims no 1:1
 surface.
+
+## Mobile home vertical rhythm lane (batch 96)
+
+Audit over base `b61c913e9` against the batch 95
+anatomy metric, the mobile home chrome only. The
+capture stack stood compressed and shifted against
+the frozen frame: the header zone measured 68 pt
+against 59, the search pill 48 pt tall on 16 and
+17 pt side margins against 51.5 pt on 13 pt each
+side, and the pill-to-chips gap 16 pt against
+26.5, so the chips topped at 132 pt against the
+measured 137. The desktop top pad over the mobile
+header row carried the title and header glyphs
+8 pt low, and the pill rode the panel side pad
+instead of its own margin.
+
+Below the native panel width the header row now
+stands at the panel top with no top pad, the
+52 pt search pill seats 11 pt under it on a 13 pt
+margin from each panel edge, pulled out of the
+panel side pad and its right border with 24 pt
+inside the pill so the search glyph and hint keep
+their measured seats, and the chip row stands
+26 pt under the pill. The rhythm lands the pill
+top at the measured 59 pt and the chip top at
+137 pt, and the Archived entry and rows below
+drop the same 5 pt the chip top gains. At the
+native width the desktop stack stands byte for
+byte: the 8 pt panel top pad, the 40 pt pill
+inside the 16 pt side pad, and the chip row on
+its tight seat. No new UI wording, so the i18n
+pins stand. Still UNVERIFIED: this lane ran no
+build, test, clippy, check or capture by
+instruction, so the new pins, the rhythm against
+a same framing native capture in light and dark,
+a real GPU window, and Windows and macOS all
+stand unproven. The parity map chat list item
+stands unchecked; this lane claims no 1:1
+surface.
