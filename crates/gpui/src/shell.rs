@@ -35147,7 +35147,7 @@ impl Shell {
                 .apply(div().id(id))
                 .px(px(theme.spacing.s2))
                 .py(px(theme.spacing.half))
-                .rounded(px(6.0))
+                .rounded(px(theme.radius.micro))
                 .when(focus_stop.as_deref() == Some(id), |el| {
                     el.border_2().border_color(colors.focus_ring.gpui())
                 })
@@ -35268,7 +35268,7 @@ impl Shell {
             node.apply(div().id(id))
                 .px(px(theme.spacing.s3))
                 .py(px(theme.spacing.s1))
-                .rounded(px(6.0))
+                .rounded(px(theme.radius.micro))
                 .when(focus_stop.as_deref() == Some(id), |el| {
                     el.border_2().border_color(colors.focus_ring.gpui())
                 })
@@ -35292,7 +35292,7 @@ impl Shell {
             .flex_col()
             .gap(px(theme.spacing.s3))
             .p(px(theme.spacing.s4))
-            .rounded(px(8.0))
+            .rounded(px(theme.radius.panel))
             .bg(colors.bg_panel.gpui())
             .border_1()
             .border_color(colors.border.gpui())
@@ -35410,7 +35410,7 @@ impl Shell {
                     .apply(div().id(severity.id))
                     .px(px(theme.spacing.s2))
                     .py(px(theme.spacing.half))
-                    .rounded(px(6.0))
+                    .rounded(px(theme.radius.micro))
                     .when(self.focus_stop.as_deref() == Some(severity.id), |el| {
                         el.border_2().border_color(colors.focus_ring.gpui())
                     })
@@ -35447,7 +35447,7 @@ impl Shell {
                 .w(px(180.0))
                 .px(px(theme.spacing.s2))
                 .py(px(theme.spacing.half))
-                .rounded(px(6.0))
+                .rounded(px(theme.radius.micro))
                 .bg(colors.bg_search.gpui())
                 .border_1()
                 .border_color(colors.border.gpui())
@@ -35499,7 +35499,7 @@ impl Shell {
             body = body.child(
                 div()
                     .font_family("monospace")
-                    .text_size(px(11.0))
+                    .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_secondary.gpui())
                     .child(line),
             );
@@ -35680,7 +35680,7 @@ impl Shell {
             .flex_col()
             .gap(px(theme.spacing.s1))
             .p(px(theme.spacing.s3))
-            .rounded(px(8.0))
+            .rounded(px(theme.radius.panel))
             .bg(colors.bg_panel.gpui())
             .border_1()
             .border_color(colors.border.gpui())
@@ -35692,7 +35692,7 @@ impl Shell {
             )
             .child(graph);
         for line in lines {
-            card = card.child(div().text_size(px(11.0)).child(line));
+            card = card.child(div().text_size(px(theme.type_scale.caption)).child(line));
         }
         Some(deferred(card).with_priority(2).into_any_element())
     }

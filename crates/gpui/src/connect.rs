@@ -98,7 +98,7 @@ use crate::platform::{
     pair_code_tiles, BugArea, BugKind, ConnectPhase, ConnectState, IssueFilter, IssueState,
     PairMode, PasskeyStage, Severity, UpdatePhase, UpdateState,
 };
-use crate::theme::{Color, Theme};
+use crate::theme::{Color, Theme, TypeScale};
 use crate::{a11y, primitives};
 
 // ----------------------------------------------------------------
@@ -2099,7 +2099,7 @@ fn code_tiles(theme: Theme, tiles: [Option<char>; 8]) -> Div {
                     .border_1()
                     .border_color(Color::with_alpha(colors.border.hex, 100).gpui())
                     .text_color(colors.text_primary.gpui())
-                    .text_size(px(23.0))
+                    .text_size(px(TypeScale::NATIVE.headline1))
                     .child(ch.map(|c| c.to_string()).unwrap_or_default()),
             );
         }
@@ -2246,7 +2246,7 @@ fn brand_bar<T: 'static>(
                 .child(
                     div()
                         .text_color(pal.ink.gpui())
-                        .text_size(px(19.0))
+                        .text_size(px(TypeScale::NATIVE.dialog_title))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(strings.wordmark),
                 ),
@@ -2321,8 +2321,8 @@ fn qr_card<T: 'static>(
     let complete = view.state.phase.is_linked();
     let title = div()
         .text_color(pal.ink.gpui())
-        .text_size(px(30.0))
-        .line_height(px(36.0))
+        .text_size(px(TypeScale::NATIVE.title))
+        .line_height(px(TypeScale::NATIVE.leading_title))
         .child(strings.title);
     let help = underlined_link(
         pal,
@@ -2423,7 +2423,7 @@ fn steps(pal: ConnectPalette, strings: &ConnectStrings, complete: bool) -> Div {
                 .border_1()
                 .border_color(pal.hairline.gpui())
                 .text_color(pal.ink.gpui())
-                .text_size(px(14.5))
+                .text_size(px(TypeScale::NATIVE.dialog_body))
                 .child((index + 1).to_string())
         };
         let rail = div()
@@ -2443,8 +2443,8 @@ fn steps(pal: ConnectPalette, strings: &ConnectStrings, complete: bool) -> Div {
                     .flex()
                     .items_center()
                     .text_color(pal.ink.gpui())
-                    .text_size(px(16.5))
-                    .line_height(px(22.0))
+                    .text_size(px(TypeScale::NATIVE.body))
+                    .line_height(px(TypeScale::NATIVE.leading_body))
                     .child(*text),
             ),
         );
@@ -2634,11 +2634,11 @@ fn connect_footer<T: 'static>(
                 on_action,
             )
             .text_color(pal.ink_faint.gpui())
-            .text_size(px(12.5))
+            .text_size(px(TypeScale::NATIVE.caption))
             .child(strings.terms_privacy),
         )
         .child(div().h(px(FOOTER_GAPS[2])))
-        .child(div().text_color(pal.ink_faint.gpui()).text_size(px(11.5)).child(strings.disclaimer))
+        .child(div().text_color(pal.ink_faint.gpui()).text_size(px(TypeScale::NATIVE.caption)).child(strings.disclaimer))
 }
 
 /// The demo entry under the footer: a quiet pill in the
@@ -2661,7 +2661,7 @@ fn demo_entry<T: 'static>(
         .border_1()
         .border_color(pal.hairline.gpui())
         .text_color(pal.ink_secondary.gpui())
-        .text_size(px(13.0))
+        .text_size(px(TypeScale::NATIVE.caption))
         .hover(move |style| style.bg(pal.button_green.mix(pal.card, 0.88).gpui()))
         .child(div().size(px(DEMO_DOT)).flex_none().rounded_full().bg(pal.button_green.gpui()))
         .child(strings.try_demo)
@@ -2778,15 +2778,15 @@ fn phone_form<T: 'static>(
         .child(
             div()
                 .text_color(pal.ink.gpui())
-                .text_size(px(27.0))
-                .line_height(px(32.0))
+                .text_size(px(TypeScale::NATIVE.title))
+                .line_height(px(TypeScale::NATIVE.leading_title))
                 .child(strings.enter_phone_number),
         )
         .child(div().h(px(theme.spacing.s2)))
         .child(
             div()
                 .text_color(pal.ink_secondary.gpui())
-                .text_size(px(14.5))
+                .text_size(px(TypeScale::NATIVE.dialog_body))
                 .child(strings.phone_subtitle),
         )
         .child(div().h(px(18.0)))
@@ -2922,7 +2922,7 @@ fn country_picker<T: 'static>(
                             on_action(this, ConnectAction::PickCountry(iso.clone()), cx);
                         }
                     }))
-                    .child(div().text_size(px(19.0)).child(country.flag.clone()))
+                    .child(div().text_size(px(TypeScale::NATIVE.dialog_title)).child(country.flag.clone()))
                     .child(
                         div()
                             .flex_1()
@@ -2990,7 +2990,7 @@ fn phone_field<T: 'static>(
     .border_1()
     .border_color(pal.hairline.gpui())
     .child(
-        div().text_color(pal.ink.gpui()).text_size(px(15.5)).child(format!("+{}", form.dial_code)),
+        div().text_color(pal.ink.gpui()).text_size(px(TypeScale::NATIVE.body)).child(format!("+{}", form.dial_code)),
     )
     .child(
         div()
@@ -3000,7 +3000,7 @@ fn phone_field<T: 'static>(
             .text_color(
                 if form.national_number.is_empty() { pal.ink_faint } else { pal.ink }.gpui(),
             )
-            .text_size(px(15.5))
+            .text_size(px(TypeScale::NATIVE.body))
             .child(if form.national_number.is_empty() {
                 strings.phone_placeholder.to_owned()
             } else {
@@ -3135,7 +3135,7 @@ fn passkey_pin<T: 'static>(
         .child(
             div()
                 .text_color(pal.ink.gpui())
-                .text_size(px(13.0))
+                .text_size(px(TypeScale::NATIVE.body2))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(if prompt.set_new {
                     strings.passkey_pin_set_title
@@ -3151,7 +3151,7 @@ fn passkey_pin<T: 'static>(
         column = column.child(
             div()
                 .text_color(pal.ink_faint.gpui())
-                .text_size(px(11.0))
+                .text_size(px(TypeScale::NATIVE.caption))
                 .child(strings.passkey_pin_attempts.replace("{count}", &left.to_string())),
         );
     }
@@ -3178,7 +3178,7 @@ fn passkey_pin<T: 'static>(
             .border_1()
             .border_color(pal.hairline.gpui())
             .text_color(if prompt.draft_len == 0 { pal.ink_faint } else { pal.ink }.gpui())
-            .text_size(px(15.5))
+            .text_size(px(TypeScale::NATIVE.body))
             .child(if prompt.draft_len == 0 {
                 strings.passkey_pin_placeholder.to_owned()
             } else {
@@ -3238,7 +3238,7 @@ fn passkey_phase_line(
         column = column.child(
             div()
                 .text_color(pal.ink_faint.gpui())
-                .text_size(px(11.0))
+                .text_size(px(TypeScale::NATIVE.caption))
                 .child(strings.passkey_pin_attempts.replace("{count}", &left.to_string())),
         );
     }

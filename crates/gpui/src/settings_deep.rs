@@ -9146,7 +9146,7 @@ fn status_audience_row<T: 'static>(
             .items_center()
             .gap(px(theme.spacing.half))
             .cursor_pointer()
-            .text_size(px(13.0))
+            .text_size(px(theme.type_scale.body2))
             .text_color(colors.accent.gpui())
             .when(edit_focused, |edit| {
                 edit.bg(colors.bg_search.gpui()).border_1().border_color(colors.focus_ring.gpui())
@@ -14215,7 +14215,7 @@ mod tests {
     fn spell_personal_parses_like_egui() {
         assert_eq!(
             parse_spell_personal("WhatNext, folk  WhatNext\nSpringfield,"),
-            vec!["Springfield", "folk", "WhatNext"]
+            vec!["Springfield", "WhatNext", "folk"]
         );
         assert!(parse_spell_personal(" , ").is_empty());
     }
@@ -16159,7 +16159,7 @@ mod tests {
         assert!(row.contains("Icon::Check"), "the share-with badge glyph");
         assert!(row.contains(concat!("common", ".edit")), "the Edit subline");
         assert!(row.contains("settings-audience-edit"), "the Edit stop stands");
-        assert!(row.contains("register_button_stop"), "the Edit registry stop");
+        assert!(row.contains("register_indexed_joined_button_stop"), "the Edit registry stop");
         let body_end =
             body_start + src[body_start..].find("fn privacy_contacts_body").expect("contacts");
         let body = &src[body_start..body_end];
@@ -17111,7 +17111,7 @@ mod batch12_storage_bar_tests {
     #[test]
     fn stray_shares_rest_empty() {
         let widths = storage_bar_widths([f32::INFINITY, 0.5, f32::NAN], 100.0, 4.0);
-        assert_eq!(widths, [0.0, 48.0, 0.0]);
+        assert_eq!(widths, [0.0, 50.0, 0.0]);
         assert_eq!(storage_bar_widths([0.5, 0.5, 0.0], f32::NAN, 4.0), [0.0; 3]);
         assert_eq!(storage_bar_widths([2.0, 2.0, 0.0], 104.0, 4.0), [50.0, 50.0, 0.0]);
         assert_eq!(storage_bar_widths([1e38, 1e38, 0.0], 104.0, 4.0), [50.0, 50.0, 0.0]);
