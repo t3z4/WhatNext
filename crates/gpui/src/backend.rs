@@ -78,6 +78,7 @@
 //! | block / disappearing timer | wire `BlockContact` seeded by `Blocklist`, `SetDisappearingTimer` echoed by `DisappearingChanged`; optimistic with failure rollback |
 //! | channel reaction / follower mute / favorite / block | wire `WatchChannel` armed on stream open with `ChannelCountersUpdated` replacing reaction and poll tallies, `ReactToChannelUpdate`, `SetChannelFollowerMuted`, the roster chat's favorite `ChatAction`, and the JID-generic `BlockContact` on the newsletter address; optimistic with failure rollback |
 //! | typing / presence | wire `SetTyping`, `SetOwnPresence`, `SetPresenceSubscription`, the egui change-only discipline |
+//! | older history | wire `FetchOlderMessages` anchored on the archive's oldest row once the archive stands paged in whole, settled by `HistoryPageFetched` / `HistoryBoundary` / `HistoryFetchFailed`; the fetching and boundary standings paint at the stream top, exhaustion latches in the adapter |
 //! | sticker favorites | synced filehashes adopted from `StickerFavoriteChanged` and persisted in the encrypted archive where one stands; the set has no picker tile yet, so `FetchStickerByRef` still waits on that tile and its by-hash reference read; device-local pack favorites persist in the slot document and never claim to sync |
 //! | privacy audience | wire `SetPrivacy` / `SetPrivacyExceptions`, answered by `PrivacyState` with `{category}_exceptions` lists; dispatch first, mirror once the command left |
 //!
@@ -526,6 +527,23 @@ pub enum BackendEvent {
     /// optimistic half was rolled back; the message is
     /// the wire's user words for the shell's notice.
     ActionFailed(String),
+    /// One chat's older-history standing moved: a page
+    /// landed (`HistoryPageFetched`, its messages already
+    /// filed through the ordinary upserts ahead of this)
+    /// or the boundary latch moved (`HistoryBoundary`).
+    /// The shell repaints the stream top from
+    /// [`BackendPort::older_history`]; no message rides
+    /// here because the rows already stand in the model.
+    OlderHistoryChanged { chat_id: ChatId },
+    /// An older-history page request ended unanswered
+    /// (the wire `HistoryFetchFailed`): the chat is idle
+    /// again, never latched exhausted, and `message` is
+    /// the backend's user words. Named by chat so the
+    /// shell speaks only for the chat on screen, the
+    /// egui rule; it is not an
+    /// [`BackendEvent::ActionFailed`], so no unrelated
+    /// pending write retires beside it.
+    OlderHistoryFailed { chat_id: ChatId, message: String },
     /// A media download landed on disk (the wire
     /// `MediaSaved`); the path is the shell's notice.
     MediaSaved { message_id: MessageId, path: String },
@@ -2004,6 +2022,24 @@ pub fn live_launch_decision(whatsapp_feature: bool) -> Result<(), String> {
              --demo for the demo shell."
             .to_owned())
     }
+}
+
+/// One chat's older-history standing as the stream top
+/// paints it, the egui history latch read whole.
+/// `fetching` stands only while a page request is
+/// outstanding with the phone, so the loading row never
+/// paints without a fetch behind it; `boundary` stands
+/// while the phone holds messages older than the loaded
+/// window and the history is not exhausted, so the
+/// native boundary pill paints. Exhaustion itself is
+/// adapter state, not paint: it clears `boundary` and
+/// refuses later requests.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OlderHistoryState {
+    /// A page request is outstanding with the phone.
+    pub fetching: bool,
+    /// Older messages remain on the phone.
+    pub boundary: bool,
 }
 
 /// The contract every GPUI surface is sliced against.
@@ -4332,6 +4368,33 @@ pub trait BackendPort {
     /// `WarmChatCache`.
     fn warm_chat_cache(&mut self, _chat_id: ChatId) -> BackendResult<()> {
         Ok(())
+    }
+
+    /// Asks the phone for the next older page of one
+    /// chat's history, the egui scroll-to-top trigger:
+    /// the archive pages in whole first (the open rule
+    /// already did), so the wire anchor is the archive's
+    /// oldest row, never a cache window edge the archive
+    /// stands behind. Answers whether a request actually
+    /// left: a chat already fetching, latched exhausted,
+    /// holding no message to anchor on, or standing as a
+    /// channel (its history pages on server ids through
+    /// its own command) asks nothing and answers false,
+    /// so resting at the top never spams the phone. The
+    /// page lands as ordinary message upserts ahead of
+    /// [`BackendEvent::OlderHistoryChanged`]; a request
+    /// the phone never answers settles as
+    /// [`BackendEvent::OlderHistoryFailed`]. The demo
+    /// holds its whole history already and asks nothing.
+    fn request_older_history(&mut self, _chat_id: ChatId) -> BackendResult<bool> {
+        Ok(false)
+    }
+
+    /// One chat's older-history standing for the stream
+    /// top. The demo never fetches and holds no boundary,
+    /// so the default stands idle.
+    fn older_history(&self, _chat_id: ChatId) -> OlderHistoryState {
+        OlderHistoryState::default()
     }
 
     /// Asks the backend for the hosted poster frame of

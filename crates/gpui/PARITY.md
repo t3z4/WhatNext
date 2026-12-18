@@ -42985,3 +42985,45 @@ search, 13 on desktop and light, 15 and 67 on the
 live window archive and unarchive restart, 42 on a
 paired profile frame with desktop and light, and 60
 on a real community. Checked parity stays 6 of 110.
+
+## Older history paging (batch 129)
+
+The last command gap with a protocol answer behind it
+is closed. `FetchOlderMessages` now stands whole: the
+shell arms the trigger when a chat opens and again
+whenever the stream scrolls well away from its top,
+and resting on the first row dispatches once and
+disarms, so the top never loops requests. The
+virtualized list reports its top as a row index, not
+a pixel offset, so the egui zones read in row units:
+the first row triggers, six rows down re-arms, and
+the rows between hold the latch against jitter. The
+adapter pages the archive in whole before anchoring,
+so the wire anchor is the archive's oldest row (id,
+own flag and timestamp), never a cache window edge;
+while an archive read stands unexhausted nothing
+asks, rather than spending the phone's page on rows
+the archive already holds. A chat already fetching,
+latched exhausted, holding no message, or standing
+as a channel (its history pages on server ids)
+asks nothing. `HistoryPageFetched`,
+`HistoryBoundary` and `HistoryFetchFailed` settle in
+the adapter: the page's messages file through the
+ordinary upserts ahead of the settlement, exhaustion
+latches and retires the boundary pill, a failure
+returns to idle without latching and speaks only for
+the chat on screen, and stray answers behind log out
+drop whole. The stream top paints the standing
+honestly: the boundary pill naming the oldest loaded
+day while the phone holds more, and the centred
+spinner row only while a request stands outstanding.
+An older page landing above the standing first
+message splices into the list at the top instead of
+resetting it, so the reading position keeps its row
+as far as the list units allow; a drain that also
+appends or deletes still resets whole. The demo
+backend holds its whole history and asks nothing, so
+demo surfaces paint neither row. No parity item
+rises; checked parity stays 6 of 110, and a real
+phone page landing in the live window stays
+UNVERIFIED until watched on the paired account.

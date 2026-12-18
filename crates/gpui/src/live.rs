@@ -57,7 +57,14 @@
 //!   completed sync (`ResolveTitles`, the egui report
 //!   points), so a placeholder title a later launch
 //!   inherited still heals without a fresh history
-//!   sync. View-once
+//!   sync. Scrolling to the stream top asks the phone
+//!   for the next older page (`FetchOlderMessages`)
+//!   anchored on the archive's oldest row once the
+//!   archive stands paged in whole; its
+//!   `HistoryPageFetched`, `HistoryBoundary` and
+//!   `HistoryFetchFailed` answers settle the fetching,
+//!   boundary and exhausted latches the stream top
+//!   paints, the egui section 22 rules whole. View-once
 //!   media is the hard exception: its thumbnail, its
 //!   re-download reference, and any fetched bytes are
 //!   never stored, and no fetch is ever sent for it.
@@ -819,7 +826,8 @@ use crate::backend::{
     BusinessProfileUpdate, CallControlKind, CallLinkPreview, CallParticipant, CallPhase,
     CallWaitingUser, ChannelActionKind, CommonGroup, CommunityActionKind, ContactCard,
     ContactLookup, EventDraftFields, GroupActionKind, GroupInfo, GroupJoinRequest, GroupMember,
-    GroupPermission, GroupPermissions, GroupReportedMessage, InvitePreview, OutgoingMedia,
+    GroupPermission, GroupPermissions, GroupReportedMessage, InvitePreview, OlderHistoryState,
+    OutgoingMedia,
     OutgoingMediaKind, OutgoingStatusMedia, PrivacyCategory, PrivacyRecord, QuickReply, SearchHit,
     StatusContactInfo,
 };
@@ -3114,6 +3122,25 @@ pub struct LiveBackend {
     /// target the archive does not hold costs one latched
     /// check, never a re-read of the whole history.
     archive_paged_to_start: HashSet<String>,
+    /// Chats with an older-history page outstanding
+    /// with the phone, by JID: the egui
+    /// `HistoryFetch::Fetching` latch. It arms only
+    /// once the command actually left and clears only
+    /// in the page's own answer arms, so a dead channel
+    /// never strands a loading row and resting at the
+    /// top never re-asks while it stands.
+    history_fetching: HashSet<String>,
+    /// Chats whose phone history is exhausted, by JID:
+    /// the egui `HistoryFetch::Exhausted` latch. A
+    /// fetched page reporting the end stands it and no
+    /// later scroll asks that chat again this session.
+    history_exhausted: HashSet<String>,
+    /// Chats the phone still holds older messages for
+    /// beyond the loaded window, by JID: the egui
+    /// `history_boundary` latch behind the stream-top
+    /// pill. Exhaustion clears it; a boundary report
+    /// saying nothing remains clears it too.
+    history_boundary: HashSet<String>,
     /// Why the last archive read failed, behind a mutex
     /// because the port reads take `&self`. Cleared by the
     /// next successful archive read.
@@ -3301,6 +3328,9 @@ impl LiveBackend {
             archive_pending_messages: Vec::new(),
             archive_batching: false,
             archive_paged_to_start: HashSet::new(),
+            history_fetching: HashSet::new(),
+            history_exhausted: HashSet::new(),
+            history_boundary: HashSet::new(),
             search_failure: Mutex::new(None),
             archive_star_targets: Mutex::new(HashMap::new()),
             archive_unstarred: Mutex::new(HashSet::new()),
@@ -4855,6 +4885,9 @@ impl LiveBackend {
         self.archive_pending_chats.clear();
         self.archive_pending_messages.clear();
         self.archive_paged_to_start.clear();
+        self.history_fetching.clear();
+        self.history_exhausted.clear();
+        self.history_boundary.clear();
         *self.search_failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.archive_star_targets.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
         self.archive_unstarred.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
@@ -5240,6 +5273,14 @@ impl LiveBackend {
                 self.own_presence_sent = None;
                 self.presence_watch = None;
                 self.typing_sent_for = None;
+                // The crash killed the worker an older
+                // page was outstanding with: no answer
+                // arm can ever clear its fetching latch,
+                // so it releases here and a later scroll
+                // may ask the restarted worker. The
+                // boundary and exhausted latches are
+                // account facts and stand.
+                self.history_fetching.clear();
                 self.connected_at = None;
                 self.qr = None;
                 self.passkey_stage = None;
@@ -8894,6 +8935,61 @@ impl LiveBackend {
                     }
                 }
             }
+            // The older-history answers. Behind the
+            // `LoggedOut` they name the ended account:
+            // the reset already cleared every latch, and
+            // filing a stray would stand a boundary or a
+            // failure notice under the next link, so all
+            // three drop whole, the stray answer rule.
+            WireEvent::HistoryPageFetched { .. }
+            | WireEvent::HistoryBoundary { .. }
+            | WireEvent::HistoryFetchFailed { .. }
+                if self.logged_out => {}
+            WireEvent::HistoryPageFetched { chat_jid, end_of_history, .. } => {
+                // The page's messages already landed
+                // through MessageUpsert ahead of this:
+                // only the latch moves, the egui rule.
+                // Exhaustion latches and retires the
+                // boundary pill's reason; otherwise the
+                // chat returns to idle and the shell's
+                // arm latch decides when it may ask again.
+                self.history_fetching.remove(&chat_jid);
+                if end_of_history {
+                    self.history_exhausted.insert(chat_jid.clone());
+                    self.history_boundary.remove(&chat_jid);
+                }
+                let chat_id = self.ids().chats.get(&chat_jid).copied();
+                if let Some(chat_id) = chat_id {
+                    self.pending.push(PortEvent::OlderHistoryChanged { chat_id });
+                }
+            }
+            WireEvent::HistoryBoundary { chat_jid, more_on_phone } => {
+                // The transfer marker's word, latched
+                // whole: repeats are harmless, and an
+                // exhausted chat never regains the pill
+                // from a stale marker.
+                if more_on_phone && !self.history_exhausted.contains(&chat_jid) {
+                    self.history_boundary.insert(chat_jid.clone());
+                } else if !more_on_phone {
+                    self.history_boundary.remove(&chat_jid);
+                }
+                let chat_id = self.ids().chats.get(&chat_jid).copied();
+                if let Some(chat_id) = chat_id {
+                    self.pending.push(PortEvent::OlderHistoryChanged { chat_id });
+                }
+            }
+            WireEvent::HistoryFetchFailed { chat_jid, message } => {
+                // Back to idle, never latched exhausted:
+                // a later scroll away and back may retry.
+                // The failure is named by chat so the
+                // shell speaks only for the chat on
+                // screen, the egui rule.
+                self.history_fetching.remove(&chat_jid);
+                let chat_id = self.ids().chats.get(&chat_jid).copied();
+                if let Some(chat_id) = chat_id {
+                    self.pending.push(PortEvent::OlderHistoryFailed { chat_id, message });
+                }
+            }
             // A stray label report behind the
             // `LoggedOut` names the ended account:
             // filing it would write definitions and
@@ -9718,8 +9814,7 @@ impl LiveBackend {
                 }
             }
             // Everything else (pairing, other media fetches, group and
-            // administration, history
-            // paging) belongs to surfaces the port does not model
+            // administration) belongs to surfaces the port does not model
             // yet. Those events are not dropped by the app: a
             // host draining the channel itself sees them before
             // feeding the rest through here.
@@ -20402,6 +20497,75 @@ impl BackendPort for LiveBackend {
         }
         let chat_jid = self.chat_jid(chat_id)?;
         self.send(WireCommand::WarmChatCache { chat_jid })
+    }
+
+    fn request_older_history(&mut self, chat_id: ChatId) -> BackendResult<bool> {
+        self.poll();
+        if self.logged_out {
+            return Ok(false);
+        }
+        let chat_jid = self.chat_jid(chat_id)?;
+        // Channels page on server ids through
+        // `FetchChannelHistory`, never the chat anchor:
+        // the egui stream rule whole.
+        if chat_jid.ends_with("@newsletter")
+            || self.history_fetching.contains(&chat_jid)
+            || self.history_exhausted.contains(&chat_jid)
+        {
+            return Ok(false);
+        }
+        // The archive pages in whole first, so the
+        // anchor below is the archive's oldest row and
+        // not a cache window edge: asking from a newer
+        // anchor would spend the phone's page on rows
+        // the archive already holds. Opening a chat
+        // already paged it; this settles a chat the
+        // trigger reaches first. While an archive read
+        // stands unexhausted (its last page failed), the
+        // anchor is not known whole, so nothing asks
+        // and a later scroll retries the read instead
+        // of skipping archived rows.
+        self.page_chat_fully(chat_id);
+        if self.page_search.is_some() && !self.archive_paged_to_start.contains(&chat_jid) {
+            return Ok(false);
+        }
+        // The anchor: the oldest row held, by the
+        // (timestamp, id) pair the archive orders by,
+        // with its own flag and wire timestamp from the
+        // meta filed beside it. No row, no anchor: an
+        // empty chat has nothing older to ask before.
+        let anchor = self
+            .message_meta
+            .iter()
+            .filter(|((jid, _), _)| jid == &chat_jid)
+            .map(|((_, wire_id), meta)| (meta.timestamp, wire_id.clone(), meta.from_me))
+            .min();
+        let Some((oldest_timestamp, oldest_message_id, oldest_from_me)) = anchor else {
+            return Ok(false);
+        };
+        // The fetching latch arms only once the command
+        // actually left: it clears only in the page's
+        // answer arms, which a dead channel can never
+        // produce, the egui rule.
+        self.send(WireCommand::FetchOlderMessages {
+            chat_jid: chat_jid.clone(),
+            oldest_message_id,
+            oldest_from_me,
+            oldest_timestamp_ms: oldest_timestamp.saturating_mul(1000),
+        })?;
+        self.history_fetching.insert(chat_jid);
+        Ok(true)
+    }
+
+    fn older_history(&self, chat_id: ChatId) -> OlderHistoryState {
+        let Ok(chat_jid) = self.chat_jid(chat_id) else {
+            return OlderHistoryState::default();
+        };
+        OlderHistoryState {
+            fetching: self.history_fetching.contains(&chat_jid),
+            boundary: self.history_boundary.contains(&chat_jid)
+                && !self.history_exhausted.contains(&chat_jid),
+        }
     }
 
     fn qr_payload(&self) -> Option<String> {
@@ -39351,6 +39515,122 @@ mod tests {
             .filter(|command| matches!(command, WireCommand::ResolveTitles { .. }))
             .collect();
         assert_eq!(synced.len(), 1, "the first sync re-reports once: {synced:?}");
+    }
+
+    #[test]
+    fn older_history_dispatches_once_and_settles_its_latches() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // An older own row stands behind the seeded
+        // one: the anchor is that oldest row whole, id,
+        // own flag and wire timestamp in milliseconds.
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m0",
+            DM,
+            None,
+            "earlier words",
+            1_700_000_100,
+            true,
+        )));
+        live.drain_events();
+        assert!(live.request_older_history(chat_id).unwrap(), "the page asks");
+        let asked: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(
+            matches!(
+                &asked[..],
+                [WireCommand::FetchOlderMessages {
+                    chat_jid,
+                    oldest_message_id,
+                    oldest_from_me: true,
+                    oldest_timestamp_ms: 1_700_000_100_000,
+                }] if chat_jid == DM && oldest_message_id == "m0"
+            ),
+            "the anchor is the oldest row: {asked:?}"
+        );
+        assert!(live.older_history(chat_id).fetching, "the loading latch stands");
+        // Resting at the top never re-asks while the
+        // page stands outstanding.
+        assert!(!live.request_older_history(chat_id).unwrap());
+        assert_eq!(cmd_rx.try_iter().count(), 0, "no second ask leaves");
+        // The boundary marker stands the pill latch; a
+        // landed page that is not the end returns the
+        // chat to idle with the pill standing.
+        live.apply_wire_event(WireEvent::HistoryBoundary {
+            chat_jid: DM.to_owned(),
+            more_on_phone: true,
+        });
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m-1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "older still",
+            1_700_000_000,
+            false,
+        )));
+        live.apply_wire_event(WireEvent::HistoryPageFetched {
+            chat_jid: DM.to_owned(),
+            added: 1,
+            end_of_history: false,
+        });
+        let settled = live.drain_events();
+        assert!(
+            settled.iter().any(|event| matches!(
+                event,
+                PortEvent::OlderHistoryChanged { chat_id: id } if *id == chat_id
+            )),
+            "the settlement reaches the shell: {settled:?}"
+        );
+        let standing = live.older_history(chat_id);
+        assert!(!standing.fetching && standing.boundary, "{standing:?}");
+        // The next ask anchors on the page that landed.
+        assert!(live.request_older_history(chat_id).unwrap());
+        let asked: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(
+            matches!(
+                &asked[..],
+                [WireCommand::FetchOlderMessages { oldest_message_id, .. }]
+                    if oldest_message_id == "m-1"
+            ),
+            "the anchor moved to the landed page: {asked:?}"
+        );
+        // A failure returns to idle, never exhausted:
+        // the chat may ask again, and the failure is
+        // named by chat for the shell's notice rule.
+        live.apply_wire_event(WireEvent::HistoryFetchFailed {
+            chat_jid: DM.to_owned(),
+            message: "The phone did not answer.".to_owned(),
+        });
+        let failed = live.drain_events();
+        assert!(
+            failed.iter().any(|event| matches!(
+                event,
+                PortEvent::OlderHistoryFailed { chat_id: id, message }
+                    if *id == chat_id && message == "The phone did not answer."
+            )),
+            "{failed:?}"
+        );
+        assert!(!live.older_history(chat_id).fetching);
+        assert!(live.request_older_history(chat_id).unwrap(), "a failure may retry");
+        let _ = cmd_rx.try_iter().count();
+        // Exhaustion latches whole: the pill retires
+        // and no later scroll asks this chat again.
+        live.apply_wire_event(WireEvent::HistoryPageFetched {
+            chat_jid: DM.to_owned(),
+            added: 0,
+            end_of_history: true,
+        });
+        live.drain_events();
+        let standing = live.older_history(chat_id);
+        assert!(!standing.fetching && !standing.boundary, "{standing:?}");
+        assert!(!live.request_older_history(chat_id).unwrap());
+        assert_eq!(cmd_rx.try_iter().count(), 0, "exhausted asks nothing");
+        // A stray boundary marker never revives the
+        // pill behind exhaustion.
+        live.apply_wire_event(WireEvent::HistoryBoundary {
+            chat_jid: DM.to_owned(),
+            more_on_phone: true,
+        });
+        live.drain_events();
+        assert!(!live.older_history(chat_id).boundary);
     }
 
     #[test]
