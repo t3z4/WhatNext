@@ -38136,3 +38136,49 @@ behind the recent mark rather than by send order,
 and the books still stand in memory alone for the
 session. Still UNVERIFIED: no build, test, clippy,
 check or capture ran in this lane.
+
+## Mobile list navbar inset lane
+
+Audit over base `0b6bf6d2b` against the 405 by 720 pt
+portrait capture: the last visible chat row rested cut
+against the bottom navigation bar and the Groups chip
+rested hard cut at the strip's right edge. The bar
+already stood in flow under the panel and the lists
+chevron already rode the strip's end below the native
+440 pt panel width, but the row list carried no
+scrollable room past its last row and the chip strip
+carried no trailing pad or edge treatment, so both
+edges read as clipping instead of scrolling.
+
+`chat_list.rs` now takes the bottom bar's whole height
+from the shell while the portrait bar stands and
+carries it as one spacer item behind the last row in
+the variable-height list, synced and remeasured with
+the inset in the list revision, so the last row
+scrolls whole above the bar and a resize into or out
+of the portrait shape never paints a stale spacer.
+At the desktop widths no bar stands and no spacer
+paints. The mobile chip strip closes with a trailing
+pad and a 24 pt right edge fade in the panel ground,
+so the chip at the right edge fades instead of
+resting hard cut and the last chip or the in-strip
+chevron scrolls whole clear of the edge; at the
+native width the fixed chevron seat paints no fade.
+The platform layer exposes no safe-area inset for
+this window shape, so the bar height carries no
+safe-area term; a future inset grows the bar height
+itself and the foot room follows it whole.
+
+Tests pin the foot inset rule whole (the bar height
+standing, zero, negative and non-finite insets
+standing no spacer, a runaway inset capping), the
+spacer item and its revision seat, the strip
+trailing pad, and the mobile-only edge fade with its
+width and alpha steps. No new UI wording, so the
+i18n pins stand. Still UNVERIFIED: this lane ran no
+build, test, clippy, check or capture by instruction,
+so the new tests, the portrait list foot and chip
+strip against a same framing native capture in light
+and dark, a real GPU window, and Windows and macOS
+all stand unproven. The parity map chat list item
+stands unchecked; this lane claims no 1:1 surface.
