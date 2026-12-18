@@ -925,7 +925,8 @@ use backend::{
     CallPhase as WireCallPhase, CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo,
     DeliveryState, EventRsvp as WireRsvp, HistoryMessageRecord, HistoryShareReport, LabelAction,
     LiveChannel, LiveChannelRole, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind,
-    LiveNoticeKind, LivePreview, LiveStatus, MediaKind, ParticipantOp, PhotoRef,
+    LiveButtonAction, LiveButtonsFlavor, LiveNoticeKind, LivePreview, LiveStatus, MediaKind,
+    ParticipantOp, PhotoRef,
     PinDuration as WirePinDuration, PosterRef, QuotedRef, ReceiptKind, StickerRef, VideoRef,
     VoiceRef,
 };
@@ -952,7 +953,9 @@ use crate::model::{
     ChannelPollOption, ChannelPost, ChannelPostKind, ChannelRole, Chat, ChatFilter, ChatId,
     ChatKind, Community, CommunityId, CommunityMember, CommunityOtherGroup, ContactMessage,
     DemoModel, EventMessage, EventRsvp, Label, LinkPreview, MediaAutoDownload, Message, MessageId,
-    MessageKind, MessageReceipt, MessageStatus, NoticeKind, PhotoBytes, PinDuration, PollMessage,
+    ButtonAction, ButtonsFlavor, InteractiveButton, InteractiveCard, InteractiveListRow,
+    InteractiveListSection, InteractiveMessage, MessageKind, MessageReceipt, MessageStatus,
+    NoticeKind, PhotoBytes, PinDuration, PollMessage,
     Privacy, ReceiptKind as ModelReceiptKind, Sender, Settings, StatusAudience, StatusAudienceMode,
     StatusId, StatusKind, StatusMediaFetch, StatusUpdate, StatusVideoSource, StatusViewer,
     MAX_PINNED_CHATS,
@@ -1949,6 +1952,25 @@ enum PhotoFetch {
     Failed,
 }
 
+/// The wire spec of one outgoing interactive
+/// answer, retained beside its text echo the way
+/// the egui session retains `interactive_answers`:
+/// the echo paints as plain text, so a failed
+/// answer's retry re-dispatches this record
+/// instead of resending the label as text.
+#[derive(Clone)]
+struct InteractiveAnswerRecord {
+    /// Protocol id of the message being answered.
+    message_id: String,
+    sender_jid: Option<String>,
+    from_me: bool,
+    is_list: bool,
+    flavor: LiveButtonsFlavor,
+    choice_index: u32,
+    choice_id: String,
+    choice_text: String,
+}
+
 #[derive(Clone)]
 struct MessageMeta {
     sender_jid: Option<String>,
@@ -2052,6 +2074,12 @@ struct MessageMeta {
     /// a failed location echo resends from here or
     /// not at all. `None` for every other kind.
     location_coords: Option<(f64, f64)>,
+    /// The interactive answer this own echo carries,
+    /// when it is one; `None` for every other
+    /// message. A re-upsert of the echo keeps the
+    /// standing record, so a failure after the echo
+    /// landed still retries as an answer.
+    interactive_answer: Option<InteractiveAnswerRecord>,
 }
 
 struct StatusEntry {
@@ -4376,6 +4404,7 @@ impl LiveBackend {
                         event: None,
                         order: None,
                         link_preview: None,
+                        interactive: None,
                         notice: None,
                     },
                 }
@@ -11932,6 +11961,18 @@ impl LiveBackend {
             link_preview: live.link_preview.as_ref().map(link_preview_from_wire).or_else(|| {
                 self.messages.get(&key).and_then(|message| message.link_preview.clone())
             }),
+            interactive: interactive_from_wire(&live.kind).or_else(|| {
+                // A bare re-upsert stating no interactive
+                // kind keeps the standing choices, the
+                // link-preview preservation rule, while
+                // the kind still stands interactive; an
+                // edit into another kind drops them.
+                matches!(kind, MessageKind::Buttons | MessageKind::ListMsg | MessageKind::Carousel)
+                    .then(|| {
+                        self.messages.get(&key).and_then(|message| message.interactive.clone())
+                    })
+                    .flatten()
+            }),
             notice: match &live.kind {
                 LiveMessageKind::Notice(kind) => Some(notice_kind_from_wire(*kind)),
                 _ => None,
@@ -12010,6 +12051,14 @@ impl LiveBackend {
                     }
                     _ => None,
                 },
+                // A bare re-upsert of my own answer echo
+                // states no answer spec; the standing
+                // record survives it, the voice-played
+                // preservation rule.
+                interactive_answer: self
+                    .message_meta
+                    .get(&key)
+                    .and_then(|meta| meta.interactive_answer.clone()),
             },
         );
         // An own comment upsert under the library-assigned
@@ -14156,10 +14205,81 @@ fn link_preview_from_wire(preview: &LivePreview) -> LinkPreview {
     }
 }
 
-/// The port kind and display body for a wire message. Rich kinds
-/// the model cannot carry yet (buttons, list, carousel,
-/// order) read as text with the label the wire itself
-/// states. A poll and an event carry their standing on the
+
+/// The port interactive standing for a wire kind:
+/// buttons with their ids, flavor, wire index and
+/// action payload, list sections with their row
+/// ids, carousel cards with their labels, whole.
+/// `None` for every other kind.
+fn interactive_from_wire(kind: &LiveMessageKind) -> Option<InteractiveMessage> {
+    match kind {
+        LiveMessageKind::Buttons { footer, buttons, flavor } => {
+            Some(InteractiveMessage::Buttons {
+                footer: footer.clone(),
+                flavor: match flavor {
+                    LiveButtonsFlavor::Buttons => ButtonsFlavor::Buttons,
+                    LiveButtonsFlavor::Template => ButtonsFlavor::Template,
+                    LiveButtonsFlavor::Interactive => ButtonsFlavor::Interactive,
+                },
+                buttons: buttons
+                    .iter()
+                    .map(|button| InteractiveButton {
+                        id: button.id.clone(),
+                        text: button.text.clone(),
+                        index: button.index,
+                        action: button.action.as_ref().map(|action| match action {
+                            LiveButtonAction::Url(url) => ButtonAction::Url(url.clone()),
+                            LiveButtonAction::Call(number) => {
+                                ButtonAction::Call(number.clone())
+                            }
+                            LiveButtonAction::CopyCode(code) => {
+                                ButtonAction::CopyCode(code.clone())
+                            }
+                        }),
+                    })
+                    .collect(),
+            })
+        }
+        LiveMessageKind::ListMsg { description, button_label, footer, sections } => {
+            Some(InteractiveMessage::List {
+                description: description.clone(),
+                button_label: button_label.clone(),
+                footer: footer.clone(),
+                sections: sections
+                    .iter()
+                    .map(|section| InteractiveListSection {
+                        title: section.title.clone(),
+                        rows: section
+                            .rows
+                            .iter()
+                            .map(|row| InteractiveListRow {
+                                id: row.id.clone(),
+                                title: row.title.clone(),
+                                description: row.description.clone(),
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            })
+        }
+        LiveMessageKind::Carousel { cards, .. } => Some(InteractiveMessage::Carousel {
+            cards: cards
+                .iter()
+                .map(|card| InteractiveCard {
+                    title: card.title.clone(),
+                    body: card.body.clone(),
+                    image: card.image.clone(),
+                    buttons: card.buttons.clone(),
+                })
+                .collect(),
+        }),
+        _ => None,
+    }
+}
+
+/// The port kind and display body for a wire message. The
+/// interactive kinds carry their standing on the
+/// message beside the body the wire states. A poll and an event carry their standing on the
 /// message, the body keeping the question and the name for
 /// previews, quotes and search. Media captions become the
 /// body, the way the archive search treats them as the
@@ -14197,9 +14317,9 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
         // offered to reply to, copy and forward content
         // that never decrypted.
         LiveMessageKind::Unavailable => (MessageKind::Unavailable, String::new()),
-        LiveMessageKind::Buttons { .. }
-        | LiveMessageKind::ListMsg { .. }
-        | LiveMessageKind::Carousel { .. } => (MessageKind::Text, live.body.clone()),
+        LiveMessageKind::Buttons { .. } => (MessageKind::Buttons, live.body.clone()),
+        LiveMessageKind::ListMsg { .. } => (MessageKind::ListMsg, live.body.clone()),
+        LiveMessageKind::Carousel { body, .. } => (MessageKind::Carousel, body.clone()),
     }
 }
 
@@ -14665,6 +14785,7 @@ impl LiveBackend {
             event: None,
             order: None,
             link_preview: None,
+            interactive: None,
             notice: None,
         };
         let key = (jid.to_owned(), wire_id);
@@ -14699,6 +14820,7 @@ impl LiveBackend {
                 event_ballots: Vec::new(),
                 mentions: Vec::new(),
                 location_coords: None,
+                interactive_answer: None,
             },
         );
         // The roster preview follows the echo through
@@ -15863,6 +15985,7 @@ impl BackendPort for LiveBackend {
             event: None,
             order: None,
             link_preview: None,
+            interactive: None,
             notice: None,
         };
         let key = (jid.clone(), wire_id);
@@ -15897,6 +16020,7 @@ impl BackendPort for LiveBackend {
                 event_ballots: Vec::new(),
                 mentions: mentions.to_vec(),
                 location_coords: None,
+                interactive_answer: None,
             },
         );
         self.messages.insert(key.clone(), message);
@@ -16054,7 +16178,29 @@ impl BackendPort for LiveBackend {
         // would have.
         let comment_parent = message.comment_parent;
         let body = message.body.clone();
-        let command = if let Some(parent) = comment_parent {
+        // A failed interactive answer resends as the
+        // answer, never as the plain label text its
+        // echo paints: the retained record names the
+        // original message and the choice id whole,
+        // the egui retry rule.
+        let interactive_answer = self
+            .message_meta
+            .get(&key)
+            .and_then(|meta| meta.interactive_answer.clone());
+        let command = if let Some(answer) = interactive_answer {
+            WireCommand::SendInteractiveResponse {
+                chat_jid: key.0.clone(),
+                send_id: Some(key.1.clone()),
+                message_id: answer.message_id,
+                sender_jid: answer.sender_jid,
+                from_me: answer.from_me,
+                is_list: answer.is_list,
+                flavor: answer.flavor,
+                choice_index: answer.choice_index,
+                choice_id: answer.choice_id,
+                choice_text: answer.choice_text,
+            }
+        } else if let Some(parent) = comment_parent {
             let (parent_key, parent_sender_jid, parent_from_me) =
                 self.comment_parent_target(&key.0, parent)?;
             WireCommand::SendComment {
@@ -16470,6 +16616,124 @@ impl BackendPort for LiveBackend {
         push_pending(&mut self.pending_poll_votes, key, (previous, next.clone()));
         self.apply_poll_vote(&chat_jid, &message_id, "", true, &next);
         Ok(())
+    }
+
+    fn answer_interactive(&mut self, id: MessageId, choice: usize) -> BackendResult<MessageId> {
+        self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
+        let ((chat_jid, message_id), sender_jid, from_me) = self.message_target(id)?;
+        let key = (chat_jid.clone(), message_id.clone());
+        let Some(original) = self.messages.get(&key) else {
+            return Err(BackendError::UnknownMessage(id));
+        };
+        if original.deleted || from_me || original.is_outgoing() {
+            return Err(BackendError::Invalid("backend.interactive_not_answerable"));
+        }
+        let chat_id = original.chat_id;
+        let quoted_sender = match &original.sender {
+            Sender::Me => "You".to_owned(),
+            Sender::Other(name) => name.clone(),
+        };
+        let quoted_body = original.preview();
+        // The choice the tap names, resolved against
+        // the standing message at send time: a choice
+        // the message no longer offers refuses whole
+        // instead of answering with a stale id.
+        let Some(interactive) = &original.interactive else {
+            return Err(BackendError::Invalid("backend.interactive_not_answerable"));
+        };
+        if let InteractiveMessage::Buttons { buttons, .. } = interactive {
+            if buttons.get(choice).is_some_and(|button| button.action.is_some()) {
+                return Err(BackendError::Invalid("backend.interactive_not_answerable"));
+            }
+        }
+        let picked = interactive.choice(choice).map(|(is_list, choice_id, label, flavor, index)| {
+            (is_list, choice_id.to_owned(), label.to_owned(), flavor, index)
+        });
+        let (is_list, choice_id, choice_text, flavor, choice_index) = match picked {
+            Some(picked) => picked,
+            None => match interactive {
+                // A carousel label carries no wire id:
+                // the text fallback below is its only
+                // honest answer.
+                InteractiveMessage::Carousel { cards } => {
+                    let label = cards
+                        .iter()
+                        .flat_map(|card| &card.buttons)
+                        .nth(choice)
+                        .cloned()
+                        .ok_or(BackendError::Invalid("backend.interactive_not_answerable"))?;
+                    (false, String::new(), label, ButtonsFlavor::Buttons, 0)
+                }
+                _ => return Err(BackendError::Invalid("backend.interactive_not_answerable")),
+            },
+        };
+        if choice_text.trim().is_empty() {
+            return Err(BackendError::Invalid("backend.interactive_not_answerable"));
+        }
+        self.ensure_channel_post_allowed(&chat_jid)?;
+        if choice_id.is_empty() {
+            // No wire id stands behind this choice, so
+            // no answer proto can name it: the label
+            // goes out as plain text quoting the
+            // original, the honest fallback, never an
+            // invented id.
+            return self.send_message(chat_id, &choice_text, Some(id), &[]);
+        }
+        let wire_flavor = match flavor {
+            ButtonsFlavor::Buttons => LiveButtonsFlavor::Buttons,
+            ButtonsFlavor::Template => LiveButtonsFlavor::Template,
+            ButtonsFlavor::Interactive => LiveButtonsFlavor::Interactive,
+        };
+        let wire_id = mint_message_id();
+        // Dispatch first: an echo filed for a command
+        // that never left would claim an answer the
+        // wire never heard about.
+        self.send(WireCommand::SendInteractiveResponse {
+            chat_jid: chat_jid.clone(),
+            send_id: Some(wire_id.clone()),
+            message_id: message_id.clone(),
+            sender_jid: sender_jid.clone(),
+            from_me: false,
+            is_list,
+            flavor: wire_flavor,
+            choice_index,
+            choice_id: choice_id.clone(),
+            choice_text: choice_text.clone(),
+        })?;
+        let mut archive = EchoArchive::new(LiveMessageKind::Text);
+        archive.quote = Some((quoted_sender.clone(), quoted_body.clone(), message_id.clone()));
+        let echo = self.file_send_echo(
+            chat_id,
+            &chat_jid,
+            wire_id.clone(),
+            MessageKind::Text,
+            choice_text.clone(),
+            None,
+            false,
+            false,
+            archive,
+            None,
+        );
+        let echo_key = (chat_jid.clone(), wire_id);
+        if let Some(message) = self.messages.get_mut(&echo_key) {
+            message.reply_to = Some(id);
+            message.quoted_sender = Some(quoted_sender);
+            message.quoted_body = Some(quoted_body);
+        }
+        if let Some(meta) = self.message_meta.get_mut(&echo_key) {
+            meta.interactive_answer = Some(InteractiveAnswerRecord {
+                message_id,
+                sender_jid,
+                from_me: false,
+                is_list,
+                flavor: wire_flavor,
+                choice_index,
+                choice_id,
+                choice_text,
+            });
+        }
+        Ok(echo)
     }
 
     fn respond_event(
@@ -17549,6 +17813,7 @@ impl BackendPort for LiveBackend {
                         event: None,
                         order: None,
                         link_preview: None,
+                        interactive: None,
                         notice: None,
                     },
                 });
@@ -18466,6 +18731,9 @@ impl BackendPort for LiveBackend {
                             | MessageKind::Unsupported
                             | MessageKind::Event
                             | MessageKind::Order
+                            | MessageKind::Buttons
+                            | MessageKind::ListMsg
+                            | MessageKind::Carousel
                             | MessageKind::Unavailable
                             | MessageKind::Notice => ChannelPostKind::Unsupported,
                             MessageKind::Poll => ChannelPostKind::Poll,
@@ -39884,6 +40152,207 @@ mod tests {
             [DM.to_owned()],
             "the delete reaches the archive, so the seed cannot resurrect the chat"
         );
+    }
+
+    #[test]
+    fn interactive_answer_dispatches_choice_id_echo_and_retry() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // A template buttons message: the standing
+        // keeps the flavor, the choice ids and the
+        // wire index a template answer names.
+        let mut buttons = LiveMessage::text(
+            "b1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Shall I book the parking?",
+            1_700_000_400,
+            false,
+        );
+        buttons.kind = LiveMessageKind::Buttons {
+            footer: "Parking fills up by nine.".to_owned(),
+            flavor: LiveButtonsFlavor::Template,
+            buttons: vec![
+                backend::LiveButton {
+                    id: "book".to_owned(),
+                    text: "Book it".to_owned(),
+                    index: 2,
+                    action: None,
+                },
+                backend::LiveButton {
+                    id: String::new(),
+                    text: "Maybe later".to_owned(),
+                    index: 3,
+                    action: None,
+                },
+            ],
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(buttons));
+        let shown = live.messages(chat_id).unwrap();
+        let original = shown.iter().find(|message| message.kind == MessageKind::Buttons).unwrap();
+        assert!(matches!(
+            &original.interactive,
+            Some(InteractiveMessage::Buttons { flavor: ButtonsFlavor::Template, buttons, .. })
+                if buttons[0].id == "book" && buttons[0].index == 2
+        ));
+        let original_id = original.id;
+        let echo = live.answer_interactive(original_id, 0).unwrap();
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 1, "one answer leaves: {sent:?}");
+        let send_id = match &sent[0] {
+            WireCommand::SendInteractiveResponse {
+                chat_jid,
+                send_id,
+                message_id,
+                is_list,
+                flavor,
+                choice_index,
+                choice_id,
+                choice_text,
+                ..
+            } => {
+                assert_eq!(chat_jid, DM);
+                assert_eq!(message_id, "b1");
+                assert!(!is_list);
+                assert_eq!(*flavor, LiveButtonsFlavor::Template);
+                assert_eq!(*choice_index, 2, "the wire index, not the surviving position");
+                assert_eq!(choice_id, "book");
+                assert_eq!(choice_text, "Book it");
+                send_id.clone().expect("the answer mints its own id")
+            }
+            other => panic!("the answer rides its own command: {other:?}"),
+        };
+        // The echo paints as text carrying the label,
+        // quoting the original, Sending until settled.
+        let messages = live.messages(chat_id).unwrap();
+        let echo_row = messages.iter().find(|message| message.id == echo).unwrap();
+        assert_eq!(echo_row.body, "Book it");
+        assert_eq!(echo_row.status, MessageStatus::Sending);
+        assert_eq!(echo_row.reply_to, Some(original_id));
+        assert_eq!(echo_row.quoted_body.as_deref(), Some("Shall I book the parking?"));
+        // A failure marks the echo Failed and its
+        // retry re-dispatches the answer whole under
+        // the echo's own id, never the label as text.
+        live.apply_wire_event(WireEvent::MessageSendFailed {
+            chat_jid: DM.to_owned(),
+            message_id: send_id.clone(),
+            failure: backend::SendFailure {
+                kind: backend::SendFailureKind::Offline,
+                stage: backend::SendFailureStage::Write,
+            },
+        });
+        let failed = live.messages(chat_id).unwrap();
+        assert_eq!(
+            failed.iter().find(|message| message.id == echo).unwrap().status,
+            MessageStatus::Failed
+        );
+        live.resend_failed_message(echo).unwrap();
+        let retried: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(
+            matches!(
+                &retried[..],
+                [WireCommand::SendInteractiveResponse { send_id: Some(id), choice_id, .. }]
+                    if id == &send_id && choice_id == "book"
+            ),
+            "the retry is the answer again: {retried:?}"
+        );
+        // An id-less button falls back to plain text
+        // quoting the original; no id is invented.
+        live.answer_interactive(original_id, 1).unwrap();
+        let fallback: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(
+            matches!(
+                &fallback[..],
+                [WireCommand::SendText { body, quoted: Some(quoted), .. }]
+                    if body == "Maybe later" && quoted.message_id == "b1"
+            ),
+            "the id-less choice sends its label as text: {fallback:?}"
+        );
+        // A list row answers as a list response
+        // naming the row id.
+        let mut list = LiveMessage::text(
+            "l1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Pick a trail",
+            1_700_000_460,
+            false,
+        );
+        list.kind = LiveMessageKind::ListMsg {
+            description: "Three loops.".to_owned(),
+            button_label: "View trails".to_owned(),
+            footer: String::new(),
+            sections: vec![backend::LiveListSection {
+                title: "Loops".to_owned(),
+                rows: vec![backend::LiveListRow {
+                    id: "ridge".to_owned(),
+                    title: "Ridge loop".to_owned(),
+                    description: "6 km".to_owned(),
+                }],
+            }],
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(list));
+        let list_id = live
+            .messages(chat_id)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.kind == MessageKind::ListMsg)
+            .unwrap()
+            .id;
+        live.answer_interactive(list_id, 0).unwrap();
+        let listed: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(
+            matches!(
+                &listed[..],
+                [WireCommand::SendInteractiveResponse { is_list: true, choice_id, choice_text, .. }]
+                    if choice_id == "ridge" && choice_text == "Ridge loop"
+            ),
+            "the list answer names the row: {listed:?}"
+        );
+        // A carousel label has no wire id at all: the
+        // text fallback is its answer, and the cards
+        // stand on the model whole.
+        let mut carousel = LiveMessage::text(
+            "c1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Trail cards",
+            1_700_000_520,
+            false,
+        );
+        carousel.kind = LiveMessageKind::Carousel {
+            body: "Trail cards".to_owned(),
+            cards: vec![backend::LiveCard {
+                title: "Ridge loop".to_owned(),
+                body: "Views over the valley.".to_owned(),
+                image: None,
+                buttons: vec!["Ridge loop".to_owned()],
+            }],
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(carousel));
+        let carousel_row = live
+            .messages(chat_id)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.kind == MessageKind::Carousel)
+            .unwrap();
+        assert!(matches!(
+            &carousel_row.interactive,
+            Some(InteractiveMessage::Carousel { cards }) if cards[0].buttons == ["Ridge loop"]
+        ));
+        live.answer_interactive(carousel_row.id, 0).unwrap();
+        let carded: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(
+            matches!(
+                &carded[..],
+                [WireCommand::SendText { body, quoted: Some(quoted), .. }]
+                    if body == "Ridge loop" && quoted.message_id == "c1"
+            ),
+            "the carousel label sends as text: {carded:?}"
+        );
+        // A choice the message does not offer and an
+        // action button refuse before any dispatch.
+        assert!(live.answer_interactive(list_id, 9).is_err());
+        assert!(cmd_rx.try_iter().next().is_none(), "a refused choice dispatches nothing");
     }
 
     #[test]

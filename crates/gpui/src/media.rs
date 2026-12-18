@@ -266,6 +266,9 @@ impl MediaKind {
             | MessageKind::Poll
             | MessageKind::Event
             | MessageKind::Order
+            | MessageKind::Buttons
+            | MessageKind::ListMsg
+            | MessageKind::Carousel
             | MessageKind::Unavailable
             | MessageKind::Notice => {
                 link.map(|link| Self::Link { url: link.url.clone(), title: link.title.clone() })

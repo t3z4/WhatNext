@@ -43075,3 +43075,44 @@ demo surfaces paint neither row. No parity item
 rises; checked parity stays 6 of 110, and a real
 phone page landing in the live window stays
 UNVERIFIED until watched on the paired account.
+## Interactive response command (batch 129)
+
+The `SendInteractiveResponse` gap from the batch
+127 audit and the batch 128 re-audit closes as far
+as the protocol allows. A received buttons, list
+or carousel message no longer files as plain text:
+the model carries the three kinds with their
+standing whole, button ids with flavor, wire index
+and action payload, list sections with row ids,
+carousel cards with their labels, converted from
+the wire kinds at upsert and preserved over a bare
+re-upsert. The bubble paints the egui anatomy:
+body, footer or description, one hairline action
+row per button with its icon and label centred in
+the accent on a received message and static on my
+own, list rows inline under their section titles,
+carousel cards stacked with their labels as rows.
+A tap on a plain button or list row dispatches
+`SendInteractiveResponse` naming the choice id,
+the flavor and the wire button index, and files
+the minted Sending echo as text carrying the
+label and quoting the original; a failure marks
+the echo Failed and its retry re-dispatches the
+answer from the retained record instead of
+resending the label as text. An action button does
+its action under the egui rules: a URL button
+opens web schemes only, a call button hands its
+number over, a copy button copies its code. A
+choice carrying no wire id, a carousel label or an
+id-less button or row, falls back to sending the
+label as plain text quoting the original; no id
+is invented, because the carousel card carries
+labels only in the contract. The demo seeds
+labelled buttons, list and carousel messages in
+English and answers them with the same quoted
+echo. Stated remainders: the list selection sheet
+does not stand yet, rows paint inline instead;
+the carousel cards stack instead of the egui two
+per row; a live answer on the paired account
+stays UNVERIFIED. No parity item rises on this
+lane; checked parity stays 6 of 110.

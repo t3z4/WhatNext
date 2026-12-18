@@ -289,7 +289,12 @@ pub fn visible_text(message: &Message) -> &str {
         return "";
     }
     match message.kind {
-        MessageKind::Text | MessageKind::Image | MessageKind::Video => &message.body,
+        MessageKind::Text
+        | MessageKind::Image
+        | MessageKind::Video
+        | MessageKind::Buttons
+        | MessageKind::ListMsg
+        | MessageKind::Carousel => &message.body,
         // The file name, never the caption the body
         // carries: the core rule names the document
         // itself, and a document with no name standing
@@ -394,6 +399,7 @@ mod tests {
             event: None,
             order: None,
             link_preview: None,
+            interactive: None,
             notice: None,
             display_body: None,
             mention_spans: Vec::new(),

@@ -1622,6 +1622,9 @@ mod driver {
             MessageKind::Text if message.body.contains("http") => search::HitKind::Link,
             MessageKind::Text
             | MessageKind::Order
+            | MessageKind::Buttons
+            | MessageKind::ListMsg
+            | MessageKind::Carousel
             | MessageKind::Unavailable
             | MessageKind::Notice => search::HitKind::Text,
         }
