@@ -40031,6 +40031,60 @@ window, and Windows and macOS. The parity map
 archived item stands unchecked; this lane claims
 no 1:1 surface.
 
+## Settings and profile diff lane (batch 105)
+
+The batch 104 settings 39.06 percent and profile
+17.42 percent diffs at head `9c62f57c0` stand mostly
+as pairing artifacts, not anatomy. The settings
+capture paints the root head while frozen frame 04
+stands the same page scrolled mid-list under its
+collapsed name header, so the kept top band compared
+the root title and search pill against scrolled
+rows. The profile capture paints the profile editor
+while frozen frame 05 stands the settings landing
+page, so its kept header band compared two different
+surfaces. Frame 05 is the settings root pair; frame
+04 has no scrolled capture and the profile editor
+has no frozen reference, both hard-fail unpaired in
+the corrected manifest rather than measuring a
+surface mismatch.
+
+Against frame 05 with the head kept to the username
+line and the rows masked, the root capture stood
+35.64 percent at delta 16, 20.90 percent strict and
+mean absolute channel error 28.09. The real defect
+under the artifact: below the native panel width
+the root still painted the desktop panel head, the
+account name as header title, the search pill under
+it, a 146.7 pt disc and no name line, where the
+landing frame stands no title, no pill, search and
+edit seats at the header right edge over the doodle
+band, a near 128 pt disc and the centred name and
+reserved username under it. The mobile root now
+stands that construction: the pill returns only
+while a query stands so search stays editable, the
+doodle band runs behind the header and the account
+block in one tile phase to near the disc centre,
+and the desktop panel stands unchanged. The frame
+QR seat stands absent because no QR glyph or own-QR
+door stands in the registry. Tests pin the disc
+measure, the pill gate and the reserved block
+height. No new UI wording, so the i18n pins stand.
+
+The recapture on the worker box (settings mobile
+set 4 of 4 painted at 810x1440, the mobile root
+test passing) reads 26.86 percent, 12.73 percent
+strict and mean absolute channel error 19.12 over
+the same head mask, and 13.35 to 14.04 percent full
+frame against 19.90 before. The doodle tile phase
+and the demo name, About and row set still differ
+from the frame, so the number stays above the
+2 percent threshold and claims no parity. Still
+UNVERIFIED: the scrolled settings page, the profile
+editor against any frozen frame, light scheme, a
+real GPU window, and Windows and macOS. The parity
+map settings item stands unchecked; this lane
+claims no 1:1 surface.
 ## Business home capture lane (batch 105)
 
 The frozen business-home pair stood prepared

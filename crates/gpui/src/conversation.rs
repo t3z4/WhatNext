@@ -2032,14 +2032,27 @@ pub fn doodle_origins(width: f32, height: f32, tile_w: f32, tile_h: f32) -> Vec<
 /// stream, columns and rows derived from the pane
 /// bounds the caller measured, clipped by the layer
 /// itself, the egui rect rule.
-fn doodle_layer(theme: Theme, width: f32, height: f32) -> Div {
+pub(crate) fn doodle_layer(theme: Theme, width: f32, height: f32) -> Div {
+    doodle_layer_at(theme, width, height, 0.0)
+}
+
+/// The doodle layer with its tile grid shifted up by
+/// `y_offset`, so a band painted below a header
+/// continues the header's own doodle phase instead of
+/// restarting the tile at the seam.
+pub(crate) fn doodle_layer_at(theme: Theme, width: f32, height: f32, y_offset: f32) -> Div {
     let dark = theme.scheme == crate::theme::Scheme::Dark;
     let (tile_w, tile_h) = if dark { (540.0, 981.0) } else { (550.0, 999.0) };
     let mut layer = div().absolute().inset_0().overflow_hidden();
     if let Some(source) = doodle_source(dark) {
-        for (x, y) in doodle_origins(width, height, tile_w, tile_h) {
+        for (x, y) in doodle_origins(width, height + y_offset, tile_w, tile_h) {
             layer = layer.child(
-                img(source.clone()).absolute().left(px(x)).top(px(y)).w(px(tile_w)).h(px(tile_h)),
+                img(source.clone())
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y - y_offset))
+                    .w(px(tile_w))
+                    .h(px(tile_h)),
             );
         }
     }
