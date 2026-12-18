@@ -158,10 +158,7 @@ pub struct MessageMenuContext {
 /// a reaction strip or a delete form, the native
 /// treatment whole.
 fn system_row(message: &Message) -> bool {
-    matches!(
-        message.kind,
-        MessageKind::Notice | MessageKind::Unsupported | MessageKind::System
-    )
+    matches!(message.kind, MessageKind::Notice | MessageKind::Unsupported | MessageKind::System)
 }
 
 /// Whether Delete for everyone may stand on one

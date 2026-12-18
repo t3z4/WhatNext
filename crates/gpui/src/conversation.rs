@@ -1417,8 +1417,7 @@ pub fn build_rows_localized(
                 matches!(
                     prev.kind,
                     MessageKind::Notice | MessageKind::Unsupported | MessageKind::System
-                )
-                    || !same_sender_identity(prev, message)
+                ) || !same_sender_identity(prev, message)
                     || prev.sent_at.div_euclid(24 * 60) != day
             };
         let sender_name = match (&message.sender, chat.is_group(), first_in_run, participant) {
@@ -1436,8 +1435,7 @@ pub fn build_rows_localized(
             matches!(
                 next.kind,
                 MessageKind::Notice | MessageKind::Unsupported | MessageKind::System
-            )
-                || !same_sender_identity(next, message)
+            ) || !same_sender_identity(next, message)
                 || next.sent_at.div_euclid(24 * 60) != day
                 || divider.is_some_and(|divider| divider.first_unread_id == next.id)
         });

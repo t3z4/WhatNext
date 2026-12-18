@@ -1105,8 +1105,7 @@ impl Message {
         // A system row or an official notice is nobody's
         // outgoing message, even when the pin that
         // raised it was mine, the core `is_mine` rule.
-        self.sender == Sender::Me
-            && !matches!(self.kind, MessageKind::System | MessageKind::Notice)
+        self.sender == Sender::Me && !matches!(self.kind, MessageKind::System | MessageKind::Notice)
     }
 
     /// Whether this message's disappearing timer has
