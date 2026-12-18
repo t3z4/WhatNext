@@ -141,6 +141,25 @@ const MOBILE_ENTRY_ROW_H: f32 = 48.0;
 /// native width the row stands 16 pt under the chips
 /// and its centre drops the measured 40 pt.
 const MOBILE_ENTRY_TOP_GAP: f32 = 16.0;
+/// Mobile Archived entry icon seat width: the frozen
+/// frame's archive mark centres 38 pt from the panel
+/// edge, where the desktop text column seat centred it
+/// near 50 pt at phone width, so below the native
+/// width the mark centres in a 44 pt seat past the
+/// panel's 16 pt side pad.
+const MOBILE_ENTRY_ICON_SEAT: f32 = 44.0;
+/// Mobile Archived entry glyph box: the frame's
+/// archive ink stands 20 by 20 pt, where the desktop
+/// menu step painted it near 16 by 15 pt, the asset's
+/// ink spanning 18.4 of its 24 grid units, so a 26 pt
+/// box paints the ink at the measured 20 pt.
+const MOBILE_ENTRY_GLYPH: f32 = 26.0;
+/// Mobile Archived entry label gap past the icon seat:
+/// the frame's label ink starts 78 pt from the panel
+/// edge, where the desktop seat started it near 85 pt
+/// at phone width, so the label stands 18 pt past the
+/// 44 pt seat and the panel's 16 pt side pad.
+const MOBILE_ENTRY_LABEL_GAP: f32 = 18.0;
 /// Gap the Archived entry label keeps from its count: the
 /// egui entry row ellipsizes the label 8 pt short of the
 /// count, so a long localized name never paints under it.
@@ -324,15 +343,38 @@ fn panel_top_pad(theme: Theme) -> f32 {
     if mobile_panel(theme) { 0.0 } else { theme.spacing.s2 }
 }
 
-/// The Archived entry row's seat under the chips and
-/// its height, one seam for the row painter and its
-/// tests. At the native width the desktop seat and
-/// height stand byte for byte.
-fn entry_measures(theme: Theme) -> (f32, f32) {
+/// The Archived entry row's measures whole: its seat
+/// under the chips, its height, the icon seat width,
+/// the glyph box and the label gap past the seat, one
+/// seam for the row painter and its tests. At the
+/// native width every desktop measure stands byte for
+/// byte: the 4 pt seat over a 44 pt row, the mark
+/// centred in the text column seat at the menu step,
+/// the label hard past that seat.
+fn entry_measures(theme: Theme) -> (f32, f32, f32, f32, f32) {
     if mobile_panel(theme) {
-        (MOBILE_ENTRY_TOP_GAP, MOBILE_ENTRY_ROW_H)
+        (
+            MOBILE_ENTRY_TOP_GAP,
+            MOBILE_ENTRY_ROW_H,
+            MOBILE_ENTRY_ICON_SEAT,
+            MOBILE_ENTRY_GLYPH,
+            MOBILE_ENTRY_LABEL_GAP,
+        )
     } else {
-        (theme.spacing.s1, ENTRY_ROW_H)
+        (theme.spacing.s1, ENTRY_ROW_H, TEXT_X, icons::SIZE_MENU, 0.0)
+    }
+}
+/// The Archived entry label ink: the desktop primary
+/// token at the native width, and below it the mobile
+/// secondary register through [`preview_ink`], the
+/// frozen frame's grey label over the primary ink the
+/// desktop seat carried at phone width. A custom
+/// secondary stands in either scheme.
+fn entry_label_ink(theme: Theme) -> Color {
+    if mobile_panel(theme) {
+        preview_ink(theme)
+    } else {
+        theme.colors.text_primary
     }
 }
 /// The selected chip's ink: the desktop accent, and
@@ -3370,11 +3412,14 @@ fn archived_entry<T: 'static>(
     // no label and spells no count again while the
     // archived count stands.
     let count_word = words.archived_count_word.clone();
-    // The seat under the chips and the row height take
+    // The seat under the chips, the row height, the
+    // icon seat, the glyph box and the label gap take
     // the mobile construction below the native width,
-    // the frozen frame's airier drop to the entry row;
-    // at the native width the desktop seat stands.
-    let (entry_top_gap, entry_h) = entry_measures(theme);
+    // the frozen frame's airier drop to the entry row
+    // and its left seated archive mark; at the native
+    // width every desktop measure stands.
+    let (entry_top_gap, entry_h, entry_icon_seat, entry_glyph, entry_label_gap) =
+        entry_measures(theme);
     div()
         .id(FOCUS_ARCHIVED_ENTRY)
         .role(Role::Button)
@@ -3394,17 +3439,28 @@ fn archived_entry<T: 'static>(
             .gpui(),
         )
         .hover(move |style| style.bg(hover.gpui()))
-        .child(div().w(px(TEXT_X)).flex_none().flex().justify_center().child(
-            icons::element_resting(Icon::Archive, icons::SIZE_MENU, colors.text_secondary),
-        ))
+        .child(
+            div()
+                .w(px(entry_icon_seat))
+                .flex_none()
+                .flex()
+                .justify_center()
+                .child(icons::element_resting(
+                    Icon::Archive,
+                    entry_glyph,
+                    colors.text_secondary,
+                )),
+        )
         .child(
             div()
                 .flex_1()
+                .ml(px(entry_label_gap))
                 .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(theme.type_scale.body))
                 .font_weight(FontWeight::MEDIUM)
+                .text_color(entry_label_ink(theme).gpui())
                 .child(i18n::t("nav.archived", locale)),
         )
         .child(
@@ -5835,10 +5891,17 @@ mod tests {
         for theme in [Theme::dark(), Theme::light()] {
             assert!(!mobile_panel(theme), "the native width is no mobile panel");
             assert_eq!(chip_measures(theme), (CHIP_H, CHIP_PAD_X));
-            // The Archived entry keeps the desktop seat
-            // and height at the native width, whole.
-            assert_eq!(entry_measures(theme), (theme.spacing.s1, ENTRY_ROW_H));
-            assert_eq!(entry_measures(theme), (4.0, 44.0));
+            // The Archived entry keeps every desktop
+            // measure at the native width, whole: the
+            // seat and height, the mark centred in the
+            // text column seat at the menu step, the
+            // label hard past it in the primary ink.
+            assert_eq!(
+                entry_measures(theme),
+                (theme.spacing.s1, ENTRY_ROW_H, TEXT_X, icons::SIZE_MENU, 0.0)
+            );
+            assert_eq!(entry_measures(theme), (4.0, 44.0, 68.0, 20.0, 0.0));
+            assert_eq!(entry_label_ink(theme), theme.colors.text_primary);
             assert_eq!(chip_selected_ink(theme), theme.colors.accent);
             assert_eq!(panel_top_pad(theme), theme.spacing.s2);
             let mut mobile = theme;
@@ -5864,10 +5927,74 @@ mod tests {
             // its centre drops 40 pt from the chip row's
             // foot, the frozen frame's measured drop,
             // where the desktop seat dropped it 26 pt.
-            assert_eq!(entry_measures(mobile), (MOBILE_ENTRY_TOP_GAP, MOBILE_ENTRY_ROW_H));
-            assert_eq!(entry_measures(mobile), (16.0, 48.0));
+            // The archive mark centres in a 44 pt seat
+            // on a 26 pt box and the label stands 18 pt
+            // past the seat, so past the panel's 16 pt
+            // side pad the mark centres at 38 pt and
+            // the label starts at 78 pt, the frame's
+            // seats, where the desktop construction
+            // centred the mark near 50 pt with its ink
+            // near 16 by 15 pt and started the label
+            // near 85 pt in the primary ink.
+            assert_eq!(
+                entry_measures(mobile),
+                (
+                    MOBILE_ENTRY_TOP_GAP,
+                    MOBILE_ENTRY_ROW_H,
+                    MOBILE_ENTRY_ICON_SEAT,
+                    MOBILE_ENTRY_GLYPH,
+                    MOBILE_ENTRY_LABEL_GAP
+                )
+            );
+            assert_eq!(entry_measures(mobile), (16.0, 48.0, 44.0, 26.0, 18.0));
             assert_eq!(MOBILE_ENTRY_TOP_GAP + MOBILE_ENTRY_ROW_H / 2.0, 40.0);
+            assert_eq!(mobile.spacing.s4 + MOBILE_ENTRY_ICON_SEAT / 2.0, 38.0);
+            assert_eq!(
+                mobile.spacing.s4 + MOBILE_ENTRY_ICON_SEAT + MOBILE_ENTRY_LABEL_GAP,
+                78.0
+            );
+            // The glyph box paints the asset's ink at
+            // the measured 20 pt square, whole: the ink
+            // spans the same extent on both axes.
+            let (min_x, min_y, max_x, max_y) =
+                icons::ink_bounds(Icon::Archive, false).expect("the archive ink bounds stand");
+            for extent in [max_x - min_x, max_y - min_y] {
+                assert!(
+                    (extent * MOBILE_ENTRY_GLYPH / icons::VIEW_BOX - 20.0).abs() < 0.1,
+                    "the mobile archive ink stands at the measured 20 pt"
+                );
+            }
+            // The label wears the mobile secondary
+            // register, never the desktop primary ink.
+            assert_eq!(entry_label_ink(mobile), preview_ink(mobile));
+            assert_ne!(entry_label_ink(mobile), mobile.colors.text_primary);
         }
+        // In mobile dark the label takes the measured
+        // secondary grey through the preview rule; in
+        // light it keeps the secondary token, and a
+        // custom secondary stands in either scheme.
+        let mut entry_dark = Theme::dark();
+        entry_dark.layout.chat_list = 405.0;
+        assert_eq!(entry_label_ink(entry_dark).hex, 0x8e_9397);
+        let mut entry_light = Theme::light();
+        entry_light.layout.chat_list = 405.0;
+        assert_eq!(entry_label_ink(entry_light), entry_light.colors.text_secondary);
+        entry_dark.colors.text_secondary = Color::opaque(0xa0_a0a0);
+        assert_eq!(entry_label_ink(entry_dark).hex, 0xa0_a0a0);
+        // The painter reads the one measures seam and
+        // the label ink seam, never a bare desktop seat
+        // or an inherited primary ink again.
+        let source = include_str!(concat!("chat_list", ".rs"));
+        let entry = source
+            .split("fn archived_entry<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn archived_explainer").next())
+            .expect("the Archived entry painter stands in this file");
+        assert!(entry.contains("entry_measures(theme)"));
+        assert!(entry.contains(".w(px(entry_icon_seat))"));
+        assert!(entry.contains("Icon::Archive,\n                    entry_glyph,"));
+        assert!(entry.contains(".ml(px(entry_label_gap))"));
+        assert!(entry.contains(".text_color(entry_label_ink(theme).gpui())"));
         // The mobile home pill words its placeholder the
         // Android way; the desktop pill keeps the web
         // wording, in both locales (the mobile line
