@@ -29730,7 +29730,6 @@ impl Shell {
             .items_center()
             .justify_center()
             .when(active, |button| button.bg(disc.gpui()))
-            .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
             .cursor_pointer()
             .on_hover(cx.listener(move |shell, hovered: &bool, _window, cx| {
                 shell.rail_tooltip_hover(item.id, *hovered, cx);
@@ -29740,6 +29739,28 @@ impl Shell {
             }))
             .hover(move |style| style.bg(hover.gpui()))
             .when(tip_shown, |button| button.child(Self::rail_tooltip_bubble(theme, tip_label)))
+            // The focus ring paints as the first child, never
+            // as the button border: GPUI paints an element
+            // border after its children, so a bordered seat
+            // laid its ring over the count pill where the
+            // digit crosses the ring band and the 6 stood in
+            // fragments on the focused stop. As a child the
+            // ring lands under the pill and its digit, and
+            // the pill anchor keeps its named seat, 6 pt
+            // past the 40 pt stop, focused or not, instead
+            // of shifting in by the border width.
+            .when(focused, |button| {
+                button.child(
+                    div()
+                        .absolute()
+                        .top(px(0.0))
+                        .left(px(0.0))
+                        .size_full()
+                        .rounded_full()
+                        .border_2()
+                        .border_color(colors.focus_ring.gpui()),
+                )
+            })
             .child(glyph)
             .when(matches!(marker, NavMarker::Count(_)), |button| {
                 let NavMarker::Count(count) = marker else { return button };
@@ -53047,6 +53068,24 @@ mod tests {
         let button = &source[start..end];
         assert!(button.contains(".size(px(10.0))"), "{button}");
         assert!(button.contains(".top(px(-6.0)).right(px(-6.0))"), "{button}");
+        // The focus ring is a child overlay painted before
+        // the pill, never the button border: GPUI paints an
+        // element border after its children, so the ring
+        // band covered the digit where it crosses the seat
+        // edge and the count stood in fragments on the
+        // focused stop. The borderless seat also keeps the
+        // pill anchor at its named 6 pt overhang instead
+        // of shifting in by the border width while focused.
+        assert!(
+            !button.contains("button.border_2()"),
+            "no border on the seat itself: {button}"
+        );
+        let ring = button
+            .find(".border_color(colors.focus_ring.gpui())")
+            .expect("focus ring paints");
+        let pill = button.find("badge_disc(theme, count)").expect("count pill paints");
+        assert!(ring < pill, "ring under the pill: {button}");
+        assert!(button.contains(".size_full()"), "{button}");
     }
 
     #[test]
