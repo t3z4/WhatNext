@@ -41305,3 +41305,47 @@ proposed anatomy gate stands unadopted, and no
 parity item rises. No new UI wording, so the i18n
 pins stand. Still UNVERIFIED: light scheme, a real
 GPU window, and Windows and macOS.
+## Chat settings mobile reactions glyph lane (batch 114)
+
+The chat settings anatomy split stood at 2.75
+percent with 10 of 10 seat zones inside 2 pt,
+total 7.16 percent against the frozen frame 03,
+the right edge scrollbar strip carrying 55
+percent of the anatomy diff as the transient
+Android overlay counted in the diff and never
+painted. Behind it the default reactions row
+carried the next real construction defect: the
+frame stands an outline heart at the row's
+right edge, ink 17 pt wide from x 366 pt to
+x 383 pt and 17 pt tall from y 348.5 pt, where
+the capture painted a filled star, and the
+smiley ink stood 20.5 pt wide and a point high
+of the frame's 21.5 pt ink from x 28 pt to
+x 49.5 pt. The trailing mark now paints the
+outline heart at the measured ink width,
+resting 3 pt short of the trailing pad seat
+and 1.5 pt above the title line, and the
+smiley paints at its measured ink width with
+its seat dropped a point onto the frame ink
+centre. Scaling the heart to the frame ink
+height instead rested its ink a point wide of
+the frame on each side and read worse against
+the frame, so the width seat stands.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile chat seat test
+passing, the other four settings surfaces
+byte-identical to the batch 113 capture) reads
+total 7.13 percent against 7.16 before, 5.82
+percent strict48 against 5.85 and mean
+absolute channel error 7.93 against 7.97, the
+anatomy split 2.69 percent against 2.75 with
+10 of 10 seat zones inside 2 pt and the worst
+anatomy band at 4.38 percent, the switch and
+scrollbar band unchanged. Both numbers stay
+above the 2 percent threshold and claim no
+parity; the proposed anatomy gate stands
+unadopted and no parity item rises. No new UI
+wording, so the i18n pins stand. Still
+UNVERIFIED: light scheme, a real GPU window,
+and Windows and macOS.
