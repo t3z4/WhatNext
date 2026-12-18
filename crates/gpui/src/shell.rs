@@ -29933,7 +29933,7 @@ impl Shell {
                 } else if ring {
                     colors.text_primary
                 } else {
-                    colors.text_secondary
+                    colors.nav_inactive_ink
                 };
                 node.apply(div().id(item.id))
                     .flex_1()
@@ -30002,7 +30002,7 @@ impl Shell {
                                         .right(px(12.0))
                                         .size(px(12.5))
                                         .rounded_full()
-                                        .bg(colors.accent.gpui()),
+                                        .bg(colors.nav_badge_bg.gpui()),
                                 )
                             }),
                     )
@@ -30017,7 +30017,7 @@ impl Shell {
                                 if active || ring {
                                     colors.text_primary
                                 } else {
-                                    colors.text_secondary
+                                    colors.nav_inactive_ink
                                 }
                                 .gpui(),
                             )
@@ -30035,7 +30035,7 @@ impl Shell {
             .flex()
             .flex_col()
             .bg(colors.bg_nav_bar.gpui())
-            .child(div().w_full().h(px(1.0)).bg(colors.border.gpui()))
+            .child(div().w_full().h(px(1.0)).bg(colors.nav_divider.gpui()))
             .child(div().h(px(BOTTOM_BAR_H - 1.0)).flex().items_center().children(items))
     }
 
@@ -39513,7 +39513,7 @@ fn bottom_badge_disc(theme: Theme, count: u32) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .bg(theme.colors.badge_bg.gpui())
+        .bg(theme.colors.nav_badge_bg.gpui())
         .text_color(theme.colors.badge_text.gpui())
         .text_size(px(11.0))
         .line_height(px(13.0))
@@ -53266,6 +53266,14 @@ mod tests {
         let bar = &source[start..end];
         assert!(bar.contains("pill.bg(colors.chip_active.gpui())"), "{bar}");
         assert!(bar.contains("colors.nav_selected_glyph"), "{bar}");
+        // The unselected ink, the divider hairline and the
+        // badge and dot fill are the mobile bottom bar
+        // tokens measured on the frozen frame, never the
+        // desktop secondary, border and badge rungs.
+        assert!(bar.contains("colors.nav_inactive_ink"), "{bar}");
+        assert!(bar.contains("colors.nav_divider.gpui()"), "{bar}");
+        assert!(bar.contains("colors.nav_badge_bg.gpui()"), "{bar}");
+        assert!(!bar.contains("colors.text_secondary"), "{bar}");
         assert!(
             bar.contains("bottom_tab_focus_ring(focused, focus_visible)"),
             "{bar}"
