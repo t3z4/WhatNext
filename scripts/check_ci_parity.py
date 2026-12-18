@@ -16,8 +16,12 @@ Checks, all derived from the files themselves:
      nightly workflow. gpui-release.yml, the GPUI rehearsal
      lane, is manual dispatch only, builds gpui-app in the
      release profile with the whatsapp feature on the four
-     release platforms, and publishes nothing. Any widening
-     fails here before it can ship quietly.
+     release platforms, and publishes nothing. Its one
+     dispatch input is the platform choice (all four by
+     default, one leg for triage), its token is exactly
+     contents: read with no persisted checkout credential,
+     and an empty upload fails instead of warning. Any
+     widening fails here before it can ship quietly.
   2. Wiring. The ci.yml fmt job runs the gate script's format
      leg verbatim; clippy (with the check leg inside it) and
      tests run the same legs scoped to the affected packages
@@ -216,6 +220,66 @@ else:
             fail(f"gpui-release.yml: unexpected publish "
                  f"content {bad!r} (rehearsal artifacts "
                  f"only; publishing stays in build.yml)")
+    # Dispatch contract (batch 127): the one input is the
+    # platform choice, defaulting to all four legs, and
+    # nothing about a dispatch may widen quietly. A
+    # permissions block that is not exactly contents: read
+    # (write-all included), a checkout that keeps its
+    # credential, a runner label drifting off the release
+    # matrix, a job that runs for the wrong input, or an
+    # upload that warns instead of failing on an empty
+    # dist all fail here, before a manual dispatch can
+    # produce evidence that does not mean what it claims.
+    for needle in ("inputs:", "platform:",
+                   "type: choice", "required: true",
+                   "default: all"):
+        if needle not in trig:
+            fail(f"gpui-release.yml: dispatch input content "
+                 f"missing: {needle!r} (the one input is the "
+                 f"platform choice, default all)")
+    for option in ("all", "linux-x86_64", "linux-arm64",
+                   "windows-x86_64", "macos-arm64"):
+        if f"          - {option}" not in trig:
+            fail(f"gpui-release.yml: platform option "
+                 f"missing: {option!r}")
+    if trig.count("inputs:") != 1 or trig.count(
+            "type: choice") != 1:
+        fail("gpui-release.yml: exactly one dispatch input "
+             "(the platform choice) may stand")
+    if "permissions:\n  contents: read\n" not in gpui_release:
+        fail("gpui-release.yml: permissions must be exactly "
+             "contents: read")
+    for bad in ("write-all", "read-all", "contents: write",
+                "actions: write", "id-token:"):
+        if bad in gpui_release:
+            fail(f"gpui-release.yml: unexpected permission "
+                 f"{bad!r} (rehearsal holds no write token)")
+    if gpui_release.count("persist-credentials: false") != 4:
+        fail("gpui-release.yml: each of the four checkouts "
+             "must set persist-credentials: false")
+    for runner in ("ubuntu-latest", "ubuntu-24.04-arm",
+                   "windows-latest", "macos-latest"):
+        if gpui_release.count(f"runs-on: {runner}") != 1:
+            fail(f"gpui-release.yml: runner {runner!r} must "
+                 f"stand exactly once (the release matrix)")
+    for job in ("linux-x86_64", "linux-arm64",
+                "windows-x86_64", "macos-arm64"):
+        block = job_block(gpui_release, job)
+        if f"inputs.platform == '{job}'" not in block:
+            fail(f"gpui-release.yml: job {job} must run "
+                 f"only for all or its own platform input")
+    if gpui_release.count("inputs.platform == 'all'") != 4:
+        fail("gpui-release.yml: each job must run on the "
+             "default all-platform dispatch")
+    if gpui_release.count("if-no-files-found: error") != 4:
+        fail("gpui-release.yml: each upload must fail on an "
+             "empty dist, never warn and pass")
+    if gpui_release.count("retention-days: 14") != 4:
+        fail("gpui-release.yml: rehearsal artifacts keep "
+             "the 14 day retention, not distribution storage")
+    if "SHA256SUMS mismatch" not in gpui_release:
+        fail("gpui-release.yml: the Windows leg must verify "
+             "its SHA256SUMS like the other three legs")
 
 if "continue-on-error" in ci:
     fail("ci.yml: a leg is informational (continue-on-error); "

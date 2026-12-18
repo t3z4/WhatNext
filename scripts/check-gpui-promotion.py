@@ -180,9 +180,22 @@ gpui_release = read(".github/workflows/gpui-release.yml")
 check("workflow_dispatch:" in gpui_release,
       "gpui-release.yml must stay manual dispatch")
 for bad in ("tags:", "branches:", "contents: write",
-            "gh release", "softprops/action-gh-release"):
+            "write-all", "gh release",
+            "softprops/action-gh-release"):
     check(bad not in gpui_release,
           f"gpui-release.yml must not contain {bad!r}")
+check("permissions:\n  contents: read\n" in gpui_release,
+      "gpui-release.yml permissions must be exactly "
+      "contents: read")
+check(gpui_release.count("persist-credentials: false") == 4,
+      "gpui-release.yml checkouts must not persist "
+      "credentials on any of the four legs")
+check("default: all" in gpui_release
+      and gpui_release.count("inputs.platform == 'all'") == 4,
+      "gpui-release.yml dispatch defaults to all four "
+      "platforms; a single leg is triage only")
+check(gpui_release.count("if-no-files-found: error") == 4,
+      "gpui-release.yml uploads must fail on an empty dist")
 check(gpui_release.count(
     "cargo build --locked --release -p gpui-app "
     "--features whatsapp") == 4,
