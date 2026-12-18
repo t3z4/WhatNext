@@ -60,6 +60,66 @@ cargo build --locked --release -p gpui-app --features whatsapp
 A build that omits `--features whatsapp` must never be
 handed out as a usable client, however it is labelled.
 
+## Promotion inventory, measured on the tree (batch 124)
+
+These are the concrete surfaces the checklist below has
+to move, named so the promotion change set cannot miss
+one quietly. Nothing here is done.
+
+- Account and archive migration is the sharpest gap.
+  The egui app stores its first account in the
+  historical `default` slot with its archive at the
+  top-level `archive.db` in the data directory, and
+  added accounts under `accounts/<id>/` with their own
+  `archive.db`. The GPUI app only discovers its own
+  slots, `gpui` and `gpui-<n>` under `accounts/`
+  (`is_gpui_slot` in `crates/gpui/src/backend.rs`), and
+  keeps its archive inside the slot. As the tree
+  stands, a promoted GPUI build does not adopt an egui
+  session: the user pairs again and the egui archive
+  is not read. Promotion needs an explicit decision,
+  adopt the egui slots and archive in place, copy
+  them into GPUI slots, or document a fresh pairing,
+  plus a tested upgrade from a real egui data
+  directory for whichever path is chosen. That
+  decision belongs to the owner; this file records
+  that it is still open.
+- Packaging names the egui binary everywhere:
+  `packaging/whatnext.desktop` (`Exec=whatnext`),
+  `packaging/windows/whatnext.iss` (stages
+  `whatnext.exe`, output `whatnext-Setup`),
+  `packaging/macos/` (bundle assembly and DMG),
+  `packaging/whatnext.spec` and the Debian tree, and
+  `scripts/ci/package-linux.sh` with
+  `package-appimage.sh` and `package-windows.ps1`.
+  All of it keeps working unchanged only if the GPUI
+  binary takes the `whatnext` name; any other name
+  means editing every one of these.
+- Updater continuity is an asset-name contract.
+  `scripts/ci/release-assets.txt` is the canonical
+  publish order: `install.sh`, the Linux binary, RPM,
+  .deb and AppImage, `whatnext-Setup.exe`, the macOS
+  binary and DMG, then the legacy `whatNext-*`
+  aliases that clients at 0.2.0 and older look up.
+  `crates/core/src/update.rs` resolves the same
+  lowercase names per platform. Promotion must keep
+  every name byte-identical or installed clients stop
+  seeing updates, and the legacy aliases stay until
+  their retirement is its own decision.
+- The rehearsal lane rehearses the egui release only.
+  `scripts/release-rehearsal.sh` builds `-p app`,
+  stages the canonical asset set, signs `SHA256SUMS`
+  with a throwaway key, verifies the 88 character /
+  64 byte signature shape and the installer
+  verification path, and runs tamper and wrong-key
+  negative controls. It accepts a named `--binary`,
+  but its packaging leg and asset staging still assume
+  the egui layout, so a GPUI rehearsal is not proven
+  by pointing it at `whatnext-gpui` today. The manual
+  `gpui-release.yml` workflow proves the three
+  platform builds and per-artifact checksums, nothing
+  about packaging, signing, or the updater.
+
 ## Promotion checklist: replacing egui
 
 Promotion is one deliberate change set, ordered so no step

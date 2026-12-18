@@ -25,6 +25,15 @@ Per-feature status lives in `docs/FEATURE-MATRIX.md`.
 │  │              SQLite), PRAGMA user_version migrations.
 │  ├─ camera/     Camera capture for video calls, one module
 │  │              per platform behind a single Camera API.
+│  ├─ passkey/    The passkey link ceremony shared by both
+│  │              shells: WebAuthn request parsing, the
+│  │              authenticator engine, assertion assembly.
+│  ├─ spell/      Composer spell checking shared by both
+│  │              shells: a pure-Rust Hunspell engine over
+│  │              the bundled dictionaries.
+│  ├─ video/      Received-video playback shared by both
+│  │              shells: MP4 demux, OpenH264 decode, the
+│  │              worker player.
 │  ├─ ui-kit/     Pure drawing: widgets, icons, fonts, and
 │  │              theme helpers. Never sees app state or the
 │  │              backend.
@@ -33,7 +42,12 @@ Per-feature status lives in `docs/FEATURE-MATRIX.md`.
 │  ├─ features/   One crate per native feature (stickers).
 │  │              Compiled in, always present;
 │  │              there is no plugin system.
-│  └─ app/        The egui binary (bin name: whatnext). Screens,
+│  ├─ gpui/       The GPUI rewrite (package gpui-app, binary
+  │              whatnext-gpui). Not shipped and not a
+  │              default member; parity standing lives in
+  │              crates/gpui/PARITY.md, the release path in
+  │              crates/gpui/RELEASE.md.
+  └─ app/        The egui binary (bin name: whatnext). Screens,
 │                  live session wiring, demo data. Conversation,
 │                  rich-message surfaces, the attach flow
 │                  (attach.rs, including clipboard paste) and
