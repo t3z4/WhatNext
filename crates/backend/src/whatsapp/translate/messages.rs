@@ -2107,16 +2107,12 @@ fn carousel_card_image_label(
 ) -> Option<String> {
     use whatsapp_rust::prelude::wa::message::interactive_message::header::Media;
     fn image_label(image: &whatsapp_rust::prelude::wa::message::ImageMessage) -> Option<String> {
-        [
-            image.accessibility_label.as_deref(),
-            image.caption.as_deref(),
-            image.url.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        .map(str::trim)
-        .find(|label| !label.is_empty())
-        .map(str::to_owned)
+        [image.accessibility_label.as_deref(), image.caption.as_deref(), image.url.as_deref()]
+            .into_iter()
+            .flatten()
+            .map(str::trim)
+            .find(|label| !label.is_empty())
+            .map(str::to_owned)
     }
     match header?.media.as_ref()? {
         Media::ImageMessage(image) => image_label(image),

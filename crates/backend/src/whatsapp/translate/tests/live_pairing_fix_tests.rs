@@ -1691,9 +1691,7 @@ fn template_carousel_becomes_the_carousel_kind() {
 fn carousel_card_image_label_comes_from_the_wire_header() {
     use whatsapp_rust::prelude::wa::message::interactive_message::header::Media;
     use whatsapp_rust::prelude::wa::message::interactive_message::InteractiveMessage as InteractiveOneof;
-    fn card_with_header(
-        media: Option<Media>,
-    ) -> wa::message::InteractiveMessage {
+    fn card_with_header(media: Option<Media>) -> wa::message::InteractiveMessage {
         let mut header = wa::message::interactive_message::Header::default();
         header.title = Some("Trail card".to_owned());
         header.media = media;
@@ -1737,11 +1735,7 @@ fn carousel_card_image_label_comes_from_the_wire_header() {
             None,
             Some("https://media.example.invalid/pines.jpg"),
         ))))),
-        card_with_header(Some(Media::ImageMessage(Box::new(image(
-            Some(""),
-            Some("  "),
-            None,
-        ))))),
+        card_with_header(Some(Media::ImageMessage(Box::new(image(Some(""), Some("  "), None))))),
         card_with_header(Some(Media::ProductMessage(Box::new(product)))),
         card_with_header(Some(Media::VideoMessage(Box::new(video)))),
         card_with_header(Some(Media::JpegThumbnail(vec![0xFF, 0xD8, 0xFF]))),

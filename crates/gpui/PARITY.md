@@ -43455,7 +43455,13 @@ a video, a document, a location or a bare
 thumbnail names no image label, so those cards
 paint no tile instead of a tile wearing a label
 the wire never stated. Proof on the worker box
-at this lane's head: PENDING. Stated remainders:
+at this lane's head: the backend carousel tests
+pass 2 of 2, the new wire header label test and
+the template carousel test among them, and the
+gpui carousel, demo interactive and live
+interactive answer tests pass 3 of 3, the live
+card's image label standing on the model whole.
+Stated remainders:
 the tile still paints a labelled placeholder,
 never the image bytes, because the contract
 carries no bytes; a header carrying only a bare
