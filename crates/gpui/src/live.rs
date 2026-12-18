@@ -40827,6 +40827,9 @@ mod tests {
                 .is_some_and(|tile| tile.bytes.is_none()),
             "the ended account's bytes drop whole"
         );
+    }
+
+    #[test]
     fn older_history_dispatches_once_and_settles_its_latches() {
         let (mut live, cmd_rx, chat_id) = seeded();
         // An older own row stands behind the seeded
