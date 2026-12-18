@@ -246,6 +246,18 @@ pub fn seeded_state(
     size: f32,
     seed: u8,
 ) -> AnyElement {
+    seeded_state_mark(theme, name, kind, photo, size, seed, None)
+}
+
+fn seeded_state_mark(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    photo: AvatarPhoto<'_>,
+    size: f32,
+    seed: u8,
+    mark: Option<(f32, f32)>,
+) -> AnyElement {
     let size = if size.is_finite() && size > 0.0 { size.min(16_384.0) } else { theme.layout.avatar_list };
     match paint_of(photo) {
         Paint::Photo(source) => {
@@ -260,12 +272,13 @@ pub fn seeded_state(
                 .object_fit(ObjectFit::Cover)
                 .with_loading(move || loading_disc(theme, kind, size).into_any_element())
                 .with_fallback(move || {
-                    default_mark(theme, &fallback_name, kind, size, seed).into_any_element()
+                    default_mark_at(theme, &fallback_name, kind, size, seed, mark)
+                        .into_any_element()
                 })
                 .into_any_element()
         }
         Paint::Loading => loading_disc(theme, kind, size).into_any_element(),
-        Paint::Default => default_mark(theme, name, kind, size, seed).into_any_element(),
+        Paint::Default => default_mark_at(theme, name, kind, size, seed, mark).into_any_element(),
     }
 }
 
@@ -477,13 +490,69 @@ fn seeded_bytes_paint(
     size: f32,
     seed: u8,
 ) -> AnyElement {
+    seeded_bytes_paint_mark(theme, name, kind, paint, size, seed, None)
+}
+
+/// [`seeded_bytes`] for the large own-account hero disc
+/// on the mobile settings root. The frozen landing
+/// frame stands a different default form there than
+/// the small seats: the silhouette ink spans near
+/// 83 pt of the 128 pt disc (head near 43 pt,
+/// shoulders near 83 pt) and its centre stands near
+/// 10.5 pt below the disc centre, where the small
+/// seats span half the disc centred. A photo paints
+/// whole as everywhere; only the photo-less form
+/// takes the hero measure, so no small seat moves.
+#[must_use]
+pub fn seeded_bytes_hero(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    photo: Option<&[u8]>,
+    size: f32,
+    seed: u8,
+) -> AnyElement {
+    let paint = photo.map_or(BytesPaint::Default, BytesPaint::Photo);
+    seeded_bytes_paint_mark(
+        theme,
+        name,
+        kind,
+        paint,
+        size,
+        seed,
+        Some((HERO_GLYPH_RATIO, HERO_GLYPH_DROP)),
+    )
+}
+
+/// Hero silhouette glyph box as a share of the disc:
+/// the person ink spans near 0.69 of its box, so a
+/// 0.94 box lands the ink near 0.65 of the disc, the
+/// frozen frame's 83 pt of 128 pt.
+const HERO_GLYPH_RATIO: f32 = 0.94;
+/// Hero silhouette centre below the disc centre, as
+/// a share of the disc: near 10.5 pt of 128 pt.
+const HERO_GLYPH_DROP: f32 = 0.082;
+
+fn seeded_bytes_paint_mark(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    paint: BytesPaint<'_>,
+    size: f32,
+    seed: u8,
+    mark: Option<(f32, f32)>,
+) -> AnyElement {
     match paint {
         BytesPaint::Photo(bytes) => {
             let source = photo_source(bytes);
-            seeded(theme, name, kind, source.as_ref(), size, seed)
+            seeded_state_mark(theme, name, kind, source.as_ref().into(), size, seed, mark)
         }
-        BytesPaint::Loading => seeded_state(theme, name, kind, AvatarPhoto::Loading, size, seed),
-        BytesPaint::Default => seeded_state(theme, name, kind, AvatarPhoto::Absent, size, seed),
+        BytesPaint::Loading => {
+            seeded_state_mark(theme, name, kind, AvatarPhoto::Loading, size, seed, mark)
+        }
+        BytesPaint::Default => {
+            seeded_state_mark(theme, name, kind, AvatarPhoto::Absent, size, seed, mark)
+        }
     }
 }
 
@@ -741,7 +810,18 @@ fn default_glyph_ratio(kind: AvatarKind) -> f32 {
 /// have no picture reaches this form; a delivered photo
 /// and a fetch in flight paint through [`seeded_state`]
 /// before it.
-fn default_mark(theme: Theme, _name: &str, kind: AvatarKind, size: f32, seed: u8) -> gpui::Div {
+/// The default mark at an explicit glyph measure:
+/// `mark` carries the glyph box share and the glyph
+/// centre drop share for the hero disc, `None` the
+/// standing small-seat register whole.
+fn default_mark_at(
+    theme: Theme,
+    _name: &str,
+    kind: AvatarKind,
+    size: f32,
+    seed: u8,
+    mark: Option<(f32, f32)>,
+) -> gpui::Div {
     let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let pair = pair_for(theme, kind, seed);
     let disc = div()
@@ -753,13 +833,19 @@ fn default_mark(theme: Theme, _name: &str, kind: AvatarKind, size: f32, seed: u8
         .items_center()
         .justify_center()
         .text_color(pair.glyph.gpui());
-    let glyph_size = size * default_glyph_ratio(kind);
-    match kind {
-        AvatarKind::Person | AvatarKind::Own => disc.child(glyph(Icon::Person, glyph_size, pair)),
-        AvatarKind::Group => disc.child(glyph(Icon::Group, glyph_size, pair)),
-        AvatarKind::Channel => disc.child(glyph(Icon::Channel, glyph_size, pair)),
-        AvatarKind::Community => disc.child(glyph(Icon::Communities, glyph_size, pair)),
-        AvatarKind::MetaAi => disc.child(icons::element_meta_ai(glyph_size)),
+    let (ratio, drop) = mark.unwrap_or_else(|| (default_glyph_ratio(kind), 0.0));
+    let glyph_size = size * ratio;
+    let mark_el = match kind {
+        AvatarKind::Person | AvatarKind::Own => glyph(Icon::Person, glyph_size, pair),
+        AvatarKind::Group => glyph(Icon::Group, glyph_size, pair),
+        AvatarKind::Channel => glyph(Icon::Channel, glyph_size, pair),
+        AvatarKind::Community => glyph(Icon::Communities, glyph_size, pair),
+        AvatarKind::MetaAi => icons::element_meta_ai(glyph_size),
+    };
+    if drop > 0.0 {
+        disc.child(div().relative().top(px(size * drop)).child(mark_el))
+    } else {
+        disc.child(mark_el)
     }
 }
 
@@ -880,6 +966,12 @@ mod tests {
             assert_eq!(kind.radius(49.0), 24.5);
         }
         assert_eq!(AvatarKind::Community.radius(49.0), 11.0);
+        // The hero disc alone stands the landing
+        // frame's full default form: ink near 0.65 of
+        // the disc through the 0.94 box, centre near
+        // 10.5 pt below the disc centre at 128 pt.
+        assert_eq!(HERO_GLYPH_RATIO, 0.94);
+        assert!((128.0 * HERO_GLYPH_DROP - 10.5).abs() < 0.05);
     }
 
     #[test]

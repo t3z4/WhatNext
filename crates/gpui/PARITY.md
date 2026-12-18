@@ -40578,3 +40578,52 @@ number stays above the 2 percent threshold and
 claims no parity. Still UNVERIFIED: light scheme,
 a real GPU window, and Windows and macOS. No
 parity item rises.
+## Settings mobile hero disc lane (batch 109)
+
+The settings root full read 11.01 percent
+different, 6.11 percent strict48 and mean absolute
+channel error 9.96 against the frozen landing
+frame 05, the head mask at 19.51, 8.84 and 15.97.
+Region measurement split anatomy from demo
+content: the rows already stand at the frame seats
+(icon bands within 4 px, title bands within 8 px
+at the 810 px capture scale, the rows band at
+5.40 percent, mostly English against the frame
+Indonesian), the bubble pill stands at the frame
+seat with its text language apart, and the doodle
+band ends at the frame 176 pt with only its phase
+apart (header band 22.30 percent but 1.72 strict).
+The worst region was the disc at 34.26 percent,
+28.01 strict and 33.69, and it was construction,
+not content: the 128 pt disc seated its top at
+70 pt where the frame stands near 99.5 pt just
+under the bubble, and the photo-less silhouette
+painted the small-seat register (ink 88 px wide,
+centred) where the frame hero form spans near
+166 px with its centre near 21 px below the disc
+centre. The mobile root disc now seats at 99.5 pt
+and paints through a hero avatar seat in the one
+facade, glyph box 0.94 of the disc dropped 0.082,
+so the ink lands near 0.65 of the disc; every
+small seat keeps the half-disc centred register
+whole, and a photo paints whole as everywhere.
+
+The recapture on the worker box (810x1440, dark,
+English, the mobile root seat and glyph ratio
+tests passing) reads full 9.19 percent, 4.21
+percent strict and 7.50, the head mask 15.07,
+4.09 and 9.83, the disc region 14.03, 6.33 and
+8.57, the silhouette ink box at x 321 to 486,
+y 263 to 431 against the frame x 322 to 487,
+y 265 to 429, and the scrolled pair 7.53, 6.45
+and 9.62 against 7.57, 6.47 and 9.58 before, no
+regression. The remaining diff is dominated by
+demo content and language: the name line (You
+against the frame account name, username and
+chevron), the bubble and row text, the doodle
+phase, and the empty QR seat between search and
+edit. Both numbers stay above the 2 percent
+threshold and claim no parity; no parity item
+rises. No new UI wording, so the i18n pins stand.
+Still UNVERIFIED: light scheme, a real GPU
+window, and Windows and macOS.
