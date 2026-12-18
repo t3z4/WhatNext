@@ -260,29 +260,28 @@ fn mobile_root_header_glyph(icon: Icon) -> f32 {
 }
 
 /// Mobile root row ink widths off the landing and
-/// scrolled frames, in row order: subscription 21 pt,
+/// scrolled frames, in row order: subscription 20.5 pt,
 /// linked devices 21.5 pt, account 24.5 pt, privacy
 /// 17.5 pt, lists 22 pt, chats 23 pt, appearance
-/// 21.5 pt, broadcasts 15 pt, events 19.5 pt,
+/// 21.5 pt, broadcasts 22.5 pt, events 19.5 pt,
 /// notifications 17.5 pt, storage 21.5 pt, parental
 /// 17.5 pt, accessibility 19 pt and app language
 /// 22 pt. Help and Advanced stand past the frames'
 /// last rows and keep the standing glyph edge. The
 /// lists mark is the WDS switch-account stacked card
 /// the frame stands, not the contacts book, and the
-/// broadcasts mark is the single chat bubble at its
-/// frame width, not the doubled forum bubbles; the
-/// sound arcs past the bubble carry no glyph in the
-/// registry yet.
+/// broadcasts mark is the WDS broadcast message, the
+/// bubble with its dot and sound arcs at the frame
+/// width, not the doubled forum bubbles. The
+/// subscription mark stands the diamond outline with
+/// the filled star the frame centres in it, painted
+/// over the diamond in the root row below.
 /// Mobile root row glyph seat offsets off the frames:
-/// the broadcasts bubble ink centres near x 35 pt
-/// where the shared seat centres near 38.5 pt, the
-/// sound arcs standing past it, and the parental
-/// shield ink centres 1.5 pt over the shared seat
-/// centre. Every other row mark keeps the seat.
+/// the parental shield ink centres 1.5 pt over the
+/// shared seat centre. Every other row mark, the
+/// broadcast message whole included, keeps the seat.
 fn mobile_root_row_glyph_offset(id: &str) -> (f32, f32) {
     match id {
-        "settings-root-broadcasts" => (-3.5, 0.0),
         "settings-root-parental" => (0.0, -1.5),
         _ => (0.0, 0.0),
     }
@@ -290,13 +289,13 @@ fn mobile_root_row_glyph_offset(id: &str) -> (f32, f32) {
 
 fn mobile_root_row_glyph(icon: Icon) -> f32 {
     let ink_w = match icon {
-        Icon::Diamond => 21.0,
+        Icon::Diamond => 20.5,
         Icon::Devices | Icon::Palette | Icon::DataUsage => 21.5,
         Icon::Key => 24.5,
         Icon::Lock | Icon::Bell | Icon::ShieldPerson => 17.5,
         Icon::SwitchAccount | Icon::Language => 22.0,
         Icon::ChatLines => 23.0,
-        Icon::Chat => 15.0,
+        Icon::BroadcastMessage => 22.5,
         Icon::CalendarMonth => 19.5,
         Icon::AccessibilityNew => 19.0,
         _ => return MOBILE_ICON_SIZE,
@@ -6889,7 +6888,7 @@ const MOBILE_ROOT_ROWS: &[RootEntry] = &[
     RootEntry {
         id: "settings-root-broadcasts",
         action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::Broadcasts)),
-        icon: Icon::Chat,
+        icon: Icon::BroadcastMessage,
         title_key: "settings.mobile_broadcasts",
         title: "Broadcasts",
         subtitle_key: "settings.mobile_broadcasts_sub",
@@ -7608,16 +7607,49 @@ fn root_row<T: 'static>(
         })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
         .child({
-            let seat = icon_seat_sized(
-                theme,
-                entry.icon.into(),
-                seat_w,
-                if mobile_panel(theme) {
-                    mobile_root_row_glyph(entry.icon)
-                } else {
-                    icon_size
-                },
-            );
+            let seat = if mobile_panel(theme) && id == "settings-root-subscription" {
+                // The frame subscription mark is a diamond
+                // outline with a filled star centred in it:
+                // the diamond glyph at its measured ink
+                // width with the star glyph over its centre,
+                // both real registry outlines, no traced path.
+                let glyph = mobile_root_row_glyph(entry.icon);
+                let star = mobile_ink_glyph(Icon::Star, 8.5);
+                div()
+                    .relative()
+                    .w(px(seat_w))
+                    .h(px(glyph))
+                    .flex_none()
+                    .flex()
+                    .justify_center()
+                    .child(icons::element_resting(
+                        entry.icon,
+                        glyph,
+                        theme.colors.text_secondary,
+                    ))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px((seat_w - star) / 2.0))
+                            .top(px((glyph - star) / 2.0 - 1.0))
+                            .child(icons::element_selected(
+                                Icon::Star,
+                                star,
+                                theme.colors.text_secondary,
+                            )),
+                    )
+            } else {
+                icon_seat_sized(
+                    theme,
+                    entry.icon.into(),
+                    seat_w,
+                    if mobile_panel(theme) {
+                        mobile_root_row_glyph(entry.icon)
+                    } else {
+                        icon_size
+                    },
+                )
+            };
             if mobile_panel(theme) {
                 let (dx, dy) = mobile_root_row_glyph_offset(entry.id);
                 div().relative().left(px(dx)).top(px(dy)).child(seat)
@@ -16474,14 +16506,14 @@ mod tests {
             assert!((painted - ink_w).abs() < 0.01, "{icon:?} ink {painted}");
         }
         for (icon, ink_w) in [
-            (Icon::Diamond, 21.0),
+            (Icon::Diamond, 20.5),
             (Icon::Devices, 21.5),
             (Icon::Key, 24.5),
             (Icon::Lock, 17.5),
             (Icon::SwitchAccount, 22.0),
             (Icon::ChatLines, 23.0),
             (Icon::Palette, 21.5),
-            (Icon::Chat, 15.0),
+            (Icon::BroadcastMessage, 22.5),
             (Icon::CalendarMonth, 19.5),
             (Icon::Bell, 17.5),
             (Icon::DataUsage, 21.5),
@@ -16494,7 +16526,7 @@ mod tests {
                 mobile_root_row_glyph(icon) * icon.optical() * (max_x - min_x) / icons::VIEW_BOX;
             assert!((painted - ink_w).abs() < 0.01, "{icon:?} ink {painted}");
         }
-        assert_eq!(mobile_root_row_glyph_offset("settings-root-broadcasts"), (-3.5, 0.0));
+        assert_eq!(mobile_root_row_glyph_offset("settings-root-broadcasts"), (0.0, 0.0));
         assert_eq!(mobile_root_row_glyph_offset("settings-root-parental"), (0.0, -1.5));
         assert_eq!(mobile_root_row_glyph_offset("settings-root-lists"), (0.0, 0.0));
         assert_eq!(mobile_root_row_glyph(Icon::Help), MOBILE_ICON_SIZE);
