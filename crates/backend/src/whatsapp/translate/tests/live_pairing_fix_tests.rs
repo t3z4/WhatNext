@@ -1677,6 +1677,70 @@ fn template_carousel_becomes_the_carousel_kind() {
     assert_eq!(body, "Picks for you");
     assert_eq!(cards.len(), 1);
     assert_eq!(cards[0].body, "Red, size 42");
+    assert_eq!(cards[0].image, None, "a card with no header media stands label-less");
+}
+
+/// A carousel card's image label comes off its header media
+/// whole: the accessibility label wins over the caption and
+/// the URL, a product header names its snapshot, a bare
+/// thumbnail is named by the subtitle alone, and a document
+/// header is not a card image at all.
+#[test]
+fn carousel_card_image_label_reads_the_header_media() {
+    use wa::message::interactive_message::header::Media;
+    use wa::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    let card_with = |media: Option<Media>, subtitle: Option<&str>| {
+        let mut header = wa::message::interactive_message::Header::default();
+        header.title = Some("Trail shoes".to_owned());
+        header.subtitle = subtitle.map(ToOwned::to_owned);
+        header.media = media;
+        let mut card = wa::message::InteractiveMessage::default();
+        card.header = MessageField::some(header);
+        card
+    };
+    let mut image = wa::message::ImageMessage::default();
+    image.accessibility_label = Some("  Red trail shoe on rock  ".to_owned());
+    image.caption = Some("Caption words".to_owned());
+    image.url = Some("https://example.invalid/shoe.jpg".to_owned());
+    let mut product_image = wa::message::ImageMessage::default();
+    product_image.url = Some("https://example.invalid/product.jpg".to_owned());
+    let mut snapshot = wa::message::product_message::ProductSnapshot::default();
+    snapshot.title = Some("Ridge shoe".to_owned());
+    snapshot.product_image = MessageField::some(product_image);
+    let mut product = wa::message::ProductMessage::default();
+    product.product = MessageField::some(snapshot);
+    let mut carousel = wa::message::interactive_message::CarouselMessage::default();
+    carousel.cards = vec![
+        card_with(Some(Media::ImageMessage(Box::new(image))), Some("Subtitle words")),
+        card_with(Some(Media::ProductMessage(Box::new(product))), None),
+        card_with(Some(Media::JpegThumbnail(vec![1, 2, 3])), Some("Thumbnail subtitle")),
+        card_with(Some(Media::JpegThumbnail(Vec::new())), Some("Empty thumbnail")),
+        card_with(
+            Some(Media::DocumentMessage(Box::new(wa::message::DocumentMessage::default()))),
+            Some("Document subtitle"),
+        ),
+        card_with(None, Some("No media subtitle")),
+    ];
+    let mut interactive = wa::message::InteractiveMessage::default();
+    interactive.interactive_message = Some(InteractiveOneof::CarouselMessage(Box::new(carousel)));
+    let mut msg = wa::Message::default();
+    msg.interactive_message = MessageField::some(interactive);
+    let (kind, _) = classify_message(&msg);
+    let LiveMessageKind::Carousel { cards, .. } = &kind else {
+        panic!("a bare carousel is a carousel, got {kind:?}");
+    };
+    let labels: Vec<Option<&str>> = cards.iter().map(|card| card.image.as_deref()).collect();
+    assert_eq!(
+        labels,
+        [
+            Some("Red trail shoe on rock"),
+            Some("Ridge shoe"),
+            Some("Thumbnail subtitle"),
+            None,
+            None,
+            None,
+        ]
+    );
 }
 
 /// A table of payloads no arm claims, each asserted to

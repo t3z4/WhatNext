@@ -2121,11 +2121,69 @@ fn carousel_kind(
                 }
                 _ => Vec::new(),
             };
-            crate::LiveCard { title, body, image: None, buttons }
+            let image = carousel_card_image_label(card);
+            crate::LiveCard { title, body, image, buttons }
         })
         .collect();
     let body = interactive.body.as_option().and_then(|b| b.text.clone()).unwrap_or_default();
     Some(LiveMessageKind::Carousel { body, cards })
+}
+
+/// The first of `labels` that stands non-blank, trimmed: the
+/// one label a card image tile paints, never a blank the
+/// tile would paint as an empty description.
+fn first_card_label<'a>(labels: impl IntoIterator<Item = Option<&'a str>>) -> Option<String> {
+    labels.into_iter().flatten().map(str::trim).find(|label| !label.is_empty()).map(str::to_owned)
+}
+
+/// The image label of one carousel card, read off its header
+/// media whole: the wire's own accessibility label first,
+/// then its caption, the header subtitle, and the media URL
+/// last, so the tile the GPUI card paints names what the
+/// sender sent and never an invented description. A product
+/// header names its snapshot, then the product image's own
+/// label, caption and URL, then the catalog title. A bare
+/// JPEG thumbnail carries no words of its own, so only the
+/// subtitle can name it; a document or location header is
+/// not a card image and names nothing, and a header with no
+/// media stands label-less, the card anatomy unchanged.
+fn carousel_card_image_label(
+    card: &whatsapp_rust::prelude::wa::message::InteractiveMessage,
+) -> Option<String> {
+    use whatsapp_rust::prelude::wa::message::interactive_message::header::Media;
+    let header = card.header.as_option()?;
+    let subtitle = header.subtitle.as_deref();
+    match &header.media {
+        Some(Media::ImageMessage(image)) => first_card_label([
+            image.accessibility_label.as_deref(),
+            image.caption.as_deref(),
+            subtitle,
+            image.static_url.as_deref(),
+            image.url.as_deref(),
+        ]),
+        Some(Media::VideoMessage(video)) => first_card_label([
+            video.accessibility_label.as_deref(),
+            video.caption.as_deref(),
+            subtitle,
+            video.static_url.as_deref(),
+            video.url.as_deref(),
+        ]),
+        Some(Media::ProductMessage(product)) => {
+            let snapshot = product.product.as_option();
+            let product_image = snapshot.and_then(|s| s.product_image.as_option());
+            first_card_label([
+                snapshot.and_then(|s| s.title.as_deref()),
+                product_image.and_then(|i| i.accessibility_label.as_deref()),
+                product_image.and_then(|i| i.caption.as_deref()),
+                subtitle,
+                product_image.and_then(|i| i.static_url.as_deref()),
+                product_image.and_then(|i| i.url.as_deref()),
+                product.catalog.as_option().and_then(|c| c.title.as_deref()),
+            ])
+        }
+        Some(Media::JpegThumbnail(bytes)) if !bytes.is_empty() => first_card_label([subtitle]),
+        _ => None,
+    }
 }
 
 /// The kind of an interactive message: a carousel when it

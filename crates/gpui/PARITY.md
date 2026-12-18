@@ -43486,3 +43486,43 @@ on the live window archive and unarchive restart,
 42 on a paired profile frame with desktop and
 light, and 60 on a real community. Checked parity
 stays 6 of 110.
+
+## Carousel card image label from the wire (batch 132)
+
+The batch 131 remainder closes: the live adapter now
+fills a carousel card's image label from its wire
+header, where it stood always absent, so a live card
+paints the image tile batch 131 built instead of the
+tile standing demo-only. The label is the wire's own
+words whole, never an invented description: an image
+or video header names its accessibility label first,
+then its caption, the header subtitle, and the media
+URL last; a product header names its snapshot title,
+then the product image's accessibility label, caption
+and URL, then the catalog title; a bare JPEG
+thumbnail carries no words, so only the subtitle can
+name it, and an empty thumbnail, a document or
+location header, and a header with no media stand
+label-less, the card anatomy unchanged. Blank labels
+never stand: every candidate trims and the first
+non-blank wins. The egui card paints no image tile,
+so this is the GPUI tile meeting the native card
+shape, not an egui port; the demo carousel stands
+in English exactly as batch 131 left it. Proof on
+the worker box at this lane's head: the backend
+carousel filter passes 3 of 3, the new header-media
+test covering the accessibility label over caption
+and URL, the product snapshot, the thumbnail
+subtitle, and the empty, document and media-less
+headers standing label-less; clippy on the backend
+all-targets is clean, the changed files pass the
+format check, the GPUI carousel geometry test
+passes, and the settings mobile capture passes
+1 of 1 with its five 810 by 1440 dark English
+surfaces byte-identical to the batch 121 final set,
+so no surface regressed. Stated remainders: a live
+carousel watched on the paired account stays
+UNVERIFIED, and a card whose header media carries
+no words at all still paints no tile, because no
+honest label stands for it. No parity item rises
+on this lane; checked parity stays 6 of 110.
