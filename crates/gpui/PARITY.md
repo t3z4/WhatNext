@@ -43947,3 +43947,69 @@ and 67 on the live window archive and unarchive
 restart, 42 on a paired profile frame with desktop
 and light, and 60 on a real community. Checked
 parity stays 6 of 110.
+
+## Sticker kind (batch 136)
+
+The surface and backend audit after the audio lane
+read the message-kind conversion whole against the
+core kind set again. One kind still stood missing
+in the GPUI model: a sticker filed as Image in both
+directions, received and sent, demo and live. It
+painted the 300 by 200 photo card cover-cropping
+the artwork inside a bubble with a tail, previewed
+and quoted as Photo, searched and starred as a
+photo hit, grouped into the photo album grid beside
+real photos, and a channel sticker post painted
+the wide photo tile. The search family's
+HitKind::Sticker and the gallery's sticker kind
+already stood in the shell, mapped from nothing.
+
+MessageKind::Sticker now stands, the core Sticker
+kind whole. The bubble is the egui bare sticker:
+artwork at sticker size, longest side 160 with its
+own aspect kept and a square 140 until the bytes
+state one, no fill, padding, shadow or tail, the
+timestamp in its own pill below the artwork, and
+the rounded sticker-mark tile until pixels resolve.
+A spent view-once sticker collapses to its opened
+receipt and an unopened one stands on that tile
+with no bytes and no photo sentence; a deleted
+sticker's tombstone keeps its bubble. Preview and
+quote name it Sticker in both locales through the
+standing stickers.sticker string, so no i18n pin
+moved and the demo copy stays English; search
+matches no text for it, the menu keeps its media
+rows, bulk copy contributes nothing, the gallery
+counts and labels it a sticker on the media tab,
+and stickers never enter the album grid. The
+shown-row fetch set carries sticker rows beside
+photo rows so the sticker fetch still asks once
+each under the photo auto-download choice, and a
+channel sticker post stands contained at sticker
+size under its own post kind. The demo send and
+the live echo file the kind with no caption, the
+received conversion whole.
+
+Proof on the worker box at this lane's head: the
+sticker filter passes 12 of 12, the new tests
+covering the received stickers filing as Sticker
+with a Sticker preview and no search text, the
+demo send filing as Sticker with no caption, and
+the sticker measure, album exclusion, shown fetch
+set and view-once receipt standing apart from
+photos; the conversation, channels, demo media,
+message menu and info dock filters pass 171 with
+4 failures, and the same 4 run at the lane base
+fail there too, so the lane adds no regression.
+No capture stands on this lane: the demo fixture
+carries no sticker message for a frame to paint,
+the settings surfaces this lane never touched,
+and the shared worker box disk stood full through
+the capture compile, so no byte-identical claim
+is made. Stated remainders: a live sticker watched
+on the paired account stays UNVERIFIED, the bare
+bubble has no frozen native frame so its anatomy
+stands on the egui sticker alone, and a sticker
+tap still opens the message menu where the egui
+tap opens the sticker pack. No parity item rises
+on this lane; checked parity stays 6 of 110.
