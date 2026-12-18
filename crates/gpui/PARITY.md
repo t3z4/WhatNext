@@ -41074,3 +41074,48 @@ catalog total at 2258 with 776 GPUI-only keys, and
 the table value snapshot hash. No catalog row,
 wording or lookup site changes in this lane, and
 no parity item rises.
+## Chat settings mobile icon group seat lane (batch 113)
+
+The chat settings anatomy split stood the worst
+of the batch 112 surfaces at 3.26 percent with
+10 of 10 seat zones inside 2 pt, total 7.60
+percent against the frozen frame 03. Measuring
+the batch 112 capture against the frame at the
+405 pt measure showed the right edge scrollbar
+strip carrying 55 percent of the anatomy diff,
+the transient Android overlay counted in the
+diff and never painted, and behind it one real
+construction defect: the default reactions,
+voice transcripts and sticker suggestions
+titles rested 1.5 to 2 pt high of the frame,
+the smiley and star badge tops 2 pt high and
+the sticker switch top 1 pt high, where the
+enter, media and keep rows above and below
+stood on their seats. The icon group below the
+font row now stands 13.5 pt of group space
+over its first row where the group below the
+archived divider keeps 11.5 pt, and the group
+divider stands 9 pt under the row above it,
+so the archived divider keeps its frame seat
+at 557.5 pt and the divider under keep chats
+archived lands on its frame seat at 694 pt
+where it stood 2 pt low.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile chat seat test
+passing, the other four settings surfaces
+byte-identical to the batch 112 capture) reads
+total 7.16 percent against 7.60 before, 5.85
+percent strict48 against 6.15 and mean
+absolute channel error 7.97 against 8.38, the
+anatomy split 2.75 percent against 3.26 with
+10 of 10 seat zones inside 2 pt, the reactions
+title top on its frame seat against 2 pt high
+before and the worst anatomy band at 4.38
+percent against 5.81. Both numbers stay above
+the 2 percent threshold and claim no parity;
+the proposed anatomy gate stands unadopted and
+no parity item rises. No new UI wording, so
+the i18n pins stand. Still UNVERIFIED: light
+scheme, a real GPU window, and Windows and
+macOS.
