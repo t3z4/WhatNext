@@ -12,7 +12,7 @@
 //! list frame: bold 24 title, plain 40 pt header seats
 //! with the camera and the kebab at the right edge and
 //! no green disc, the green 60 pt new-chat floating
-//! button seated 17 pt from the right and bottom edges
+//! button seated 17.5 pt from the right and bottom edges
 //! over the rows (in portrait the panel ends above the
 //! bottom navigation bar, so the button floats over
 //! that bar), the header row at the panel top with a
@@ -356,12 +356,16 @@ const MOBILE_FAB_SIZE: f32 = 60.0;
 /// this measure, never the desktop disc's full round.
 const MOBILE_FAB_RADIUS: f32 = 16.0;
 /// Mobile floating button seat from the panel's right
-/// and bottom edges: measured near 39 px from the
-/// frame's right edge and 40 px above its navigation
-/// divider, 17 pt at this measure. In portrait the
-/// panel ends above the bottom navigation bar, so the
-/// seat floats the button over that bar.
-const MOBILE_FAB_INSET: f32 = 17.0;
+/// and bottom edges: the frame's green shape ends
+/// 17.5 pt from the right edge and 17.5 pt above its
+/// navigation divider, its ink spanning 327.5 to
+/// 387.5 pt across and 555 to 615.5 pt down the
+/// bottom-aligned frame. The 17 pt seat this replaces
+/// landed the shape half a point right and low on
+/// both axes. In portrait the panel ends above the
+/// bottom navigation bar, so the seat floats the
+/// button over that bar.
+const MOBILE_FAB_INSET: f32 = 17.5;
 /// Mobile floating button glyph size: the filled WDS
 /// chat-plus mark on a 25 pt box, so its ink stands
 /// 21.5 pt wide and 16.5 pt tall inside the 60 pt
@@ -372,8 +376,8 @@ const MOBILE_FAB_INSET: f32 = 17.0;
 /// on its ink a point right of the frame seat; the
 /// mark now stands on its design grid, whose ink
 /// centre sits half a point left of the button
-/// centre as the frame's does, half a point further
-/// left and up on its measured seat.
+/// centre as the frame's does, landing the ink on
+/// the frame bbox whole.
 const MOBILE_FAB_GLYPH: f32 = 25.0;
 /// Lists chevron disc diameter: the egui dropdown
 /// button's 28 pt disc at the chip row's right end.
@@ -2267,7 +2271,7 @@ fn mobile_fab_stands(theme: Theme, archived: bool, selecting: bool) -> bool {
 
 /// The mobile new-chat floating button whole, measured
 /// against the frozen Android frame: a clean green
-/// 60 pt rounded square seated 17 pt from the right
+/// 60 pt rounded square seated 17.5 pt from the right
 /// and bottom panel edges over the rows, the filled
 /// WDS chat-plus bubble centred on its ink in it. No
 /// preset shadow stands under it: the large shadow's
@@ -2321,7 +2325,7 @@ fn new_chat_fab<T: 'static>(
                     theme.colors.on_accent,
                     fill,
                     true,
-                    (-0.5, -0.5),
+                    (0.0, 0.0),
                 )),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -6570,7 +6574,7 @@ mod tests {
     fn mobile_new_chat_fab_keeps_the_measured_anatomy() {
         // The frozen Android frame's floating button
         // whole: a clean green 60 pt rounded square
-        // seated 17 pt from the right and bottom panel
+        // seated 17.5 pt from the right and bottom panel
         // edges, the filled chat-plus bubble on a 25 pt
         // box at the frame ink measure, never
         // the desktop header's 40 pt disc. It
@@ -6580,7 +6584,7 @@ mod tests {
         // its bar, none of them painting the button.
         assert_eq!(MOBILE_FAB_SIZE, 60.0);
         assert_eq!(MOBILE_FAB_RADIUS, 16.0);
-        assert_eq!(MOBILE_FAB_INSET, 17.0);
+        assert_eq!(MOBILE_FAB_INSET, 17.5);
         assert_eq!(MOBILE_FAB_GLYPH, 25.0);
         for theme in [Theme::dark(), Theme::light()] {
             assert!(!mobile_fab_stands(theme, false, false), "no button at the native width");
