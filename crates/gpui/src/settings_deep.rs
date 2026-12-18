@@ -130,13 +130,15 @@ pub const MOBILE_ROOT_NAME_H: f32 = 32.0;
 /// header seam with no restart.
 pub const MOBILE_ROOT_DOODLE_H: f32 = 112.0;
 /// Mobile root disc top inside the account block:
-/// the frame's disc top stands near 70 pt from the
-/// top, tucked behind the thought bubble, so the
-/// disc paints absolute at 6 pt into the block and
-/// the bubble and its tail dots paint over it. The
-/// flow keeps a disc-height spacer so the name and
-/// the rows keep their measured seats.
-pub const MOBILE_ROOT_DISC_TOP: f32 = 6.0;
+/// the frame's disc top stands near 99.5 pt from the
+/// top, just under the thought bubble (its bottom
+/// near 98 pt) with the tail dots over the disc's
+/// top edge, so the disc paints absolute at 35.5 pt
+/// into the block and the bubble and its tail dots
+/// paint over it. The flow keeps a disc-height
+/// spacer so the name and the rows keep their
+/// measured seats whatever the disc seat.
+pub const MOBILE_ROOT_DISC_TOP: f32 = 35.5;
 /// Mobile root thought bubble width cap: the frame's
 /// bubble stands near 130 pt wide and ellipsizes a
 /// longer About inside it, where the desktop panel
@@ -7184,7 +7186,7 @@ fn account_block<T: 'static>(
                         .absolute()
                         .top(px(MOBILE_ROOT_DISC_TOP))
                         .left(px((theme.layout.chat_list - avatar_d) / 2.0))
-                        .child(crate::avatar::seeded_bytes(
+                        .child(crate::avatar::seeded_bytes_hero(
                             theme,
                             props.profile_name,
                             crate::avatar::AvatarKind::Own,
@@ -15908,13 +15910,13 @@ mod tests {
         // The head seats measured off the landing
         // frame: the doodle band ends at 176 pt with
         // the header phase, the disc top stands at
-        // 70 pt behind the bubble, the bubble caps
+        // 99.5 pt under the bubble, the bubble caps
         // near the frame width, and the header glyph
         // discs seat their ink centres on the frame
         // centres with the QR seat empty between
         // search and edit.
         assert_eq!(mobile.layout.header + MOBILE_ROOT_DOODLE_H, 176.0);
-        assert_eq!(mobile.layout.header + MOBILE_ROOT_DISC_TOP, 70.0);
+        assert_eq!(mobile.layout.header + MOBILE_ROOT_DISC_TOP, 99.5);
         assert_eq!(MOBILE_ROOT_BUBBLE_MAX_W, 132.0);
         assert_eq!(MOBILE_ROOT_GLYPH, 24.0);
         assert!((MOBILE_ROOT_SEAT_EDGE + 20.0 - 25.8).abs() < 0.01);
