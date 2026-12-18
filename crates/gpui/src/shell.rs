@@ -2217,6 +2217,27 @@ fn bottom_icon_size(icon: Icon) -> f32 {
     }
 }
 
+/// One Portrait tab glyph's seat off the pill centre,
+/// measured by ink correlation against both frozen
+/// phone frames: the design grid centres every mark
+/// alike, where the frame seats the chats mark half a
+/// point up, the updates mark half a point down, the
+/// communities mark half a point left and one down,
+/// and the calls mark a point and a half left, its
+/// diagonal mass standing optical left of its cell.
+/// At the centred seat the communities and calls ink
+/// landed a point or more off the frame on both
+/// instances; the seated marks land on it.
+fn bottom_glyph_seat(icon: Icon) -> (f32, f32) {
+    match icon {
+        Icon::ChatLines => (0.0, -0.5),
+        Icon::Status => (0.0, 0.5),
+        Icon::Communities => (-0.5, 1.0),
+        Icon::Phone => (-1.5, 0.0),
+        _ => (0.0, 0.0),
+    }
+}
+
 /// Whether a key press is keyboard navigation that makes
 /// the bottom bar focus indicator visible: Tab (either
 /// direction, the shift rides the modifiers) and the
@@ -29979,12 +30000,31 @@ impl Shell {
                                         .border_color(colors.focus_ring.gpui()),
                                 )
                             })
-                            .child(icons::element(
-                                item.icon,
-                                bottom_icon_size(item.icon),
-                                ink,
-                                active,
-                            ))
+                            .child(if active && item.icon == Icon::ChatLines {
+                                // The active chats bubble stands
+                                // solid with its lines cut out in
+                                // the pill fill, the frame
+                                // construction; the whole even-odd
+                                // glyph paints facet seams across
+                                // the fill and reads as an envelope
+                                // flap at capture scale.
+                                icons::element_cutout(
+                                    item.icon,
+                                    bottom_icon_size(item.icon),
+                                    ink,
+                                    colors.chip_active,
+                                    active,
+                                    bottom_glyph_seat(item.icon),
+                                )
+                            } else {
+                                icons::element_seated(
+                                    item.icon,
+                                    bottom_icon_size(item.icon),
+                                    ink,
+                                    active,
+                                    bottom_glyph_seat(item.icon),
+                                )
+                            })
                             .when(matches!(marker, NavMarker::Count(_)), |pill| {
                                 let NavMarker::Count(count) = marker else { return pill };
                                 pill.child(
@@ -53205,6 +53245,13 @@ mod tests {
             let ink = capture_w * bottom_icon_size(icon) / 24.0;
             assert!((ink - frame_w).abs() < 2.0, "{icon:?} ink {ink} vs {frame_w}");
         }
+        // Each glyph seat stands at its ink-correlation
+        // measure against both frozen frames, off the
+        // pill centre the design grid alone would keep.
+        assert_eq!(bottom_glyph_seat(Icon::ChatLines), (0.0, -0.5));
+        assert_eq!(bottom_glyph_seat(Icon::Status), (0.0, 0.5));
+        assert_eq!(bottom_glyph_seat(Icon::Communities), (-0.5, 1.0));
+        assert_eq!(bottom_glyph_seat(Icon::Phone), (-1.5, 0.0));
         // The phone disc is its own 15 pt seat; the rail
         // disc keeps the shared 20 pt family whole, and
         // the rail glyph keeps the 20 pt tab step.

@@ -1783,7 +1783,8 @@ pub const fn material_family(selected: bool) -> &'static str {
 /// [`element_centered_ink`], the ink centering shift: the
 /// box never grows, the ink centers inside it.
 fn build_path(
-    path: IconPath,
+    data: &str,
+    even_odd: bool,
     stroke: bool,
     origin: gpui::Point<gpui::Pixels>,
     offset: (f32, f32),
@@ -1799,13 +1800,13 @@ fn build_path(
         offset.0.clamp(-16_384.0, 16_384.0),
         offset.1.clamp(-16_384.0, 16_384.0),
     );
-    let segs = parse_path(path.data)?;
+    let segs = parse_path(data)?;
     let mut builder = if stroke {
         // The one stroked WDS outline strokes at one grid
         // unit, the SVG default its file relies on.
         PathBuilder::stroke(px(scale))
     } else {
-        let rule = if path.even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
+        let rule = if even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
         PathBuilder::fill().with_style(PathStyle::Fill(FillOptions::default().with_fill_rule(rule)))
     };
     let at = |x: f32, y: f32| {
@@ -1882,7 +1883,53 @@ fn build_path(
 /// `rail_button`.
 #[must_use]
 pub fn element(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElement {
-    element_painted(icon, size, color, selected, false, false)
+    element_painted(icon, size, color, selected, false, false, None, (0.0, 0.0))
+}
+
+/// Paints `icon` like [`element`], shifted by the
+/// measured seat `seat` in points inside its box. The
+/// phone bottom bar stands that construction: the
+/// frame seats each tab glyph off the pill centre by
+/// its own optical measure (the calls mark a point
+/// and a half left, the communities mark half a point
+/// left and one down), where the design grid alone
+/// centres every mark alike and lands the ink a point
+/// or more off the frame seat. The box never grows;
+/// the caller still owns the button around it.
+#[must_use]
+pub fn element_seated(
+    icon: Icon,
+    size: f32,
+    color: Color,
+    selected: bool,
+    seat: (f32, f32),
+) -> AnyElement {
+    element_painted(icon, size, color, selected, false, false, None, seat)
+}
+
+/// Paints the first subpath of `icon` solid in `color`
+/// and every later subpath solid in `cutout`, shifted
+/// by the measured seat `seat`. The filled chat
+/// bubble stands that construction on the phone: the
+/// frame bubble is one solid silhouette with its
+/// lines, or the new-chat plus, cut out of it, where
+/// the whole even-odd glyph paints facet seams across
+/// the fill at capture scale and reads as an envelope
+/// flap. Painting the contour and the cutout as two
+/// solid shapes lands the frame ink. The caller owns
+/// knowing the first subpath is the silhouette and
+/// the ground under it is the cutout colour, the same
+/// split as [`element_silhouette`].
+#[must_use]
+pub fn element_cutout(
+    icon: Icon,
+    size: f32,
+    color: Color,
+    cutout: Color,
+    selected: bool,
+    seat: (f32, f32),
+) -> AnyElement {
+    element_painted(icon, size, color, selected, false, false, Some(cutout), seat)
 }
 
 /// Paints only the first subpath of `icon`, its outer
@@ -1896,7 +1943,7 @@ pub fn element(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElemen
 /// same split as [`element`] owning no hit box.
 #[must_use]
 pub fn element_silhouette(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElement {
-    element_painted(icon, size, color, selected, false, true)
+    element_painted(icon, size, color, selected, false, true, None, (0.0, 0.0))
 }
 
 /// Paints `icon` like [`element`], but centered on its ink
@@ -1911,7 +1958,85 @@ pub fn element_silhouette(icon: Icon, size: f32, color: Color, selected: bool) -
 /// the button around it.
 #[must_use]
 pub fn element_centered_ink(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElement {
-    element_painted(icon, size, color, selected, true, false)
+    element_painted(icon, size, color, selected, true, false, None, (0.0, 0.0))
+}
+
+/// Splits one asset path into its subpaths for the
+/// cutout construction: the first subpath paints in
+/// `color`, every later subpath in `cutout`, each as
+/// its own solid contour with no fill rule and no
+/// stroke. A later subpath opening on a relative
+/// moveto stands against the first subpath's start,
+/// the point the close before it rests on, so its
+/// moveto rewrites absolute against that start and
+/// the relative commands behind it keep their seats.
+fn cutout_paints(
+    path: IconPath,
+    color: Color,
+    cutout: Color,
+) -> Vec<(Cow<'static, str>, bool, bool, Color)> {
+    let origin = parse_path(path.data).and_then(|segs| {
+        segs.iter().find_map(|seg| match seg {
+            Seg::Move(x, y) => Some((*x, *y)),
+            _ => None,
+        })
+    });
+    let mut paints = Vec::new();
+    let mut rest = path.data;
+    loop {
+        let end = rest
+            .find(['Z', 'z'])
+            .map(|at| at + 1)
+            .unwrap_or(rest.len());
+        let (chunk, tail) = rest.split_at(end);
+        let chunk = chunk.trim();
+        if chunk.chars().any(|c| c.is_ascii_alphabetic() && c != 'Z' && c != 'z') {
+            let paint = if paints.is_empty() { color } else { cutout };
+            paints.push((absolute_moveto(chunk, origin), false, false, paint));
+        }
+        if tail.is_empty() {
+            break;
+        }
+        rest = tail;
+    }
+    if paints.is_empty() {
+        paints.push((Cow::Borrowed(path.data), path.even_odd, path.stroke, color));
+    }
+    paints
+}
+
+/// One subpath with its opening relative moveto, when
+/// it carries one, rewritten absolute against
+/// `origin`; every other subpath stands verbatim.
+fn absolute_moveto(chunk: &'static str, origin: Option<(f32, f32)>) -> Cow<'static, str> {
+    let Some((ox, oy)) = origin else {
+        return Cow::Borrowed(chunk);
+    };
+    let Some(after) = chunk.strip_prefix('m') else {
+        return Cow::Borrowed(chunk);
+    };
+    let mut numbers = Vec::new();
+    let mut rest = after.trim_start();
+    while numbers.len() < 2 {
+        let end = rest
+            .find(|c: char| !(c.is_ascii_digit() || matches!(c, '-' | '+' | '.')))
+            .unwrap_or(rest.len());
+        let Ok(value) = rest[..end].parse::<f32>() else {
+            return Cow::Borrowed(chunk);
+        };
+        numbers.push(value);
+        rest = rest[end..].trim_start();
+    }
+    Cow::Owned(format!(
+        "M{} {}{}",
+        ox + numbers[0],
+        oy + numbers[1],
+        if rest.is_empty() {
+            String::new()
+        } else {
+            format!(" {rest}")
+        }
+    ))
 }
 
 /// The one paint path behind [`element`] and
@@ -1924,8 +2049,14 @@ fn element_painted(
     selected: bool,
     center_ink: bool,
     silhouette: bool,
+    cutout: Option<Color>,
+    seat: (f32, f32),
 ) -> AnyElement {
     let size = sane_size(size);
+    let seat = (
+        if seat.0.is_finite() { seat.0 } else { 0.0 },
+        if seat.1.is_finite() { seat.1 } else { 0.0 },
+    );
     let mut paths = icon.paths(selected);
     if silhouette {
         for path in &mut paths {
@@ -1935,6 +2066,20 @@ fn element_painted(
             path.stroke = false;
         }
     }
+    // One paint per subpath behind the cutout
+    // construction, the contour in the ink and the
+    // later subpaths in the ground colour; every other
+    // construction paints each asset path whole.
+    let paints: Vec<(Cow<'static, str>, bool, bool, Color)> = match cutout {
+        Some(cutout) => paths
+            .iter()
+            .flat_map(|path| cutout_paints(*path, color, cutout))
+            .collect(),
+        None => paths
+            .iter()
+            .map(|path| (Cow::Borrowed(path.data), path.even_odd, path.stroke, color))
+            .collect(),
+    };
     let optical = icon.optical();
     let ink_center = if center_ink {
         ink_bounds(icon, selected).map(|(min_x, min_y, max_x, max_y)| {
@@ -1952,12 +2097,16 @@ fn element_painted(
             let painted = box_size * optical;
             let scale = painted / VIEW_BOX;
             let offset = match ink_center {
-                Some((center_x, center_y)) => {
-                    (box_w / 2.0 - center_x * scale, box_h / 2.0 - center_y * scale)
-                }
-                None => ((box_w - painted) / 2.0, (box_h - painted) / 2.0),
+                Some((center_x, center_y)) => (
+                    box_w / 2.0 - center_x * scale + seat.0,
+                    box_h / 2.0 - center_y * scale + seat.1,
+                ),
+                None => (
+                    (box_w - painted) / 2.0 + seat.0,
+                    (box_h - painted) / 2.0 + seat.1,
+                ),
             };
-            for path in &paths {
+            for (data, even_odd, stroke, paint) in &paints {
                 // Paint the fill twice: the tessellator's
                 // triangle edges antialias against each
                 // other, so a single pass leaves faceted
@@ -1970,13 +2119,17 @@ fn element_painted(
                 // opaque fill already stands solid and the
                 // repeat paints the same ink.
                 for _ in 0..2 {
-                    if let Some(built) = build_path(*path, false, bounds.origin, offset, scale) {
-                        window.paint_path(built, color.gpui());
+                    if let Some(built) =
+                        build_path(data, *even_odd, false, bounds.origin, offset, scale)
+                    {
+                        window.paint_path(built, paint.gpui());
                     }
                 }
-                if path.stroke {
-                    if let Some(built) = build_path(*path, true, bounds.origin, offset, scale) {
-                        window.paint_path(built, color.gpui());
+                if *stroke {
+                    if let Some(built) =
+                        build_path(data, *even_odd, true, bounds.origin, offset, scale)
+                    {
+                        window.paint_path(built, paint.gpui());
                     }
                 }
             }
@@ -2046,13 +2199,13 @@ pub fn element_meta_ai(icon_size: f32) -> AnyElement {
                 window.with_content_mask(Some(mask), |window| {
                     for path in &paths {
                         if let Some(built) =
-                            build_path(*path, false, bounds.origin, (0.0, 0.0), scale)
+                            build_path(path.data, path.even_odd, false, bounds.origin, (0.0, 0.0), scale)
                         {
                             window.paint_path(built, color.gpui());
                         }
                         if path.stroke {
                             if let Some(built) =
-                                build_path(*path, true, bounds.origin, (0.0, 0.0), scale)
+                                build_path(path.data, path.even_odd, true, bounds.origin, (0.0, 0.0), scale)
                             {
                                 window.paint_path(built, color.gpui());
                             }
@@ -2243,6 +2396,37 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn cutout_paints_split_the_bubble_from_its_cutout() {
+        // The filled new-chat bubble: the contour paints
+        // in the ink, the plus behind it in the ground,
+        // its relative moveto rewritten absolute against
+        // the contour start (19.33, 4) so the plus lands
+        // at (9.53, 13) on the grid. The filled chats
+        // bubble carries its two lines as two cutouts.
+        let ink = Color::opaque(0x0a_1014);
+        let ground = Color::opaque(0x5c_bd6c);
+        let plus = Icon::ChatPlus.paths(true);
+        assert_eq!(plus.len(), 1);
+        let paints = cutout_paints(plus[0], ink, ground);
+        assert_eq!(paints.len(), 2);
+        assert_eq!(paints[0].3, ink);
+        assert_eq!(paints[1].3, ground);
+        assert!(paints[1].0.starts_with("M9.53 13"), "{}", paints[1].0);
+        for (data, even_odd, stroke, _) in &paints {
+            assert!(!even_odd && !stroke);
+            assert!(parse_path(data).is_some(), "{data} parses");
+        }
+        let chats = Icon::ChatLines.paths(true);
+        let paints: Vec<_> = chats
+            .iter()
+            .flat_map(|path| cutout_paints(*path, ink, ground))
+            .collect();
+        assert_eq!(paints.len(), 3);
+        assert_eq!(paints[0].3, ink);
+        assert!(paints[1..].iter().all(|paint| paint.3 == ground));
     }
 
     #[test]
