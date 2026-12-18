@@ -1219,6 +1219,30 @@ impl Message {
         }
     }
 
+    /// The localized system chip label for a typed
+    /// summary whose body is one of the backend
+    /// classifier's fixed English labels (a pin or
+    /// unpin, an album header, a channel comment with
+    /// no readable inner body), resolved through the
+    /// catalog in `locale`. `None` for every other
+    /// message and for a summary carrying its own
+    /// words (a group invite's group name above all),
+    /// whose body paints as stated.
+    #[must_use]
+    pub fn system_chip_label(&self, locale: crate::i18n::Locale) -> Option<&'static str> {
+        if self.kind != MessageKind::System {
+            return None;
+        }
+        let key = match self.body.as_str() {
+            "Pinned a message" => "conversation.system_pinned_message",
+            "Unpinned a message" => "conversation.system_unpinned_message",
+            "Album" => "conversation.system_album",
+            "Channel comment" => "conversation.system_channel_comment",
+            _ => return None,
+        };
+        Some(crate::i18n::t(key, locale))
+    }
+
     /// One-line preview used by the chat list, with a media label when the
     /// body alone would not describe the message. Kind labels read in
     /// `locale`; surfaces with a locale call this, internal excerpts
@@ -1335,8 +1359,13 @@ impl Message {
             | MessageKind::ListMsg
             | MessageKind::Carousel
             | MessageKind::Unavailable
-            | MessageKind::Notice
-            | MessageKind::System => painted,
+            | MessageKind::Notice => painted,
+            // A typed summary previews under the same
+            // localized label its chip paints; a summary
+            // carrying its own words keeps them.
+            MessageKind::System => self
+                .system_chip_label(locale)
+                .map_or(painted, str::to_owned),
         }
     }
 
@@ -7160,5 +7189,38 @@ mod tests {
         };
         assert_eq!(document.preview(), "Document: the caption");
         assert_eq!(document.preview_in(crate::i18n::Locale::Id), "Dokumen: the caption");
+    }
+
+    #[test]
+    fn system_chip_labels_localize_and_own_words_stand() {
+        // The backend classifier's fixed typed summaries
+        // read through the catalog in both locales, on
+        // the chip and in the preview alike; a summary
+        // carrying its own words (a group invite's group
+        // name) and a text message that merely states a
+        // label keep their body as stated.
+        let summary = |id: u64, body: &str| Message {
+            kind: MessageKind::System,
+            body: body.to_owned(),
+            ..Message::outgoing(id, 1, "", 0)
+        };
+        for (body, en, id) in [
+            ("Pinned a message", "Pinned a message", "Pesan disematkan"),
+            ("Unpinned a message", "Unpinned a message", "Pesan tidak lagi disematkan"),
+            ("Album", "Album", "Album"),
+            ("Channel comment", "Channel comment", "Komentar saluran"),
+        ] {
+            let row = summary(1, body);
+            assert_eq!(row.system_chip_label(crate::i18n::Locale::En), Some(en), "{body}");
+            assert_eq!(row.system_chip_label(crate::i18n::Locale::Id), Some(id), "{body}");
+            assert_eq!(row.preview(), en, "{body}");
+            assert_eq!(row.preview_in(crate::i18n::Locale::Id), id, "{body}");
+        }
+        let invite = summary(2, "Trail Crew");
+        assert_eq!(invite.system_chip_label(crate::i18n::Locale::Id), None);
+        assert_eq!(invite.preview_in(crate::i18n::Locale::Id), "Trail Crew");
+        let typed = Message::outgoing(3, 1, "Album", 0);
+        assert_eq!(typed.system_chip_label(crate::i18n::Locale::Id), None);
+        assert_eq!(typed.preview_in(crate::i18n::Locale::Id), "Album");
     }
 }

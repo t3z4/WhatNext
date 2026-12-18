@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (2011 keys) and the module tables in
+//! this central catalog (2031 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 743 keys only
+//! keys resolves in both locales, plus 785 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -107,7 +107,16 @@
 //! Indonesian is authored here in the catalogs' style,
 //! beside the refusals and the voice failures
 //! resolving through keys the catalogs already
-//! carried.
+//! carried. The system chip labels
+//! (`conversation.system_album`,
+//! `conversation.system_channel_comment`,
+//! `conversation.system_pinned_message` and
+//! `conversation.system_unpinned_message`) joined the
+//! same way in batch 138, four GPUI-only keys whose
+//! English is the backend classifier's typed summary
+//! label and whose Indonesian is authored here in the
+//! catalogs' style, the pin pair in the passive form
+//! `conversation.pinned` already carries.
 //!
 //! The mobile home search hint
 //! (`chats.search_hint_mobile`) is GPUI-only too: its
@@ -1270,6 +1279,10 @@ pub const EN: &[(&str, &str)] = &[
     ("conversation.select_messages", "Select messages"),
     ("conversation.selected_count", "{count} selected"),
     ("conversation.star_selected", "Star"),
+    ("conversation.system_album", "Album"),
+    ("conversation.system_channel_comment", "Channel comment"),
+    ("conversation.system_pinned_message", "Pinned a message"),
+    ("conversation.system_unpinned_message", "Unpinned a message"),
     ("conversation.type_message", "Type a message"),
     ("conversation.typing", "typing…"),
     ("conversation.unknown_business_safety", "This business won't see if you read their messages until you reply or add them as a contact."),
@@ -3321,6 +3334,10 @@ pub const ID: &[(&str, &str)] = &[
     ("conversation.select_messages", "Pilih pesan"),
     ("conversation.selected_count", "{count} dipilih"),
     ("conversation.star_selected", "Bintangi"),
+    ("conversation.system_album", "Album"),
+    ("conversation.system_channel_comment", "Komentar saluran"),
+    ("conversation.system_pinned_message", "Pesan disematkan"),
+    ("conversation.system_unpinned_message", "Pesan tidak lagi disematkan"),
     ("conversation.type_message", "Ketik pesan"),
     ("conversation.typing", "sedang mengetik…"),
     ("conversation.unknown_business_safety", "Bisnis ini tidak mengetahui apakah pesannya sudah dibaca sampai Anda membalas atau menambahkannya sebagai kontak."),
@@ -4531,7 +4548,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2027, "central catalog key count");
+            assert_eq!(table.len(), 2031, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4573,7 +4590,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (781), with no key in two tables: a duplicate would
+        // (785), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4593,7 +4610,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2263, "1482 egui keys plus 781 GPUI-only");
+        assert_eq!(seen.len(), 2267, "1482 egui keys plus 785 GPUI-only");
     }
 
     #[test]
@@ -5864,8 +5881,11 @@ mod tests {
         // per-lane increments no full enumeration had
         // checked; the first enumeration past that
         // predicate reads 3430, no lookup site or
-        // catalog row added by the lane itself.
-        assert_eq!(checked, 3430, "statically named lookup keys scanned");
+        // catalog row added by the lane itself. 3434
+        // at the batch 138 system chip i18n lane: the
+        // chip label match names its four keys (+4),
+        // four catalog rows added.
+        assert_eq!(checked, 3434, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18492,8 +18512,11 @@ mod tests {
         // the pin carried per-lane increments no full
         // scan had checked; the first scan past the
         // allowance reads 8427, no literal site added
-        // by the lane itself.
-        assert_eq!(checked, 8427, "key-shaped literal sites scanned");
+        // by the lane itself. 8439 at the batch 138
+        // system chip i18n lane: the four new catalog
+        // rows stand in both tables (+8) and the chip
+        // label match names its four keys (+4).
+        assert_eq!(checked, 8439, "key-shaped literal sites scanned");
     }
 
     #[test]
