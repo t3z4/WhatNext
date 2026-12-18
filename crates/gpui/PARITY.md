@@ -43947,3 +43947,49 @@ and 67 on the live window archive and unarchive
 restart, 42 on a paired profile frame with desktop
 and light, and 60 on a real community. Checked
 parity stays 6 of 110.
+
+## Near items, unarchive only on new incoming (batch 136)
+
+The near items 10, 11, 12, 13, 15, 42, 60 and 67
+were re-audited at head a510e55ea for evidence that
+needs no owner frame and no live account. The real
+defect stood behind items 15 and 67: with keep
+chats archived off, every wire upsert into an
+archived chat unarchived it, not only a new
+incoming message. A re-upsert of a message filed
+before the chat was archived (a receipt or edit
+echo), a history-sync or on-demand page row, and a
+stub notice all resurrected the chat into the main
+list, although none of them is a new incoming
+message and the stub notice never counts unread or
+notifies. The unarchive now reads the notification
+gate's own newness: only a genuinely new, live,
+non-stub incoming message unarchives. A message
+sent while offline still counts however old its
+stamp stands, because it is new on the wire. No
+paint moved and no new UI wording stands, so the
+i18n pins stand and the demo copy stays English.
+
+Proof on the worker box at this lane's head: the
+keep chats archived test passes with the re-upsert,
+history row and stub notice standing archived
+before the new incoming message unarchives; the
+live suite passes 260 of 260; the near filters
+across chat_list, communities, model, search,
+settings_deep, theme, avatar, storage and bottom
+bar pass 351 with 1 ignored; and the five settings
+mobile surfaces capture at 810 by 1440 dark
+English byte identical to the batch 121 final set,
+archived, settings, settings scrolled, chat
+settings and the profile editor, so the adopted
+anatomy gate numbers carry whole and the profile
+editor stays unpaired. Stated remainder: the egui
+upsert still unarchives on any upsert, outside
+this GPUI lane. No item rises: 10 still waits on
+real touch and GPU, 11 on desktop, light and live
+profile photos, 12 on desktop, light and live
+search, 13 on desktop and light, 15 and 67 on the
+live window archive and unarchive restart, 42 on
+a paired profile frame with desktop and light,
+and 60 on a real community. Checked parity stays
+6 of 110.
