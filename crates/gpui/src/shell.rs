@@ -29928,9 +29928,19 @@ impl Shell {
                     }
                     NavMarker::None => node,
                 };
+                // Batch 120 full-scope anatomy, bottom
+                // aligned against the frozen frame: the
+                // unselected tab glyphs paint near white
+                // on the phone (median ink 241 against
+                // the secondary token's 176) and the
+                // labels read 220, where the desktop
+                // secondary ink left both a full register
+                // dim. Dark takes the measured inks;
+                // light keeps its tokens, no light phone
+                // frame stands to measure against.
                 let ink = if active {
                     colors.nav_selected_glyph
-                } else if ring {
+                } else if ring || theme.is_dark() {
                     colors.text_primary
                 } else {
                     colors.text_secondary
@@ -30016,6 +30026,8 @@ impl Shell {
                             .text_color(
                                 if active || ring {
                                     colors.text_primary
+                                } else if theme.is_dark() {
+                                    Color::opaque(0xdc_e0e3)
                                 } else {
                                     colors.text_secondary
                                 }
@@ -30035,7 +30047,20 @@ impl Shell {
             .flex()
             .flex_col()
             .bg(colors.bg_nav_bar.gpui())
-            .child(div().w_full().h(px(1.0)).bg(colors.border.gpui()))
+            // The phone divider is a hairline barely
+            // over the ground (frame core near
+            // #12171b), not the desktop border token
+            // at #262828, which stood as a bright rule
+            // over the bar in batch 120 full-scope
+            // anatomy. Light keeps its border token.
+            .child(div().w_full().h(px(1.0)).bg(
+                if theme.is_dark() {
+                    Color::opaque(0x12_171b)
+                } else {
+                    colors.border
+                }
+                .gpui(),
+            ))
             .child(div().h(px(BOTTOM_BAR_H - 1.0)).flex().items_center().children(items))
     }
 
