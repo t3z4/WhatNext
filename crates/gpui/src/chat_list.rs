@@ -31,9 +31,11 @@
 //! the chips in a 48 pt row where the desktop row stands
 //! 4 pt under them in 44 pt, then the rows.
 //! Below that width the rows take the same frame's
-//! measured anatomy too: a 76 pt pitch, a 48 pt avatar
+//! measured anatomy too: an 82 pt pitch, a 51.5 pt avatar
 //! seated 12 pt from the left edge with the text column
-//! at 72 pt, a 16 pt right seat for the time and badge,
+//! at 79 pt and the preview pulled up under the title
+//! to the frame's ink gap, a 16 pt right seat for the
+//! time and badge,
 //! the preview in the frame's grey ink and the unread
 //! time and badge in its lighter green, with no divider
 //! between rows. Those row measures read from the panel
@@ -135,7 +137,7 @@ pub const ENTRY_ROW_H: f32 = 44.0;
 /// Mobile Archived entry row height: on the frozen
 /// frame the entry label centres near 198 pt below the
 /// cropped top and the first chat row's top stands near
-/// 223 pt, the avatar top less its seat in the 76 pt
+/// 223 pt, the avatar top less its seat in the row
 /// pitch, so the entry row closes near 48 pt tall over
 /// the desktop 44 pt.
 const MOBILE_ENTRY_ROW_H: f32 = 48.0;
@@ -250,19 +252,43 @@ const MOBILE_HEADER_SEAT_GAP: f32 = 5.5;
 /// kebab disc then closes 3 pt from the panel edge
 /// and its centre stands 23 pt in, the frame's seat.
 const MOBILE_HEADER_SEAT_SHIFT: f32 = 13.0;
-/// Mobile chat row height: the frozen frame's avatar
-/// tops stand 186 px apart at its measure, a 76 pt
-/// pitch, over the desktop 72 pt row.
-const MOBILE_ROW_H: f32 = 76.0;
-/// Mobile avatar diameter: measured 118 px on the
-/// frozen frame, 48 pt at this measure, seated with
-/// its left edge 29 px (12 pt) from the panel edge.
-const MOBILE_AVATAR: f32 = 48.0;
-/// Mobile text column offset: the frame's name and
-/// preview ink starts 177 px from the left edge,
-/// 72 pt at this measure, a 12 pt gap past the
-/// avatar's right edge.
-const MOBILE_TEXT_X: f32 = 72.0;
+/// Mobile chat row height: the batch 101 anatomy
+/// measures the frozen frame's row pitch at 81.88 pt
+/// at this panel's measure against the capture's
+/// 76 pt, so the nominal pitch stands 82 pt, over
+/// the desktop 72 pt row.
+const MOBILE_ROW_H: f32 = 82.0;
+/// Mobile avatar diameter: the same anatomy measures
+/// the frame's avatar at 51.45 pt against the
+/// capture's 48 pt, so the nominal diameter stands
+/// 51.5 pt, seated with its left edge 12 pt from
+/// the row's left edge, the frame's 12.75 pt seat
+/// once the row's own border stands inside it.
+const MOBILE_AVATAR: f32 = 51.5;
+/// Mobile avatar left seat inside the row: the
+/// standing 12 pt seat, held apart from the text
+/// column offset below so the wider avatar and the
+/// wider gap past it do not drag the avatar right
+/// off its measured seat the way centring it in
+/// the text column seat did.
+const MOBILE_AVATAR_LEFT: f32 = 12.0;
+/// Mobile text column offset: the anatomy puts the
+/// gap past the avatar's right edge 3.29 pt wider
+/// than the capture's 12 pt, so with the 51.5 pt
+/// avatar on its 12 pt seat the name and preview
+/// ink starts at 79 pt, a 15.5 pt gap past the
+/// avatar against the measured 15.29 pt.
+const MOBILE_TEXT_X: f32 = 79.0;
+/// Mobile preview pull under the title: the anatomy
+/// measures the title-to-preview ink gap at 5.72 pt
+/// against the capture's 13 pt, the desktop line
+/// boxes and column gap painting far looser than
+/// the phone frame. The snippet line alone pulls
+/// up 7.5 pt below the native width, landing the
+/// ink gap near 5.5 pt with the title and preview
+/// sizes and line heights standing whole; the pin
+/// and badge ride the preview line up with it.
+const MOBILE_SNIPPET_PULL: f32 = -7.5;
 /// Mobile right seat: the frame's time, badge and
 /// preview ink ends 38 px short of the right edge,
 /// 16 pt at this measure, over the desktop 6 pt pad
@@ -471,6 +497,37 @@ fn row_measures(theme: Theme) -> (f32, f32, f32, f32) {
         (MOBILE_ROW_H, MOBILE_AVATAR, MOBILE_TEXT_X, MOBILE_ROW_PAD_RIGHT)
     } else {
         (ROW_H, theme.layout.avatar_list, TEXT_X, theme.spacing.s1_5)
+    }
+}
+
+/// The avatar's left seat inside its text column
+/// width, one seam for the avatar painter and its
+/// tests. At the native width the avatar stands
+/// centred in the seat, its left edge at half the
+/// slack, byte for byte. Below it the avatar holds
+/// its measured 12 pt seat while the text column
+/// stands wider past it, so the batch 101 gap past
+/// the avatar widens without the avatar itself
+/// drifting right off the frame's seat.
+fn avatar_left(theme: Theme) -> f32 {
+    if mobile_panel(theme) {
+        MOBILE_AVATAR_LEFT
+    } else {
+        (TEXT_X - theme.layout.avatar_list) / 2.0
+    }
+}
+
+/// The snippet line's top margin for the panel's
+/// construction, one seam for the snippet painter
+/// and its tests. At the native width no margin
+/// stands and the desktop title-to-preview rhythm
+/// paints byte for byte; below it the preview
+/// pulls up to the frame's measured ink gap.
+fn snippet_top_margin(theme: Theme) -> f32 {
+    if mobile_panel(theme) {
+        MOBILE_SNIPPET_PULL
+    } else {
+        0.0
     }
 }
 
@@ -4824,7 +4881,7 @@ fn parent_line_photo_states(
 }
 
 /// The avatar in its seat (49 pt at the native width,
-/// the measured 48 pt below it), through the shared facade:
+/// the measured 51.5 pt below it), through the shared facade:
 /// a delivered profile photo paints as itself, a fetch
 /// still in flight paints the plain loading disc whatever
 /// the kind (on a parent-line row, each composite element
@@ -4841,7 +4898,8 @@ fn parent_line_photo_states(
 /// the one special shape. The seat keeps the text
 /// column at [`TEXT_X`] at the native width and at
 /// the measured mobile offset below it, the avatar
-/// centred in the seat either way.
+/// centred in the seat at the native width and on
+/// its measured left seat below it.
 fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
     let (_, avatar_size, text_x, _) = row_measures(theme);
     // The egui dispatch order whole: Meta AI, group,
@@ -4885,7 +4943,12 @@ fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
             row.avatar_seed,
         ),
     };
-    let seat = div().w(px(text_x)).flex_none().flex().justify_center().child(mark);
+    let seat = div()
+        .w(px(text_x))
+        .flex_none()
+        .flex()
+        .pl(px(avatar_left(theme)))
+        .child(mark);
     if !row.pickable() {
         return seat;
     }
@@ -4897,11 +4960,12 @@ fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
     div().relative().child(seat).child(
         div()
             .absolute()
-            .left(px(text_x / 2.0 + 4.0))
+            .left(px(avatar_left(theme) + avatar_size / 2.0 + 4.0))
             // Centre at the avatar centre +15/+15, r 11,
-            // the egui disc: the seat is the avatar
-            // centred in the row, so the disc top sits at
-            // avatar/2 + 15 - 11 inside the seat.
+            // the egui disc: the disc left sits at the
+            // avatar's left seat plus avatar/2 + 15 - 11
+            // and its top at avatar/2 + 15 - 11 inside
+            // the seat, either construction.
             .top(px(avatar_size / 2.0 + 4.0))
             .size(px(22.0))
             .rounded_full()
@@ -5044,7 +5108,12 @@ fn snippet_line<T: 'static>(
     let colors = theme.colors;
     // Relative, so the hover chevron can stand absolute
     // over the line's right end without raising it.
-    let mut line = div().relative().flex().items_center().gap(px(theme.spacing.s1_5));
+    let mut line = div()
+        .relative()
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s1_5))
+        .mt(px(snippet_top_margin(theme)));
     if row.typing {
         line = line.child(
             preview_text(theme, i18n::t("chats.typing", locale).to_owned(), "")
@@ -8918,30 +8987,50 @@ mod tests {
     #[test]
     fn mobile_chat_row_keeps_the_measured_anatomy() {
         // Below the native panel width the row takes the
-        // frozen Android frame's measures: a 76 pt pitch
-        // (186 px avatar tops), a 48 pt avatar (118 px)
-        // seated 12 pt from the left edge, the text
-        // column at 72 pt (177 px) and a 16 pt right seat
-        // (38 px). At the native width every desktop
-        // measure stands, in both schemes.
+        // frozen Android frame's measures as the batch
+        // 101 anatomy scaled them to this panel: an
+        // 81.88 pt pitch against the capture's 76 pt, a
+        // 51.45 pt avatar against 48 pt, the gap past
+        // the avatar 3.29 pt wider than the capture's
+        // 12 pt and the title-to-preview ink gap at
+        // 5.72 pt against 13 pt, over the standing
+        // 16 pt right seat. The nominal measures land
+        // each inside half a point of the anatomy. At
+        // the native width every desktop measure
+        // stands, in both schemes.
         assert_eq!(row_h(false), ROW_H);
-        assert_eq!(row_h(true), 76.0);
+        assert_eq!(row_h(true), 82.0);
+        assert!((row_h(true) - 81.88).abs() < 0.5);
         for theme in [Theme::dark(), Theme::light()] {
             assert_eq!(
                 row_measures(theme),
                 (ROW_H, theme.layout.avatar_list, TEXT_X, theme.spacing.s1_5)
             );
             assert_eq!(row_list_margins(theme), (0.0, 0.0));
+            assert_eq!(
+                avatar_left(theme),
+                (TEXT_X - theme.layout.avatar_list) / 2.0,
+                "the desktop avatar stands centred in its seat"
+            );
+            assert_eq!(snippet_top_margin(theme), 0.0);
             assert_eq!(preview_ink(theme), theme.colors.text_secondary);
             assert_eq!(unread_badge_colors(theme, false).0, theme.colors.badge_bg);
             let mut mobile = theme;
             mobile.layout.chat_list = 405.0;
-            assert_eq!(row_measures(mobile), (76.0, 48.0, 72.0, 16.0));
-            // The avatar's left edge and the gap past it
-            // read off the seat whole.
+            assert_eq!(row_measures(mobile), (82.0, 51.5, 79.0, 16.0));
+            // The avatar holds its 12 pt left seat while
+            // the wider avatar and the wider gap past it
+            // carry the text column to 79 pt: the gap
+            // stands 15.5 pt against the measured
+            // 15.29 pt, and the preview pull lands the
+            // ink gap near 5.5 pt against 5.72 pt.
             let (_, avatar, text_x, pad_right) = row_measures(mobile);
-            assert_eq!((text_x - avatar) / 2.0, 12.0);
-            assert_eq!(text_x - ((text_x - avatar) / 2.0 + avatar), 12.0);
+            assert!((avatar - 51.45).abs() < 0.5);
+            assert_eq!(avatar_left(mobile), 12.0);
+            assert_eq!(text_x - (avatar_left(mobile) + avatar), 15.5);
+            assert!((text_x - (avatar_left(mobile) + avatar) - 15.29).abs() < 0.5);
+            assert_eq!(snippet_top_margin(mobile), -7.5);
+            assert!((13.0 + snippet_top_margin(mobile) - 5.72).abs() < 0.5);
             // The list pulls out of the panel side pad
             // whole, left by the pad and right by the
             // pad and the panel border, so the seats
@@ -8953,18 +9042,19 @@ mod tests {
             // the pad counted twice. Past the pull
             // the avatar stands 13 pt in and the title
             // at 73 pt, the row's own border inside
-            // the measured seats, and the time and
-            // badge close 17 pt short of the edge,
-            // the right seat and that border.
+            // the measured seats, the title now at
+            // 80 pt past the wider avatar and gap, and
+            // the time and badge close 17 pt short of
+            // the edge, the right seat and that border.
             assert_eq!(row_list_margins(mobile), (-16.0, -17.0));
             let (row_ml, row_mr) = row_list_margins(mobile);
             assert_eq!(mobile.spacing.s4 + row_ml, 0.0);
             assert_eq!(mobile.spacing.s4 + 1.0 + row_mr, 0.0);
             assert_eq!(
-                mobile.spacing.s4 + row_ml + 1.0 + (text_x - avatar) / 2.0,
+                mobile.spacing.s4 + row_ml + 1.0 + avatar_left(mobile),
                 13.0
             );
-            assert_eq!(mobile.spacing.s4 + row_ml + 1.0 + text_x, 73.0);
+            assert_eq!(mobile.spacing.s4 + row_ml + 1.0 + text_x, 80.0);
             assert_eq!(pad_right + 1.0, 17.0);
         }
         // In mobile dark the preview wears the measured
@@ -8995,6 +9085,28 @@ mod tests {
             .expect("the row painter stands in this file");
         assert!(!row.contains("border_b"), "no row divider paints");
         assert!(row.contains("row.height(mobile_panel(theme))"));
+        // The avatar seat and the preview pull ride
+        // their seams alone: the seat pads to the
+        // avatar's left measure instead of centring
+        // it in the wider text column, the check disc
+        // follows the avatar centre off that seat,
+        // and the snippet line carries the pull as
+        // its top margin, zero at the native width.
+        let avatar_painter = source
+            .split("fn avatar(theme: Theme")
+            .nth(1)
+            .and_then(|rest| rest.split("fn time_cluster").next())
+            .expect("the avatar painter stands in this file");
+        assert!(avatar_painter.contains(".pl(px(avatar_left(theme)))"));
+        assert!(!avatar_painter.contains("justify_center().child(mark)"));
+        assert!(avatar_painter
+            .contains(".left(px(avatar_left(theme) + avatar_size / 2.0 + 4.0))"));
+        let snippet = source
+            .split("fn snippet_line<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn preview_text").next())
+            .expect("the snippet painter stands in this file");
+        assert!(snippet.contains(".mt(px(snippet_top_margin(theme)))"));
         // The pull rides the row list alone: the
         // painter reads the margins seam and stands
         // at the panel measure below the native
