@@ -64,7 +64,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    div, img, prelude::*, px, AnyElement, Image, ImageFormat, ImageSource, ObjectFit,
+    canvas, div, img, point, prelude::*, px, AnyElement, Image, ImageFormat, ImageSource,
+    ObjectFit, PathBuilder,
 };
 
 use crate::icons::{self, Icon};
@@ -547,35 +548,68 @@ fn hero_silhouette_geometry(size: f32) -> (f32, f32, f32, f32, f32, f32, f32) {
 }
 
 /// The hero default form whole: the head disc and the
-/// shoulder dome in the pair's glyph tone, absolute
-/// inside the disc seat, which clips the dome.
+/// shoulder dome in the pair's glyph tone, painted as
+/// sampled ellipse paths with the dome points projected
+/// onto the disc edge, so the disc clips the dome the
+/// way the frame stands it. A rounded div cannot stand
+/// this form: its pill arc rests flatter than the dome
+/// and the rectangular overflow clip leaves the dome
+/// corners square at the disc foot.
 fn hero_silhouette(size: f32, pair: AvatarPair) -> AnyElement {
     let (head_d, head_left, head_top, sh_w, sh_h, sh_left, sh_top) =
         hero_silhouette_geometry(size);
-    div()
-        .relative()
-        .size(px(size))
-        .flex_none()
-        .child(
-            div()
-                .absolute()
-                .left(px(sh_left))
-                .top(px(sh_top))
-                .w(px(sh_w))
-                .h(px(sh_h))
-                .rounded_full()
-                .bg(pair.glyph.gpui()),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(px(head_left))
-                .top(px(head_top))
-                .size(px(head_d))
-                .rounded_full()
-                .bg(pair.glyph.gpui()),
-        )
-        .into_any_element()
+    let color = pair.glyph;
+    canvas(
+        |_bounds, _window, _cx| {},
+        move |bounds, _state, window, _cx| {
+            let origin = bounds.origin;
+            let disc_c = size / 2.0;
+            let ellipse = |cx: f32, cy: f32, rx: f32, ry: f32, clip: bool| {
+                let mut builder = PathBuilder::fill();
+                for step in 0..=64 {
+                    let angle = std::f32::consts::TAU * step as f32 / 64.0;
+                    let (mut x, mut y) = (cx + rx * angle.cos(), cy + ry * angle.sin());
+                    if clip {
+                        let (dx, dy) = (x - disc_c, y - disc_c);
+                        let dist = dx.hypot(dy);
+                        if dist > disc_c {
+                            x = disc_c + dx * disc_c / dist;
+                            y = disc_c + dy * disc_c / dist;
+                        }
+                    }
+                    let at = point(origin.x + px(x), origin.y + px(y));
+                    if step == 0 {
+                        builder.move_to(at);
+                    } else {
+                        builder.line_to(at);
+                    }
+                }
+                builder.close();
+                builder.build().ok()
+            };
+            if let Some(path) = ellipse(
+                sh_left + sh_w / 2.0,
+                sh_top + sh_h / 2.0,
+                sh_w / 2.0,
+                sh_h / 2.0,
+                true,
+            ) {
+                window.paint_path(path, color.gpui());
+            }
+            if let Some(path) = ellipse(
+                head_left + head_d / 2.0,
+                head_top + head_d / 2.0,
+                head_d / 2.0,
+                head_d / 2.0,
+                false,
+            ) {
+                window.paint_path(path, color.gpui());
+            }
+        },
+    )
+    .size(px(size))
+    .flex_none()
+    .into_any_element()
 }
 
 fn seeded_bytes_paint_mark(
