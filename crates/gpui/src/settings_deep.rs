@@ -233,12 +233,19 @@ fn root_row_measures(theme: Theme) -> (f32, f32, f32) {
 }
 /// Minimum page row height; two-line rows grow past it.
 pub const ROW_MIN_H: f32 = 52.0;
-/// Mobile chat settings row floor: the frozen
-/// frame's single-line rows stand near 64 pt and
-/// its two-line rows near 68 pt at the 405 pt
-/// measure, the text seat at 78 pt behind the
+/// Mobile chat settings row floor and vertical
+/// pad: the frozen frame's rows stand 68 pt at
+/// the 405 pt measure for a title with one
+/// subtitle line and grow by the second subtitle
+/// line, the text seat at 78 pt behind the
 /// 46 pt icon seat the root rows already stand.
-pub const MOBILE_CHAT_ROW_MIN_H: f32 = 70.0;
+/// The pad seats the title ink 20 pt into the
+/// row and the switch top 4 pt above it, the
+/// frame's top-seated trailing paint, where a
+/// centred switch drifted 10 to 20 pt low on
+/// the two-line rows.
+pub const MOBILE_CHAT_ROW_MIN_H: f32 = 68.0;
+pub const MOBILE_CHAT_ROW_PAD_Y: f32 = 17.0;
 /// Corner radius slider floor, step and ceiling (egui custom
 /// theme: 0.25 to 2.0 in 0.05 steps, 1.0 is native).
 pub const RADIUS_MIN: f32 = 0.25;
@@ -9737,12 +9744,15 @@ fn mobile_chats_body<T: 'static>(
 /// The mobile section line: regular secondary
 /// type seated 26 pt from the left edge, the
 /// frozen frame's section ink seat, over the
-/// desktop section label's semibold inset.
+/// desktop section label's semibold inset. The
+/// 2 pt bottom pad rests the first row title
+/// ink 37 pt under the section ink, the
+/// frame's measured gap.
 fn mobile_section_label(theme: Theme, label: &'static str) -> Div {
     div()
         .pl(px(26.0))
         .pt(px(20.0))
-        .pb(px(10.0))
+        .pb(px(2.0))
         .text_color(theme.colors.text_secondary.gpui())
         .text_size(px(15.0))
         .line_height(px(20.0))
@@ -12534,9 +12544,14 @@ fn row_inner<T: 'static>(
     let mut el = div()
         .min_h(px(if mobile { MOBILE_CHAT_ROW_MIN_H } else { ROW_MIN_H }))
         .px(px(theme.spacing.s4))
-        .py(px(if mobile { 13.0 } else { theme.spacing.s1_5 }))
+        .py(px(if mobile {
+            MOBILE_CHAT_ROW_PAD_Y
+        } else {
+            theme.spacing.s1_5
+        }))
         .flex()
-        .items_center()
+        .when(mobile, |el| el.items_start())
+        .when(!mobile, |el| el.items_center())
         .gap(px(if mobile { theme.spacing.s4 } else { theme.spacing.s3 }))
         .cursor_pointer()
         .when(focused, |el| {
@@ -12550,7 +12565,12 @@ fn row_inner<T: 'static>(
         // not a glyph rides it, so every title
         // lands on the frame's 78 pt text seat.
         el = el.child(match mark {
-            Some(mark) => icon_seat_sized(theme, mark, MOBILE_ICON_SEAT, MOBILE_ICON_SIZE),
+            // The glyph ink rests 5 pt above the
+            // title ink in the frame, so the seat
+            // pulls up past the row pad.
+            Some(mark) => {
+                icon_seat_sized(theme, mark, MOBILE_ICON_SEAT, MOBILE_ICON_SIZE).mt(px(-4.0))
+            }
             None => div().w(px(MOBILE_ICON_SEAT)).flex_none(),
         });
     } else if let Some(mark) = mark {
@@ -12562,7 +12582,7 @@ fn row_inner<T: 'static>(
             .min_w(px(0.0))
             .flex()
             .flex_col()
-            .gap(px(theme.spacing.half))
+            .gap(px(if mobile { 0.0 } else { theme.spacing.half }))
             .child(
                 div()
                     .overflow_hidden()
@@ -12570,7 +12590,7 @@ fn row_inner<T: 'static>(
                     .text_color(ink.gpui())
                     .text_size(px(if mobile { 17.0 } else { theme.type_scale.body }))
                     .line_height(px(if mobile {
-                        22.0
+                        20.0
                     } else {
                         theme.type_scale.leading_body
                     }))
@@ -12583,7 +12603,7 @@ fn row_inner<T: 'static>(
                         .text_color(theme.colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.body2))
                         .line_height(px(if mobile {
-                            19.0
+                            17.0
                         } else {
                             theme.type_scale.leading_body2
                         }))
@@ -12598,7 +12618,7 @@ fn row_inner<T: 'static>(
             el.child(mobile_switch(theme, on))
         }
         Trailing::StarBadge => el.child(
-            div().flex_none().child(icons::element_resting(
+            div().flex_none().mt(px(-3.0)).child(icons::element_resting(
                 Icon::Star,
                 MOBILE_ICON_SIZE,
                 theme.colors.text_secondary,
@@ -13237,14 +13257,32 @@ fn switch(theme: Theme, on: bool) -> Div {
         )
 }
 
+/// The mobile switch track green: the desktop
+/// accent, and in the dark construction the
+/// frozen frame's measured #5CBD6C (92, 189,
+/// 108) over the saturated #21C063 the capture
+/// painted, the chat list unread green's own
+/// register. A custom accent stands: only the
+/// native dark accent takes the measured
+/// green. Light keeps its accent, no light
+/// phone frame stands to measure against.
+fn mobile_switch_green(theme: Theme) -> Color {
+    if theme.is_dark() && theme.colors.accent.hex == 0x21_c063 {
+        Color::opaque(0x5c_bd6c)
+    } else {
+        theme.colors.accent
+    }
+}
+
 /// The mobile switch the frozen chat settings
-/// frame paints: a 56 by 34 capsule, the accent
-/// track with a dark check thumb while on, the
-/// outlined track with a grey minus thumb while
-/// off, seated 18 pt from the right edge by the
-/// row pad.
+/// frame paints: a 56 by 34 capsule, the
+/// measured green track with a dark check
+/// thumb while on, the outlined track with a
+/// grey minus thumb while off, seated 18 pt
+/// from the right edge by the row pad.
 fn mobile_switch(theme: Theme, on: bool) -> Div {
     let colors = theme.colors;
+    let green = mobile_switch_green(theme);
     let thumb = div()
         .size(px(28.0))
         .rounded_full()
@@ -13255,7 +13293,7 @@ fn mobile_switch(theme: Theme, on: bool) -> Div {
         .child(icons::element(
             if on { Icon::Check } else { Icon::Minus },
             16.0,
-            if on { colors.accent } else { colors.bg_panel },
+            if on { green } else { colors.bg_panel },
             true,
         ));
     div()
@@ -13267,7 +13305,7 @@ fn mobile_switch(theme: Theme, on: bool) -> Div {
         .flex()
         .items_center()
         .when(on, |track| track.justify_end())
-        .when(on, |track| track.bg(colors.accent.gpui()))
+        .when(on, |track| track.bg(green.gpui()))
         .when(!on, |track| {
             track.border_2().border_color(colors.text_faint.gpui())
         })
@@ -13301,6 +13339,26 @@ fn radio(theme: Theme, selected: bool) -> Div {
 mod tests {
     use super::*;
     use crate::theme::Scheme;
+
+    #[test]
+    fn mobile_chat_rows_stand_the_frame_seats() {
+        // The frozen chat settings frame: 68 pt
+        // rows, the title ink 20 pt in, and the
+        // measured switch green in dark only.
+        assert_eq!(MOBILE_CHAT_ROW_MIN_H, 68.0);
+        assert_eq!(MOBILE_CHAT_ROW_PAD_Y, 17.0);
+        assert_eq!(
+            mobile_switch_green(Theme::dark()),
+            Color::opaque(0x5c_bd6c)
+        );
+        assert_eq!(
+            mobile_switch_green(Theme::light()),
+            Theme::light().colors.accent
+        );
+        let mut custom = Theme::dark();
+        custom.colors.accent = Color::opaque(0x11_2233);
+        assert_eq!(mobile_switch_green(custom), Color::opaque(0x11_2233));
+    }
 
     #[test]
     fn pages_drill_and_whatnext_stays_separate() {
