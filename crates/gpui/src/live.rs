@@ -2763,6 +2763,15 @@ pub struct LiveBackend {
     /// its counter. Only the matching outcome settles
     /// it; a second dispatch replaces the wait whole.
     pending_contact_remove: Option<(String, u64)>,
+    /// The save counter each `SaveContact` dispatch
+    /// bumps, echoed in its outcome so a late answer
+    /// cannot settle a newer save, the egui save
+    /// counter's rule.
+    contact_save_seq: u64,
+    /// The form save in flight: the phone named and its
+    /// counter. Only the matching outcome settles it; a
+    /// second dispatch replaces the wait whole.
+    pending_contact_save: Option<(String, u64)>,
     /// The session name directory, the egui
     /// `session.names`: sender push names, direct-chat
     /// titles, and group and community member names by
@@ -3129,6 +3138,8 @@ impl LiveBackend {
             saved_contacts: BTreeMap::new(),
             contact_remove_seq: 0,
             pending_contact_remove: None,
+            contact_save_seq: 0,
+            pending_contact_save: None,
             names: BTreeMap::new(),
             contact_alt_forms: HashMap::new(),
             status_audience: None,
@@ -4446,6 +4457,7 @@ impl LiveBackend {
         self.saved_contacts.clear();
         self.contact_alt_forms.clear();
         self.pending_contact_remove = None;
+        self.pending_contact_save = None;
         self.verified_names.clear();
         self.verified_levels.clear();
         self.verified_asked.clear();
@@ -9268,6 +9280,28 @@ impl LiveBackend {
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
+            WireEvent::ContactSaved { phone, request_id } => {
+                // Only the form's own outstanding save
+                // settles, the removal's rule: the saved
+                // entry itself lands with the backend's
+                // next saved-contacts report, so nothing
+                // is filed locally here.
+                if self.pending_contact_save.as_ref().map(|(p, id)| (p.as_str(), *id))
+                    == Some((phone.as_str(), request_id))
+                {
+                    self.pending_contact_save = None;
+                    self.pending.push(PortEvent::ContactSaved { phone });
+                }
+            }
+            WireEvent::ContactSaveFailed { phone, message, request_id } => {
+                if self.pending_contact_save.as_ref().map(|(p, id)| (p.as_str(), *id))
+                    == Some((phone.as_str(), request_id))
+                {
+                    self.pending_contact_save = None;
+                    self.last_error = Some(message.clone());
+                    self.pending.push(PortEvent::ContactSaveFailed { message });
+                }
+            }
             WireEvent::ContactRemoved { phone, request_id } => {
                 // Only the dock's own outstanding removal
                 // moves, the egui rule: the saved entry
@@ -11307,6 +11341,7 @@ impl LiveBackend {
         self.pending_community_create = None;
         self.pending_invite_preview = None;
         self.pending_contact_remove = None;
+        self.pending_contact_save = None;
         self.pending_blocks.clear();
         self.pending_timers.clear();
         self.pending_favorites.clear();
@@ -14149,6 +14184,31 @@ impl BackendPort for LiveBackend {
         // left, so a refused dispatch waits on nothing.
         self.send(WireCommand::RemoveContact { phone: phone.clone(), request_id })?;
         self.pending_contact_remove = Some((phone, request_id));
+        Ok(())
+    }
+
+    fn save_contact(
+        &mut self,
+        phone: &str,
+        full_name: &str,
+        first_name: &str,
+        save_on_primary: bool,
+    ) -> BackendResult<()> {
+        self.poll();
+        self.refuse_explicit_action_while_logged_out()?;
+        self.contact_save_seq = self.contact_save_seq.saturating_add(1);
+        let request_id = self.contact_save_seq;
+        // The pending record arms only once the command
+        // left, so a refused dispatch waits on nothing,
+        // the removal's rule.
+        self.send(WireCommand::SaveContact {
+            phone: phone.to_owned(),
+            full_name: full_name.to_owned(),
+            first_name: first_name.to_owned(),
+            save_on_primary,
+            request_id,
+        })?;
+        self.pending_contact_save = Some((phone.to_owned(), request_id));
         Ok(())
     }
 
@@ -39448,6 +39508,56 @@ mod tests {
         });
         assert!(!live.chat(chat_id).unwrap().saved, "the entry is gone");
         assert!(live.saved_contacts.is_empty(), "no ghost entry under any form");
+    }
+
+    #[test]
+    fn save_contact_dispatches_and_only_its_outcome_settles() {
+        let (mut live, cmd_rx, _chat_id) = seeded();
+        live.drain_events();
+        live.save_contact("10000000099", "Alex Rivera", "Alex", true).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SaveContact {
+                phone,
+                full_name,
+                first_name,
+                save_on_primary: true,
+                request_id: 1,
+            }) if phone == "10000000099" && full_name == "Alex Rivera" && first_name == "Alex"
+        ));
+        // A stale answer naming another counter settles
+        // nothing and speaks nothing.
+        live.apply_wire_event(WireEvent::ContactSaved {
+            phone: "10000000099".to_owned(),
+            request_id: 99,
+        });
+        assert!(live.drain_events().is_empty(), "a stale outcome settles nothing");
+        // The matching failure speaks through the port
+        // event and clears the wait.
+        live.apply_wire_event(WireEvent::ContactSaveFailed {
+            phone: "10000000099".to_owned(),
+            message: "save refused".to_owned(),
+            request_id: 1,
+        });
+        assert!(live.drain_events().contains(&PortEvent::ContactSaveFailed {
+            message: "save refused".to_owned(),
+        }));
+        assert!(live.pending_contact_save.is_none());
+        // A fresh dispatch bumps the counter; its
+        // matching answer settles with the number named.
+        live.save_contact("10000000099", "Alex Rivera", "Alex", false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SaveContact { request_id: 2, save_on_primary: false, .. })
+        ));
+        live.apply_wire_event(WireEvent::ContactSaved {
+            phone: "10000000099".to_owned(),
+            request_id: 2,
+        });
+        assert!(live.drain_events().contains(&PortEvent::ContactSaved {
+            phone: "10000000099".to_owned(),
+        }));
+        assert!(live.pending_contact_save.is_none());
     }
 
     #[test]

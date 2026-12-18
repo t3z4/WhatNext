@@ -607,6 +607,18 @@ pub enum BackendEvent {
     /// A lookup itself failed, in user words; never
     /// reported as not found.
     ContactLookupFailed(String),
+    /// A contact save landed (the wire `ContactSaved`,
+    /// matched to this shell's outstanding save in the
+    /// live adapter; the demo backend answers its local
+    /// save at once). `phone` is the number as dispatched,
+    /// so the shell can continue into the lookup that
+    /// opens the chat, the egui save flow.
+    ContactSaved { phone: String },
+    /// A contact save failed (the wire
+    /// `ContactSaveFailed`, matched the same way), in
+    /// user words; nothing was saved and the form keeps
+    /// its draft.
+    ContactSaveFailed { message: String },
     /// An incoming call is ringing. Accept or reject it
     /// through the port; only one call exists at a time,
     /// so a second offer waits behind the first, the
@@ -2085,6 +2097,28 @@ pub trait BackendPort {
     /// default refuses.
     fn remove_contact(&mut self, _id: ChatId) -> BackendResult<()> {
         Err(BackendError::Unsupported("remove contact"))
+    }
+
+    /// Saves one contact under a name, the new-contact
+    /// form's Save: the live adapter dispatches the wire
+    /// `SaveContact` (the contact app-state mutation the
+    /// official clients write, `save_on_primary` also
+    /// landing it in the phone's address book) and only
+    /// its matching answer settles the form, through
+    /// [`BackendEvent::ContactSaved`] or
+    /// [`BackendEvent::ContactSaveFailed`], the removal's
+    /// pending rule. The demo backend keeps the save in
+    /// its local saved set and answers at once; it
+    /// invents no chat and no lookup answer behind it.
+    /// The default refuses.
+    fn save_contact(
+        &mut self,
+        _phone: &str,
+        _full_name: &str,
+        _first_name: &str,
+        _save_on_primary: bool,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("save contact"))
     }
 
     /// Sets a chat's disappearing-messages timer in
@@ -4623,6 +4657,10 @@ pub struct DemoBackend {
     /// answers, so Message info paints its sections in
     /// demo through the one port read.
     receipts: BTreeMap<MessageId, Vec<MessageReceipt>>,
+    /// Demo contacts saved through the new-contact form,
+    /// by dispatched number; the save stands locally and
+    /// answers at once, never as a synced account fact.
+    saved_contacts: BTreeMap<String, String>,
 }
 
 impl Default for DemoBackend {
@@ -4647,6 +4685,7 @@ impl Default for DemoBackend {
             channel_reactions: BTreeMap::new(),
             local_sticker_favorites: Vec::new(),
             receipts: BTreeMap::new(),
+            saved_contacts: BTreeMap::new(),
         }
     }
 }
@@ -4824,6 +4863,7 @@ impl DemoBackend {
             channel_reactions: BTreeMap::new(),
             local_sticker_favorites: Vec::new(),
             receipts,
+            saved_contacts: BTreeMap::new(),
         }
     }
 
@@ -5041,6 +5081,23 @@ impl BackendPort for DemoBackend {
         }
         self.model.set_saved(id, false);
         self.push_chat_upsert(id);
+        Ok(())
+    }
+
+    fn save_contact(
+        &mut self,
+        phone: &str,
+        full_name: &str,
+        _first_name: &str,
+        _save_on_primary: bool,
+    ) -> BackendResult<()> {
+        // The demo save stands in the local saved set
+        // under the dispatched number and answers at
+        // once. No roster chat is invented behind it and
+        // the lookup after it still refuses, the demo
+        // directory rule.
+        self.saved_contacts.insert(phone.to_owned(), full_name.to_owned());
+        self.events.push(BackendEvent::ContactSaved { phone: phone.to_owned() });
         Ok(())
     }
 
@@ -7414,6 +7471,27 @@ mod tests {
         );
         backend.remove_group_member(ChatId(5), "demo:Ava Thompson").unwrap();
         assert!(backend.common_groups(ChatId(7)).is_empty(), "the removal drops the row");
+    }
+
+    #[test]
+    fn demo_save_contact_answers_locally_and_invents_no_lookup() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        backend.save_contact("6281200000099", "Alex Rivera", "Alex", true).unwrap();
+        assert_eq!(
+            backend.drain_events(),
+            vec![BackendEvent::ContactSaved { phone: "6281200000099".to_owned() }]
+        );
+        assert_eq!(
+            backend.saved_contacts.get("6281200000099").map(String::as_str),
+            Some("Alex Rivera")
+        );
+        // The save invents no directory answer: the
+        // lookup after it still refuses, the demo rule.
+        assert!(matches!(
+            backend.lookup_contact(&ContactLookup::Phone("6281200000099".to_owned())),
+            Err(BackendError::Unsupported(_))
+        ));
     }
 
     #[test]
