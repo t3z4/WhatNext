@@ -263,20 +263,40 @@ fn mobile_root_header_glyph(icon: Icon) -> f32 {
 /// scrolled frames, in row order: subscription 21 pt,
 /// linked devices 21.5 pt, account 24.5 pt, privacy
 /// 17.5 pt, lists 22 pt, chats 23 pt, appearance
-/// 21.5 pt, broadcasts 23.5 pt, events 19.5 pt,
+/// 21.5 pt, broadcasts 15 pt, events 19.5 pt,
 /// notifications 17.5 pt, storage 21.5 pt, parental
 /// 17.5 pt, accessibility 19 pt and app language
 /// 22 pt. Help and Advanced stand past the frames'
-/// last rows and keep the standing glyph edge.
+/// last rows and keep the standing glyph edge. The
+/// lists mark is the WDS switch-account stacked card
+/// the frame stands, not the contacts book, and the
+/// broadcasts mark is the single chat bubble at its
+/// frame width, not the doubled forum bubbles; the
+/// sound arcs past the bubble carry no glyph in the
+/// registry yet.
+/// Mobile root row glyph seat offsets off the frames:
+/// the broadcasts bubble ink centres near x 35 pt
+/// where the shared seat centres near 38.5 pt, the
+/// sound arcs standing past it, and the parental
+/// shield ink centres 1.5 pt over the shared seat
+/// centre. Every other row mark keeps the seat.
+fn mobile_root_row_glyph_offset(id: &str) -> (f32, f32) {
+    match id {
+        "settings-root-broadcasts" => (-3.5, 0.0),
+        "settings-root-parental" => (0.0, -1.5),
+        _ => (0.0, 0.0),
+    }
+}
+
 fn mobile_root_row_glyph(icon: Icon) -> f32 {
     let ink_w = match icon {
         Icon::Diamond => 21.0,
         Icon::Devices | Icon::Palette | Icon::DataUsage => 21.5,
         Icon::Key => 24.5,
         Icon::Lock | Icon::Bell | Icon::ShieldPerson => 17.5,
-        Icon::Contacts | Icon::Language => 22.0,
+        Icon::SwitchAccount | Icon::Language => 22.0,
         Icon::ChatLines => 23.0,
-        Icon::Forum => 23.5,
+        Icon::Chat => 15.0,
         Icon::CalendarMonth => 19.5,
         Icon::AccessibilityNew => 19.0,
         _ => return MOBILE_ICON_SIZE,
@@ -6786,7 +6806,7 @@ const MOBILE_ROOT_ROWS: &[RootEntry] = &[
     RootEntry {
         id: "settings-root-lists",
         action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::Lists)),
-        icon: Icon::Contacts,
+        icon: Icon::SwitchAccount,
         title_key: "settings.mobile_lists",
         title: "Lists",
         subtitle_key: "settings.mobile_lists_sub",
@@ -6813,7 +6833,7 @@ const MOBILE_ROOT_ROWS: &[RootEntry] = &[
     RootEntry {
         id: "settings-root-broadcasts",
         action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::Broadcasts)),
-        icon: Icon::Forum,
+        icon: Icon::Chat,
         title_key: "settings.mobile_broadcasts",
         title: "Broadcasts",
         subtitle_key: "settings.mobile_broadcasts_sub",
@@ -7531,16 +7551,24 @@ fn root_row<T: 'static>(
                 .border_color(theme.colors.focus_ring.gpui())
         })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(icon_seat_sized(
-            theme,
-            entry.icon.into(),
-            seat_w,
+        .child({
+            let seat = icon_seat_sized(
+                theme,
+                entry.icon.into(),
+                seat_w,
+                if mobile_panel(theme) {
+                    mobile_root_row_glyph(entry.icon)
+                } else {
+                    icon_size
+                },
+            );
             if mobile_panel(theme) {
-                mobile_root_row_glyph(entry.icon)
+                let (dx, dy) = mobile_root_row_glyph_offset(entry.id);
+                div().relative().left(px(dx)).top(px(dy)).child(seat)
             } else {
-                icon_size
-            },
-        ))
+                div().child(seat)
+            }
+        })
         .child(text_block(
             theme,
             label(entry.title_key, entry.title, props.locale).to_string(),
@@ -16342,10 +16370,10 @@ mod tests {
             (Icon::Devices, 21.5),
             (Icon::Key, 24.5),
             (Icon::Lock, 17.5),
-            (Icon::Contacts, 22.0),
+            (Icon::SwitchAccount, 22.0),
             (Icon::ChatLines, 23.0),
             (Icon::Palette, 21.5),
-            (Icon::Forum, 23.5),
+            (Icon::Chat, 15.0),
             (Icon::CalendarMonth, 19.5),
             (Icon::Bell, 17.5),
             (Icon::DataUsage, 21.5),
@@ -16358,6 +16386,9 @@ mod tests {
                 mobile_root_row_glyph(icon) * icon.optical() * (max_x - min_x) / icons::VIEW_BOX;
             assert!((painted - ink_w).abs() < 0.01, "{icon:?} ink {painted}");
         }
+        assert_eq!(mobile_root_row_glyph_offset("settings-root-broadcasts"), (-3.5, 0.0));
+        assert_eq!(mobile_root_row_glyph_offset("settings-root-parental"), (0.0, -1.5));
+        assert_eq!(mobile_root_row_glyph_offset("settings-root-lists"), (0.0, 0.0));
         assert_eq!(mobile_root_row_glyph(Icon::Help), MOBILE_ICON_SIZE);
         assert_eq!(mobile_root_row_glyph(Icon::Settings), MOBILE_ICON_SIZE);
         // The name chevron ink centres on the frame
