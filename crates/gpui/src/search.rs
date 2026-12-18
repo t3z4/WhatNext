@@ -178,6 +178,19 @@ fn mobile_archived_back_seat() -> (f32, f32, f32) {
     (glyph, button_x, title_gap)
 }
 
+/// The mobile Archived title's size and weight: the
+/// phone toolbar step the drilled settings pages
+/// stand (dialog title at medium), never the desktop
+/// panel's heading semibold. The frozen frame's title
+/// stem stands near 2 pt and its cap ink 15.5 to
+/// 31.5 pt, where the heading semibold painted a
+/// 2.5 pt stem; batch 106 left the title weight as
+/// the header's dominant remaining diff. One seam,
+/// so the painted title and its test read one rule.
+fn mobile_archived_title(theme: Theme) -> (f32, FontWeight) {
+    (theme.type_scale.dialog_title, FontWeight::MEDIUM)
+}
+
 /// The mobile Archived divider ink: the frozen
 /// Android frame's header divider measures the
 /// blue-grey #14191D (20, 25, 29) and its banner
@@ -2405,6 +2418,7 @@ fn mobile_archived_header<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let (glyph, button_x, title_gap) = mobile_archived_back_seat();
+    let (title_size, title_weight) = mobile_archived_title(theme);
     div()
         .h(px(MOBILE_ARCHIVED_HEADER_H))
         .flex_none()
@@ -2439,8 +2453,8 @@ fn mobile_archived_header<T: 'static>(
                 .overflow_hidden()
                 .truncate()
                 .whitespace_nowrap()
-                .text_size(px(theme.type_scale.heading))
-                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(title_size))
+                .font_weight(title_weight)
                 .text_color(colors.text_primary.gpui())
                 .child(i18n::t("nav.archived", locale).to_owned()),
         )
@@ -5583,6 +5597,13 @@ mod tests {
         assert!((ink_w - 17.5).abs() < 0.01, "back ink width {ink_w}");
         assert!((button_x + HEADER_DISC + title_gap - 57.0).abs() < 0.01, "title seat");
         assert_eq!(MOBILE_ARCHIVED_KEBAB_GLYPH, 24.0);
+        // The title stands the phone toolbar step,
+        // dialog title at medium, never the desktop
+        // heading semibold.
+        assert_eq!(
+            mobile_archived_title(Theme::dark()),
+            (20.0, FontWeight::MEDIUM)
+        );
         assert_eq!(MOBILE_ARCHIVED_HEADER_H, 54.5);
         assert_eq!(
             (MOBILE_ARCHIVED_HEADER_H - MOBILE_ARCHIVED_HEADER_CONTENT_PB) / 2.0,
