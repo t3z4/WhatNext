@@ -2,7 +2,10 @@
 //! WhatsApp native anatomy the settled egui shell already
 //! carries (`crates/app/src/panels/communities.rs` for the
 //! overview and the community home,
-//! `community_create.rs` for the create page,
+//! `community_create.rs` for the create page, the
+//! portrait overview in the frozen Android anatomy
+//! (title and one kebab, the grey New community tile
+//! with its green plus badge),
 //! `crates/app/src/rich_ui/group_join.rs` for joining by
 //! link, and `crates/app/src/profile/community.rs` for the
 //! community info anatomy): the 440pt Communities panel
@@ -161,6 +164,107 @@ pub const CREATE_PHOTO: f32 = 72.0;
 /// The help page the empty state's examples link opens,
 /// the native target the egui panel opens.
 pub const EXAMPLES_URL: &str = "https://faq.whatsapp.com/495856382464992";
+/// Mobile overview header height: the frozen Android
+/// frame's title row, the chat list's mobile header
+/// measure, over the desktop padded disc row.
+const MOBILE_HEADER_H: f32 = 48.0;
+/// Mobile header seat shift toward the right edge:
+/// the kebab disc rides this far into the panel pad
+/// so its ink rests at the frame's right inset, the
+/// chat list header's measured shift.
+const MOBILE_HEADER_SEAT_SHIFT: f32 = 13.0;
+/// Mobile header glyph size: the frozen frame's kebab
+/// stands near 24 pt, over the desktop menu step.
+const MOBILE_HEADER_GLYPH: f32 = 24.0;
+/// Mobile New community tile edge: the batch 99
+/// anatomy measures the frozen frame's tile at
+/// 56 pt scaled to the 440 pt desktop capture; at
+/// the 405 pt portrait panel that seat is 51.5 pt,
+/// so the tile stands 52 pt, over the desktop 48.
+const MOBILE_TILE: f32 = 52.0;
+/// Mobile people glyph box on the tile: the anatomy
+/// measures the glyph ink 36.5 pt wide at the
+/// capture scale, 33.6 pt at the portrait panel, so
+/// the box stands 34 pt over the desktop share.
+const MOBILE_TILE_GLYPH: f32 = 34.0;
+/// Mobile plus badge diameter on the tile corner:
+/// the anatomy measures the tile and badge assembly
+/// 60 by 58.5 pt at the capture scale, 55.2 by
+/// 53.8 pt at the portrait panel, so a 22 pt badge
+/// overhangs the 52 pt tile 4 pt right and 2 pt
+/// below in a 56 by 54 pt assembly.
+const MOBILE_BADGE: f32 = 22.0;
+/// Mobile New community row seat under the header:
+/// the anatomy measures the title baseline to tile
+/// top gap at 41 pt at the capture scale, 37.7 pt
+/// at the portrait panel; the 48 pt header centres
+/// the title baseline near 31 pt, so the row stands
+/// 21 pt under the header and the tile top lands
+/// near 69 pt.
+const MOBILE_NEW_ROW_TOP: f32 = 21.0;
+/// Mobile label seat past the tile assembly: the
+/// anatomy measures the label 90 pt from the panel
+/// edge at the capture scale, 82.8 pt at the
+/// portrait panel; the 16 pt row pad and the 56 pt
+/// assembly leave an 11 pt gap to that seat. A
+/// community header row keeps the same label seat
+/// past its 52 pt tile with a 15 pt gap.
+const MOBILE_LABEL_GAP: f32 = 11.0;
+const MOBILE_HEADER_LABEL_GAP: f32 = 15.0;
+
+/// Whether the panel paints the mobile construction
+/// at the theme's list measure: below the native
+/// panel width the panel is the portrait phone or a
+/// yielded window, the chat list's own rule, so the
+/// two panels change construction at one width.
+fn mobile_panel(theme: Theme) -> bool {
+    crate::chat_list::mobile_panel_width(theme.layout.chat_list)
+}
+
+/// The painted panel width: the native measure at
+/// full width, the yielded measure below it, so the
+/// header kebab and the indented children land
+/// inside the panel the shell actually paints
+/// instead of clipping at the fixed 440 pt. A stray
+/// measure rests at the native width.
+fn panel_width(theme: Theme) -> f32 {
+    if theme.layout.chat_list.is_finite() {
+        theme.layout.chat_list.clamp(0.0, WIDTH)
+    } else {
+        WIDTH
+    }
+}
+
+/// The New community tile's fill and glyph ink: the
+/// desktop accent tile with its on-accent glyph at
+/// the native width, and below it the frozen
+/// frame's grey tile with its light glyph, measured
+/// #6D7578 (109,117,120) under #D8DBDE
+/// (216,219,222) in dark, the exact inverse of the
+/// desktop construction the capture painted. A
+/// custom accent stands: only the native dark
+/// accent takes the measured pair, a custom dark
+/// accent and light take the neutral own-account
+/// grey pair, no light phone frame stands to
+/// measure against.
+fn new_community_tile_pair(theme: Theme) -> (Color, Color) {
+    if mobile_panel(theme) && theme.is_dark() && theme.colors.accent.hex == 0x21_c063 {
+        (Color::opaque(0x6d_7578), Color::opaque(0xd8_dbde))
+    } else if mobile_panel(theme) {
+        let pair = theme.own_avatar_pair();
+        (pair.disc, pair.glyph)
+    } else {
+        (theme.colors.accent, theme.colors.on_accent)
+    }
+}
+
+/// The overview tile edge for the panel's
+/// construction, one seam for the New community
+/// tile and the community header tiles, which stand
+/// the same size in the frozen frame.
+fn overview_tile(theme: Theme) -> f32 {
+    if mobile_panel(theme) { MOBILE_TILE } else { TILE }
+}
 
 // ----------------------------------------------------------------
 // Strings
@@ -890,6 +994,10 @@ pub enum Sheet {
     None,
     /// The Join group dialog.
     JoinLink,
+    /// The mobile overview kebab menu: the create
+    /// and join doors the desktop header paints as
+    /// its plus and link seats.
+    OverviewMenu,
     /// A managed group row's kebab menu.
     GroupMenu {
         /// The group the menu acts on.
@@ -1000,6 +1108,9 @@ pub enum CommunitiesAction {
     SubmitCreate,
     /// Open the Join group dialog.
     OpenJoinLink,
+    /// Mobile overview header kebab: open the menu
+    /// carrying the create and join doors.
+    OpenOverviewMenu,
     /// Join dialog primary button: preview first, join
     /// second, the label names the step.
     SubmitJoinLink,
@@ -1392,6 +1503,10 @@ impl CommunitiesState {
             }
             A::OpenJoinLink => {
                 self.sheet = Sheet::JoinLink;
+                true
+            }
+            A::OpenOverviewMenu => {
+                self.sheet = Sheet::OverviewMenu;
                 true
             }
             A::CloseSheet => {
@@ -3601,10 +3716,15 @@ fn member_row<T: 'static>(
 // Overview
 // ----------------------------------------------------------------
 
-/// The lead row: New community, an accent squircle
-/// carrying the communities glyph where the cover thumbs
-/// sit, no trailing chevron. It opens the create page;
-/// the backend exposes a real creation command, so the
+/// The lead row: New community, a squircle carrying
+/// the communities glyph where the cover thumbs sit,
+/// no trailing chevron. At the native width the tile
+/// is the accent squircle; below it the frozen
+/// Android construction stands: the larger grey
+/// tile, its light glyph, and the green plus badge
+/// on the corner, seated under the title at the
+/// frame's rhythm. It opens the create page; the
+/// backend exposes a real creation command, so the
 /// row is a working entry, not a placeholder.
 fn new_community_row<T: 'static>(
     theme: Theme,
@@ -3613,32 +3733,73 @@ fn new_community_row<T: 'static>(
     on_action: CommunitiesHandler<T>,
 ) -> Div {
     let colors = theme.colors;
+    let mobile = mobile_panel(theme);
     let label = s("community.new", locale).to_owned();
     let focused =
         register_focus_stop("communities-new-row", &label, CommunitiesAction::OpenCreate);
     let node = a11y::button(label.clone());
+    let (tile_fill, tile_glyph) = new_community_tile_pair(theme);
+    let tile = div()
+        .size(px(overview_tile(theme)))
+        .flex_none()
+        .rounded(px(theme.radius.small))
+        .bg(tile_fill.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icons::element(
+            Icon::Communities,
+            if mobile { MOBILE_TILE_GLYPH } else { TILE * 0.57 },
+            tile_glyph,
+            true,
+        ));
+    // The badge assembly: the tile with the green
+    // plus disc overhanging its bottom right corner
+    // inside a panel-coloured ring, the frozen
+    // frame's seat. Desktop paints the tile alone.
+    let leading = if mobile {
+        div()
+            .relative()
+            .flex_none()
+            .w(px(MOBILE_TILE + 4.0))
+            .h(px(MOBILE_TILE + 2.0))
+            .child(tile)
+            .child(
+                div()
+                    .absolute()
+                    .left(px(MOBILE_TILE + 4.0 - MOBILE_BADGE))
+                    .top(px(MOBILE_TILE + 2.0 - MOBILE_BADGE))
+                    .size(px(MOBILE_BADGE))
+                    .rounded_full()
+                    .border_2()
+                    .border_color(colors.bg_panel.gpui())
+                    .bg(colors.badge_bg.gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icons::element(
+                        Icon::Plus,
+                        icons::SIZE_ROW - 2.0,
+                        colors.on_accent,
+                        true,
+                    )),
+            )
+    } else {
+        tile
+    };
     let row = div()
         .id("communities-new-row")
         .min_h(px(ROW_H))
         .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s2))
+        .when(mobile, |row| row.pt(px(MOBILE_NEW_ROW_TOP)).pb(px(theme.spacing.s3_5)))
+        .when(!mobile, |row| row.py(px(theme.spacing.s2)))
         .flex()
         .items_center()
-        .gap(px(theme.spacing.s3))
+        .gap(px(if mobile { MOBILE_LABEL_GAP } else { theme.spacing.s3 }))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
-        .child(
-            div()
-                .size(px(TILE))
-                .flex_none()
-                .rounded(px(theme.radius.small))
-                .bg(colors.accent.gpui())
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icons::element(Icon::Communities, TILE * 0.57, colors.on_accent, true)),
-        )
+        .child(leading)
         .child(
             div()
                 .flex_1()
@@ -3713,11 +3874,20 @@ fn overview_community<T: 'static>(
         .py(px(theme.spacing.s2))
         .flex()
         .items_center()
-        .gap(px(theme.spacing.s3))
+        .gap(px(if mobile_panel(theme) {
+            MOBILE_HEADER_LABEL_GAP
+        } else {
+            theme.spacing.s3
+        }))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .when(header_focused, |header| header.border_2().border_color(colors.focus_ring.gpui()))
-        .child(community_tile(theme, &community.name, community.photo.as_ref(), TILE))
+        .child(community_tile(
+            theme,
+            &community.name,
+            community.photo.as_ref(),
+            overview_tile(theme),
+        ))
         .child(
             div()
                 .flex_1()
@@ -3827,7 +3997,7 @@ fn overview_community<T: 'static>(
         // preview truncate instead.
         .child(
             div()
-                .w(px(overview_child_width(WIDTH, theme.spacing.s4)))
+                .w(px(overview_child_width(panel_width(theme), theme.spacing.s4)))
                 .flex_none()
                 .min_w(px(0.0))
                 .child(children),
@@ -5789,7 +5959,7 @@ fn sheet_subject_stands(
         })
     };
     match sheet {
-        Sheet::None | Sheet::JoinLink => true,
+        Sheet::None | Sheet::JoinLink | Sheet::OverviewMenu => true,
         Sheet::GroupMenu { group_id } | Sheet::ConfirmUnlink { group_id, .. } => {
             group_stands(group_id)
         }
@@ -5819,6 +5989,48 @@ fn render_sheet<T: 'static>(
             None
         }
         Sheet::JoinLink => Some(join_sheet(props, cx, on_action)),
+        Sheet::OverviewMenu => {
+            // The mobile kebab menu whole: the create
+            // and join doors the desktop header paints
+            // as its outline plus and link seats, so
+            // the one kebab seat loses neither door.
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                menu_row(
+                    props,
+                    "communities-overview-menu-0",
+                    Icon::Plus,
+                    s("community.new", locale).to_owned(),
+                    false,
+                    CommunitiesAction::OpenCreate,
+                    cx,
+                    on_action,
+                )
+                .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                menu_row(
+                    props,
+                    "communities-overview-menu-1",
+                    Icon::Link,
+                    s("groups.join_title", locale).to_owned(),
+                    false,
+                    CommunitiesAction::OpenJoinLink,
+                    cx,
+                    on_action,
+                )
+                .into_any_element()
+            });
+            Some(sheet(
+                props,
+                s("communities.title", locale).to_owned(),
+                false,
+                (children, focused_child),
+                cx,
+                on_action,
+            ))
+        }
         Sheet::GroupMenu { group_id } => {
             let community = props.open_community()?;
             let group = community.groups.iter().find(|g| &g.id == group_id)?;
@@ -5924,8 +6136,10 @@ fn render_sheet<T: 'static>(
 // ----------------------------------------------------------------
 
 /// Panel header. Overview: title and, while any
-/// community stands, the outline plus at the right edge
-/// (the empty state carries no create door). Home: back,
+/// community stands, the link seat and outline plus
+/// at the right edge at the native width, the one
+/// kebab seat below it (the empty state carries no
+/// create door in either construction). Home: back,
 /// the tile, name and group-count line. Create: back
 /// and the page title.
 fn panel_header<T: 'static>(
@@ -6027,6 +6241,72 @@ fn panel_header<T: 'static>(
                     &cx.entity().downgrade(),
                     on_action,
                 ))
+        }
+        Page::Overview if mobile_panel(theme) => {
+            // The mobile overview header whole, measured
+            // against the frozen Android frame: the
+            // title at the dialog-title step on the
+            // wider left seat, centred in the 48 pt
+            // row with no top pad, and while any
+            // community stands the one kebab seat at
+            // the right edge in the primary ink, its
+            // disc riding into the panel pad at the
+            // frame's inset. The desktop link and
+            // outline plus seats do not paint here;
+            // their doors stand in the kebab menu.
+            let mut row = div()
+                .h(px(MOBILE_HEADER_H))
+                .pl(px(theme.spacing.s4_5))
+                .pr(px(theme.spacing.s4))
+                .mr(px(-MOBILE_HEADER_SEAT_SHIFT))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .whitespace_nowrap()
+                        .text_size(px(theme.type_scale.dialog_title))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(colors.text_primary.gpui())
+                        .child(s("communities.title", locale).to_owned()),
+                );
+            if !props.communities.is_empty() {
+                let label = i18n::t("conversation.more_options", locale).to_owned();
+                let kebab_focused = register_focus_stop(
+                    "communities-header-kebab",
+                    &label,
+                    CommunitiesAction::OpenOverviewMenu,
+                );
+                let node = a11y::button(label);
+                let kebab = div()
+                    .id("communities-header-kebab")
+                    .size(px(40.0))
+                    .flex_none()
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .when(kebab_focused, |kebab| {
+                        kebab.border_2().border_color(colors.focus_ring.gpui())
+                    })
+                    .child(icons::element(
+                        Icon::MoreVert,
+                        MOBILE_HEADER_GLYPH,
+                        colors.text_primary,
+                        false,
+                    ))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, CommunitiesAction::OpenOverviewMenu, cx);
+                    }));
+                row = row.child(node.apply(kebab));
+            }
+            row
         }
         Page::Overview | Page::Create => {
             let title_key = props.state.page.title_key().unwrap_or("communities.title");
@@ -6171,7 +6451,7 @@ pub fn render<T: 'static>(
         };
     let mut panel = div()
         .relative()
-        .w(px(WIDTH))
+        .w(px(panel_width(theme)))
         .h_full()
         .flex()
         .flex_col()
@@ -6314,6 +6594,103 @@ mod tests {
         assert_eq!(overview_child_width(WIDTH, 16.0), 388.0);
         assert_eq!(CHILD_INDENT + 16.0 + overview_child_width(WIDTH, 16.0), WIDTH);
         assert_eq!(overview_child_width(40.0, 16.0), 0.0);
+    }
+
+    #[test]
+    fn mobile_overview_paints_the_grey_tile_badge_and_kebab() {
+        // The batch 99 anatomy against the frozen
+        // Android frame, scaled from the 440 pt
+        // desktop capture to the 405 pt portrait
+        // panel: the New community tile stood solid
+        // accent green at 48 pt with a dark glyph and
+        // no badge, under a desktop link and outline
+        // plus header, against the frame's grey 52 pt
+        // tile, light glyph, green plus badge and one
+        // kebab seat. The desktop construction stands
+        // byte for byte at the native width.
+        let desktop = Theme::dark();
+        assert!(!mobile_panel(desktop));
+        assert_eq!(panel_width(desktop), WIDTH);
+        assert_eq!(overview_tile(desktop), TILE);
+        assert_eq!(
+            new_community_tile_pair(desktop),
+            (desktop.colors.accent, desktop.colors.on_accent)
+        );
+        let mut mobile = Theme::dark().portrait_ground();
+        mobile.layout.chat_list = 405.0;
+        assert!(mobile_panel(mobile));
+        assert_eq!(panel_width(mobile), 405.0);
+        assert_eq!(overview_tile(mobile), 52.0);
+        assert_eq!(MOBILE_TILE_GLYPH, 34.0);
+        assert_eq!(MOBILE_BADGE, 22.0);
+        assert_eq!(MOBILE_TILE + 4.0, 56.0, "the badge assembly width");
+        assert_eq!(MOBILE_TILE + 2.0, 54.0, "the badge assembly height");
+        assert_eq!(MOBILE_HEADER_H + MOBILE_NEW_ROW_TOP, 69.0, "the tile top seat");
+        assert_eq!(
+            mobile.spacing.s4 + MOBILE_TILE + 4.0 + MOBILE_LABEL_GAP,
+            83.0,
+            "the label seat past the assembly"
+        );
+        assert_eq!(
+            mobile.spacing.s4 + MOBILE_TILE + MOBILE_HEADER_LABEL_GAP,
+            83.0,
+            "the community header label seat"
+        );
+        let (fill, glyph) = new_community_tile_pair(mobile);
+        assert_eq!(fill.hex, 0x6d_7578);
+        assert_eq!(glyph.hex, 0xd8_dbde);
+        // Light and a custom dark accent take the
+        // neutral own-account grey pair, never the
+        // measured dark pair or the desktop accent.
+        let mut light = Theme::light();
+        light.layout.chat_list = 405.0;
+        assert_eq!(
+            new_community_tile_pair(light),
+            (light.own_avatar_pair().disc, light.own_avatar_pair().glyph)
+        );
+        let mut custom = mobile;
+        custom.colors.accent = Color::opaque(0x53_bdeb);
+        assert_eq!(
+            new_community_tile_pair(custom),
+            (custom.own_avatar_pair().disc, custom.own_avatar_pair().glyph)
+        );
+        // A stray panel measure rests at the native
+        // width instead of painting unbounded.
+        let mut stray = desktop;
+        stray.layout.chat_list = f32::NAN;
+        assert_eq!(panel_width(stray), WIDTH);
+        // The kebab menu carries both desktop header
+        // doors, and choosing one settles through the
+        // standing actions.
+        let mut state = CommunitiesState::default();
+        assert!(state.apply(CommunitiesAction::OpenOverviewMenu));
+        assert_eq!(state.sheet, Sheet::OverviewMenu);
+        assert!(state.apply(CommunitiesAction::OpenJoinLink));
+        assert_eq!(state.sheet, Sheet::JoinLink);
+        assert!(state.apply(CommunitiesAction::OpenOverviewMenu));
+        assert!(state.apply(CommunitiesAction::OpenCreate));
+        assert_eq!(state.page, Page::Create);
+        assert_eq!(state.sheet, Sheet::None);
+        let source = include_str!(concat!("communities", ".rs"));
+        let header = source
+            .split("fn panel_header<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn add_group_bar<").next())
+            .expect("the panel header stands in this file");
+        assert!(header.contains("communities-header-kebab"), "the mobile kebab seat");
+        assert!(header.contains("Icon::MoreVert"), "the kebab glyph");
+        assert!(
+            header.contains("communities-header-plus"),
+            "the desktop outline plus stands"
+        );
+        let row = source
+            .split("fn new_community_row<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn overview_child_width").next())
+            .expect("the New community row stands in this file");
+        assert!(row.contains("colors.badge_bg"), "the green plus badge");
+        assert!(row.contains("Icon::Plus"), "the badge plus glyph");
+        assert!(row.contains("new_community_tile_pair(theme)"), "the tile pair seam");
     }
 
     #[test]

@@ -30221,12 +30221,14 @@ impl Shell {
 
     fn panel(&mut self, theme: Theme, width: Option<f32>, cx: &mut Context<Self>) -> Div {
         let theme = portrait_ground_theme(theme, self.platform.mode);
-        // The chat list paints at the theme's fixed 440
-        // measure; on a surface narrower than that (the
-        // portrait phone, a yielded two-pane window) the
-        // measure follows the panel the shell actually
-        // paints, or the header discs clip at the right
-        // edge. Wider surfaces keep 440 exactly.
+        // The chat list and the communities panel paint
+        // at the theme's fixed 440 measure; on a surface
+        // narrower than that (the portrait phone, a
+        // yielded two-pane window) the measure follows
+        // the panel the shell actually paints, or the
+        // header discs clip at the right edge and the
+        // mobile construction never stands. Wider
+        // surfaces keep 440 exactly.
         let paint_width = panel_paint_width(width, self.platform.mode, self.platform.window.width);
         let mut list_theme = theme;
         list_theme.layout.chat_list = list_theme.layout.chat_list.min(paint_width);
@@ -30364,7 +30366,7 @@ impl Shell {
             }
             Destination::Surface(Surface::Status) => self.status_element(theme, cx),
             Destination::Surface(Surface::Channels) => self.channels_element(theme, width, cx),
-            Destination::Surface(Surface::Communities) => self.communities_element(theme, cx),
+            Destination::Surface(Surface::Communities) => self.communities_element(list_theme, cx),
             Destination::Surface(Surface::Calls) => self.calls_element(theme, width, cx),
             Destination::Surface(Surface::Search) => self.search_element(theme, cx),
             Destination::NewChat => self.new_chat_element(theme, cx),

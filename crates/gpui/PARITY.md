@@ -39665,3 +39665,59 @@ framing native capture in light and dark, a real
 GPU window, and Windows and macOS all stand
 unproven. The parity map chat list item stands
 unchecked; this lane claims no 1:1 surface.
+
+## Mobile communities tile and kebab lane (batch 100)
+
+Audit over base `6f0b820a2` against the batch 99
+anatomy of the communities desktop capture and the
+frozen Android communities frame. The capture
+painted the desktop construction whole: a link seat
+and a 40 pt outline plus in the header, and the New
+community tile solid accent green #21C063 at 48 pt
+with a dark glyph and no badge, against the frame's
+one kebab seat and its grey tile #6D7578
+(109,117,120) with a light glyph #D8DBDE
+(216,219,222) and a green plus badge on the corner.
+The anatomy measures the frame scaled to the 440 pt
+desktop capture, tile 56 pt and assembly 60 by
+58.5 pt; at the 405 pt portrait panel those seats
+are 51.5 pt and 55.2 by 53.8 pt, so the mobile tile
+stands 52 pt in a 56 by 54 pt assembly, never a
+literal 56 pt tile at phone measure.
+
+Below the native panel width the overview now
+paints the mobile construction: the title at the
+dialog-title step on the 18 pt seat centred in a
+48 pt header row, the one 40 pt kebab seat at the
+frame's right inset while any community stands,
+the grey 52 pt New community tile with its 34 pt
+light glyph and 22 pt green plus badge overhanging
+the corner in a panel-coloured ring, the row seated
+21 pt under the header so the tile top lands near
+the frame's 69 pt, and the label at the frame's
+83 pt seat, the community header tiles and labels
+on the same measures. The kebab menu carries the
+create and join doors the desktop header paints as
+its outline plus and link seats, so neither door is
+lost. The shell now feeds the communities panel the
+yielded list measure the chat list already takes,
+and the panel and its indented children paint at
+that width instead of clipping at a fixed 440 pt.
+In dark the measured tile pair stands for the
+native accent only; light and a custom accent take
+the neutral own-account grey pair, no light phone
+frame stands to measure against. At the native
+width the desktop header, accent tile, glyph share,
+row rhythm and panel width stand byte for byte.
+Tests pin the mobile and desktop measures, both
+tile pairs, the label and tile top seats, the stray
+panel measure, and the kebab menu settling through
+the standing create and join actions. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED:
+this lane ran no build, test, clippy, check or
+capture by instruction, so the new pins, the tile,
+badge and kebab against a same framing native
+capture in light and dark, a real GPU window, and
+Windows and macOS all stand unproven. The parity
+map communities item stands unchecked; this lane
+claims no 1:1 surface.
