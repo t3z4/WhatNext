@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Info.plist for the WhatNext GPUI rehearsal bundle.
+  Side by side with the shipped app: its own bundle id
+  (dev.rifan.whatNext.gpui), executable whatnext-gpui, and
+  no CFBundleURLTypes, so the rehearsal bundle never claims
+  the whatNext:// scheme from the shipped app. Promotion
+  retires this file and ships packaging/macos/Info.plist.
+  Placeholders: @VERSION@ is the workspace version from Cargo.toml
+  (for example 0.2.0), @BUILD@ is the same version for the build
+  string. assemble-app.sh substitutes both with sed, the same
+  placeholder style the RPM spec already uses (@VERSION@, @ARCH@).
+
+  Notes:
+  - CFBundleIdentifier dev.rifan.whatNext.gpui is reverse DNS of the
+    owner's rifan.dev. The bundle id is part of the app identity
+    for Keychain, notifications, and any future Apple Developer
+    registration. Changing it later breaks Keychain continuity for
+    existing installs.
+  - LSMinimumSystemVersion 11.0 matches the oldest macOS the
+    arm64-only decision can serve (first Apple Silicon machines
+    shipped with macOS 11). UNVERIFIED against the actual build:
+    the bundled C dependencies or a future Rust MSRV may raise
+    the real floor. Verify from the first real runner build
+    (vtool or otool -l) and fix this value to match reality.
+-->
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>WhatNext GPUI</string>
+	<key>CFBundleDisplayName</key>
+	<string>WhatNext GPUI</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.rifan.whatNext.gpui</string>
+	<key>CFBundleVersion</key>
+	<string>@BUILD@</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleExecutable</key>
+	<string>whatnext-gpui</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.social-networking</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>WhatNext uses the camera for video calls.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>WhatNext uses the microphone for voice and video calls and for voice notes.</string>
+</dict>
+</plist>

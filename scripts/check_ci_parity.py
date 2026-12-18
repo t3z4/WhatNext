@@ -201,6 +201,15 @@ else:
         fail("gpui-release.yml: each of the three platform "
              "jobs must build gpui-app in the release "
              "profile with --features whatsapp")
+    for needle in ("scripts/ci/package-gpui-linux.sh",
+                   "packaging/windows/whatnext-gpui.iss",
+                   "packaging/macos/assemble-gpui-app.sh",
+                   "whatnext-gpui-macos-arm64.dmg"):
+        if needle not in gpui_release:
+            fail(f"gpui-release.yml: packaging rehearsal leg "
+                 f"missing: {needle!r} (the manual lane "
+                 f"packages whatnext-gpui side by side; see "
+                 f"crates/gpui/RELEASE.md)")
     for bad in ("contents: write", "gh release",
                 "softprops/action-gh-release"):
         if bad in gpui_release:

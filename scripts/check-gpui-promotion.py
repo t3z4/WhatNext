@@ -38,6 +38,14 @@ surfaces can drift silently in either direction:
      reports the binary it would stage instead of always
      claiming an egui build, and its report records the
      staged binary source.
+  6. Packaging rehearsal. The manual lane packages the
+     GPUI binary side by side under the whatnext-gpui name
+     only (Linux tarball, .deb, and AppImage; the Windows
+     Inno Setup rehearsal installer; the macOS bundle and
+     DMG), the rehearsal packaging surfaces claim neither
+     the whatNext:// scheme nor the shipped install
+     identity, and every dictionary license path the
+     packaging scripts name exists on the tree.
 
 This is a dry run of the contract, not a promotion and not
 evidence that GPUI ships. Exit code 0 means the contract
@@ -200,6 +208,68 @@ for needle in ("--binary", "--dry-run", "Staged binary source"):
 check("whatnext-gpui" in rehearsal,
       "release-rehearsal.sh must recognise a whatnext-gpui "
       "binary so its dry run and report stay honest")
+
+# --- 6. packaging rehearsal ------------------------------------
+# The manual lane packages whatnext-gpui side by side with
+# the shipped app. These surfaces are the only packaging
+# allowed to name the GPUI binary before promotion, and
+# only under its own name and identity.
+
+REHEARSAL_PACKAGING = [
+    ("scripts/ci/package-gpui-linux.sh",
+     ["whatnext-gpui-linux-$arch.tar.gz",
+      "whatnext-gpui_${version}_${deb_arch}.deb",
+      "whatnext-gpui-linux-$arch.AppImage",
+      "usr/bin/whatnext-gpui",
+      "Package: whatnext-gpui"]),
+    ("packaging/whatnext-gpui.desktop",
+     ["Exec=whatnext-gpui %u", "Icon=whatnext-gpui"]),
+    ("packaging/macos/assemble-gpui-app.sh",
+     ["Contents/MacOS/whatnext-gpui", "Info-gpui.plist"]),
+    ("packaging/macos/Info-gpui.plist",
+     ["dev.rifan.whatNext.gpui", "<string>whatnext-gpui</string>"]),
+    ("packaging/windows/whatnext-gpui.iss",
+     ['Source: "whatnext-gpui.exe"',
+      "OutputBaseFilename=whatnext-gpui-Setup",
+      "Programs\\WhatNextGPUI"]),
+]
+for rel, needles in REHEARSAL_PACKAGING:
+    text = read(rel)
+    for needle in needles:
+        check(needle in text, f"{rel} must contain {needle!r}")
+    check("x-scheme-handler/whatNext" not in text
+          and "Software\\Classes\\whatNext" not in text
+          and "<string>whatNext</string>" not in text,
+          f"{rel} claims the whatNext:// scheme before promotion")
+check("[Registry]" not in read("packaging/windows/whatnext-gpui.iss"),
+      "the rehearsal installer must not write registry keys")
+check("Conflicts:" not in read("scripts/ci/package-gpui-linux.sh")
+      and "Replaces:" not in read("scripts/ci/package-gpui-linux.sh"),
+      "the rehearsal .deb must install beside whatnext, "
+      "never replace it")
+for needle in ("scripts/ci/package-gpui-linux.sh",
+               "packaging/windows/whatnext-gpui.iss",
+               "packaging/macos/assemble-gpui-app.sh",
+               "whatnext-gpui-macos-arm64.dmg"):
+    check(needle in gpui_release,
+          f"gpui-release.yml must run the packaging rehearsal: {needle}")
+check("package-gpui" not in build
+      and "whatnext-gpui" not in build,
+      "build.yml must not package the GPUI binary before promotion")
+
+# Every dictionary license path a packaging surface names
+# must exist. The dictionaries moved from crates/app to
+# crates/spell once and every packaging script kept naming
+# the old path, which broke each package build at the
+# license copy step; pin the paths to the tree so that
+# drift fails here instead of on a release runner.
+for rel, _ in PACKAGING + REHEARSAL_PACKAGING + [
+        (".github/workflows/build.yml", []),
+        (".github/workflows/gpui-release.yml", [])]:
+    for named in re.findall(r"crates/[\w/]+/assets/dicts", read(rel)):
+        check((ROOT / named).is_dir(),
+              f"{rel} names {named}, which does not exist")
+
 
 for msg in warnings:
     print(f"warning (measured gap): {msg}")

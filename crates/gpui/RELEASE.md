@@ -34,8 +34,9 @@ the path to that day, not a claim that it has arrived.
   tag, never a published release. It builds
   `whatnext-gpui` in the release profile with
   `--features whatsapp` on Linux x86_64, Windows x86_64,
-  and macOS arm64, verifies the binary name each job
-  produced, and uploads each binary with a per-artifact
+  and macOS arm64, packages it side by side with the
+  shipped app under the `whatnext-gpui` name (below), and
+  uploads each job's files with a per-artifact
   `SHA256SUMS` as a workflow artifact. Artifacts from it
   are for verification, not distribution.
 - The release profile in the root `Cargo.toml` applies to
@@ -44,10 +45,33 @@ the path to that day, not a claim that it has arrived.
   the egui hot crates and `app`; `gpui-app` has no override
   because no measurement justifies one yet. Adding one is
   a measured change, not a checklist edit.
-- Packaging (`packaging/`, the desktop entry, the Windows
-  installer, the macOS bundle, the updater asset names in
-  `crates/core/src/update.rs`) all name the egui binary
-  and its assets. None of it packages `whatnext-gpui`.
+- Shipping packaging (`packaging/`, the desktop entry, the
+  Windows installer, the macOS bundle, the updater asset
+  names in `crates/core/src/update.rs`) all name the egui
+  binary and its assets. None of it packages
+  `whatnext-gpui`.
+- Rehearsal packaging exists beside it (batch 126), manual
+  lane only: `scripts/ci/package-gpui-linux.sh` builds the
+  raw binary, a `usr/` tree tarball, a `whatnext-gpui`
+  .deb with no Conflicts or Replaces on `whatnext`, and an
+  AppImage from one staging tree;
+  `packaging/windows/whatnext-gpui.iss` is the Inno Setup
+  rehearsal installer (this project has no MSI) with its
+  own AppId and folder and no registry section;
+  `packaging/macos/assemble-gpui-app.sh` with
+  `Info-gpui.plist` builds the rehearsal bundle (own
+  bundle id, `whatnext-gpui` executable) that
+  `make-dmg.sh` wraps as the rehearsal DMG. Every format
+  carries the dictionary license texts and installs under
+  the `whatnext-gpui` name only, and none of the packaged
+  entries claims the `whatNext://` scheme. The Linux leg
+  is verified on a worker box with a stub binary (package
+  contents and metadata); the three platform legs on the
+  real binary stay UNVERIFIED until the first manual
+  dispatch. The rehearsal packages are unsigned: no
+  Authenticode, no macOS signing or notarization, and the
+  .deb Depends list is the egui list carried over, not yet
+  re-measured against the GPUI binary.
 
 ## Build the release candidate by hand
 
@@ -84,7 +108,7 @@ one quietly. Nothing here is done.
   directory for whichever path is chosen. That
   decision belongs to the owner; this file records
   that it is still open.
-- Packaging names the egui binary everywhere:
+- Shipping packaging names the egui binary everywhere:
   `packaging/whatnext.desktop` (`Exec=whatnext`),
   `packaging/windows/whatnext.iss` (stages
   `whatnext.exe`, output `whatnext-Setup`),
@@ -94,7 +118,19 @@ one quietly. Nothing here is done.
   `package-appimage.sh` and `package-windows.ps1`.
   All of it keeps working unchanged only if the GPUI
   binary takes the `whatnext` name; any other name
-  means editing every one of these.
+  means editing every one of these. The rehearsal
+  packaging above proves the formats can carry the GPUI
+  binary side by side; it does not prove the shipping
+  names, signing, or updater legs, and the RPM and Arch
+  formats have no rehearsal leg yet. One runtime caveat
+  the packages cannot fix: on Linux the GPUI app still
+  self-registers a user-level `whatNext.desktop` entry
+  claiming the `whatNext://` scheme at startup
+  (`ensure_desktop_integration` in
+  `crates/gpui/src/desktop.rs`), so a rehearsal install
+  beside egui still fights it for the scheme until that
+  registration takes the rehearsal identity or promotion
+  makes it the only one.
 - Updater continuity is an asset-name contract.
   `scripts/ci/release-assets.txt` is the canonical
   publish order: `install.sh`, the Linux binary, RPM,
@@ -119,18 +155,25 @@ one quietly. Nothing here is done.
   promotion rehearsal path for the binary, signing,
   and updater legs. Its packaging leg still assumes
   the egui layout (`--package` refuses `--binary`),
-  so GPUI packaging is not proven by a rehearsal
-  today. The manual `gpui-release.yml` workflow
-  proves the three platform builds and per-artifact
-  checksums, nothing about packaging, signing, or
-  the updater.
+  so the canonical-name packaging leg is still not
+  proven by that rehearsal. The manual
+  `gpui-release.yml` workflow now also packages the
+  binary side by side in every shipping format except
+  RPM and Arch, which proves the formats and layouts,
+  not the canonical names, signing, or the updater.
 - `scripts/check-gpui-promotion.sh` is the measured
   dry run of this inventory: binary names and default
-  members, every packaging surface naming `whatnext`
-  and never `whatnext-gpui`, updater asset names
-  against `release-assets.txt` including the legacy
-  aliases, both release lanes, and the rehearsal
-  contract. It builds and stages nothing, runs inside
+  members, every shipping packaging surface naming
+  `whatnext` and never `whatnext-gpui`, the rehearsal
+  packaging surfaces naming only `whatnext-gpui` with no
+  scheme or registry claim, every dictionary license
+  path the packaging scripts name existing on the tree
+  (the dictionaries moved to `crates/spell` once and
+  every packaging script kept naming `crates/app`, which
+  broke each package build at the license copy step
+  until batch 126), updater asset names against
+  `release-assets.txt` including the legacy aliases,
+  both release lanes, and the rehearsal contract. It builds and stages nothing, runs inside
   the CI parity check, and reports one measured gap
   as a warning: the updater resolves
   `whatnext-linux-arm64`, which the canonical publish
@@ -181,10 +224,15 @@ Then the release swap, in one change set:
 - [ ] Retire `.github/workflows/gpui-release.yml` or fold
       its checks into the tag workflow; two release lanes
       must not drift apart.
-- [ ] Packaging verified against the GPUI binary: Linux
-      binary, RPM, .deb, and AppImage, the Windows
-      installer, the macOS binary and .app bundle and
-      DMG, the desktop entry, icons, and license texts.
+- [ ] Packaging verified against the GPUI binary under
+      the shipping names: Linux binary, RPM, .deb, and
+      AppImage, the Windows installer, the macOS binary
+      and .app bundle and DMG, the desktop entry, icons,
+      and license texts. The side-by-side rehearsal
+      packages (batch 126) prove the formats; the .deb
+      Depends list still needs re-measuring against the
+      GPUI binary, RPM and Arch have no rehearsal leg,
+      and signing and notarization are not rehearsed.
 - [ ] Updater continuity: asset names stay the lowercase
       `whatnext-*` names installed clients look up
       (including the legacy aliases while they are still
