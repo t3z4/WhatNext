@@ -2180,6 +2180,25 @@ fn bottom_items() -> Vec<NavItem> {
     items
 }
 
+/// Whether a key press is keyboard navigation that makes
+/// the bottom bar focus indicator visible: Tab (either
+/// direction, the shift rides the modifiers) and the
+/// arrows. Typing and activation keys leave the flag as
+/// it stands, so a click-seeded stop stays unringed.
+fn focus_visible_key(key: &str) -> bool {
+    matches!(key, "tab" | "up" | "down" | "left" | "right")
+}
+
+/// Whether a bottom tab paints its focus ring: only the
+/// stop holding the ring, and only while keyboard
+/// navigation made focus visible. The seeded stop and a
+/// clicked tab paint no ring, so the active pill at rest
+/// is the filled indicator alone; Tab or an arrow onto
+/// the active tab rings it, distinct from the fill.
+fn bottom_tab_focus_ring(focused: bool, focus_visible: bool) -> bool {
+    focused && focus_visible
+}
+
 /// The hover tooltip a rail stop answers with: the plain
 /// label alone, never the badge wording the accessible name
 /// carries (the egui `rail_button` rule, whose hover text is
@@ -3580,6 +3599,12 @@ pub struct Shell {
     /// id string, and every capture or read of the
     /// standing ring is a refcount, never a copy.
     focus_stop: Option<Rc<str>>,
+    /// Focus-visible for the bottom bar: true only after
+    /// Tab or an arrow key, false at the seeded stop and
+    /// after any pointer press, so the resting bar paints
+    /// the filled active pill with no ring stroke while
+    /// keyboard focus still rings its tab, active or not.
+    focus_visible: bool,
     /// Settings rows, segment groups, person rows and
     /// fields the last settings render painted, in
     /// order: the registry's settings stops.
@@ -4328,6 +4353,7 @@ impl Shell {
             bug_expanded: None,
             focus_registry: FocusRegistry::new(),
             focus_stop: Some("nav-chats".into()),
+            focus_visible: false,
             settings_focus_stops: settings_deep::SettingsFocusStops::default(),
             about_focus_stops: settings_deep::SettingsFocusStops::default(),
             editor_focus_stops: Vec::new(),
@@ -26907,6 +26933,14 @@ impl Shell {
     /// composer keystrokes bubbling through the root are never
     /// stolen.
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Keyboard navigation makes focus visible on the
+        // bottom bar; every other press leaves the flag
+        // standing. Set before the layer branches so Tab
+        // and the arrows count wherever they land.
+        if focus_visible_key(event.keystroke.key.as_str()) && !self.focus_visible {
+            self.focus_visible = true;
+            cx.notify();
+        }
         // F9 toggles the performance overlay while debug
         // mode stands, the egui `record_debug_frame`
         // rule: a global press, answered before the gate,
@@ -29718,16 +29752,19 @@ impl Shell {
     /// The active tab's pill is the filled `chip_active`
     /// indicator the native phone bar paints, with the
     /// glyph in `nav_selected_glyph` and the semibold
-    /// primary label under it; no tab ever paints an
-    /// outline stroke around the pill. Keyboard focus on
-    /// an inactive tab brightens its glyph and label to
-    /// the primary ink instead, so the ring the seeded
-    /// focus stop would paint never reads as a green
-    /// outline around the active tab. The count badge and
-    /// the dot ride over the pill's top right edge, painted
-    /// after the glyph so the fill never covers them.
+    /// primary label under it; at rest no tab paints an
+    /// outline stroke around the pill, so the seeded
+    /// focus stop never reads as a green outline around
+    /// the active tab. The focus ring paints only while
+    /// focus is visible, after Tab or an arrow key, and
+    /// then on the focused tab whether it is active or
+    /// not; a pointer press clears the flag. The count
+    /// badge and the dot ride over the pill's top right
+    /// edge, painted after the glyph so the fill never
+    /// covers them.
     fn bottom_bar(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let colors = theme.colors;
+        let focus_visible = self.focus_visible;
         let entries = bottom_items();
         let size = entries.len();
         let items: Vec<_> = entries
@@ -29737,6 +29774,7 @@ impl Shell {
                 let active = self.nav_active(item.target);
                 let marker = self.marker(item.target, true);
                 let focused = self.focus_stop.as_deref() == Some(item.id);
+                let ring = bottom_tab_focus_ring(focused, focus_visible);
                 let mut node = a11y::tab(item.label(self.locale), active, index + 1, size)
                     .with_accessibility_id(item.id);
                 node = match marker {
@@ -29753,7 +29791,7 @@ impl Shell {
                 };
                 let ink = if active {
                     colors.nav_selected_glyph
-                } else if focused {
+                } else if ring {
                     colors.text_primary
                 } else {
                     colors.text_secondary
@@ -29777,6 +29815,9 @@ impl Shell {
                             .items_center()
                             .justify_center()
                             .when(active, |pill| pill.bg(colors.chip_active.gpui()))
+                            .when(ring, |pill| {
+                                pill.border_2().border_color(colors.focus_ring.gpui())
+                            })
                             .child(icons::element(item.icon, 24.0, ink, active))
                             .when(matches!(marker, NavMarker::Count(_)), |pill| {
                                 let NavMarker::Count(count) = marker else { return pill };
@@ -29802,11 +29843,11 @@ impl Shell {
                     .child(
                         div()
                             .text_size(px(theme.type_scale.caption))
-                            .when(active || focused, |label| {
+                            .when(active || ring, |label| {
                                 label.font_weight(FontWeight::SEMIBOLD)
                             })
                             .text_color(
-                                if active || focused {
+                                if active || ring {
                                     colors.text_primary
                                 } else {
                                     colors.text_secondary
@@ -29816,6 +29857,7 @@ impl Shell {
                             .child(item.label(self.locale)),
                     )
                     .on_click(cx.listener(move |shell, _event, _window, cx| {
+                        shell.focus_visible = false;
                         shell.pick_nav(item.target, cx);
                     }))
             })
@@ -35519,6 +35561,15 @@ impl Render for Shell {
         let mut root = root
             .key_context(CONTEXT_WORKSPACE)
             .track_focus(&self.focus_handle)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|shell, _event, _window, cx| {
+                    if shell.focus_visible {
+                        shell.focus_visible = false;
+                        cx.notify();
+                    }
+                }),
+            )
             .on_key_down(cx.listener(Self::on_key_down))
             .on_action(cx.listener(|s, _: &platform::NewChat, _w, cx| {
                 s.shortcut(ShortcutAction::NewChat, cx)
@@ -52636,15 +52687,31 @@ mod tests {
     }
 
     #[test]
-    fn bottom_bar_active_pill_is_filled_without_a_stroke() {
+    fn bottom_bar_active_pill_is_filled_and_rings_only_when_focus_visible() {
+        // The ring truth table: the seeded or clicked
+        // stop paints no ring at rest, so the active pill
+        // is the filled indicator alone, and keyboard
+        // focus rings its tab active or not, distinct
+        // from the fill.
+        assert!(!bottom_tab_focus_ring(true, false), "seeded stop at rest");
+        assert!(!bottom_tab_focus_ring(false, true), "unfocused tab");
+        assert!(!bottom_tab_focus_ring(false, false), "resting tab");
+        assert!(bottom_tab_focus_ring(true, true), "keyboard focus rings");
+        // Tab and the arrows make focus visible; typing
+        // and activation do not.
+        for key in ["tab", "up", "down", "left", "right"] {
+            assert!(focus_visible_key(key), "{key}");
+        }
+        for key in ["enter", "space", "escape", "a"] {
+            assert!(!focus_visible_key(key), "{key}");
+        }
         // Every tab shares the one bottom_bar paint path,
         // so pinning its source pins Chats, Updates,
         // Communities and Calls alike: the active pill is
         // the filled chip_active indicator with the glyph
-        // in nav_selected_glyph, and no tab paints a border
-        // or focus ring stroke around the pill. The badge
-        // and dot stay after the glyph in paint order, over
-        // the pill's top right edge.
+        // in nav_selected_glyph, the ring gated on the
+        // focus-visible flag, and the badge and dot after
+        // the glyph in paint order, over the pill edge.
         let source = include_str!("shell.rs");
         let start = source.find("fn bottom_bar").expect("bottom bar paints");
         let end = source[start..]
@@ -52654,8 +52721,16 @@ mod tests {
         let bar = &source[start..end];
         assert!(bar.contains("pill.bg(colors.chip_active.gpui())"), "{bar}");
         assert!(bar.contains("colors.nav_selected_glyph"), "{bar}");
-        assert!(!bar.contains("border_"), "no pill stroke: {bar}");
-        assert!(!bar.contains("focus_ring"), "no pill ring: {bar}");
+        assert!(
+            bar.contains("bottom_tab_focus_ring(focused, focus_visible)"),
+            "{bar}"
+        );
+        assert!(
+            bar.contains(".when(ring, |pill| {")
+                && bar.contains("pill.border_2().border_color(colors.focus_ring.gpui())"),
+            "ring stroke only under the flag: {bar}"
+        );
+        assert!(bar.contains("shell.focus_visible = false;"), "{bar}");
         let glyph = bar.find("icons::element(item.icon").expect("tab glyph paints");
         let badge = bar.find("badge_disc(theme, count)").expect("tab badge paints");
         assert!(glyph < badge, "badge paints over the pill fill");

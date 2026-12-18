@@ -97,8 +97,10 @@ only summarises it.
   Updates; focus stops scoped to the painted layout (portrait
   bottom bar, connect whole-window, no conversation stops
   without an open chat, full-screen drawer replaces the
-  pages) with a focus ring on the profile and brightened
-  ink on the focused bottom tab, never a pill stroke;
+  pages) with a focus ring on the profile and a
+  focus-visible ring on the bottom tab, painted only
+  after Tab or an arrow key and never at rest, so the
+  resting active pill is its fill alone with no stroke;
   menu, dialog, combobox, slider and toast primitives stamp
   accessibility role, label and state, and the dialog card
   yields on narrow windows instead of overflowing; chat list
@@ -38355,21 +38357,31 @@ label under it, exactly the native phone bar anatomy.
 The stroke was the keyboard focus ring: the focus stop
 seeds on `nav-chats`, so the seeded ring painted around
 the active tab at rest and read as the active state
-itself. The bottom bar now paints no border or focus
-ring stroke on any tab; Chats, Updates, Communities and
-Calls share the one paint path, so the filled pill is
-the whole active mark on each. Keyboard focus on an
-inactive tab brightens its glyph and label to the
-primary ink with a semibold label instead of stroking
-the pill. The count badge and the unviewed dot keep
-their seats over the pill top right edge, painted after
-the glyph so the fill never covers them.
+itself. Focus on the bottom bar is now focus-visible:
+the flag starts false at the seeded stop, Tab and the
+arrow keys set it, and any pointer press, a tab click
+included, clears it. The ring stroke paints only while
+the flag stands, on the focused tab whether it is the
+active one or not, so keyboard focus is always visible
+and distinct from the fill, while at rest and in a
+screenshot the filled pill is the whole active mark
+with no stroke, exactly the native bar. Chats, Updates,
+Communities and Calls share the one paint path. The
+count badge and the unviewed dot keep their seats over
+the pill top right edge, painted after the glyph so
+the fill never covers them. One token serves both
+layouts: the portrait pill and the desktop chip both
+paint `chip_active`, dark `#103529` and light
+`#d9fdd3`; the header lane's `#1a3429` portrait reading
+is not a second token and no surface paints it.
 
-A source test pins the bottom bar paint path: the
-filled `chip_active` pill, the `nav_selected_glyph`
-ink, no border or focus ring stroke, and the badge
-painting after the glyph. No new UI wording, so the
-i18n pins stand. Still UNVERIFIED: this lane ran no
+Tests pin the ring truth table (seeded and clicked
+stops unringed at rest, keyboard focus ringed), the
+Tab and arrow keys that raise the flag, and the bottom
+bar paint path: the filled `chip_active` pill, the
+`nav_selected_glyph` ink, the ring gated on the flag,
+and the badge painting after the glyph. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED: this lane ran no
 build, test, clippy, check or capture by instruction,
 so the new test, the four active tabs against a same
 framing native capture in light and dark, a real GPU
