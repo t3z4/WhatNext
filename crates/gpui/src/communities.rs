@@ -207,10 +207,20 @@ const MOBILE_BADGE: f32 = 25.0;
 /// 21 pt under the header and the tile top lands
 /// near 69 pt.
 const MOBILE_NEW_ROW_TOP: f32 = 21.0;
+/// Mobile row left pad: the batch 109 anatomy seat
+/// checks stand every tile a point right of the
+/// frozen frame (new and row tiles at x 16 and 20 pt
+/// against the frame 15 and 19 pt, the header tile a
+/// half point right), so the mobile rows pad 15 pt
+/// on the left where the desktop rows keep the 16 pt
+/// spacing step. The right pad keeps 16 pt. The
+/// people glyph stays centred in its tile whole;
+/// only the tile seat moves.
+const MOBILE_ROW_PAD_LEFT: f32 = 15.0;
 /// Mobile label seat past the tile assembly: the
 /// anatomy measures the label 90 pt from the panel
 /// edge at the capture scale, 82.8 pt at the
-/// portrait panel; the 16 pt row pad and the 56 pt
+/// portrait panel; the 15 pt row pad and the 56 pt
 /// assembly leave an 11 pt gap to that seat. A
 /// community header row keeps the same label seat
 /// past its 52 pt tile with a 15 pt gap.
@@ -218,14 +228,16 @@ const MOBILE_LABEL_GAP: f32 = 11.0;
 const MOBILE_HEADER_LABEL_GAP: f32 = 15.0;
 /// Mobile community section rhythm, measured on the
 /// frozen Android frame at the 405 pt portrait panel
-/// (batch 103): the header tile stands 24 pt under
-/// the row above it, a full width divider closes the
-/// header 13 pt under the tile, and the announcement
+/// (batch 103): the header tile stands 23 pt under
+/// the row above it (batch 110: at 24 pt the header
+/// and child tiles stood a point under the frame
+/// tops at 160, 247 and 333.5 pt), a full width
+/// divider closes the header 13 pt under the tile, and the announcement
 /// and group rows stand flush at an 86 pt pitch with
 /// a 44 pt avatar centred in the 52 pt tile column,
 /// so their labels share the header label seat. The
 /// desktop connector indent does not paint here.
-const MOBILE_SECTION_TOP: f32 = 24.0;
+const MOBILE_SECTION_TOP: f32 = 23.0;
 const MOBILE_SECTION_HEADER_BOTTOM: f32 = 13.0;
 const MOBILE_CHILD_ROW_H: f32 = 86.0;
 const MOBILE_CHILD_AVATAR: f32 = 44.0;
@@ -3569,7 +3581,8 @@ fn group_row<T: 'static>(
     let mut row = div()
         .id(row_id)
         .min_h(px(if mobile { MOBILE_CHILD_ROW_H } else { ROW_H }))
-        .px(px(theme.spacing.s4))
+        .pl(px(if mobile { MOBILE_ROW_PAD_LEFT } else { theme.spacing.s4 }))
+        .pr(px(theme.spacing.s4))
         .when(!mobile, |row| row.py(px(theme.spacing.s2)))
         .flex()
         .items_center()
@@ -3867,7 +3880,8 @@ fn new_community_row<T: 'static>(
     let row = div()
         .id("communities-new-row")
         .min_h(px(ROW_H))
-        .px(px(theme.spacing.s4))
+        .pl(px(if mobile { MOBILE_ROW_PAD_LEFT } else { theme.spacing.s4 }))
+        .pr(px(theme.spacing.s4))
         .when(mobile, |row| row.pt(px(MOBILE_NEW_ROW_TOP)).pb(px(theme.spacing.s3_5)))
         .when(!mobile, |row| row.py(px(theme.spacing.s2)))
         .flex()
@@ -3956,7 +3970,8 @@ fn overview_community<T: 'static>(
     let header = div()
         .id(format!("communities-header-{index}"))
         .min_h(px(HEADER_ROW_H))
-        .px(px(theme.spacing.s4))
+        .pl(px(if mobile { MOBILE_ROW_PAD_LEFT } else { theme.spacing.s4 }))
+        .pr(px(theme.spacing.s4))
         .when(mobile, |header| {
             header
                 .pt(px(MOBILE_SECTION_TOP))
@@ -4047,7 +4062,7 @@ fn overview_community<T: 'static>(
         let see_all = div()
             .id(format!("communities-see-all-{index}"))
             .min_h(px(if mobile { MOBILE_SEE_ALL_H } else { SEE_ALL_ROW_H }))
-            .when(mobile, |row| row.pl(px(theme.spacing.s4)))
+            .when(mobile, |row| row.pl(px(MOBILE_ROW_PAD_LEFT)))
             .when(!mobile, |row| row.pl(px(see_all_text_inset(theme))))
             .pr(px(theme.spacing.s4))
             .flex()
@@ -6764,14 +6779,15 @@ mod tests {
         assert_eq!(MOBILE_TILE + 4.0, 56.0, "the badge assembly width");
         assert_eq!(MOBILE_TILE + 2.0, 54.0, "the badge assembly height");
         assert_eq!(MOBILE_HEADER_H + MOBILE_NEW_ROW_TOP, 69.0, "the tile top seat");
+        assert_eq!(MOBILE_ROW_PAD_LEFT, 15.0, "the mobile tile seat");
         assert_eq!(
-            mobile.spacing.s4 + MOBILE_TILE + 4.0 + MOBILE_LABEL_GAP,
-            83.0,
+            MOBILE_ROW_PAD_LEFT + MOBILE_TILE + 4.0 + MOBILE_LABEL_GAP,
+            82.0,
             "the label seat past the assembly"
         );
         assert_eq!(
-            mobile.spacing.s4 + MOBILE_TILE + MOBILE_HEADER_LABEL_GAP,
-            83.0,
+            MOBILE_ROW_PAD_LEFT + MOBILE_TILE + MOBILE_HEADER_LABEL_GAP,
+            82.0,
             "the community header label seat"
         );
         let (fill, glyph) = new_community_tile_pair(mobile);
@@ -6849,7 +6865,7 @@ mod tests {
         // near 512 pt, next header tile 567 pt.
         let mut mobile = Theme::dark().portrait_ground();
         mobile.layout.chat_list = 405.0;
-        assert_eq!(MOBILE_SECTION_TOP, 24.0);
+        assert_eq!(MOBILE_SECTION_TOP, 23.0);
         assert_eq!(MOBILE_SECTION_HEADER_BOTTOM, 13.0);
         assert_eq!(MOBILE_CHILD_ROW_H, 86.0);
         assert_eq!(MOBILE_CHILD_AVATAR, 44.0);
@@ -6857,8 +6873,8 @@ mod tests {
         // The child label seat is the header label
         // seat: row inset, tile column, label gap.
         assert_eq!(
-            mobile.spacing.s4 + MOBILE_TILE + MOBILE_HEADER_LABEL_GAP,
-            83.0,
+            MOBILE_ROW_PAD_LEFT + MOBILE_TILE + MOBILE_HEADER_LABEL_GAP,
+            82.0,
             "the child and See all label seat"
         );
         // The section rhythm lands the divider and the
@@ -6870,7 +6886,10 @@ mod tests {
         let divider = new_row_end + MOBILE_SECTION_TOP + MOBILE_TILE + MOBILE_SECTION_HEADER_BOTTOM;
         assert!((divider - 227.0).abs() <= 2.0, "divider seat {divider}");
         let avatar_top = divider + 1.0 + (MOBILE_CHILD_ROW_H - MOBILE_CHILD_AVATAR) / 2.0;
-        assert!((avatar_top - 247.0).abs() <= 2.0, "avatar seat {avatar_top}");
+        assert_eq!(avatar_top, 247.0, "the frame avatar seat");
+        // The header tile top stands on the frame seat:
+        // new row end plus the section top is 160 pt.
+        assert_eq!(new_row_end + MOBILE_SECTION_TOP, 160.0, "the header tile seat");
         // The announcement tile pair stands measured
         // in dark for the native accent only.
         let (fill, glyph) = announcement_tile_pair(mobile);
