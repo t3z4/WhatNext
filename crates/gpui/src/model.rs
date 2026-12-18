@@ -756,7 +756,9 @@ impl InteractiveMessage {
         match self {
             Self::Buttons { flavor, buttons, .. } => buttons
                 .get(choice)
-                .map(|button| (false, button.id.as_str(), button.text.as_str(), *flavor, button.index)),
+                .map(|button| {
+                    (false, button.id.as_str(), button.text.as_str(), *flavor, button.index)
+                }),
             Self::List { sections, .. } => sections
                 .iter()
                 .flat_map(|section| &section.rows)

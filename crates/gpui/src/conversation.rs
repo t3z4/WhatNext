@@ -5714,7 +5714,10 @@ fn interactive_choice_row<T: 'static>(
         a11y::button(label.to_owned())
             .apply(
                 inner
-                    .id(("interactive-choice", (id.0 as usize).saturating_mul(32).saturating_add(index)))
+                    .id((
+                        "interactive-choice",
+                        (id.0 as usize).saturating_mul(32).saturating_add(index),
+                    ))
                     .cursor_pointer(),
             )
             .on_click(move |_event, _window, app| {
@@ -7724,8 +7727,20 @@ mod tests {
             })
             .collect();
         // Liam's text and poll share one run, my event
-        // carries no name, Sofia closes.
-        assert_eq!(names, vec![Some("Liam Carter"), None, None, Some("Sofia Reyes")]);
+        // carries no name, his interactive messages
+        // open a second run, Sofia closes.
+        assert_eq!(
+            names,
+            vec![
+                Some("Liam Carter"),
+                None,
+                None,
+                Some("Liam Carter"),
+                None,
+                None,
+                Some("Sofia Reyes")
+            ]
+        );
         // Incoming group bubbles reserve the avatar
         // column; the disc paints on each run's last
         // bubble, the poll for Liam's run.
@@ -7736,7 +7751,18 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(seats, vec![(true, false), (true, true), (false, false), (true, true)]);
+        assert_eq!(
+            seats,
+            vec![
+                (true, false),
+                (true, true),
+                (false, false),
+                (true, false),
+                (true, false),
+                (true, true),
+                (true, true)
+            ]
+        );
     }
 
     #[test]
@@ -7786,10 +7812,17 @@ mod tests {
             AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
         ));
         assert!(matches!(states[2], AvatarPhotoBytes::Absent));
-        assert!(matches!(states[3], AvatarPhotoBytes::Loading));
+        assert!(matches!(
+            states[5],
+            AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
+        ));
+        assert!(matches!(states[6], AvatarPhotoBytes::Loading));
         // The lookup ran only where a seat stands: never
         // for my own bubble.
-        assert_eq!(looked_up.borrow().as_slice(), ["Liam Carter", "Liam Carter", "Sofia Reyes"]);
+        assert_eq!(
+            looked_up.borrow().as_slice(),
+            ["Liam Carter", "Liam Carter", "Liam Carter", "Liam Carter", "Liam Carter", "Sofia Reyes"]
+        );
         // An album stamps every item, because the card's
         // seat clones the first one: a loading sender
         // never falls back to the silhouette there either.

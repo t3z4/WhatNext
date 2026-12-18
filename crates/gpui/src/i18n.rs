@@ -4523,7 +4523,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2022, "central catalog key count");
+            assert_eq!(table.len(), 2023, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4565,7 +4565,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (776), with no key in two tables: a duplicate would
+        // (777), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4585,7 +4585,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2258, "1482 egui keys plus 776 GPUI-only");
+        assert_eq!(seen.len(), 2259, "1482 egui keys plus 777 GPUI-only");
     }
 
     #[test]
@@ -19100,7 +19100,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 776 GPUI-only keys have no file to lock
+        // keys; the 777 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -19124,6 +19124,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x3305_f184_e26d_46ac, "a table value changed; see the test note");
+        assert_eq!(hash, 0xbebd_8f2a_cb81_df83, "a table value changed; see the test note");
     }
 }

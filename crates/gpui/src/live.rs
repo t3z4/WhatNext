@@ -11429,7 +11429,9 @@ impl LiveBackend {
                 // the kind still stands interactive; an
                 // edit into another kind drops them.
                 matches!(kind, MessageKind::Buttons | MessageKind::ListMsg | MessageKind::Carousel)
-                    .then(|| self.messages.get(&key).and_then(|message| message.interactive.clone()))
+                    .then(|| {
+                        self.messages.get(&key).and_then(|message| message.interactive.clone())
+                    })
                     .flatten()
             }),
             notice: match &live.kind {
