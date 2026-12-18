@@ -14,9 +14,14 @@
 //! native page a linked device can answer; other devices
 //! stay managed from the phone), Storage and data, and
 //! Help and feedback. The root panel head is the egui
-//! one whole: the account name as its title, the search
-//! field under it, and the thought bubble over the own
-//! avatar large and centred, the whole block opening
+//! one whole on the desktop panel: the account name as
+//! its title, the search field under it, and the
+//! thought bubble over the own avatar large and
+//! centred; below the native panel width it stands
+//! the phone construction instead (no title, no search
+//! pill at rest, search and edit header seats, the
+//! doodle band, the smaller disc and the centred name
+//! and username under it), the whole block opening
 //! the account menu while the Profile row opens the
 //! editor, and the sync-paused warning row under it
 //! while the catch-up drain stands interrupted. The
@@ -106,6 +111,22 @@ pub const MOBILE_ICON_SEAT: f32 = 46.0;
 /// Mobile root icon glyph edge, the frame's roughly
 /// 22 pt glyphs over the panel's 20 pt menu glyph.
 pub const MOBILE_ICON_SIZE: f32 = 24.0;
+/// Mobile root avatar disc diameter: the frozen
+/// Android settings landing frame stands its disc
+/// near 128 pt at the 405 pt measure, against the
+/// desktop panel's third-of-panel 146.7 pt.
+pub const MOBILE_ROOT_AVATAR_D: f32 = 128.0;
+/// Mobile root name line height under the disc: the
+/// frame's centred name stands near 24 pt type on a
+/// 32 pt line, the username line under it at the
+/// body2 measure.
+pub const MOBILE_ROOT_NAME_H: f32 = 32.0;
+/// Mobile root doodle band height inside the account
+/// block: the frame's doodle ground runs from the
+/// header through the thought bubble to near the
+/// disc centre, so the band covers the bubble, its
+/// tail dots and the disc's top half.
+pub const MOBILE_ROOT_DOODLE_H: f32 = 150.0;
 
 /// Whether the panel paints the mobile construction
 /// at the theme's list measure: below the native
@@ -5848,6 +5869,57 @@ const ROOT_AVATAR_D: f32 = WIDTH / 3.0;
 /// Thought bubble pill height, the egui bubble.
 const ROOT_BUBBLE_H: f32 = 34.0;
 
+/// One trailing icon seat on the mobile root header:
+/// the frozen Android landing frame carries its
+/// search and edit seats at the header's right edge
+/// over the doodle ground, no account title and no
+/// search pill. Each seat is a real door the panel
+/// already owns; the frame's QR seat stands absent
+/// because no QR glyph or own-QR door stands in the
+/// registry, and inventing one is out of bounds.
+fn root_header_icon<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id: &'static str,
+    icon: Icon,
+    action: SettingsAction,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let name = match action {
+        SettingsAction::EditProfile => {
+            label("settings.panel_profile", "Profile", props.locale).to_string()
+        }
+        _ => label("settings.panel_search", "Search", props.locale).to_string(),
+    };
+    let focused = stop_focused(props, id);
+    a11y::button(name)
+        .apply(div().id(id))
+        .size(px(40.0))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .when(focused, |el| {
+            el.bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(theme.colors.focus_ring.gpui())
+        })
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_primary))
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action, cx);
+        }))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+            if row_key_activates(event.keystroke.key.as_str()) {
+                cx.stop_propagation();
+                on_action(this, action, cx);
+            }
+        }))
+}
+
 /// Page header: back arrow left of the title on drilled
 /// pages, and at the root the account name as the title,
 /// the egui panel head; an unnamed account keeps the
@@ -5879,6 +5951,24 @@ fn header<T: 'static>(
     }
     let back_focused = stop_focused(props, "settings-deep-back");
     let add_focused = stop_focused(props, "settings-blocked-add");
+    // The mobile root stands the phone construction:
+    // no account title in the header (the name stands
+    // centred under the disc) and the search and edit
+    // seats at the right edge, the frozen landing
+    // frame whole. The desktop panel keeps its title.
+    let mobile_root = page == SettingsPage::Root && mobile_panel(theme);
+    if mobile_root {
+        register_button_stop(
+            "settings-deep-search-icon",
+            || label("settings.panel_search", "Search", props.locale),
+            SettingsAction::EditSettingsSearch,
+        );
+        register_button_stop(
+            "settings-deep-edit-profile",
+            || label("settings.panel_profile", "Profile", props.locale),
+            SettingsAction::EditProfile,
+        );
+    }
     let mut bar = div()
         .h(px(theme.layout.header))
         .px(px(theme.spacing.s4))
@@ -5926,8 +6016,27 @@ fn header<T: 'static>(
                 .truncate()
                 .text_size(px(theme.type_scale.heading))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(root_title(props)),
+                .child(if mobile_root { String::new() } else { root_title(props) }),
         );
+    if mobile_root {
+        bar = bar
+            .child(root_header_icon(
+                props,
+                "settings-deep-search-icon",
+                Icon::Search,
+                SettingsAction::EditSettingsSearch,
+                cx,
+                on_action,
+            ))
+            .child(root_header_icon(
+                props,
+                "settings-deep-edit-profile",
+                Icon::Edit,
+                SettingsAction::EditProfile,
+                cx,
+                on_action,
+            ));
+    }
     if page == SettingsPage::BlockedContacts {
         bar = bar.child(
             a11y::button(add_label.to_string())
@@ -6080,6 +6189,14 @@ fn root_search_active(query: &str) -> bool {
     !query.trim().is_empty()
 }
 
+/// Whether the root search pill paints: always on the
+/// desktop panel, and on the mobile construction only
+/// while a query stands (at rest the header search
+/// seat is the door, the frozen landing frame).
+fn root_search_pill_stands(mobile: bool, query: &str) -> bool {
+    !mobile || !query.is_empty()
+}
+
 fn root_body<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -6087,7 +6204,15 @@ fn root_body<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let query = props.search_query;
-    let mut children: Vec<AnyElement> = vec![search_field(props, cx, on_action).into_any_element()];
+    // The mobile root carries no search pill at rest,
+    // the frozen landing frame whole: search stands
+    // behind the header seat, and the pill returns
+    // only while a query stands so it stays editable
+    // and clearable. The desktop panel keeps its pill.
+    let mut children: Vec<AnyElement> = Vec::new();
+    if root_search_pill_stands(mobile_panel(theme), query) {
+        children.push(search_field(props, cx, on_action).into_any_element());
+    }
     if !root_search_active(query) {
         children.push(account_block(props, cx, on_action).into_any_element());
         if sync_paused_row_stands(props.sync_paused, query) {
@@ -6365,9 +6490,17 @@ fn about_with_emoji(props: &SettingsDeepProps<'_>) -> String {
 /// bubble invisible and only its tail dots standing
 /// in flow.
 fn account_block_height(bottom_pad: f32) -> f32 {
-    let dot_big = ROOT_AVATAR_D * 0.15;
-    let dot_small = ROOT_AVATAR_D * 0.075;
-    ROOT_BUBBLE_H - dot_big * 0.225 + dot_big + 2.0 + dot_small + 7.0 + ROOT_AVATAR_D
+    account_block_height_for(ROOT_AVATAR_D, bottom_pad, 0.0)
+}
+
+/// The account block height at one disc measure, with
+/// `name_h` of centred name and username lines under
+/// the disc on the mobile construction (zero on the
+/// desktop panel, whose title carries the name).
+fn account_block_height_for(avatar_d: f32, bottom_pad: f32, name_h: f32) -> f32 {
+    let dot_big = avatar_d * 0.15;
+    let dot_small = avatar_d * 0.075;
+    ROOT_BUBBLE_H - dot_big * 0.225 + dot_big + 2.0 + dot_small + 7.0 + avatar_d + name_h
         + bottom_pad
 }
 
@@ -6388,12 +6521,28 @@ fn account_block<T: 'static>(
     let focused = stop_focused(props, "settings-deep-account");
     // Tail dots sized off the disc, the egui measure:
     // the larger tucked under the pill, the smaller
-    // below it, pointing at the avatar.
-    let dot_big = ROOT_AVATAR_D * 0.15;
-    let dot_small = ROOT_AVATAR_D * 0.075;
-    let block_h = account_block_height(theme.spacing.s3);
+    // below it, pointing at the avatar. The mobile
+    // construction stands the frame's smaller disc
+    // with the centred name (and the reserved
+    // username while one stands) under it, over the
+    // doodle band; the desktop panel keeps its disc
+    // and carries the name in the header title.
+    let mobile = mobile_panel(theme);
+    let avatar_d = if mobile { MOBILE_ROOT_AVATAR_D } else { ROOT_AVATAR_D };
+    let username = props.username.map(str::trim).filter(|name| !name.is_empty());
+    let name_h = if mobile {
+        MOBILE_ROOT_NAME_H
+            + if username.is_some() { theme.type_scale.leading_body2 } else { 0.0 }
+    } else {
+        0.0
+    };
+    let dot_big = avatar_d * 0.15;
+    let dot_small = avatar_d * 0.075;
+    let block_h = account_block_height_for(avatar_d, theme.spacing.s3, name_h);
     a11y::button(block_label)
         .apply(div().id("settings-deep-account"))
+        .relative()
+        .overflow_hidden()
         .flex()
         .flex_col()
         .flex_none()
@@ -6408,6 +6557,22 @@ fn account_block<T: 'static>(
                 .border_color(theme.colors.focus_ring.gpui())
         })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .when(mobile, |block| {
+            block.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_full()
+                    .h(px(MOBILE_ROOT_DOODLE_H))
+                    .overflow_hidden()
+                    .child(crate::conversation::doodle_layer(
+                        theme,
+                        theme.layout.chat_list,
+                        MOBILE_ROOT_DOODLE_H,
+                    )),
+            )
+        })
         .child(
             div()
                 .max_w_full()
@@ -6439,14 +6604,47 @@ fn account_block<T: 'static>(
                 .rounded_full()
                 .bg(theme.colors.bg_search.gpui()),
         )
-        .child(div().mt(px(7.0)).flex_none().h(px(ROOT_AVATAR_D)).child(crate::avatar::seeded_bytes(
+        .child(div().mt(px(7.0)).flex_none().h(px(avatar_d)).child(crate::avatar::seeded_bytes(
             theme,
             props.profile_name,
             crate::avatar::AvatarKind::Own,
             props.own_photo,
-            ROOT_AVATAR_D,
+            avatar_d,
             0,
         )))
+        .when(mobile, |block| {
+            block.child(
+                div()
+                    .flex_none()
+                    .h(px(MOBILE_ROOT_NAME_H))
+                    .flex()
+                    .items_end()
+                    .max_w_full()
+                    .overflow_hidden()
+                    .truncate()
+                    .text_size(px(24.0))
+                    .line_height(px(MOBILE_ROOT_NAME_H))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(if name.is_empty() {
+                        label("settings.panel_profile", "Profile", props.locale).to_string()
+                    } else {
+                        name.to_string()
+                    }),
+            )
+        })
+        .when(mobile && username.is_some(), |block| {
+            block.child(
+                div()
+                    .flex_none()
+                    .max_w_full()
+                    .overflow_hidden()
+                    .truncate()
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .line_height(px(theme.type_scale.leading_body2))
+                    .child(format!("@{}", username.unwrap_or_default())),
+            )
+        })
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, SettingsAction::OpenAccountMenu, cx);
         }))
@@ -14592,6 +14790,20 @@ mod tests {
         assert_eq!(mobile.colors.bg_search.hex, 0x24_282c);
         assert_eq!(mobile.colors.text_primary.hex, 0xfc_feff);
         assert_eq!(mobile.colors.text_secondary.hex, 0x98_9ca0);
+        // The mobile root head stands the landing
+        // frame: the 128 pt disc, the centred name
+        // line under it, and no search pill at rest
+        // (the header seat is the door; a standing
+        // query brings the pill back editable). The
+        // desktop panel keeps its pill and disc.
+        assert_eq!(MOBILE_ROOT_AVATAR_D, 128.0);
+        assert!(!root_search_pill_stands(true, ""));
+        assert!(root_search_pill_stands(true, "priv"));
+        assert!(root_search_pill_stands(false, ""));
+        let mobile_block_h =
+            account_block_height_for(MOBILE_ROOT_AVATAR_D, mobile.spacing.s3, MOBILE_ROOT_NAME_H);
+        assert!(mobile_block_h > ROOT_BUBBLE_H + MOBILE_ROOT_AVATAR_D + MOBILE_ROOT_NAME_H);
+        assert!(MOBILE_ROOT_DOODLE_H > ROOT_BUBBLE_H + MOBILE_ROOT_AVATAR_D / 2.0);
     }
 
     #[test]

@@ -2032,7 +2032,7 @@ pub fn doodle_origins(width: f32, height: f32, tile_w: f32, tile_h: f32) -> Vec<
 /// stream, columns and rows derived from the pane
 /// bounds the caller measured, clipped by the layer
 /// itself, the egui rect rule.
-fn doodle_layer(theme: Theme, width: f32, height: f32) -> Div {
+pub(crate) fn doodle_layer(theme: Theme, width: f32, height: f32) -> Div {
     let dark = theme.scheme == crate::theme::Scheme::Dark;
     let (tile_w, tile_h) = if dark { (540.0, 981.0) } else { (550.0, 999.0) };
     let mut layer = div().absolute().inset_0().overflow_hidden();
