@@ -237,6 +237,21 @@ const MOBILE_CHIP_PAD_X: f32 = 14.0;
 /// camera and kebab glyphs stand near 24 pt, over
 /// the desktop menu step.
 const MOBILE_HEADER_GLYPH: f32 = 24.0;
+/// Mobile header camera glyph size: the batch 105
+/// row 0 anatomy over the 9c62f57c capture rests
+/// the frame's camera ink 22 by 20 pt with 931
+/// bright pixels against the capture's 21 by 18 pt
+/// and 786 at the shared 24 pt step, the Material
+/// outline carrying a thinner stroke and a toothed
+/// lens ring where the phone glyph stands a thick
+/// smooth ring, and no WDS camera asset stands in
+/// packaging to paint instead. The camera seat
+/// alone takes the 26 pt step, projecting ink near
+/// 22.75 by 19.5 pt and near the frame's ink area,
+/// centred on the same seat; the kebab and search
+/// glyphs keep the 24 pt step their measured ink
+/// already matches.
+const MOBILE_CAMERA_GLYPH: f32 = 26.0;
 /// Mobile header seat gap between the camera and
 /// kebab seats: the capture pitched their centres
 /// 48 pt apart, the 40 pt seats over the 8 pt row
@@ -2277,7 +2292,7 @@ fn header<T: 'static>(
                 FOCUS_CAMERA,
                 Icon::PhotoCamera,
                 HEADER_DISC,
-                MOBILE_HEADER_GLYPH,
+                MOBILE_CAMERA_GLYPH,
                 i18n::t("attach.camera", locale).to_owned(),
                 theme.colors.text_primary,
                 None,
@@ -6049,6 +6064,13 @@ mod tests {
         assert_eq!(MOBILE_SEARCH_PAD_X, 24.0);
         assert_eq!(MOBILE_CHIP_TOP_GAP, 26.0);
         assert_eq!(MOBILE_HEADER_GLYPH, 24.0);
+        // The camera seat alone stands at the 26 pt
+        // step: the batch 105 row 0 anatomy measures
+        // its ink 21 by 18 pt and 786 bright pixels
+        // at 24 pt against the frame's 22 by 20 pt
+        // and 931, while the kebab ink already
+        // matches the frame at the shared step.
+        assert_eq!(MOBILE_CAMERA_GLYPH, 26.0);
         // The camera and kebab seats stand at the
         // frame's pitch and right seat: centres 45.5 pt
         // apart over the 40 pt seats, the kebab centre

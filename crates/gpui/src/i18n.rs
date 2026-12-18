@@ -7,7 +7,7 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1989 keys) and the module tables in
+//! this central catalog (2011 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1482 egui
 //! keys resolves in both locales, plus 743 keys only
@@ -2027,6 +2027,7 @@ pub const EN: &[(&str, &str)] = &[
     ("settings.clear_downloads", "Clear downloads"),
     ("settings.clear_search", "Clear search"),
     ("settings.delete_account", "Delete my account"),
+    ("settings.door_unavailable", "This setting is not available in WhatNext yet."),
     ("settings.download_wifi", "Wi-Fi"),
     ("settings.download_wifi_mobile", "Wi-Fi + mobile"),
     ("settings.downloads_caption", "{size}; files you saved"),
@@ -2046,6 +2047,27 @@ pub const EN: &[(&str, &str)] = &[
     ("settings.media_documents", "Documents"),
     ("settings.media_photos", "Photos"),
     ("settings.media_videos", "Videos"),
+    ("settings.mobile_accessibility", "Accessibility"),
+    ("settings.mobile_accessibility_sub", "Increase contrast, animations"),
+    ("settings.mobile_account", "Account"),
+    ("settings.mobile_account_sub", "Security notifications, change number"),
+    ("settings.mobile_app_language", "App language"),
+    ("settings.mobile_app_language_sub", "English (device language)"),
+    ("settings.mobile_appearance", "Appearance"),
+    ("settings.mobile_appearance_sub", "Chat theme, app icon, app theme"),
+    ("settings.mobile_broadcasts", "Broadcasts"),
+    ("settings.mobile_broadcasts_sub", "Manage lists and send broadcasts"),
+    ("settings.mobile_chats_sub", "Chat history, backup"),
+    ("settings.mobile_events", "Events"),
+    ("settings.mobile_events_sub", "View and manage events"),
+    ("settings.mobile_linked_sub", "Use WhatNext on other devices"),
+    ("settings.mobile_lists", "Lists"),
+    ("settings.mobile_lists_sub", "Manage people and groups"),
+    ("settings.mobile_notifications_sub", "Messages, groups & call ringtones"),
+    ("settings.mobile_parental", "Parental controls"),
+    ("settings.mobile_parental_sub", "Settings for your family"),
+    ("settings.mobile_subscription", "Subscription"),
+    ("settings.mobile_subscription_sub", "Explore premium benefits"),
     ("settings.never", "Never"),
     ("settings.no_downloaded_media", "No downloaded media"),
     ("settings.no_downloaded_media_caption", "Media you save or play will appear here by chat."),
@@ -4034,6 +4056,7 @@ pub const ID: &[(&str, &str)] = &[
     ("settings.clear_downloads", "Hapus unduhan"),
     ("settings.clear_search", "Hapus pencarian"),
     ("settings.delete_account", "Hapus akun saya"),
+    ("settings.door_unavailable", "Pengaturan ini belum tersedia di WhatNext."),
     ("settings.download_wifi", "Wi-Fi"),
     ("settings.download_wifi_mobile", "Wi-Fi + data seluler"),
     ("settings.downloads_caption", "{size}; file yang Anda simpan"),
@@ -4053,6 +4076,27 @@ pub const ID: &[(&str, &str)] = &[
     ("settings.media_documents", "Dokumen"),
     ("settings.media_photos", "Foto"),
     ("settings.media_videos", "Video"),
+    ("settings.mobile_accessibility", "Aksesibilitas"),
+    ("settings.mobile_accessibility_sub", "Tingkatkan kontras, animasi"),
+    ("settings.mobile_account", "Akun"),
+    ("settings.mobile_account_sub", "Notifikasi keamanan, ganti nomor"),
+    ("settings.mobile_app_language", "Bahasa Aplikasi"),
+    ("settings.mobile_app_language_sub", "Indonesia (bahasa perangkat)"),
+    ("settings.mobile_appearance", "Tampilan"),
+    ("settings.mobile_appearance_sub", "Tema obrolan, ikon aplikasi, tema aplikasi"),
+    ("settings.mobile_broadcasts", "Siaran"),
+    ("settings.mobile_broadcasts_sub", "Kelola daftar dan kirim siaran"),
+    ("settings.mobile_chats_sub", "Riwayat obrolan, cadangan"),
+    ("settings.mobile_events", "Acara"),
+    ("settings.mobile_events_sub", "Lihat dan kelola acara"),
+    ("settings.mobile_linked_sub", "Gunakan WhatNext di perangkat lain"),
+    ("settings.mobile_lists", "Daftar"),
+    ("settings.mobile_lists_sub", "Kelola orang dan grup"),
+    ("settings.mobile_notifications_sub", "Pesan, grup & nada dering panggilan"),
+    ("settings.mobile_parental", "Kontrol orang tua"),
+    ("settings.mobile_parental_sub", "Pengaturan untuk keluarga Anda"),
+    ("settings.mobile_subscription", "Langganan"),
+    ("settings.mobile_subscription_sub", "Jelajahi keuntungan premium"),
     ("settings.never", "Tidak pernah"),
     ("settings.no_downloaded_media", "Tidak ada media yang diunduh"),
     ("settings.no_downloaded_media_caption", "Media yang Anda simpan atau putar akan muncul di sini menurut chat."),
@@ -4443,7 +4487,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1989, "central catalog key count");
+            assert_eq!(table.len(), 2011, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4485,7 +4529,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (743), with no key in two tables: a duplicate would
+        // (765), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4505,7 +4549,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2225, "1482 egui keys plus 743 GPUI-only");
+        assert_eq!(seen.len(), 2247, "1482 egui keys plus 765 GPUI-only");
     }
 
     #[test]

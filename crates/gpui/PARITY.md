@@ -40085,6 +40085,60 @@ editor against any frozen frame, light scheme, a
 real GPU window, and Windows and macOS. The parity
 map settings item stands unchecked; this lane
 claims no 1:1 surface.
+## Settings root row set lane (batch 106)
+
+The mobile settings root now stands the frozen frame
+row set whole, in order: Subscription, Linked devices,
+Account, Privacy, Lists, Chats, Appearance, Broadcasts,
+Events, Notifications, Storage and data, Parental
+controls, Accessibility and App language, then Help
+and feedback and the WhatNext Advanced door closing
+the list so no desktop door is lost at phone width.
+The desktop panel keeps its egui order unchanged;
+Profile stands behind the header edit seat and the
+account block on mobile, and Keyboard shortcuts stays
+a desktop row. Row pitch and seats stand as batch 103
+measured them (78 pt rows, glyph centred near 39 pt,
+text seat at 78 pt). Nine Material glyphs joined the
+registry by the same mechanical extraction as the
+earlier upstream-only rows (diamond, devices,
+contact_page, palette, forum, data_usage,
+shield_person, accessibility_new, language), the
+nearest registry glyphs to the frame icons; the frame
+QR seat still stands absent for want of a glyph and a
+door. Appearance opens the Custom theme page and
+Accessibility and App language open Advanced, where
+those choices stand. Subscription, Account, Lists,
+Broadcasts, Events and Parental controls have no
+backing in this client yet, so their pages state the
+unavailable line instead of painting controls that
+settle nothing. The mobile header also gained the
+back seat the landing frame carries, dispatching the
+root Back the shell already answers.
+
+The settings mobile capture set grew a fifth shot:
+the root scrolled at 526 pt, the collapsed name
+header over the Privacy subtitle sliver and the Lists
+through Parental controls rows, pairing frame 04 for
+the first time. Recapture on the worker box (5 of 5
+painted at 810x1440, archived, chats and profile
+byte-identical to batch 105) reads, against frame 05,
+26.89 percent over the batch 105 head mask (26.86
+before, the doodle phase and demo name still dominate
+the head) and 13.96 percent full frame (14.04
+before). The scrolled pair against frame 04 reads
+7.69 percent full frame, 6.60 percent strict and mean
+absolute channel error 9.90; the demo name and the
+English demo wording against the Indonesian frame
+keep it above the 2 percent threshold. Still
+UNVERIFIED: the live scroll collapse (the scrolled
+paint stands on a capture offset seam; the live panel
+scrolls natively with the landing header), the six
+unbacked door pages against any frozen frame, light
+scheme, a real GPU window, and Windows and macOS.
+The parity map settings item stands unchecked; this
+lane claims no 1:1 surface.
+
 ## Business home capture lane (batch 105)
 
 The frozen business-home pair stood prepared
@@ -40129,6 +40183,33 @@ parity item rises from it. Still UNVERIFIED: a
 frozen business tools frame to diff the tools
 anatomy against, light scheme, a real GPU
 window, and Windows and macOS. This lane claims
+
+## Mobile home header camera glyph lane (batch 105)
+
+Audit over base `9c62f57c0` against the frozen
+Android chat list frame, row 0 of the batch 104
+diff (home 7.59 percent, strict 4.64, anatomy
+56/56). The header seats, title cap height, kebab
+ink and search pill all stand on the frame's
+measure; the remaining row 0 defect is the camera
+glyph itself. Its ink rests 21 by 18 pt with 786
+bright pixels against the frame's 22 by 20 pt and
+931, the Material outline stroke reading thin
+with a toothed lens ring where the phone glyph
+carries a thick smooth ring, and no WDS camera
+asset stands in packaging to paint instead. The
+mobile camera seat alone now takes the 26 pt
+glyph step, projecting ink near 22.75 by 19.5 pt
+at near the frame's ink area, centred on the same
+seat so the camera centre, kebab seat, title and
+pill stand unmoved; the kebab and search glyphs
+keep the 24 pt step their measured ink matches.
+Tests pin the camera step beside the shared
+header step. Still UNVERIFIED until the worker
+box recapture and fresh diff and anatomy run:
+the projected ink, light scheme, a real GPU
+window, and Windows and macOS. The parity map
+header item stands unchecked; this lane claims
 no 1:1 surface.
 
 ## Chat settings header lane (batch 106)
@@ -40177,3 +40258,41 @@ surface and no parity item rises. Still
 UNVERIFIED: the chat settings rows against the
 frame, light scheme, a real GPU window, and
 Windows and macOS.
+## Archived divider and seat lane (batch 106)
+
+The batch 105 anatomy of the mobile Archived page
+against the frozen frame measured three chrome
+defects: both dividers painted the desktop border
+token #262828, far brighter and more neutral than
+the frame's blue-grey header divider #14191D and
+banner divider #1E2327; both dividers sat 1 pt
+high (painted at y 52.5 to 53.5 pt and 108 to
+109 pt against the frame's 53.5 to 54.5 and 109
+to 110); and the header content (back arrow,
+title, kebab) centred 2 pt low. The header box
+now stands 54.5 pt with its content centred at
+24.75 pt through a 5 pt bottom pad, the banner
+keeps its copy at the measured absolute seat
+(top pad 13.5 pt) over its divider at the frame
+seat, and the two dividers take the measured
+inks over the native dark border token only, a
+custom border and the light scheme standing.
+
+Before and after captures on the worker box
+(810x1440, dark, English; the before capture
+byte-identical to the standing 9c62f57c shot)
+read, over the kept top 270 px chrome with the
+content masked: 10.34 percent different, 6.27
+percent strict48, mean absolute channel error
+10.05 before; 7.57 percent, 5.82 percent strict
+and 8.53 after. The painted dividers now land
+on the frame's rows in the frame's colours, and
+the header ink seats within a pixel of the
+frame. The remaining diff is dominated by the
+banner and title language content and the title
+weight, so the number stays above the 2 percent
+threshold and claims no parity. Still
+UNVERIFIED: light scheme, a real GPU window,
+and Windows and macOS. The parity map archived
+item stands unchecked; this lane claims no 1:1
+surface.
