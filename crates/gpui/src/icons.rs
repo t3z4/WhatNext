@@ -1,24 +1,28 @@
 //! Icon facade for the GPUI rewrite: one [`Icon`] enum, one
 //! render entry point ([`element`]), no hand-drawn paths and
-//! no glyph fallback. Every one of the 139 icons paints as
+//! no glyph fallback. Every one of the 140 icons paints as
 //! vector paths on the shared 24 by 24 grid ([`VIEW_BOX`])
 //! through a GPUI canvas and `PathBuilder`, in exactly the
 //! two families the egui shell uses:
 //!
-//! * Ten WhatsApp-native WDS glyphs ([`Icon::Status`],
+//! * Eleven WhatsApp-native WDS glyphs ([`Icon::Status`],
 //!   [`Icon::Channel`], [`Icon::Communities`],
 //!   [`Icon::ChatPlus`], [`Icon::ChatLines`], [`Icon::MetaAi`],
 //!   [`Icon::Verified`], [`Icon::CalendarSearch`],
-//!   [`Icon::SwitchAccount`], [`Icon::LockPerson`]) read their
+//!   [`Icon::SwitchAccount`], [`Icon::LockPerson`],
+//!   [`Icon::BroadcastMessage`]) read their
 //!   `<path>` outlines, fill rules and the one stroked outline
 //!   from the verbatim WDS SVG files in `packaging/wds/`,
 //!   embedded with `include_bytes!` so the path data cannot
 //!   drift from the files `packaging/wds-icons.py` compiles
 //!   into the egui WDS fonts. The resting/filled stem pairs
-//!   mirror that script's SLOTS table (generated copy:
-//!   `crates/ui-kit/src/icons/generated.rs`). Five of the ten
-//!   have a distinct filled file; the other five ship one
-//!   file for both states, exactly as in the egui fonts.
+//!   of the first ten mirror that script's SLOTS table
+//!   (generated copy: `crates/ui-kit/src/icons/generated.rs`);
+//!   the broadcast message pair stands verbatim from the
+//!   frozen WhatsApp Web icon manifest beside them. Six of
+//!   the eleven have a distinct filled file; the other five
+//!   ship one file for both states, exactly as in the egui
+//!   fonts.
 //!   Provenance note from the batch 10 corpus audit: eight
 //!   stems match the frozen WhatsApp Web icon manifest
 //!   verbatim; `wds-ic-switch-account` and
@@ -314,6 +318,7 @@ pub enum Icon {
     Language,
     QrCode,
     Contacts,
+    BroadcastMessage,
 }
 
 /// Every icon in declaration order: the inventory the
@@ -459,6 +464,7 @@ pub const ALL_ICONS: &[Icon] = &[
     Icon::Language,
     Icon::QrCode,
     Icon::Contacts,
+    Icon::BroadcastMessage,
 ];
 
 /// Which asset family paints an [`Icon`].
@@ -544,6 +550,10 @@ impl Icon {
             },
             Icon::LockPerson => {
                 IconSource::WdsSvg { stem: "wds-ic-lock-person", filled_stem: "wds-ic-lock-person" }
+            }
+            Icon::BroadcastMessage => IconSource::WdsSvg {
+                stem: "wds-ic-broadcast-message",
+                filled_stem: "wds-ic-broadcast-message-fill",
             }
             // Material glyphs: upstream names from the egui
             // glyph() table comments.
@@ -720,6 +730,10 @@ impl Icon {
             Some("wds-ic-calendar-search") => Some("icons/wds-ic-calendar-search.svg"),
             Some("wds-ic-switch-account") => Some("icons/wds-ic-switch-account.svg"),
             Some("wds-ic-lock-person") => Some("icons/wds-ic-lock-person.svg"),
+            Some("wds-ic-broadcast-message") => Some("icons/wds-ic-broadcast-message.svg"),
+            Some("wds-ic-broadcast-message-fill") => {
+                Some("icons/wds-ic-broadcast-message-fill.svg")
+            }
             _ => None,
         }
     }
@@ -776,6 +790,12 @@ impl Icon {
             (Icon::LockPerson, _) => {
                 include_bytes!("../../../packaging/wds/wds-ic-lock-person.svg")
             }
+            (Icon::BroadcastMessage, false) => {
+                include_bytes!("../../../packaging/wds/wds-ic-broadcast-message.svg")
+            }
+            (Icon::BroadcastMessage, true) => {
+                include_bytes!("../../../packaging/wds/wds-ic-broadcast-message-fill.svg")
+            }
             _ => return None,
         };
         Some(bytes)
@@ -783,7 +803,7 @@ impl Icon {
 
     /// The vector paths that paint this icon in the given
     /// state, on the shared [`VIEW_BOX`] grid. Every icon is
-    /// mapped: the WDS ten read their `<path>` elements from
+    /// mapped: the WDS eleven read their `<path>` elements from
     /// the embedded verbatim SVG file (fill rule and the one
     /// stroked outline preserved per path), and every other
     /// icon reads its Material Symbols outline from the
@@ -813,7 +833,7 @@ impl Icon {
     /// bundled subset fonts carry, the egui renderer's glyph.
     /// The settings trio, emoji category and seek set are
     /// upstream-only until the subset grows those codepoints.
-    /// For the WDS ten
+    /// For the WDS eleven
     /// this is the egui table's fallback arm (the nearest
     /// Material glyph). [`element`] paints paths, never this
     /// glyph. Private use area values: only the bundled
@@ -821,7 +841,7 @@ impl Icon {
     #[must_use]
     pub const fn glyph(self) -> char {
         match self {
-            Icon::Chat => '\u{e0cb}',                                 // chat_bubble
+            Icon::Chat | Icon::BroadcastMessage => '\u{e0cb}',         // chat_bubble
             Icon::ChatLines | Icon::ChatPlus => '\u{e0c9}',           // chat
             Icon::Megaphone | Icon::Channel => '\u{ef49}',            // campaign
             Icon::Communities | Icon::Group => '\u{f233}',            // groups
@@ -2040,7 +2060,7 @@ pub fn element_selected(icon: Icon, size: f32, color: Color) -> AnyElement {
 mod tests {
     use super::*;
 
-    const WDS_TEN: [Icon; 10] = [
+    const WDS_ELEVEN: [Icon; 11] = [
         Icon::Status,
         Icon::Channel,
         Icon::Communities,
@@ -2051,13 +2071,16 @@ mod tests {
         Icon::CalendarSearch,
         Icon::SwitchAccount,
         Icon::LockPerson,
+        Icon::BroadcastMessage,
     ];
 
     #[test]
     fn wds_glyphs_are_exactly_the_native_set() {
-        for icon in WDS_TEN {
+        for icon in WDS_ELEVEN {
             assert!(icon.is_wds(), "{icon:?} is a WDS glyph");
-            assert!(icon.wds_glyph().is_some(), "{icon:?} has a WDS codepoint");
+            if icon != Icon::BroadcastMessage {
+                assert!(icon.wds_glyph().is_some(), "{icon:?} has a WDS codepoint");
+            }
             for selected in [false, true] {
                 let bytes = icon.svg_bytes(selected).expect("WDS svg bytes");
                 let text = std::str::from_utf8(bytes).expect("svg is utf8");
@@ -2082,6 +2105,10 @@ mod tests {
                         "wds-ic-calendar-search" => "icons/wds-ic-calendar-search.svg",
                         "wds-ic-switch-account" => "icons/wds-ic-switch-account.svg",
                         "wds-ic-lock-person" => "icons/wds-ic-lock-person.svg",
+                        "wds-ic-broadcast-message" => "icons/wds-ic-broadcast-message.svg",
+                        "wds-ic-broadcast-message-fill" => {
+                            "icons/wds-ic-broadcast-message-fill.svg"
+                        }
                         other => panic!("unexpected stem {other}"),
                     })
                 );
@@ -2111,9 +2138,9 @@ mod tests {
 
     #[test]
     fn every_icon_maps_to_vector_paths_on_the_shared_grid() {
-        // 139 variants: the ten WDS glyphs plus 129 Material
+        // 140 variants: the eleven WDS glyphs plus 129 Material
         // outlines. No variant may fall back to a font glyph.
-        assert_eq!(ALL_ICONS.len(), 139);
+        assert_eq!(ALL_ICONS.len(), 140);
         assert_eq!(crate::icons_data::MATERIAL_PATHS.len(), 129);
         let mut material_filled_differs = 0usize;
         for icon in ALL_ICONS {
@@ -2186,7 +2213,7 @@ mod tests {
         assert_eq!(calendar.len(), 1);
         assert!(calendar[0].stroke);
         assert!(!calendar[0].even_odd);
-        for icon in WDS_TEN {
+        for icon in WDS_ELEVEN {
             for path in icon.paths(false) {
                 if icon != Icon::CalendarSearch {
                     assert!(!path.stroke, "{icon:?} fill only");
@@ -2211,11 +2238,18 @@ mod tests {
 
     #[test]
     fn filled_differs_only_where_whatsapp_ships_a_filled_file() {
-        // Five WDS icons ship a distinct filled file; five ship
+        // Six WDS icons ship a distinct filled file; five ship
         // one file for both states. Pin both sets so a future
         // asset drop updates this table deliberately.
         for icon in
-            [Icon::Status, Icon::Channel, Icon::Communities, Icon::ChatPlus, Icon::ChatLines]
+            [
+                Icon::Status,
+                Icon::Channel,
+                Icon::Communities,
+                Icon::ChatPlus,
+                Icon::ChatLines,
+                Icon::BroadcastMessage,
+            ]
         {
             assert_ne!(icon.svg_stem(false), icon.svg_stem(true), "{icon:?}");
             assert_ne!(icon.svg_bytes(false), icon.svg_bytes(true), "{icon:?}");

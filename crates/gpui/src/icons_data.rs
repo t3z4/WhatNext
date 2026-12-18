@@ -31,7 +31,7 @@
 //!
 //! Rows are `(icon, resting path, filled path)` in `Icon`
 //! declaration order, covering every variant that is not one
-//! of the ten WDS glyphs. The WDS ten keep their verbatim
+//! of the eleven WDS glyphs. The WDS eleven keep their verbatim
 //! SVG files in `packaging/wds/` and are not duplicated
 //! here. Path data uses absolute `M`, `L`, `H`, `V`, `Q` and
 //! `Z` commands only, the quadratic outline form TrueType
