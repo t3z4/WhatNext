@@ -18662,7 +18662,7 @@ impl Shell {
                     return;
                 }
                 let draft = self.new_chat_state.contact.clone();
-                let dial = core::countries::by_iso(&draft.country_iso).map(|c| c.dial.as_str());
+                let dial = core::countries::by_iso(&draft.country_iso).map(|c| c.dial);
                 match draft.validation_error(dial) {
                     Some(new_chat::ContactError::NameRequired) => {
                         self.new_chat_state.settle_save_failed(
@@ -18684,7 +18684,9 @@ impl Shell {
                             draft.first_name.trim(),
                             draft.sync_to_phone,
                         ) {
-                            Ok(()) => self.drain_backend_events(),
+                            Ok(()) => {
+                                self.drain_backend_events();
+                            }
                             Err(error) => self
                                 .new_chat_state
                                 .settle_save_failed(error.localized(self.locale)),
