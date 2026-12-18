@@ -123,6 +123,10 @@
 //! framing (405x720), the four surfaces the frozen
 //! mobile reference frames pair against; the core set
 //! paints them at the 440 pt panel framing only.
+//! `capture_business_home_shots` paints the business
+//! tools home dark in English at the same mobile
+//! framing and at the 440 pt desktop panel, the
+//! capture the frozen business-home pair was missing.
 //!
 //! No overflow workaround stands behind this run: the new
 //! chat section header id that panicked debug builds in
@@ -4434,6 +4438,36 @@ mod driver {
         }
         Ok(reports)
     }
+
+    /// The business tools home dark in English at the
+    /// mobile 9:16 framing (405x720) and the desktop
+    /// 440 pt panel (440x900): the frozen
+    /// business-home pair stood prepared without a
+    /// capture while the core set painted the surface
+    /// at the panel framing only, so the phone-width
+    /// construction had no shot at all. The mobile
+    /// shot stands in the framing the shell hands the
+    /// panel in portrait mode, the portrait ground
+    /// under the 405 pt list measure.
+    pub fn capture_business_home_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        reports.push(capture_one(
+            out_dir,
+            "business-dark-mobile",
+            405.0,
+            720.0,
+            |_, cx| cx.new(|cx| ShotView::mobile(ShotKind::Business, Scheme::Dark, cx)),
+        )?);
+        reports.push(capture_one(
+            out_dir,
+            "business-dark-desktop",
+            440.0,
+            900.0,
+            |_, cx| cx.new(|cx| ShotView::new(ShotKind::Business, Scheme::Dark, cx)),
+        )?);
+        Ok(reports)
+    }
     /// A probe entity that paints the editor once and
     /// records the focus stops that paint registered,
     /// so a test can lock the painted Tab order itself
@@ -4568,15 +4602,17 @@ mod driver {
 }
 
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
-pub use driver::{capture_core_shots, capture_settings_mobile_shots};
+pub use driver::{
+    capture_business_home_shots, capture_core_shots, capture_settings_mobile_shots,
+};
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 mod capture_tests {
     use super::{
-        capture_core_shots, capture_settings_mobile_shots, editor_painted_focus_stops,
-        tray_painted_focus_stops,
+        capture_business_home_shots, capture_core_shots, capture_settings_mobile_shots,
+        editor_painted_focus_stops, tray_painted_focus_stops,
     };
 
     /// The editor's painted focus stops in painted
@@ -4673,6 +4709,36 @@ mod capture_tests {
                 (report.pixels.width, report.pixels.height),
                 (810, 1440),
                 "mobile framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    /// The business tools home at the mobile and
+    /// desktop framings, the frozen business-home
+    /// diff pair set. Ignored by default for the same
+    /// reason as the core run; each shot must prove
+    /// it painted at its declared device pixels.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_business_home_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_business_home_shots(&out_dir).expect("business home capture");
+        assert_eq!(reports.len(), 2);
+        let want = [("business-dark-mobile", 810, 1440), ("business-dark-desktop", 880, 1800)];
+        for (report, (name, width, height)) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (width, height),
+                "framing drifted: {}",
                 report.summary()
             );
             assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
