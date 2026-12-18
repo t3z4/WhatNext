@@ -944,8 +944,8 @@ impl Theme {
     /// chip #1A3429, over the desktop chip token, and the
     /// portrait bottom bar pill wears the same fill, while
     /// its primary text stands at #FCFEFF and its secondary
-    /// text, the search hint and the unselected chip label
-    /// among them, at the blue-grey #989CA0, over the
+    /// text, the search hint among that text, at the
+    /// blue-grey #989CA0, over the
     /// desktop table's neutral #EDEDED primary and its
     /// #B0B0B0 / #8F8F8F muted ramp. Only the native dark
     /// tokens take the measured inks: a custom accent's
