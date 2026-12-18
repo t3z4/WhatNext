@@ -248,6 +248,15 @@ pub(in crate::whatsapp) fn poster_ref_of(
 ) -> Option<crate::PosterRef> {
     let proto = unwrap_media_proto(proto);
     let video = proto.video_message.as_option().or_else(|| proto.ptv_message.as_option())?;
+    poster_ref_from_video(video)
+}
+
+/// The archived poster reference of one video payload,
+/// under the completeness rule [`poster_ref_of`]
+/// documents.
+fn poster_ref_from_video(
+    video: &whatsapp_rust::prelude::wa::message::VideoMessage,
+) -> Option<crate::PosterRef> {
     let direct_path = video.thumbnail_direct_path.clone().filter(|p| !p.is_empty())?;
     let media_key = video.media_key.clone().filter(|k| k.len() == 32)?;
     let file_sha256 = video.thumbnail_sha256.clone().filter(|h| h.len() == 32)?;
@@ -352,6 +361,100 @@ pub(in crate::whatsapp) async fn fetch_poster_by_ref(
 ) -> Result<Vec<u8>, String> {
     let params = poster_download_params(reference)?;
     client.download(&params, download_limits()).await.map_err(download_error_message)
+}
+
+/// The tile budget one carousel card picture fetch
+/// stands under: a card tile paints one picture at
+/// card size, so a header picture declared or
+/// landing past 16 MiB is refused whole instead of
+/// buffering a full-size original for a tile. The
+/// poster budget's figure, for the same reason.
+pub(in crate::whatsapp) const CARD_IMAGE_BUDGET_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The header picture reference of one carousel card,
+/// read off its header media whole: an image header
+/// and a product header's product image name their
+/// photo, a video header names its hosted poster
+/// frame and never the video file, and a bare JPEG
+/// thumbnail, a document or location header, and a
+/// header with no media name nothing fetchable, the
+/// completeness rule [`photo_ref_of`] documents.
+pub(in crate::whatsapp) fn carousel_card_image_ref(
+    card: &whatsapp_rust::prelude::wa::message::InteractiveMessage,
+) -> Option<crate::LiveCardImageRef> {
+    use whatsapp_rust::prelude::wa::message::interactive_message::header::Media;
+    let header = card.header.as_option()?;
+    match &header.media {
+        Some(Media::ImageMessage(image)) => {
+            photo_ref_from_image(image).map(crate::LiveCardImageRef::Photo)
+        }
+        Some(Media::VideoMessage(video)) => {
+            poster_ref_from_video(video).map(crate::LiveCardImageRef::Poster)
+        }
+        Some(Media::ProductMessage(product)) => product
+            .product
+            .as_option()
+            .and_then(|snapshot| snapshot.product_image.as_option())
+            .and_then(photo_ref_from_image)
+            .map(crate::LiveCardImageRef::Photo),
+        _ => None,
+    }
+}
+
+/// The header picture reference of card `card_index`
+/// of a carousel message payload, the interactive
+/// form and the template-wrapped form alike. `None`
+/// when the message is no carousel, the index names
+/// no card, or the card header names nothing
+/// fetchable.
+pub(in crate::whatsapp) fn carousel_card_image_ref_of(
+    proto: &whatsapp_rust::prelude::wa::Message,
+    card_index: u32,
+) -> Option<crate::LiveCardImageRef> {
+    use whatsapp_rust::prelude::wa::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    let base = unwrap_media_proto(proto);
+    let interactive = base.interactive_message.as_option().or_else(|| {
+        let template = base.template_message.as_option()?;
+        match &template.format {
+            Some(
+                whatsapp_rust::prelude::wa::message::template_message::Format::InteractiveMessageTemplate(
+                    interactive,
+                ),
+            ) => Some(&**interactive),
+            _ => None,
+        }
+    })?;
+    let Some(InteractiveOneof::CarouselMessage(carousel)) = &interactive.interactive_message else {
+        return None;
+    };
+    let card = carousel.cards.get(usize::try_from(card_index).ok()?)?;
+    carousel_card_image_ref(card)
+}
+
+/// Downloads one carousel card's header picture into
+/// memory for display, from its archived reference.
+/// Nothing is written to disk, like the other display
+/// fetches, and the tile budget refuses a picture
+/// declared or landing past it whole.
+pub(in crate::whatsapp) async fn fetch_carousel_card_image_by_ref(
+    client: &whatsapp_rust::Client,
+    reference: &crate::LiveCardImageRef,
+) -> Result<Vec<u8>, String> {
+    let bytes = match reference {
+        crate::LiveCardImageRef::Photo(reference) => {
+            if reference.file_length > CARD_IMAGE_BUDGET_BYTES {
+                return Err("That card picture is too large to load.".to_owned());
+            }
+            fetch_photo_by_ref(client, reference).await?
+        }
+        crate::LiveCardImageRef::Poster(reference) => {
+            fetch_poster_by_ref(client, reference).await?
+        }
+    };
+    if bytes.len() as u64 > CARD_IMAGE_BUDGET_BYTES {
+        return Err("That card picture is too large to load.".to_owned());
+    }
+    Ok(bytes)
 }
 
 /// Creates the cache file a video download streams into, with

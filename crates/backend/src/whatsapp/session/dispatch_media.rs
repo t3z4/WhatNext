@@ -455,6 +455,59 @@ pub(super) async fn try_handle_media(
                 }
             });
         }
+        BackendCommand::FetchCarouselCardImage { chat_jid, message_id, card_index, image_ref } => {
+            // Display fetch, in memory only, mirroring
+            // FetchVideoPoster: the session's protocol
+            // payload first (its header reference is the
+            // card as received), then the archived
+            // reference the caller stored with the card.
+            // No media-retry recovery, the poster rule:
+            // the re-upload flow answers for the
+            // message's own media object, and a card
+            // header picture is a separate object whose
+            // digest pair would reject other bytes.
+            let proto = lock_cache(&ctx.proto_cache)
+                .0
+                .get(&(chat_jid.clone(), message_id.clone()))
+                .cloned();
+            let client = ctx.client.clone();
+            let events = ctx.events.clone();
+            tokio::spawn(async move {
+                let fetched = if proto.as_ref().is_some_and(|p| proto_is_view_once(p)) {
+                    Err(VIEW_ONCE_UNAVAILABLE.to_owned())
+                } else {
+                    let reference = proto
+                        .as_ref()
+                        .and_then(|p| super::super::util::carousel_card_image_ref_of(p, card_index))
+                        .or(image_ref);
+                    match reference {
+                        Some(reference) => {
+                            super::super::util::fetch_carousel_card_image_by_ref(
+                                &client, &reference,
+                            )
+                            .await
+                        }
+                        None => Err("That card picture is not available: the card \
+                                     header carries no stored download reference."
+                            .to_owned()),
+                    }
+                };
+                match fetched {
+                    Ok(bytes) => events.emit(BackendEvent::CarouselCardImageBytes {
+                        chat_jid,
+                        message_id,
+                        card_index,
+                        bytes,
+                    }),
+                    Err(message) => events.emit(BackendEvent::CarouselCardImageFetchFailed {
+                        chat_jid,
+                        message_id,
+                        card_index,
+                        message,
+                    }),
+                }
+            });
+        }
         BackendCommand::FetchSticker { chat_jid, message_id, sticker_ref } => {
             // Display fetch, in memory only, mirroring
             // FetchPhoto: the session's protocol payload

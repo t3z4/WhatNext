@@ -1371,6 +1371,34 @@ pub enum BackendEvent {
         /// Why the fetch failed, in user words.
         message: String,
     },
+    /// A carousel card picture fetch for display
+    /// finished; the decrypted bytes are carried in
+    /// memory and were never written to disk.
+    CarouselCardImageBytes {
+        /// Chat JID the carousel belongs to.
+        chat_jid: String,
+        /// Protocol ID of the carousel message.
+        message_id: String,
+        /// The card's index in wire order.
+        card_index: u32,
+        /// The picture's decrypted bytes (an encoded image).
+        bytes: Vec<u8>,
+    },
+    /// A carousel card picture fetch for display
+    /// failed. Reported per card (not as a global
+    /// `Error`) so a carousel full of unavailable
+    /// pictures cannot flood the notice line; the
+    /// card keeps its labelled placeholder.
+    CarouselCardImageFetchFailed {
+        /// Chat JID the carousel belongs to.
+        chat_jid: String,
+        /// Protocol ID of the carousel message.
+        message_id: String,
+        /// The card's index in wire order.
+        card_index: u32,
+        /// Why the fetch failed, in user words.
+        message: String,
+    },
     /// A video fetch for playback failed. Reported per message
     /// (not as a global `Error`); the message is in user words.
     VideoFetchFailed {

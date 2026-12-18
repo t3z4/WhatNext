@@ -1669,6 +1669,34 @@ pub fn shown_video_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
         .collect()
 }
 
+/// The carousel message ids a shown-row card picture
+/// fetch should ask about, in stream order: every
+/// carousel row standing a fetchable card with no
+/// picture yet, inside the painted card cap. The
+/// adapter's per-card marks deduplicate, so the
+/// caller asks for every shown row on every rebuild,
+/// the photo contract; a card with bytes or with no
+/// fetchable reference names no ask.
+#[must_use]
+pub fn shown_carousel_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
+    rows.iter()
+        .flat_map(|row| row.message_rows())
+        .filter(|row| {
+            row.message.kind == MessageKind::Carousel
+                && !row.message.view_once
+                && matches!(
+                    &row.message.interactive,
+                    Some(InteractiveMessage::Carousel { cards })
+                        if cards
+                            .iter()
+                            .take(10)
+                            .any(|card| card.thumbnail.is_none() && card.image_fetchable)
+                )
+        })
+        .map(|row| row.message.id)
+        .collect()
+}
+
 /// How many voice notes auto-download prefetches at
 /// once: the shell byte cache's own bound, so a long
 /// history never queues downloads the cache would

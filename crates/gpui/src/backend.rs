@@ -73,6 +73,7 @@
 //! | [`Settings`] | own profile (name, About, photo bytes) plus privacy commands |
 //! | `Chat.about` / `Chat.photo` | `FetchContactAbout` / `FetchAvatar` answers (`ContactAbout`, `AvatarBytes`) |
 //! | `Message.media_bytes` | wire media thumbnails, upgraded by the `FetchPhoto` and `FetchSticker` answers (`PhotoBytes`, `StickerBytes`); view-once carries none |
+//! | carousel card picture | wire header thumbnail, upgraded per card by `FetchCarouselCardImage` (`CarouselCardImageBytes`) for a byte-less card whose header reference stands; failure settles on the labelled placeholder |
 //! | `Chat.avatar_seed` | derived from the JID, the egui derivation; the wire carries no seed |
 //! | pairing QR | wire `QrCode` payload, encoded by `backend::qr_matrix` |
 //! | [`SearchHit`] | store `SearchHit`; the date filter narrows by the hit's day, and a blank query with a day reads that day's messages |
@@ -2085,6 +2086,12 @@ pub struct OlderHistoryState {
     /// Older messages remain on the phone.
     pub boundary: bool,
 }
+
+/// How many carousel card pictures one shown-row ask
+/// dispatches at most: one full painted carousel, so
+/// a rebuild over a long carousel history queues a
+/// bounded batch and the next ask takes the rest.
+pub const CAROUSEL_CARD_FETCH_BUDGET: usize = 10;
 
 /// The contract every GPUI surface is sliced against.
 ///
@@ -4558,6 +4565,29 @@ pub trait BackendPort {
         Ok(())
     }
 
+    /// Asks the backend for the header pictures of
+    /// the named carousel messages' cards that carry
+    /// no embedded thumbnail, the rows a conversation
+    /// is about to paint. Fetch-once per card, the
+    /// poster rule card by card: an in-flight, landed
+    /// or failed card is skipped, a card with bytes
+    /// or with no fetchable reference is never asked
+    /// about, and one call dispatches at most
+    /// [`CAROUSEL_CARD_FETCH_BUDGET`] cards so a long
+    /// history of carousels never queues unbounded
+    /// downloads behind one rebuild; the rest stand
+    /// idle for the next shown-row ask. The answer
+    /// lands as the card's thumbnail bytes, upgrading
+    /// its labelled placeholder; a failure settles
+    /// the card failed and the placeholder stands.
+    /// The demo answers its fetchable cards with its
+    /// labelled fixture picture; the live adapter
+    /// sends the wire `FetchCarouselCardImage` per
+    /// card.
+    fn request_carousel_card_images(&mut self, _ids: &[MessageId]) -> BackendResult<()> {
+        Ok(())
+    }
+
     /// The current pairing QR payload, while one stands
     /// unexpired and unscanned. The demo backend issues
     /// none and says so; the live adapter caches the
@@ -6012,6 +6042,57 @@ impl BackendPort for DemoBackend {
         // The demo session holds no media file to save,
         // the egui demo download's own refusal.
         Err(BackendError::Invalid("backend.media_unavailable_session"))
+    }
+
+    fn request_carousel_card_images(&mut self, ids: &[MessageId]) -> BackendResult<()> {
+        // The demo fetch answers at once with its
+        // labelled fixture pictures, the same bytes
+        // the seeded first row carries embedded, so a
+        // byte-less fetchable card upgrades from its
+        // placeholder exactly as a live answer lands.
+        // Fetch-once falls out of the bytes standing:
+        // a landed card is never asked about again,
+        // and the shared budget bounds one ask.
+        let mut budget = CAROUSEL_CARD_FETCH_BUDGET;
+        for id in ids {
+            if budget == 0 {
+                break;
+            }
+            let Some(message) = self.model.message_mut(*id) else {
+                continue;
+            };
+            if message.deleted || message.view_once {
+                continue;
+            }
+            let chat_id = message.chat_id;
+            let Some(crate::model::InteractiveMessage::Carousel { cards }) =
+                &mut message.interactive
+            else {
+                continue;
+            };
+            let mut landed = false;
+            for (index, card) in cards.iter_mut().take(10).enumerate() {
+                if budget == 0 {
+                    break;
+                }
+                if card.thumbnail.is_none() && card.image_fetchable {
+                    card.thumbnail = Some(std::sync::Arc::from(
+                        if index % 2 == 0 {
+                            crate::model::DEMO_MEDIA_PHOTO_JPEG
+                        } else {
+                            crate::model::DEMO_MEDIA_VIDEO_POSTER_JPEG
+                        },
+                    ));
+                    budget -= 1;
+                    landed = true;
+                }
+            }
+            if landed {
+                self.events.push(BackendEvent::MessageChanged { chat_id, message_id: *id });
+                self.push_chat_upsert(chat_id);
+            }
+        }
+        Ok(())
     }
 
     fn edit_message(&mut self, id: MessageId, new_body: &str) -> BackendResult<()> {
@@ -9950,7 +10031,9 @@ mod tests {
         // its image tile in the demo; the first row
         // carries thumbnail bytes too, so its tiles
         // paint the picture, and the second row
-        // stands label-only on the placeholder.
+        // stands byte-less and fetchable on the
+        // placeholder until the card picture fetch
+        // lands its picture.
         let carousel_message = backend.model().message(carousel).unwrap();
         let Some(crate::model::InteractiveMessage::Carousel { cards }) =
             &carousel_message.interactive
@@ -9978,6 +10061,24 @@ mod tests {
                 None,
             ]
         );
+        let fetchable: Vec<bool> = cards.iter().map(|card| card.image_fetchable).collect();
+        assert_eq!(fetchable, [false, false, true, true]);
+        // The shown-row fetch lands the second row's
+        // pictures whole, fetch-once: a second ask
+        // changes nothing and queues no event.
+        backend.request_carousel_card_images(&[carousel]).unwrap();
+        let landed = backend.model().message(carousel).unwrap();
+        let Some(crate::model::InteractiveMessage::Carousel { cards }) = &landed.interactive
+        else {
+            panic!("the seeded carousel carries its cards");
+        };
+        assert!(cards.iter().all(|card| card.thumbnail.is_some()));
+        assert!(backend
+            .drain_events()
+            .iter()
+            .any(|event| matches!(event, BackendEvent::MessageChanged { message_id, .. } if *message_id == carousel)));
+        backend.request_carousel_card_images(&[carousel]).unwrap();
+        assert!(backend.drain_events().is_empty(), "a landed card is never asked again");
         let echo = backend.answer_interactive(buttons, 0).unwrap();
         let echo_row = backend.model().message(echo).unwrap();
         assert_eq!(echo_row.body, "Book it");

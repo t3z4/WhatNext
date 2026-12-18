@@ -43777,3 +43777,74 @@ the live window archive and unarchive restart,
 42 on a paired profile frame with desktop and
 light, and 60 on a real community. Checked
 parity stays 6 of 110.
+
+## Carousel card picture fetch (batch 134)
+
+The batch 133 remainder closes: a carousel card
+whose header carried no embedded thumbnail now
+fetches its picture instead of standing on its
+labelled placeholder for good. The contract
+carries the header picture reference beside the
+label and thumbnail, filled by the wire adapter
+from the header whole: an image header and a
+product header's product image name their photo by
+direct path and media key, a video header names
+its hosted poster frame and never the video file,
+and an incomplete header, a bare JPEG thumbnail, a
+document or location header, and a header with no
+media name nothing fetchable, so those cards stand
+label-only and are never asked about. Rows archived
+before the reference existed read back without one
+and stand as they did. The shown-row ask rides the
+photo auto-download choice beside the photo and
+sticker fetches, fetch-once per card under the
+poster rule: an in-flight, landed or failed card is
+skipped, only painted cards ask, and one ask
+dispatches at most ten cards, one full carousel, so
+a long carousel history never queues unbounded
+downloads behind one rebuild. The wire command
+names the message and card index and carries the
+archived reference; the backend answers from the
+session payload's own header first, then the
+archived reference, in memory only, under a 16 MiB
+tile budget a declared or landing picture past it
+is refused whole by, with no media-retry recovery,
+the poster rule. A landed picture upgrades the
+card tile whole and survives a re-upsert stating no
+embedded bytes; a failure, an empty answer and an
+over-budget answer settle the card failed, the
+labelled placeholder stands, and nothing re-asks
+it or floods the notice line. The demo carousel
+stands in English with the second row byte-less
+and fetchable, so its tiles paint the placeholder
+until the demo fetch lands its fixture pictures,
+the live byte-less card whole.
+
+Proof on the worker box at this lane's head: the
+backend carousel filter passes 6 of 6, the new
+header reference test covering the image, video
+poster and product references by direct path, the
+incomplete, bare thumbnail, document and
+media-less headers naming nothing, and the
+proto-cache read naming the same card by index;
+the GPUI carousel filter passes 2 of 2, the new
+fetch test covering only the byte-less fetchable
+cards asking once by index and reference, the
+failure settling on its placeholder, the landed
+picture upgrading its card, and both settlements
+surviving a re-upsert; the demo and live
+interactive tests pass 2 of 2. The settings mobile
+capture passes 1 of 1 with its five 810 by 1440
+dark English surfaces byte-identical to the batch
+121 final set, so no surface regressed, and the
+core capture painted the carousel shots in light
+at the desktop and mobile framings before the run
+stopped on its time bound, and the light mobile
+frame was inspected whole: both rows paint their
+pictures, the second row fetched whole. Stated remainders: a
+live carousel watched on the paired account stays
+UNVERIFIED, a card archived before its reference
+was carried still paints no picture until a fresh
+upsert states it, and the full core capture set
+did not finish on this box. No parity item rises
+on this lane; checked parity stays 6 of 110.

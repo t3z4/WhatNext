@@ -1091,6 +1091,7 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
                     .to_owned(),
                 image: None,
                 thumbnail: None,
+                image_ref: None,
                 buttons: vec!["Reserve this item for next weekend".to_owned()],
             },
             crate::LiveCard {
@@ -1100,6 +1101,7 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
                     .to_owned(),
                 image: None,
                 thumbnail: None,
+                image_ref: None,
                 buttons: vec!["Check availability".to_owned(), "See the setup guide".to_owned()],
             },
         ],
@@ -3023,6 +3025,24 @@ pub(super) fn try_handle_messages(
                     chat_jid,
                     message_id,
                     message: "That media is not available in the demo.".to_owned(),
+                });
+            }
+        }
+        BackendCommand::FetchCarouselCardImage { chat_jid, message_id, card_index, .. } => {
+            if ctx.demo_script {
+                let bytes = fixture_png(&format!("{message_id}:{card_index}"));
+                ctx.events.emit(BackendEvent::CarouselCardImageBytes {
+                    chat_jid,
+                    message_id,
+                    card_index,
+                    bytes,
+                });
+            } else {
+                ctx.events.emit(BackendEvent::CarouselCardImageFetchFailed {
+                    chat_jid,
+                    message_id,
+                    card_index,
+                    message: "That card picture is not available in the demo.".to_owned(),
                 });
             }
         }

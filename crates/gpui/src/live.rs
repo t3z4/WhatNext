@@ -977,8 +977,9 @@ use backend::{
     CallAudioControl as WireCallAudioControl, CallControl as WireCallControl,
     CallPhase as WireCallPhase, CallRecord, ChatAction, CommunityOverview, CommunitySubgroupInfo,
     DeliveryState, EventRsvp as WireRsvp, HistoryMessageRecord, HistoryShareReport, LabelAction,
-    LiveChannel, LiveChannelRole, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind,
-    LiveButtonAction, LiveButtonsFlavor, LiveNoticeKind, LivePreview, LiveStatus, MediaKind,
+    LiveCardImageRef, LiveChannel, LiveChannelRole, LiveChat, LiveChatKind, LiveMessage,
+    LiveMessageKind, LiveButtonAction, LiveButtonsFlavor, LiveNoticeKind, LivePreview, LiveStatus,
+    MediaKind,
     ParticipantOp, PhotoRef,
     PinDuration as WirePinDuration, PosterRef, QuotedRef, ReceiptKind, StickerRef, VideoRef,
     VoiceRef,
@@ -2092,6 +2093,12 @@ struct MessageMeta {
     /// Poster fetch state, the photo fetch's dedupe:
     /// asked once per shown video without a thumbnail.
     poster_fetch: PhotoFetch,
+    /// Carousel card picture standings in wire order:
+    /// each card's archived header reference beside
+    /// its fetch state, the poster dedupe card by
+    /// card. Empty for every other kind. Never kept
+    /// for view-once media.
+    carousel_cards: Vec<(Option<LiveCardImageRef>, PhotoFetch)>,
     /// Channel post facts the port message cannot carry:
     /// the server id votes and counters key on, the poll
     /// standing, the reaction summary, and the view
@@ -9612,6 +9619,26 @@ impl LiveBackend {
                     }
                 }
             }
+            WireEvent::CarouselCardImageBytes { chat_jid, message_id, card_index, bytes } => {
+                self.apply_carousel_card_bytes(&chat_jid, &message_id, card_index, bytes);
+            }
+            WireEvent::CarouselCardImageFetchFailed { chat_jid, message_id, card_index, .. } => {
+                // Per card, never a global error: the
+                // labelled placeholder keeps painting.
+                // Only a fetch still in flight can fail;
+                // a late failure must not clobber a
+                // picture that already landed.
+                let key = (chat_jid, message_id);
+                if let Some(meta) = self.message_meta.get_mut(&key) {
+                    if let Some((_, fetch)) =
+                        usize::try_from(card_index).ok().and_then(|i| meta.carousel_cards.get_mut(i))
+                    {
+                        if *fetch == PhotoFetch::Loading {
+                            *fetch = PhotoFetch::Failed;
+                        }
+                    }
+                }
+            }
             WireEvent::PhotoFetchFailed { chat_jid, message_id, .. }
                 if chat_jid == STATUS_BROADCAST_JID =>
             {
@@ -10671,6 +10698,54 @@ impl LiveBackend {
         meta.poster_fetch = PhotoFetch::Loaded;
         if let Some(message) = self.messages.get_mut(&key) {
             message.media_bytes = Some(Arc::from(bytes));
+        }
+        self.push_chat_upsert(chat_jid);
+    }
+
+    /// One carousel card picture answer onto its
+    /// card: the fetched picture becomes the tile's
+    /// bytes, upgrading the labelled placeholder.
+    /// Only a fetch still in flight lands; an empty
+    /// or over-budget answer settles it failed and
+    /// the placeholder stands, the poster rule.
+    fn apply_carousel_card_bytes(
+        &mut self,
+        chat_jid: &str,
+        message_id: &str,
+        card_index: u32,
+        bytes: Vec<u8>,
+    ) {
+        /// The tile budget the backend fetch stands
+        /// under, rechecked here so no answer can
+        /// grow a card without bound.
+        const CARD_IMAGE_BUDGET_BYTES: usize = 16 * 1024 * 1024;
+        let key = (chat_jid.to_owned(), message_id.to_owned());
+        let Ok(index) = usize::try_from(card_index) else {
+            return;
+        };
+        let Some(meta) = self.message_meta.get_mut(&key) else {
+            return;
+        };
+        if meta.view_once {
+            return;
+        }
+        let Some((_, fetch)) = meta.carousel_cards.get_mut(index) else {
+            return;
+        };
+        if *fetch != PhotoFetch::Loading {
+            return;
+        }
+        if bytes.is_empty() || bytes.len() > CARD_IMAGE_BUDGET_BYTES {
+            *fetch = PhotoFetch::Failed;
+            return;
+        }
+        *fetch = PhotoFetch::Loaded;
+        if let Some(message) = self.messages.get_mut(&key) {
+            if let Some(InteractiveMessage::Carousel { cards }) = &mut message.interactive {
+                if let Some(card) = cards.get_mut(index) {
+                    card.thumbnail = Some(Arc::from(bytes));
+                }
+            }
         }
         self.push_chat_upsert(chat_jid);
     }
@@ -12273,6 +12348,84 @@ impl LiveBackend {
         // fetch-once record; only view-once resets it.
         let voice_fetch = if live.view_once { PhotoFetch::Idle } else { previous_voice_fetch };
         let (display_body, mention_spans) = self.mention_display(&body, &live.mentions);
+        // Carousel card pictures: a fetched picture
+        // survives a re-upsert whose card states no
+        // embedded thumbnail, the poster preservation
+        // rule card by card, and the per-card fetch
+        // marks survive beside it while the card's
+        // reference stands unchanged; a changed
+        // reference re-arms its card, and a loaded mark
+        // with no bytes standing settles back to idle
+        // so the next shown row asks again. A bare
+        // re-upsert stating no interactive kind keeps
+        // the standing cards and marks whole, the
+        // link-preview preservation rule, while the
+        // kind still stands interactive.
+        let previous_carousel_cards = self
+            .message_meta
+            .get(&key)
+            .map_or_else(Vec::new, |meta| meta.carousel_cards.clone());
+        let mut interactive = interactive_from_wire(&live.kind);
+        if interactive.is_none()
+            && matches!(kind, MessageKind::Buttons | MessageKind::ListMsg | MessageKind::Carousel)
+        {
+            interactive =
+                self.messages.get(&key).and_then(|message| message.interactive.clone());
+        }
+        if let Some(InteractiveMessage::Carousel { cards }) = &mut interactive {
+            if let Some(InteractiveMessage::Carousel { cards: previous }) =
+                self.messages.get(&key).and_then(|message| message.interactive.as_ref())
+            {
+                for (index, card) in cards.iter_mut().enumerate() {
+                    if card.thumbnail.is_none()
+                        && !live.view_once
+                        && previous_carousel_cards
+                            .get(index)
+                            .is_some_and(|(_, fetch)| *fetch == PhotoFetch::Loaded)
+                    {
+                        if let Some(previous_card) = previous.get(index) {
+                            if previous_card.title == card.title {
+                                card.thumbnail = previous_card.thumbnail.clone();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let carousel_cards: Vec<(Option<LiveCardImageRef>, PhotoFetch)> = match &live.kind {
+            LiveMessageKind::Carousel { cards, .. } => cards
+                .iter()
+                .enumerate()
+                .map(|(index, card)| {
+                    let image_ref = if live.view_once { None } else { card.image_ref.clone() };
+                    let has_bytes = matches!(
+                        &interactive,
+                        Some(InteractiveMessage::Carousel { cards })
+                            if cards.get(index).is_some_and(|c| c.thumbnail.is_some())
+                    );
+                    let fetch = if live.view_once || image_ref.is_none() {
+                        PhotoFetch::Idle
+                    } else if has_bytes {
+                        PhotoFetch::Loaded
+                    } else {
+                        match previous_carousel_cards.get(index) {
+                            Some((previous_ref, fetch))
+                                if *previous_ref == image_ref
+                                    && *fetch != PhotoFetch::Loaded =>
+                            {
+                                *fetch
+                            }
+                            _ => PhotoFetch::Idle,
+                        }
+                    };
+                    (image_ref, fetch)
+                })
+                .collect(),
+            _ if matches!(interactive, Some(InteractiveMessage::Carousel { .. })) => {
+                previous_carousel_cards
+            }
+            _ => Vec::new(),
+        };
         let message = Message {
             id,
             chat_id,
@@ -12433,18 +12586,7 @@ impl LiveBackend {
             link_preview: live.link_preview.as_ref().map(link_preview_from_wire).or_else(|| {
                 self.messages.get(&key).and_then(|message| message.link_preview.clone())
             }),
-            interactive: interactive_from_wire(&live.kind).or_else(|| {
-                // A bare re-upsert stating no interactive
-                // kind keeps the standing choices, the
-                // link-preview preservation rule, while
-                // the kind still stands interactive; an
-                // edit into another kind drops them.
-                matches!(kind, MessageKind::Buttons | MessageKind::ListMsg | MessageKind::Carousel)
-                    .then(|| {
-                        self.messages.get(&key).and_then(|message| message.interactive.clone())
-                    })
-                    .flatten()
-            }),
+            interactive,
             notice: match &live.kind {
                 LiveMessageKind::Notice(kind) => Some(notice_kind_from_wire(*kind)),
                 _ => None,
@@ -12489,6 +12631,7 @@ impl LiveBackend {
                 video_ref: if live.view_once { None } else { live.video_ref.clone() },
                 poster_ref: if live.view_once { None } else { live.poster_ref.clone() },
                 poster_fetch,
+                carousel_cards,
                 voice_fetch,
                 server_id: live.server_id,
                 // The channel poll meta derives from the
@@ -14754,6 +14897,7 @@ fn interactive_from_wire(kind: &LiveMessageKind) -> Option<InteractiveMessage> {
                         .as_deref()
                         .filter(|bytes| !bytes.is_empty())
                         .map(std::sync::Arc::from),
+                    image_fetchable: card.image_ref.is_some(),
                     buttons: card.buttons.clone(),
                 })
                 .collect(),
@@ -15306,6 +15450,7 @@ impl LiveBackend {
                 video_ref: None,
                 poster_ref: None,
                 poster_fetch: PhotoFetch::Idle,
+                carousel_cards: Vec::new(),
                 voice_fetch: PhotoFetch::Idle,
                 server_id: None,
                 poll: None,
@@ -16513,6 +16658,7 @@ impl BackendPort for LiveBackend {
                 video_ref: None,
                 poster_ref: None,
                 poster_fetch: PhotoFetch::Idle,
+                carousel_cards: Vec::new(),
                 voice_fetch: PhotoFetch::Idle,
                 server_id: None,
                 poll: None,
@@ -17986,6 +18132,93 @@ impl BackendPort for LiveBackend {
                     meta.poster_fetch = PhotoFetch::Failed;
                 }
                 return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
+            }
+        }
+        Ok(())
+    }
+
+    fn request_carousel_card_images(&mut self, ids: &[MessageId]) -> BackendResult<()> {
+        self.poll();
+        // Between log-out and the relink the ask is
+        // a no-op, the contact-details rule.
+        if self.logged_out {
+            return Ok(());
+        }
+        let mut budget = crate::backend::CAROUSEL_CARD_FETCH_BUDGET;
+        for id in ids {
+            if budget == 0 {
+                break;
+            }
+            let Some(key) = self.ids().message_wire.get(id).cloned() else {
+                continue;
+            };
+            // Only a painted card standing on no
+            // picture asks, once: the embedded or
+            // fetched thumbnail already paints, a
+            // failed fetch waits on its placeholder,
+            // and a card with no reference is never
+            // asked about, the poster rule card by
+            // card. View-once never asks.
+            let standing: Vec<bool> = match self
+                .messages
+                .get(&key)
+                .and_then(|message| message.interactive.as_ref())
+            {
+                Some(InteractiveMessage::Carousel { cards }) => {
+                    cards.iter().map(|card| card.thumbnail.is_some()).collect()
+                }
+                _ => continue,
+            };
+            let asks: Vec<(u32, Option<LiveCardImageRef>)> = {
+                let Some(meta) = self.message_meta.get_mut(&key) else {
+                    continue;
+                };
+                if meta.view_once {
+                    continue;
+                }
+                let mut asks = Vec::new();
+                for (index, (image_ref, fetch)) in
+                    meta.carousel_cards.iter_mut().take(10).enumerate()
+                {
+                    if budget == 0 {
+                        break;
+                    }
+                    if image_ref.is_none()
+                        || *fetch != PhotoFetch::Idle
+                        || standing.get(index).copied().unwrap_or(true)
+                    {
+                        continue;
+                    }
+                    *fetch = PhotoFetch::Loading;
+                    budget -= 1;
+                    asks.push((
+                        u32::try_from(index).unwrap_or(u32::MAX),
+                        image_ref.clone(),
+                    ));
+                }
+                asks
+            };
+            for (card_index, image_ref) in asks {
+                let (chat_jid, message_id) = key.clone();
+                if self
+                    .send(WireCommand::FetchCarouselCardImage {
+                        chat_jid,
+                        message_id,
+                        card_index,
+                        image_ref,
+                    })
+                    .is_err()
+                {
+                    if let Some(meta) = self.message_meta.get_mut(&key) {
+                        if let Some((_, fetch)) = usize::try_from(card_index)
+                            .ok()
+                            .and_then(|i| meta.carousel_cards.get_mut(i))
+                        {
+                            *fetch = PhotoFetch::Failed;
+                        }
+                    }
+                    return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
+                }
             }
         }
         Ok(())
@@ -41309,6 +41542,7 @@ mod tests {
                 body: "Views over the valley.".to_owned(),
                 image: Some("Ridge at sunrise".to_owned()),
                 thumbnail: Some(vec![0xFF, 0xD8, 0xFF, 1]),
+                image_ref: None,
                 buttons: vec!["Ridge loop".to_owned()],
             }],
         };
@@ -41344,6 +41578,106 @@ mod tests {
         // action button refuse before any dispatch.
         assert!(live.answer_interactive(list_id, 9).is_err());
         assert!(cmd_rx.try_iter().next().is_none(), "a refused choice dispatches nothing");
+    }
+
+    #[test]
+    fn carousel_card_image_fetch_dispatches_settles_and_survives_reupsert() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        let photo_ref = PhotoRef {
+            direct_path: "/v/card-photo".to_owned(),
+            media_key: vec![1; 32],
+            file_sha256: vec![2; 32],
+            file_enc_sha256: vec![3; 32],
+            file_length: 4096,
+        };
+        let poster_ref = PosterRef {
+            direct_path: "/v/card-poster".to_owned(),
+            media_key: vec![1; 32],
+            file_sha256: vec![2; 32],
+            file_enc_sha256: vec![3; 32],
+        };
+        let card = |title: &str, thumbnail, image_ref| backend::LiveCard {
+            title: title.to_owned(),
+            body: "Trail card".to_owned(),
+            image: Some(title.to_owned()),
+            thumbnail,
+            image_ref,
+            buttons: vec![title.to_owned()],
+        };
+        let mut carousel = LiveMessage::text(
+            "c9",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "Trail cards",
+            1_700_000_520,
+            false,
+        );
+        carousel.kind = LiveMessageKind::Carousel {
+            body: "Trail cards".to_owned(),
+            cards: vec![
+                card("Embedded", Some(vec![0xFF, 0xD8, 0xFF, 1]), None),
+                card("Fetched photo", None, Some(LiveCardImageRef::Photo(photo_ref))),
+                card("Fetched poster", None, Some(LiveCardImageRef::Poster(poster_ref))),
+                card("Label only", None, None),
+            ],
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(carousel.clone()));
+        let carousel_id = live
+            .messages(chat_id)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.kind == MessageKind::Carousel)
+            .unwrap()
+            .id;
+        // Only the byte-less fetchable cards ask, once
+        // each, naming their card index and reference;
+        // the embedded and label-only cards never ask.
+        live.request_carousel_card_images(&[carousel_id]).unwrap();
+        live.request_carousel_card_images(&[carousel_id]).unwrap();
+        let asked: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(asked.len(), 2, "two card fetches, fetch-once: {asked:?}");
+        assert!(matches!(
+            &asked[0],
+            WireCommand::FetchCarouselCardImage { chat_jid, message_id, card_index: 1, image_ref: Some(LiveCardImageRef::Photo(_)) }
+                if chat_jid == DM && message_id == "c9"
+        ));
+        assert!(matches!(
+            &asked[1],
+            WireCommand::FetchCarouselCardImage { card_index: 2, image_ref: Some(LiveCardImageRef::Poster(_)), .. }
+        ));
+        // A failure settles its card failed and the
+        // placeholder stands; it is never re-asked.
+        live.apply_wire_event(WireEvent::CarouselCardImageFetchFailed {
+            chat_jid: DM.to_owned(),
+            message_id: "c9".to_owned(),
+            card_index: 2,
+            message: "That card picture is not available.".to_owned(),
+        });
+        // The landed picture upgrades its card whole.
+        live.apply_wire_event(WireEvent::CarouselCardImageBytes {
+            chat_jid: DM.to_owned(),
+            message_id: "c9".to_owned(),
+            card_index: 1,
+            bytes: vec![0xFF, 0xD8, 0xFF, 9],
+        });
+        let row = live.messages(chat_id).unwrap().into_iter().find(|m| m.id == carousel_id).unwrap();
+        let Some(InteractiveMessage::Carousel { cards }) = &row.interactive else {
+            panic!("the carousel cards stand");
+        };
+        assert_eq!(cards[1].thumbnail.as_deref(), Some(&[0xFF, 0xD8, 0xFF, 9][..]));
+        assert!(cards[2].thumbnail.is_none(), "the failed card keeps its placeholder");
+        live.request_carousel_card_images(&[carousel_id]).unwrap();
+        assert!(cmd_rx.try_iter().next().is_none(), "settled cards are never re-asked");
+        // A re-upsert stating no embedded bytes keeps
+        // the fetched picture and both settlements.
+        live.apply_wire_event(WireEvent::MessageUpsert(carousel));
+        let row = live.messages(chat_id).unwrap().into_iter().find(|m| m.id == carousel_id).unwrap();
+        let Some(InteractiveMessage::Carousel { cards }) = &row.interactive else {
+            panic!("the carousel cards stand");
+        };
+        assert_eq!(cards[1].thumbnail.as_deref(), Some(&[0xFF, 0xD8, 0xFF, 9][..]));
+        live.request_carousel_card_images(&[carousel_id]).unwrap();
+        assert!(cmd_rx.try_iter().next().is_none(), "the re-upsert re-arms nothing settled");
     }
 
     #[test]
