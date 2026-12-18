@@ -42018,3 +42018,72 @@ and the desktop and light readings. No new UI
 wording, so the i18n pins stand. Still UNVERIFIED:
 light scheme, a real GPU window, and Windows and
 macOS.
+
+## Batch 121 integrator reconciliation
+
+The three batch 121 lanes stand merged into gpui
+together: the communities navbar band measure, the
+full-scope glyph seat registration and the floating
+button and bottom bar glyph construction. Two lanes
+touched the floating button glyph and they collided:
+the corpus lane seated it on a 24 pt box, the
+construction lane on a 25 pt box standing on its
+design grid with the bubble painted as a solid
+silhouette and the plus cut out in the ground
+colour, the shape seated 17.5 pt from the right and
+bottom edges and each bottom bar glyph at its
+measured offset. The construction stands in the
+merged tree and the 24 pt box does not: on the same
+manifest the construction reading carries the band
+evidence, and the 24 pt reading above is lane
+history, superseded where the two disagree. The
+other two lane changes are measurement only and
+stand documented openly here rather than folded in
+silently: the communities navbar label zones
+tightened to the bottom-nav sub-pair rects, which
+removes mask instead of adding it, and the
+bottom-nav glyph zones, the divider, pill and
+badge-dot seat zones and the home floating button
+glyph zone registered in the full-scope pairs, glyph
+zones masked like text with an ink bbox seat check,
+which adds mask. No new corpus surface stands
+behind any of it: the seven frozen owner frames are
+all in use and no frame exists for status, calls,
+channels, search or new-chat.
+
+The merged capture on the worker box (810x1440,
+dark, English, the bottom-bar, floating-button and
+cutout tests passing 7 of 7, the settings-mobile
+capture whole, the core capture stopped after the
+needed surfaces) is byte-identical to the
+construction lane capture, and archived and the
+settings family are byte-identical to batch 120, so
+the merge moved no pixel the lanes did not move.
+One capture is read three ways below and counted
+once: the same pixels under three zone
+registrations are not three independent passes.
+Under the batch 120 zones exactly, home full scope
+reads anatomy 1.62 percent, worst band 3.93, seat
+22 of 23, mask 48.95, and communities anatomy 0.46,
+worst band 3.72, seat 20 of 21, mask 37.72. Under
+the registered glyph zones, home reads anatomy
+1.13, worst band 3.43, seat 30 of 31, mask 49.97,
+and communities anatomy 0.09, worst band 0.67, seat
+27 of 28, mask 38.52; the lower anatomy there is
+glyph ink leaving the anatomy denominator for a
+seat check, stated as such. Under the tightened
+communities label zones alone, communities reads
+anatomy 0.44, worst band 2.66, seat 20 of 21, mask
+34.79, the band rate falling because clean
+background returns to the denominator. Archived
+reads 0.55, seat 5 of 5 under every reading, and
+the eight declared-scope surfaces pass beside them,
+the bottom-nav sub-pairs at 0.72 and 0.88 with seat
+11 of 11. No parity item rises: the mobile 9:16
+item still lacks touch and GPU proof and the
+communities list item still lacks live group data
+and the desktop and light readings. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED:
+the light floating button and bottom bar against a
+native frame, a real GPU window, and Windows and
+macOS.
