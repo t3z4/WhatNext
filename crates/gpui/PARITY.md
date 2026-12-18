@@ -43319,3 +43319,40 @@ live window archive, restart and unarchive for 15 and
 6 of 110, and a real phone page landing while the reader
 scrolls up through the zone stays UNVERIFIED until
 watched on the paired account.
+## Carousel card image tile (batch 131)
+
+The card image remainder from the batch 130
+carousel lane closes. A card whose image label
+stands present and non-blank now paints its image
+tile at the card's head, over the title, body and
+button labels: the labelled placeholder the
+location tile stands on, the image mark over the
+trimmed label on the theme tile rung at the media
+tile radius, never a fake photo, because the
+contract carries a description or URL label and
+no image bytes. The tile takes the card's inner
+width at the media tile's fallback proportion,
+300 by 200, so it yields with a narrow pane the
+way the card does and never paints past the
+card's edge, and the label truncates to the tile
+so a long URL label never widens the card. A
+blank or absent label paints no tile, so the
+batch 130 card anatomy stands unchanged for
+cards without an image. The demo carousel's four
+English cards now carry image labels, so both
+rows paint their tiles, and the core capture set
+gains the carousel at the desktop and mobile
+framings in both schemes. Proof on the worker
+box at this head: the carousel geometry test and
+the demo interactive answer test pass 2 of 2;
+the conversation suite reads 58 passed with the
+same 2 failures the clean base carries, bubble
+geometry and the poll and event card cap; the
+capture run paints the carousel shots in light
+and dark. Stated remainders: the live adapter
+still fills no image label from the wire header,
+so a live carousel card paints no tile until
+that label is carried, and a live carousel on
+the paired account stays UNVERIFIED. No parity
+item rises on this lane; checked parity stays
+6 of 110.

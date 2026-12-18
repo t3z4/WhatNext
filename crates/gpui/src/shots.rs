@@ -4359,6 +4359,50 @@ mod driver {
             )?);
             reports.push(capture_one(
                 out_dir,
+                &format!("shell-carousel-{scheme_slug}-desktop"),
+                1440.0,
+                900.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        // The seeded carousel stands
+                        // two cards per row, each card
+                        // painting its image tile over
+                        // its title, body and label.
+                        shell.show_conversation(
+                            crate::model::ChatId(2),
+                            Some(crate::model::MessageId(18)),
+                            cx,
+                        );
+                        shell
+                    })
+                },
+            )?);
+            reports.push(capture_one(
+                out_dir,
+                &format!("shell-carousel-{scheme_slug}-mobile"),
+                405.0,
+                720.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        // The same carousel in the
+                        // portrait framing: the cards
+                        // and their image tiles yield
+                        // with the pane together.
+                        shell.show_conversation(
+                            crate::model::ChatId(2),
+                            Some(crate::model::MessageId(18)),
+                            cx,
+                        );
+                        shell
+                    })
+                },
+            )?);
+            reports.push(capture_one(
+                out_dir,
                 &format!("shell-select-chats-{scheme_slug}-desktop"),
                 1440.0,
                 900.0,
@@ -4927,7 +4971,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_core_shots(&out_dir).expect("core shots capture");
-        assert_eq!(reports.len(), 312);
+        assert_eq!(reports.len(), 316);
         let mut lines = Vec::new();
         for report in &reports {
             println!("{}", report.summary());
