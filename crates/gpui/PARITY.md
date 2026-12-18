@@ -40499,3 +40499,42 @@ the 2 percent threshold and claims no parity.
 Still UNVERIFIED: light scheme, a real GPU
 window, and Windows and macOS. No parity item
 rises.
+
+## Archived header border seat lane (batch 108)
+
+The kept archived chrome read 7.39 percent
+different, 5.62 percent strict48 and mean
+absolute channel error 8.10 after the batch 107
+title lane, the header band at 8.28 percent and
+the banner band at 5.62 percent. Measuring the
+capture against the frozen frame 02 at the 405 pt
+measure showed the header seats already standing
+at the frame (dividers at y 53.5 and 109 pt,
+title ink at x 57 pt), with three defects left:
+the desktop panel right border painted a bright
+rule down the phone page right edge where the
+frame carries none, and it stole a point of
+content width so the kebab ink centre stood a
+point left of the frame seat near 24 pt from the
+right edge; and the back arrow ink stood a half
+point left of the frame ink. The mobile Archived
+page now paints no right panel border behind one
+seam the panel and its seat test both read, every
+other page and width keeping the desktop edge,
+and the back ink seats at x 17.5 pt, 17.25 pt
+wide, the title seat unchanged at x 57 pt.
+
+The recapture on the worker box (810x1440, dark,
+English, the mobile archived seat test passing)
+reads 7.12 percent, 5.59 percent strict and mean
+absolute channel error 7.93 over the same mask,
+the header band at 8.01 percent and the banner
+band at 5.34 percent, the kebab ink standing
+378.5 to 383 pt against the frame 378.6 to
+383 pt. The remaining diff is dominated by the
+title and banner language (Archived against the
+frame Indonesian) and glyph raster seams, so the
+number stays above the 2 percent threshold and
+claims no parity. Still UNVERIFIED: light scheme,
+a real GPU window, and Windows and macOS. No
+parity item rises.
