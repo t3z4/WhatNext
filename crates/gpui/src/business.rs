@@ -85,6 +85,22 @@ fn text(key: &str, locale: Locale, fallback: &'static str) -> &'static str {
 /// The caller places the panel; this module never positions
 /// itself.
 pub const WIDTH: f32 = 440.0;
+
+/// The painted panel width: the native measure at
+/// full width, the yielded measure below it, so the
+/// header and the row chevrons land inside the
+/// panel the shell actually paints instead of
+/// resting on the fixed 440 pt the phone-width
+/// window then has to shrink. A stray measure
+/// rests at the native width. The communities and
+/// settings panels follow the same rule.
+fn panel_width(theme: Theme) -> f32 {
+    if theme.layout.chat_list.is_finite() {
+        theme.layout.chat_list.clamp(0.0, WIDTH)
+    } else {
+        WIDTH
+    }
+}
 /// Product row height (egui `product_row`).
 pub const PRODUCT_ROW_H: f32 = 56.0;
 /// Product thumbnail edge inside its row (egui tile).
@@ -4370,7 +4386,7 @@ pub fn render<T: 'static>(
         );
     }
     div()
-        .w(px(WIDTH))
+        .w(px(panel_width(theme)))
         .h_full()
         .flex()
         .flex_col()
@@ -9366,6 +9382,36 @@ mod tests {
             hidden: false,
             image: None,
         }
+    }
+
+    #[test]
+    fn panel_width_follows_the_painted_measure() {
+        // Batch 105: the first true mobile capture
+        // (405x720, portrait ground) painted the
+        // tools home only because the window shrank
+        // the fixed 440 pt root; the panel now
+        // declares the painted measure itself, the
+        // communities and settings rule. The desktop
+        // construction stands at the native width.
+        let desktop = Theme::dark();
+        assert_eq!(panel_width(desktop), WIDTH);
+        let mut mobile = Theme::dark().portrait_ground();
+        mobile.layout.chat_list = 405.0;
+        assert_eq!(panel_width(mobile), 405.0);
+        // A stray panel measure rests at the native
+        // width instead of painting unbounded.
+        let mut stray = desktop;
+        stray.layout.chat_list = f32::NAN;
+        assert_eq!(panel_width(stray), WIDTH);
+        let source = include_str!(concat!("business", ".rs"));
+        let render = source
+            .split("pub fn render<")
+            .nth(1)
+            .expect("the business render stands in this file");
+        assert!(
+            render.contains(".w(px(panel_width(theme)))"),
+            "the root declares the painted panel width"
+        );
     }
 
     #[test]

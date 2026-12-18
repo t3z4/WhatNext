@@ -3655,7 +3655,7 @@ mod driver {
                         catalog_edit: &catalog_edit,
                         automatic_messages: &automatic_messages,
                         now: None,
-                        width: business::WIDTH,
+                        width: business::WIDTH.min(theme.layout.chat_list),
                         locale: self.locale,
                     };
                     business::render(&props, cx, ignore_business).into_any_element()
