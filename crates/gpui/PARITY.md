@@ -40085,6 +40085,60 @@ editor against any frozen frame, light scheme, a
 real GPU window, and Windows and macOS. The parity
 map settings item stands unchecked; this lane
 claims no 1:1 surface.
+## Settings root row set lane (batch 106)
+
+The mobile settings root now stands the frozen frame
+row set whole, in order: Subscription, Linked devices,
+Account, Privacy, Lists, Chats, Appearance, Broadcasts,
+Events, Notifications, Storage and data, Parental
+controls, Accessibility and App language, then Help
+and feedback and the WhatNext Advanced door closing
+the list so no desktop door is lost at phone width.
+The desktop panel keeps its egui order unchanged;
+Profile stands behind the header edit seat and the
+account block on mobile, and Keyboard shortcuts stays
+a desktop row. Row pitch and seats stand as batch 103
+measured them (78 pt rows, glyph centred near 39 pt,
+text seat at 78 pt). Nine Material glyphs joined the
+registry by the same mechanical extraction as the
+earlier upstream-only rows (diamond, devices,
+contact_page, palette, forum, data_usage,
+shield_person, accessibility_new, language), the
+nearest registry glyphs to the frame icons; the frame
+QR seat still stands absent for want of a glyph and a
+door. Appearance opens the Custom theme page and
+Accessibility and App language open Advanced, where
+those choices stand. Subscription, Account, Lists,
+Broadcasts, Events and Parental controls have no
+backing in this client yet, so their pages state the
+unavailable line instead of painting controls that
+settle nothing. The mobile header also gained the
+back seat the landing frame carries, dispatching the
+root Back the shell already answers.
+
+The settings mobile capture set grew a fifth shot:
+the root scrolled at 526 pt, the collapsed name
+header over the Privacy subtitle sliver and the Lists
+through Parental controls rows, pairing frame 04 for
+the first time. Recapture on the worker box (5 of 5
+painted at 810x1440, archived, chats and profile
+byte-identical to batch 105) reads, against frame 05,
+26.89 percent over the batch 105 head mask (26.86
+before, the doodle phase and demo name still dominate
+the head) and 13.96 percent full frame (14.04
+before). The scrolled pair against frame 04 reads
+7.69 percent full frame, 6.60 percent strict and mean
+absolute channel error 9.90; the demo name and the
+English demo wording against the Indonesian frame
+keep it above the 2 percent threshold. Still
+UNVERIFIED: the live scroll collapse (the scrolled
+paint stands on a capture offset seam; the live panel
+scrolls natively with the landing header), the six
+unbacked door pages against any frozen frame, light
+scheme, a real GPU window, and Windows and macOS.
+The parity map settings item stands unchecked; this
+lane claims no 1:1 surface.
+
 ## Business home capture lane (batch 105)
 
 The frozen business-home pair stood prepared

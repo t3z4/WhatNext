@@ -1819,6 +1819,7 @@ mod driver {
         bug_log: BugLog,
         composer: Entity<ComposerView>,
         photo_editor: photo_editor::PhotoEditor,
+        settings_scroll_offset: f32,
     }
 
     impl ShotView {
@@ -1836,6 +1837,15 @@ mod driver {
             let mut view = Self::new(kind, scheme, cx);
             view.theme = view.theme.portrait_ground();
             view.theme.layout.chat_list = 405.0;
+            view
+        }
+
+        /// The mobile settings root scrolled to the
+        /// frozen scrolled frame: the collapsed name
+        /// header over the mid-list rows.
+        fn mobile_settings_scrolled(scheme: Scheme, cx: &mut Context<Self>) -> Self {
+            let mut view = Self::mobile(ShotKind::Settings, scheme, cx);
+            view.settings_scroll_offset = settings_deep::MOBILE_ROOT_SCROLLED_OFFSET;
             view
         }
 
@@ -2774,6 +2784,7 @@ mod driver {
                 bug_log: BugLog::new(),
                 composer,
                 photo_editor,
+                settings_scroll_offset: 0.0,
             }
         }
 
@@ -3362,6 +3373,7 @@ mod driver {
                     props.profile_name = &self.model.settings.profile_name;
                     props.about = &self.model.settings.about;
                     props.version = Some(env!("CARGO_PKG_VERSION"));
+                    props.root_scroll_offset = self.settings_scroll_offset;
                     settings_deep::render(&props, cx, ignore_settings).into_any_element()
                 }
                 ShotKind::ThemeDialog => settings_deep::theme_dialog(
@@ -4409,9 +4421,9 @@ mod driver {
 
     /// The settings family at the mobile 9:16 framing
     /// (405x720, dark): archived, the settings root, the
-    /// chats page and the profile editor, the four
-    /// surfaces the frozen mobile reference frames pair
-    /// against. The core set paints these at the 440 pt
+    /// scrolled settings root, the chats page and the
+    /// profile editor, the five surfaces the frozen
+    /// mobile reference frames pair against. The core set paints these at the 440 pt
     /// panel framing only, which cannot answer how the
     /// anatomy stands at phone width, so this set stands
     /// beside it without changing the core count. Each
@@ -4436,6 +4448,13 @@ mod driver {
                 move |_, cx| cx.new(|cx| ShotView::mobile(kind, Scheme::Dark, cx)),
             )?);
         }
+        reports.push(capture_one(
+            out_dir,
+            "settings-scrolled-dark-mobile",
+            405.0,
+            720.0,
+            |_, cx| cx.new(|cx| ShotView::mobile_settings_scrolled(Scheme::Dark, cx)),
+        )?);
         Ok(reports)
     }
 
@@ -4702,7 +4721,7 @@ mod capture_tests {
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_settings_mobile_shots(&out_dir).expect("settings mobile capture");
-        assert_eq!(reports.len(), 4);
+        assert_eq!(reports.len(), 5);
         for report in &reports {
             println!("{}", report.summary());
             assert_eq!(

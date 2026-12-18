@@ -1,6 +1,6 @@
 //! Icon facade for the GPUI rewrite: one [`Icon`] enum, one
 //! render entry point ([`element`]), no hand-drawn paths and
-//! no glyph fallback. Every one of the 128 icons paints as
+//! no glyph fallback. Every one of the 137 icons paints as
 //! vector paths on the shared 24 by 24 grid ([`VIEW_BOX`])
 //! through a GPUI canvas and `PathBuilder`, in exactly the
 //! two families the egui shell uses:
@@ -26,7 +26,7 @@
 //!   manifest entries `ic-switch-account` (rescaled from
 //!   the 960 grid) and `ic-lock-person`, renamed to the
 //!   packaging stem convention, not redrawn.
-//! * The other 118 glyphs are Material Symbols Rounded
+//! * The other 127 glyphs are Material Symbols Rounded
 //!   outlines from `icons_data.rs`, extracted mechanically
 //!   from the bundled subset fonts
 //!   (`crates/ui-kit/assets/fonts/material-symbols.ttf`, FILL
@@ -37,11 +37,12 @@
 //!   each variant is the egui `glyph()` table below, the same
 //!   table `scripts/check-icons.py` fences against those
 //!   fonts; the extraction maps font units onto the 24 grid.
-//!   78 of the 118 outlines differ between FILL 0 and FILL 1;
-//!   the rest are identical by upstream design. Twelve of
+//!   84 of the 127 outlines differ between FILL 0 and FILL 1;
+//!   the rest are identical by upstream design. Twenty-one of
 //!   the Material glyphs (the settings contrast, database
-//!   and history trio, the emoji category and the ten-second
-//!   seek set) are not in the bundled subset fonts yet; their
+//!   and history trio, the emoji category, the ten-second
+//!   seek set and the nine mobile settings root glyphs) are
+//!   not in the bundled subset fonts yet; their
 //!   outlines were extracted by the same mechanical route
 //!   from the official variable font the subset is built
 //!   from, pinned to the same axes, so the paths carry the
@@ -298,6 +299,15 @@ pub enum Icon {
     Flag,
     Replay10,
     Forward10,
+    Diamond,
+    Devices,
+    ContactPage,
+    Palette,
+    Forum,
+    DataUsage,
+    ShieldPerson,
+    AccessibilityNew,
+    Language,
 }
 
 /// Every icon in declaration order: the inventory the
@@ -432,6 +442,15 @@ pub const ALL_ICONS: &[Icon] = &[
     Icon::Flag,
     Icon::Replay10,
     Icon::Forward10,
+    Icon::Diamond,
+    Icon::Devices,
+    Icon::ContactPage,
+    Icon::Palette,
+    Icon::Forum,
+    Icon::DataUsage,
+    Icon::ShieldPerson,
+    Icon::AccessibilityNew,
+    Icon::Language,
 ];
 
 /// Which asset family paints an [`Icon`].
@@ -637,6 +656,15 @@ impl Icon {
             Icon::Flag => material("flag"),
             Icon::Replay10 => material("replay_10"),
             Icon::Forward10 => material("forward_10"),
+            Icon::Diamond => material("diamond"),
+            Icon::Devices => material("devices"),
+            Icon::ContactPage => material("contact_page"),
+            Icon::Palette => material("palette"),
+            Icon::Forum => material("forum"),
+            Icon::DataUsage => material("data_usage"),
+            Icon::ShieldPerson => material("shield_person"),
+            Icon::AccessibilityNew => material("accessibility_new"),
+            Icon::Language => material("language"),
         }
     }
 
@@ -903,6 +931,15 @@ impl Icon {
             Icon::Flag => '\u{f0c6}',                                 // flag
             Icon::Replay10 => '\u{e059}',                             // replay_10
             Icon::Forward10 => '\u{e056}',                            // forward_10
+            Icon::Diamond => '\u{ead5}', // diamond
+            Icon::Devices => '\u{e326}', // devices
+            Icon::ContactPage => '\u{f22e}', // contact_page
+            Icon::Palette => '\u{e40a}', // palette
+            Icon::Forum => '\u{e8af}', // forum
+            Icon::DataUsage => '\u{eff2}', // data_usage
+            Icon::ShieldPerson => '\u{f650}', // shield_person
+            Icon::AccessibilityNew => '\u{e92c}', // accessibility_new
+            Icon::Language => '\u{ea07}', // language
         }
     }
 
@@ -2016,10 +2053,10 @@ mod tests {
 
     #[test]
     fn every_icon_maps_to_vector_paths_on_the_shared_grid() {
-        // 128 variants: the ten WDS glyphs plus 118 Material
+        // 137 variants: the ten WDS glyphs plus 127 Material
         // outlines. No variant may fall back to a font glyph.
-        assert_eq!(ALL_ICONS.len(), 128);
-        assert_eq!(crate::icons_data::MATERIAL_PATHS.len(), 118);
+        assert_eq!(ALL_ICONS.len(), 137);
+        assert_eq!(crate::icons_data::MATERIAL_PATHS.len(), 127);
         let mut material_filled_differs = 0usize;
         for icon in ALL_ICONS {
             for selected in [false, true] {
@@ -2077,7 +2114,7 @@ mod tests {
         // by upstream design (a check mark has no outline
         // form). Pin the count so a stale generated table
         // fails here instead of silently flattening states.
-        assert_eq!(material_filled_differs, 78);
+        assert_eq!(material_filled_differs, 84);
     }
 
     #[test]
