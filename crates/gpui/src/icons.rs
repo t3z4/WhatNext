@@ -1882,7 +1882,21 @@ fn build_path(
 /// `rail_button`.
 #[must_use]
 pub fn element(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElement {
-    element_painted(icon, size, color, selected, false)
+    element_painted(icon, size, color, selected, false, false)
+}
+
+/// Paints only the first subpath of `icon`, its outer
+/// contour, as a solid silhouette. The mobile chat
+/// settings premium badge stands that construction:
+/// the frame badge is a filled diamond with a star
+/// cut out of it, where the whole diamond glyph
+/// paints its facet lines across the fill and lands
+/// a fifth short of the frame ink. The caller owns
+/// knowing the first subpath is the silhouette, the
+/// same split as [`element`] owning no hit box.
+#[must_use]
+pub fn element_silhouette(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElement {
+    element_painted(icon, size, color, selected, false, true)
 }
 
 /// Paints `icon` like [`element`], but centered on its ink
@@ -1897,7 +1911,7 @@ pub fn element(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElemen
 /// the button around it.
 #[must_use]
 pub fn element_centered_ink(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElement {
-    element_painted(icon, size, color, selected, true)
+    element_painted(icon, size, color, selected, true, false)
 }
 
 /// The one paint path behind [`element`] and
@@ -1909,9 +1923,18 @@ fn element_painted(
     color: Color,
     selected: bool,
     center_ink: bool,
+    silhouette: bool,
 ) -> AnyElement {
     let size = sane_size(size);
-    let paths = icon.paths(selected);
+    let mut paths = icon.paths(selected);
+    if silhouette {
+        for path in &mut paths {
+            if let Some(end) = path.data.find('Z') {
+                path.data = &path.data[..=end];
+            }
+            path.stroke = false;
+        }
+    }
     let optical = icon.optical();
     let ink_center = if center_ink {
         ink_bounds(icon, selected).map(|(min_x, min_y, max_x, max_y)| {

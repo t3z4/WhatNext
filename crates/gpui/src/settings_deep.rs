@@ -330,12 +330,15 @@ fn mobile_chat_row_glyph(icon: Icon) -> f32 {
 /// tall from y 348.5 pt, the star ink near 7 pt
 /// centred a point over the badge centre, where
 /// the capture painted an outline heart of half
-/// the frame ink. The filled diamond glyph at an
-/// 18 pt ink width with the filled star over its
-/// centre in the panel ground stands the badge:
-/// both real registry outlines, no traced path,
-/// the subscription diamond's construction
-/// inverted. The glyph box rests 1.9 pt short of
+/// the frame ink. The diamond glyph's outer
+/// contour alone at an 18 pt ink width, painted
+/// solid with the filled star over its centre in
+/// the panel ground, stands the badge: the whole
+/// glyph paints its facet lines across the fill
+/// and lands a fifth short of the frame ink, so
+/// the silhouette is the frame construction, both
+/// real registry outlines and no traced path.
+/// The glyph box rests 1.9 pt short of
 /// the trailing pad seat and 2.1 pt above the
 /// title line, so the badge ink lands on the
 /// frame seat beside the title ink.
@@ -12988,10 +12991,11 @@ fn row_inner<T: 'static>(
                     .h(px(glyph))
                     .mt(px(MOBILE_CHAT_BADGE_MT))
                     .mr(px(MOBILE_CHAT_BADGE_MR))
-                    .child(icons::element_selected(
+                    .child(icons::element_silhouette(
                         Icon::Diamond,
                         glyph,
                         theme.colors.text_secondary,
+                        false,
                     ))
                     .child(
                         div()
