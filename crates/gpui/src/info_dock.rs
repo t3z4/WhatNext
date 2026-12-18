@@ -7980,11 +7980,15 @@ mod tests {
             assert_eq!(slice.len(), counts.of(tab), "{tab:?} slice matches its count");
             assert_eq!(gallery_photos(&slice).len(), slice.len());
         }
-        // The demo media carries no bytes, so both
-        // drawer tiles stand on the placeholder, the
+        // The demo carousel tile paints its first card
+        // picture; the demo photo carries no bytes, so
+        // its drawer tile stands on the placeholder, the
         // same field the conversation tile reads.
         let slice = gallery_messages(&messages, MediaTab::Media);
-        assert_eq!(gallery_photos(&slice), vec![None, None]);
+        let photos = gallery_photos(&slice);
+        assert_eq!(photos.len(), 2);
+        assert!(photos[0].is_some(), "carousel tile paints its card picture");
+        assert_eq!(photos[1], None);
         // View-once never hands bytes to a drawer tile,
         // even with bytes on the message by mistake.
         let mut once = slice[0].clone();

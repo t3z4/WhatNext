@@ -19136,6 +19136,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xfe87_532b_2fa7_7e56, "a table value changed; see the test note");
+        assert_eq!(hash, 0x456a_4b3a_41ed_b7b3, "a table value changed; see the test note");
     }
 }

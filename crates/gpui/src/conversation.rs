@@ -8972,6 +8972,7 @@ mod tests {
                 None,
                 None,
                 None,
+                Some("Liam Carter"),
                 Some("Sofia Reyes")
             ]
         );
@@ -8996,6 +8997,7 @@ mod tests {
                 (true, false),
                 (true, true),
                 (false, false),
+                (true, true),
                 (true, true)
             ]
         );
@@ -9054,12 +9056,16 @@ mod tests {
             AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
         ));
         assert!(matches!(states[6], AvatarPhotoBytes::Absent));
-        assert!(matches!(states[7], AvatarPhotoBytes::Loading));
+        assert!(matches!(
+            states[7],
+            AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
+        ));
+        assert!(matches!(states[8], AvatarPhotoBytes::Loading));
         // The lookup ran only where a seat stands: never
         // for my own bubble or the system chip.
         assert_eq!(
             looked_up.borrow().as_slice(),
-            ["Liam Carter", "Liam Carter", "Liam Carter", "Liam Carter", "Liam Carter", "Sofia Reyes"]
+            ["Liam Carter", "Liam Carter", "Liam Carter", "Liam Carter", "Liam Carter", "Liam Carter", "Sofia Reyes"]
         );
         // An album stamps every item, because the card's
         // seat clones the first one: a loading sender
