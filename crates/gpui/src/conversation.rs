@@ -64,7 +64,7 @@ use std::rc::Rc;
 use gpui::{
     canvas, div, img, list, point, prelude::*, px, AnyElement, Bounds, Context, Div, FollowMode,
     FontWeight, HighlightStyle, ImageSource, ListAlignment, ListState, MouseButton, ObjectFit,
-    PathBuilder, Pixels, Role, Stateful, StyledImage, StyledText,
+    PathBuilder, Pixels, Role, SharedString, Stateful, StyledImage, StyledText,
 };
 
 use crate::a11y;
@@ -6136,6 +6136,23 @@ fn tick_icon(status: MessageStatus, theme: Theme) -> (Option<Icon>, crate::theme
 /// neither paints.
 #[must_use]
 pub fn reaction_tally_label(reactions: &[(String, u32)]) -> String {
+    reaction_tally_text(reactions).0
+}
+
+/// The tally label with the byte range of each emoji in
+/// it, built in one pass so the ranges can never drift
+/// from the label. The pill shapes each emoji range
+/// against the color emoji family itself
+/// ([`crate::emoji_font::emoji_family`]), the rich text
+/// mono override pattern, and leaves the counts on the
+/// text face: WhatsApp paints the chip as a small emoji
+/// beside its count, and a fallback list alone never
+/// gets there, because a text face carrying U+2764
+/// shapes the heart monochrome without ever asking the
+/// color face, while the thumbs up beside it paints
+/// tofu whenever that face was never registered.
+#[must_use]
+pub fn reaction_tally_text(reactions: &[(String, u32)]) -> (String, Vec<std::ops::Range<usize>>) {
     let bare = |glyph: &str| glyph.chars().filter(|c| *c != '\u{fe0f}').collect::<String>();
     let mut merged: Vec<(String, u32)> = Vec::new();
     for (emoji, count) in reactions {
@@ -6154,23 +6171,40 @@ pub fn reaction_tally_label(reactions: &[(String, u32)]) -> String {
             None => merged.push((glyph.to_owned(), *count)),
         }
     }
-    merged
-        .iter()
-        .map(|(emoji, count)| if *count > 1 { format!("{emoji} {count}") } else { emoji.clone() })
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut label = String::new();
+    let mut emoji_ranges = Vec::with_capacity(merged.len());
+    for (emoji, count) in &merged {
+        if !label.is_empty() {
+            label.push(' ');
+        }
+        let start = label.len();
+        label.push_str(emoji);
+        emoji_ranges.push(start..label.len());
+        if *count > 1 {
+            label.push(' ');
+            label.push_str(&count.to_string());
+        }
+    }
+    (label, emoji_ranges)
 }
 
 /// The reaction pill surface, shared by the bubble pill
 /// and the album strip so the two never drift. The tally
 /// paints as a styled text run, the bubble body pattern,
-/// and the pill carries the emoji font fallbacks on its
-/// own text style, the shell root pattern: a plain string
-/// child under a surface that never inherited the root
-/// fallbacks shapes the emoji against the text face
-/// alone and paints tofu.
+/// each emoji range shaped against the color emoji
+/// family itself and the counts left on the text face,
+/// the native chip. The pill also carries the emoji font
+/// fallbacks on its own text style, the shell root
+/// pattern: a plain string child under a surface that
+/// never inherited the root fallbacks shapes the emoji
+/// against the text face alone and paints tofu, and the
+/// fallbacks stay the safety net under a run whose
+/// family the device does not carry.
 fn reaction_pill_surface(theme: Theme, reactions: &[(String, u32)]) -> Div {
     let colors = theme.colors;
+    let (label, emoji_ranges) = reaction_tally_text(reactions);
+    let family = SharedString::from(crate::emoji_font::emoji_family());
+    let overrides = emoji_ranges.into_iter().map(|range| (range, family.clone())).collect();
     let mut pill = div()
         .px(px(6.0))
         .py(px(2.0))
@@ -6180,7 +6214,7 @@ fn reaction_pill_surface(theme: Theme, reactions: &[(String, u32)]) -> Div {
         .bg(colors.popup.gpui())
         .shadow_sm()
         .text_size(px(theme.type_scale.caption))
-        .child(StyledText::new(reaction_tally_label(reactions)));
+        .child(StyledText::new(label).with_font_family_overrides(overrides));
     pill.text_style().font_fallbacks = Some(crate::emoji_font::font_fallbacks());
     pill
 }
@@ -7306,6 +7340,25 @@ mod tests {
             ]),
             "\u{2764}\u{fe0f} 3"
         );
+        // Each emoji range covers exactly its glyph in
+        // the label and never the count beside it, so
+        // the pill shapes the emoji against the color
+        // family and the count against the text face:
+        // the heart with its selector, then the thumbs
+        // up standing alone at count one.
+        let (label, ranges) = reaction_tally_text(&bubbles[2].message.reactions);
+        assert_eq!(label, "\u{2764}\u{fe0f} 2 \u{1f44d}");
+        assert_eq!(ranges, vec![0..6, 9..13]);
+        assert_eq!(&label[ranges[0].clone()], "\u{2764}\u{fe0f}");
+        assert_eq!(&label[ranges[1].clone()], "\u{1f44d}");
+        // A folded tally keeps one range, over the
+        // folded glyph alone.
+        let (label, ranges) = reaction_tally_text(&[
+            ("\u{2764}".to_owned(), 1),
+            ("\u{2764}\u{fe0f}".to_owned(), 2),
+        ]);
+        assert_eq!(label, "\u{2764}\u{fe0f} 3");
+        assert_eq!(ranges, vec![0..6]);
         // Direct chat: no sender name lines.
         assert!(bubbles.iter().all(|row| row.sender_name.is_none()));
     }

@@ -52,10 +52,15 @@
 //!   Unlike the egui shell, which lazy-loads behind a font
 //!   epoch that invalidates laid-out text, GPUI gives this
 //!   module no such invalidation hook. Registration is
-//!   therefore synchronous in `main.rs` before the window
-//!   opens: honest blocking on the startup path when a
-//!   file actually has to be read, in exchange for the
-//!   first frame already shaping with the color face.
+//!   therefore synchronous before the window opens, in
+//!   `main.rs` for the real window and in the headless
+//!   capture driver for its hidden windows: honest
+//!   blocking on the startup path when a file actually
+//!   has to be read, in exchange for the first frame
+//!   already shaping with the color face. A capture that
+//!   skipped registration shaped the reaction chip
+//!   against a text system holding no color face and
+//!   painted tofu where the window painted emoji.
 //!
 //! UNVERIFIED: that shaped emoji clusters actually paint
 //! in color. That needs a real window on a device with a
@@ -147,6 +152,38 @@ fn fallback_families(device_family: Option<&str>) -> Vec<String> {
 #[must_use]
 pub fn font_fallbacks() -> FontFallbacks {
     FontFallbacks::from_fonts(fallback_families(DEVICE_EMOJI_FAMILY.get().map(String::as_str)))
+}
+
+/// The one family an emoji run shapes against first: the
+/// device face [`register`] found, else this platform's
+/// native entry in [`EMOJI_FAMILIES`]. A fallback list
+/// alone never paints a cluster the text face already
+/// carries: many text faces hold U+2764, so the heart
+/// reaction shapes as a monochrome text glyph and the
+/// color face behind the fallback list is never asked,
+/// while a glyph the text face lacks (the thumbs up)
+/// paints tofu whenever the fallback family was never
+/// registered with the text system. Naming this family
+/// as the run's own family (the rich text mono override
+/// pattern) asks the color face first, exactly as
+/// WhatsApp paints the reaction chip: the emoji as its
+/// own glyph beside the count, never a text glyph that
+/// happens to share the codepoint. When no color face
+/// stands on the device the run falls through the
+/// fallback list to the text face, no worse than before.
+#[must_use]
+pub fn emoji_family() -> String {
+    primary_family_from(DEVICE_EMOJI_FAMILY.get().map(String::as_str))
+}
+
+/// The pure half of [`emoji_family`]: the head of the
+/// fallback order, so the run family and the fallback
+/// list can never name different first faces.
+fn primary_family_from(device_family: Option<&str>) -> String {
+    fallback_families(device_family)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| EMOJI_FAMILIES[0].to_owned())
 }
 
 /// What [`register`] found and did, for the caller's log
@@ -548,7 +585,7 @@ mod tests {
         already_available, checked_range, fallback_families, fc_match_action, font_fallbacks,
         has_color_glyph_tables, is_color_emoji_family, linux_candidate_paths, looks_like_font,
         macos_candidate_paths, newly_registered_family, parse_fc_match, parse_fc_match_family,
-        windows_candidate_paths, FcMatchAction, EMOJI_FAMILIES,
+        primary_family_from, windows_candidate_paths, FcMatchAction, EMOJI_FAMILIES,
     };
     use std::path::{Path, PathBuf};
 
@@ -615,6 +652,21 @@ mod tests {
     #[test]
     fn fallback_list_names_the_emoji_families_in_order() {
         assert_eq!(font_fallbacks().fallback_list(), EMOJI_FAMILIES);
+    }
+
+    #[test]
+    fn emoji_run_family_is_the_fallback_head() {
+        // No device face remembered: the platform native
+        // entry leads, the same head the fallback list
+        // names, so an emoji run and its fallbacks ask
+        // one face first.
+        assert_eq!(primary_family_from(None), EMOJI_FAMILIES[0]);
+        assert_eq!(primary_family_from(Some("  ")), EMOJI_FAMILIES[0]);
+        // A validated device face outside the known
+        // three leads both, never a known name the
+        // device does not carry.
+        assert_eq!(primary_family_from(Some("Twemoji")), "Twemoji");
+        assert_eq!(primary_family_from(Some("Twemoji")), fallback_families(Some("Twemoji"))[0]);
     }
 
     #[test]
