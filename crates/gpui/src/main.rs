@@ -191,7 +191,7 @@ fn demo_requested() -> bool {
 /// the exact env value `1` opens the demo shell, so a stray
 /// argument or a truthy-looking env value never paints demo
 /// data on the default live launch.
-fn demo_requested_from(args: impl Iterator<Item = String>, env: Option<&str>) -> bool {
+fn demo_requested_from(mut args: impl Iterator<Item = String>, env: Option<&str>) -> bool {
     args.any(|arg| arg == "--demo") || env == Some("1")
 }
 
