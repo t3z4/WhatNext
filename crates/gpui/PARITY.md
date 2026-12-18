@@ -38900,3 +38900,49 @@ i18n pins stand. Still UNVERIFIED: a real GPU window
 on a device, and Windows and macOS. The parity map
 emoji items stand unchecked; this lane claims no 1:1
 surface.
+
+## Rail badge text run lane
+
+Audit over base `6065db0bf` against the desktop capture
+at the same head, where the count badge on the top rail
+stop still showed the 6 in fragments after the 20 pt
+pill lane, while the phone bottom bar badge at the same
+head painted the digit whole. Pixel comparison against
+the mobile digit, whose glyph mask is identical, puts
+every missing desktop stroke on one annulus: the left
+stroke and the lower right curve vanish exactly where
+the digit crosses the focused seat ring band, 36 to
+40 device px from the seat centre at the 2x capture
+scale. The pill itself, its 20 pt seat, the caption
+line height and the text run all stand whole; no
+ancestor clips the rail, and the digit origin and mask
+match the mobile badge.
+
+The root is paint order in the seat construction.
+GPUI paints an element border after its children, so
+the focused rail stop, which carried its focus ring
+as the button border, laid the ring quad over the
+count pill child. The ring green over the pill green
+reads as one fill, but over the black digit it erased
+every stroke crossing the band, leaving three arcs.
+The phone pill paints no ring in the capture, since
+its ring waits for visible focus, so its digit stood
+whole. The border also shifted the pill anchor in by
+its 2 pt width while focused, so the focused pill
+hung 4 pt past the seat instead of the named 6 pt.
+
+The rail focus ring now paints as the first child
+overlay of the seat, a full size rounded ring under
+the icon, the count pill and its digit, and the seat
+itself carries no border. The pill anchor keeps its
+named seat focused or not: 6 pt past the 40 pt stop
+centred in the 64 pt rail, right edge at 58 pt, top
+edge 2 pt below the rail head. The dot keeps its
+flush corner seat on the same terms. A test pins the
+borderless seat, the ring painting before the pill,
+and the pill anchor. No new UI wording, so the i18n
+pins stand. Still UNVERIFIED: the badge against a
+same framing native capture in light and dark, a real
+GPU window, and Windows and macOS. The parity map
+shell item stands unchecked; this lane claims no 1:1
+surface.
