@@ -4165,12 +4165,16 @@ fn parent_line_photo_states(
 /// still in flight paints the plain loading disc whatever
 /// the kind (on a parent-line row, each composite element
 /// loads in its own shape, the square and the circle),
-/// otherwise a named person paints one initial
-/// letter in the identity tint pair, a bare number the
-/// silhouette, a group the group glyph in its pair, a
-/// channel the channel glyph and the self chat the
-/// silhouette in the neutral pair, and the Meta AI bot the
-/// WDS flower in its measured gradient. The seat keeps the
+/// otherwise a person known to have no picture paints
+/// the silhouette in the identity tint pair, named or a
+/// bare number alike, a group the group silhouette on
+/// its circle in its pair, a channel the channel glyph
+/// and the self chat the silhouette in the neutral pair,
+/// and the Meta AI bot its official avatar form, the WDS
+/// flower in its measured gradient filling the white
+/// disc. On a parent-line row the community element
+/// keeps its rounded square behind the group circle,
+/// the one special shape. The seat keeps the
 /// text column at [`TEXT_X`] exactly as before.
 fn avatar(theme: Theme, row: &RowData, surface: Color) -> Div {
     // The egui dispatch order whole: Meta AI, group,

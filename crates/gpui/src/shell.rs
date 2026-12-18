@@ -39504,7 +39504,7 @@ mod tests {
         // No stated address: the unique direct chat
         // fallback stands whole. Emma carries no demo
         // profile photo fixture, so the seat settles
-        // absent and paints her initials disc through
+        // absent and paints her silhouette disc through
         // the avatar fallback.
         let senders = vec![("Emma Wilson".to_owned(), None)];
         let states = sender_seat_states(&senders, None, chats, &mut live);

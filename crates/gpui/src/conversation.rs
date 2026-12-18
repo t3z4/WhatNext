@@ -2661,12 +2661,13 @@ fn header<T: 'static>(
 
 /// Header avatar through the shared facade: a delivered
 /// profile photo as itself, the plain loading disc while
-/// its fetch is still in flight, otherwise one initial
-/// letter in the identity tint pair for a named person,
-/// the silhouette for a bare number, the group glyph for
-/// a group, and the WDS flower in its measured gradient
-/// for the Meta AI bot (the model's `meta_ai` flag, never
-/// the display name). No presence dot: WhatsApp shows
+/// its fetch is still in flight, otherwise the
+/// silhouette in the identity tint pair for a person,
+/// named or a bare number alike, the group silhouette
+/// on its circle for a group, and the official avatar
+/// form, the WDS flower in its measured gradient
+/// filling the white disc, for the Meta AI bot (the
+/// model's `meta_ai` flag, never the display name). No presence dot: WhatsApp shows
 /// online state as the subtitle text only, never as a
 /// badge on the avatar.
 fn avatar(theme: Theme, chat: &Chat) -> gpui::AnyElement {

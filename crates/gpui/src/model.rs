@@ -26,7 +26,7 @@ const DEMO_NOW_MINUTES: i64 = 3 * MINUTES_PER_DAY + 18 * 60 + 42;
 /// `AvatarBytes` answers take. The image is a coarse
 /// cream disc, so it never stands in for a profile
 /// photo: a photo-less demo contact paints the native
-/// initials disc through the avatar fallback instead.
+/// silhouette disc through the avatar fallback instead.
 pub const DEMO_PHOTO_PNG: &[u8] = &[
     137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 48, 0, 0, 0, 48, 8, 6,
     0, 0, 0, 87, 2, 249, 135, 0, 0, 0, 136, 73, 68, 65, 84, 120, 156, 237, 215, 177, 17, 128, 32,
@@ -2250,7 +2250,7 @@ impl DemoModel {
         // from ContactAbout, so surfaces paint demo and
         // live through one path. No demo chat carries
         // profile photo bytes: a photo-less contact
-        // paints the initials disc in the native avatar
+        // paints the silhouette disc in the native avatar
         // tint pair through the existing avatar fallback,
         // never a generated cream disc standing in as a
         // profile photo.
@@ -5549,7 +5549,7 @@ mod tests {
     #[test]
     fn demo_contacts_carry_no_profile_photo_fixture() {
         // No demo chat stands on generated photo bytes:
-        // every photo-less contact paints the initials
+        // every photo-less contact paints the silhouette
         // disc in the native avatar tint pair through the
         // avatar fallback, and the coarse cream disc
         // fixture never poses as a profile photo. Nothing
@@ -5560,7 +5560,7 @@ mod tests {
         assert!(model.chats().iter().all(|chat| !chat.photo_loading));
         assert!(model.settings.own_photo.is_none());
         let emma = model.chat(ChatId(1)).expect("demo dataset carries Emma");
-        assert_eq!(crate::avatar::initial(&emma.name), Some('E'));
+        assert_eq!(crate::avatar::AvatarKind::for_chat(emma), crate::avatar::AvatarKind::Person);
     }
 
     #[test]

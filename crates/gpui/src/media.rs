@@ -6441,7 +6441,7 @@ pub struct ContactEntry {
     pub name: String,
     /// Phone or about line under the name.
     pub subtitle: String,
-    /// Avatar source; `None` paints the initial disc.
+    /// Avatar source; `None` paints the silhouette disc.
     pub avatar: Option<ImageSource>,
 }
 
@@ -6518,7 +6518,7 @@ pub struct ForwardTarget {
     pub chat_id: ChatId,
     /// Display title.
     pub name: String,
-    /// Avatar source; `None` paints the initial disc.
+    /// Avatar source; `None` paints the silhouette disc.
     pub avatar: Option<ImageSource>,
 }
 
