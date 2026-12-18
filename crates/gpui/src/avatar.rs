@@ -504,35 +504,51 @@ fn bytes_paint_of(photo: &AvatarPhotoBytes) -> BytesPaint<'_> {
     }
 }
 
-/// The community composite geometry at seat `size`, the
-/// egui `paint_community_composite` measures: the community
-/// square's side (the standalone tile's 1.9 radii), the
-/// group circle's diameter (0.68 of the side, inscribed at
-/// the square's bottom right) and the circle's left and top
-/// offset inside the seat, ring excluded.
+/// The community composite geometry at seat `size`: the
+/// community square's side (the standalone tile's 1.9
+/// radii), the group circle's diameter (0.54 of the side,
+/// inscribed at the square's bottom right) and the
+/// circle's left and top offset inside the seat, ring
+/// excluded. The egui composite measures the circle at
+/// 0.68 of the side, but that measure pairs with its
+/// glyph offset up and left; under the owner's 12 Dec
+/// 2026 rule the communities glyph stands exactly in
+/// the square's center, and a 0.68 circle inscribed at
+/// the bottom right swallows that center whole (the
+/// 2a1bdbdf capture shows the square reading as an
+/// empty dark tile, a glyph sliver left of the ring).
+/// At 0.54 the square, the bottom-right circle and its
+/// surface ring keep the native anatomy while the
+/// centered glyph's center and heads clear the ring.
 #[must_use]
 pub fn composite_geometry(size: f32) -> (f32, f32, f32) {
     // A stray size rests empty instead of painting a
     // negative or non-finite composite.
     let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let side = size * 0.95;
-    let circle = side * 0.68;
+    let circle = side * 0.54;
     let offset = (size - side) / 2.0 + side - circle;
     (side, circle, offset)
 }
 
 /// The composite square's photo-less glyph seat: its size
-/// (0.46 of the side) and its left and top origin inside
+/// (0.64 of the side) and its left and top origin inside
 /// the square. The glyph stands centered in the square
 /// exactly, origin `(side - glyph) / 2` on both axes,
 /// whatever the group circle overlaps: the egui
 /// composite offsets it up and left to clear the circle,
 /// and the owner overrode that offset on 12 Dec 2026
-/// (the glyph stays in the middle, overlap or not).
+/// (the glyph stays in the middle, overlap or not). The
+/// 0.64 share is what makes that centered glyph read:
+/// at the old 0.46 the ink sat inside the circle's
+/// footprint and the square painted near-empty, while
+/// at 0.64 the trio's heads and left figure stand clear
+/// of the 0.54 circle's ring in the pair's glyph tone,
+/// the same contrast the standalone tile paints.
 #[must_use]
 pub fn composite_glyph_geometry(side: f32) -> (f32, f32) {
     let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
-    let glyph = side * 0.46;
+    let glyph = side * 0.64;
     ((side - glyph) / 2.0, glyph)
 }
 
@@ -541,13 +557,14 @@ pub fn composite_glyph_geometry(side: f32) -> (f32, f32) {
 /// avatar as a smaller circle overlapping it at the bottom
 /// right with a ring in the row's surface, the native
 /// construction the egui composite paints. The square's
-/// photo-less glyph stands centered in the square at
-/// 0.46 of the side, the group circle overlapping it as
-/// it falls (the owner override recorded on
-/// [`composite_glyph_geometry`]); the circle's glyph spans
-/// the group proportion of its diameter. A delivered
-/// photo paints as itself in either element. `None` reads as
-/// known-absent for either element; a caller whose fetch
+/// photo-less communities glyph stands centered in the
+/// square at 0.64 of the side, the group circle
+/// overlapping only its bottom right (the owner
+/// override recorded on [`composite_glyph_geometry`]);
+/// the circle's glyph spans the group proportion of its
+/// diameter. A delivered photo paints as itself in
+/// either element. `None` reads as known-absent for
+/// either element; a caller whose fetch
 /// may still be in flight owes
 /// [`community_composite_state`] instead.
 #[allow(clippy::too_many_arguments)]
@@ -652,10 +669,11 @@ pub fn community_composite_state(
         )
 }
 
-/// The composite square's photo-less form: the group
-/// glyph centered in the square in the community seed's
-/// tint pair, the construction [`community_composite`]
-/// records.
+/// The composite square's photo-less form: the
+/// communities glyph (the standalone tile's mark, not
+/// the group glyph the circle carries) centered in the
+/// square in the community seed's tint pair, the
+/// construction [`community_composite`] records.
 fn composite_square_default(theme: Theme, side: f32, seed: u8) -> AnyElement {
     let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
     let pair = pair_for(theme, AvatarKind::Community, seed);
@@ -667,7 +685,7 @@ fn composite_square_default(theme: Theme, side: f32, seed: u8) -> AnyElement {
         .bg(pair.disc.gpui())
         .relative()
         .child(div().absolute().left(px(glyph_origin)).top(px(glyph_origin)).child(glyph(
-            Icon::Group,
+            Icon::Communities,
             glyph_size,
             pair,
         )))
@@ -783,11 +801,11 @@ mod tests {
 
     #[test]
     fn composite_geometry_inscribes_the_group_circle() {
-        // The 49 pt list seat: square 46.55, circle 31.654
+        // The 49 pt list seat: square 46.55, circle 25.137
         // ending flush with the square's bottom right edge.
         let (side, circle, offset) = composite_geometry(49.0);
         assert!((side - 46.55).abs() < 0.001);
-        assert!((circle - side * 0.68).abs() < 0.001);
+        assert!((circle - side * 0.54).abs() < 0.001);
         assert!((offset + circle - ((49.0 - side) / 2.0 + side)).abs() < 0.001);
         assert!(offset > 0.0 && offset + circle < 49.0);
         assert_eq!(composite_geometry(f32::NAN), (0.0, 0.0, 0.0));
@@ -804,9 +822,37 @@ mod tests {
         for size in [49.0_f32, 40.0, 64.0] {
             let (side, _, _) = composite_geometry(size);
             let (origin, glyph) = composite_glyph_geometry(side);
-            assert!((glyph - side * 0.46).abs() < 0.001);
+            assert!((glyph - side * 0.64).abs() < 0.001);
             assert!((origin + glyph / 2.0 - side / 2.0).abs() < 0.001);
             assert!((origin - (side - glyph) / 2.0).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn composite_overlay_leaves_the_centered_glyph_readable() {
+        // The 2a1bdbdf capture: the Weekend Hikers square
+        // read as an empty dark tile because the 0.68
+        // circle and its ring covered the centered glyph
+        // whole. The overlay now leaves the glyph's
+        // center outside the ring and its top clear of
+        // the ring's top edge, at the list seat and off
+        // it, while the glyph stays exactly centered.
+        for size in [49.0_f32, 40.0, 64.0] {
+            let (side, circle, offset) = composite_geometry(size);
+            let (origin, glyph) = composite_glyph_geometry(side);
+            // Square-local centers: the glyph's is the
+            // square's, the circle's sits bottom right.
+            let square_left = (size - side) / 2.0;
+            let glyph_center = square_left + origin + glyph / 2.0;
+            let circle_center = offset + circle / 2.0;
+            let ring_radius = circle / 2.0 + 2.0;
+            let center_gap = (circle_center - glyph_center) * std::f32::consts::SQRT_2;
+            assert!(center_gap > ring_radius, "size {size}: gap {center_gap} ring {ring_radius}");
+            // The glyph box top stands above the ring's
+            // top edge by a readable band, not a sliver.
+            let glyph_top = square_left + origin;
+            let ring_top = offset - 2.0;
+            assert!(ring_top - glyph_top > side * 0.2, "size {size}");
         }
     }
 
