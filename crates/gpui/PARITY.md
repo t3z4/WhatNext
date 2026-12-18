@@ -41570,3 +41570,43 @@ anatomy gate stands unadopted and no parity
 item rises. No new UI wording, so the i18n
 pins stand. Still UNVERIFIED: light scheme, a
 real GPU window, and Windows and macOS.
+## Chat settings mobile premium badge silhouette lane (batch 117)
+
+The chat settings anatomy split stood at 2.62
+percent with 10 of 10 seat zones inside 2 pt,
+total 7.09 percent against the frozen frame 03,
+the worst anatomy band at row2 with 4.06
+percent, the right edge scrollbar strip carrying
+most of the anatomy diff as the transient
+Android overlay counted in the diff and never
+painted. Outside that strip the largest
+construction defect stood at the default
+reactions badge: the frame badge is a solid
+filled diamond with the star cut out of it, ink
+736 pixels in its seat, where the whole diamond
+glyph painted its facet lines across the fill
+and landed 584 pixels, a fifth short of the
+frame ink. The glyph outer contour alone now
+paints as a solid silhouette at the same 18 pt
+ink width and seat, with the filled star over
+its centre in the panel ground, both real
+registry outlines and no traced path.
+
+The recapture on the worker box (810x1440,
+dark, English, the mobile chat row seat and
+icon registry tests passing, the archived,
+settings, settings scrolled and profile
+surfaces byte-identical to the batch 116
+combined capture) reads total 7.08 percent
+against 7.09 before and the anatomy split 2.60
+percent against 2.62 with 10 of 10 seat zones
+inside 2 pt and the worst anatomy band
+unchanged at row2 with 4.06 percent, the
+remaining diff the scrollbar strip and the
+glyph stroke against the frozen JPEG. Both
+numbers stay above the 2 percent threshold and
+claim no parity; the proposed anatomy gate
+stands unadopted and no parity item rises. No
+new UI wording, so the i18n pins stand. Still
+UNVERIFIED: light scheme, a real GPU window,
+and Windows and macOS.
