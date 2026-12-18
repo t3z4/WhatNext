@@ -134,13 +134,19 @@ pub const ENTRY_ROW_H: f32 = 44.0;
 /// the desktop 44 pt.
 const MOBILE_ENTRY_ROW_H: f32 = 48.0;
 /// Mobile Archived entry seat under the chip row: the
-/// frame's chips close near 157 pt and the entry label
-/// centres near 198 pt, a 41 pt drop the desktop seat
-/// (4 pt over a 44 pt row, a 26 pt drop) left the row
-/// riding 14 pt high against the frame, so below the
-/// native width the row stands 16 pt under the chips
-/// and its centre drops the measured 40 pt.
-const MOBILE_ENTRY_TOP_GAP: f32 = 16.0;
+/// batch 96 anatomy of the capture against the frozen
+/// frame puts the entry centre 40.25 pt under the chip
+/// row's foot against the frame's 43.75 pt, the old
+/// 16 pt seat over the 48 pt row dropping it a nominal
+/// 40 pt, so below the native width the row stands
+/// 19.5 pt under the chips and its centre drops the
+/// measured 43.5 pt nominal, the frame's painted drop.
+/// The centre still rests near 212.25 pt against the
+/// frame's 213.75 pt: that 1.5 pt is the chip row's
+/// own foot riding high in the stack above, not this
+/// seat, and compensating here would overshoot the
+/// measured drop once the stack is seated.
+const MOBILE_ENTRY_TOP_GAP: f32 = 19.5;
 /// Mobile Archived entry icon seat width: the frozen
 /// frame's archive mark centres 38 pt from the panel
 /// edge, where the desktop text column seat centred it
@@ -5924,10 +5930,12 @@ mod tests {
             assert_eq!(chip_measures(mobile), (MOBILE_CHIP_H, MOBILE_CHIP_PAD_X));
             assert_eq!((MOBILE_CHIP_H, MOBILE_CHIP_PAD_X), (32.0, 14.0));
             // Below the native width the entry row seats
-            // 16 pt under the chips in a 48 pt row, so
-            // its centre drops 40 pt from the chip row's
-            // foot, the frozen frame's measured drop,
-            // where the desktop seat dropped it 26 pt.
+            // 19.5 pt under the chips in a 48 pt row, so
+            // its centre drops a nominal 43.5 pt from the
+            // chip row's foot, the frozen frame's painted
+            // 43.75 pt drop the batch 96 anatomy measured
+            // against the capture's 40.25 pt, where the
+            // desktop seat dropped it 26 pt.
             // The archive mark centres in a 44 pt seat
             // on a 26 pt box and the label stands 18 pt
             // past the seat, so past the panel's 16 pt
@@ -5947,8 +5955,26 @@ mod tests {
                     MOBILE_ENTRY_LABEL_GAP
                 )
             );
-            assert_eq!(entry_measures(mobile), (16.0, 48.0, 44.0, 26.0, 18.0));
-            assert_eq!(MOBILE_ENTRY_TOP_GAP + MOBILE_ENTRY_ROW_H / 2.0, 40.0);
+            assert_eq!(entry_measures(mobile), (19.5, 48.0, 44.0, 26.0, 18.0));
+            assert_eq!(MOBILE_ENTRY_TOP_GAP + MOBILE_ENTRY_ROW_H / 2.0, 43.5);
+            // The whole stack above the entry stands
+            // where the rhythm lane seated it, so the
+            // centre lands a nominal 212.5 pt: the chip
+            // top at 137 pt, the 32 pt chips, then the
+            // 43.5 pt drop. The frame's centre at
+            // 213.75 pt keeps its last 1.5 pt in that
+            // stack, never in this seat.
+            assert_eq!(
+                panel_top_pad(mobile)
+                    + MOBILE_HEADER_H
+                    + MOBILE_SEARCH_TOP_GAP
+                    + MOBILE_SEARCH_H
+                    + MOBILE_CHIP_TOP_GAP
+                    + MOBILE_CHIP_H
+                    + MOBILE_ENTRY_TOP_GAP
+                    + MOBILE_ENTRY_ROW_H / 2.0,
+                212.5
+            );
             assert_eq!(mobile.spacing.s4 + MOBILE_ENTRY_ICON_SEAT / 2.0, 38.0);
             assert_eq!(
                 mobile.spacing.s4 + MOBILE_ENTRY_ICON_SEAT + MOBILE_ENTRY_LABEL_GAP,
