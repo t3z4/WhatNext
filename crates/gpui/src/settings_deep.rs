@@ -190,6 +190,12 @@ fn root_row_measures(theme: Theme) -> (f32, f32, f32) {
 }
 /// Minimum page row height; two-line rows grow past it.
 pub const ROW_MIN_H: f32 = 52.0;
+/// Mobile chat settings row floor: the frozen
+/// frame's single-line rows stand near 64 pt and
+/// its two-line rows near 68 pt at the 405 pt
+/// measure, the text seat at 78 pt behind the
+/// 46 pt icon seat the root rows already stand.
+pub const MOBILE_CHAT_ROW_MIN_H: f32 = 64.0;
 /// Corner radius slider floor, step and ceiling (egui custom
 /// theme: 0.25 to 2.0 in 0.05 steps, 1.0 is native).
 pub const RADIUS_MIN: f32 = 0.25;
@@ -2790,6 +2796,116 @@ pub enum SettingsPage {
     /// page states the gap instead of painting controls
     /// that settle nothing.
     RootDoor(RootDoorKind),
+    /// One mobile chat settings door with no backing
+    /// page in this client yet (media visibility,
+    /// default reactions, voice message transcripts,
+    /// sticker suggestions, chat backup, transfer
+    /// chats, chat history): the row stands in the
+    /// frozen mobile chat row order and the page
+    /// states the gap instead of painting a control
+    /// that settles nothing.
+    ChatDoor(ChatDoorKind),
+    /// Message font size picker, drilled from the
+    /// mobile chat settings font size row.
+    FontSize,
+}
+
+/// One mobile chat settings door whose setting has
+/// no backing in this client yet. The frozen chat
+/// settings frame carries the row; the page behind
+/// it is the honest unavailable line, never a
+/// fabricated control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ChatDoorKind {
+    /// Media visibility.
+    MediaVisibility,
+    /// Default reactions.
+    DefaultReactions,
+    /// Voice message transcripts.
+    VoiceTranscripts,
+    /// Sticker suggestions.
+    StickerSuggestions,
+    /// Chat backup.
+    ChatBackup,
+    /// Transfer chats.
+    TransferChats,
+    /// Chat history.
+    ChatHistory,
+}
+
+impl ChatDoorKind {
+    /// Every door, in the frozen mobile chat order.
+    pub const ALL: [Self; 7] = [
+        Self::MediaVisibility,
+        Self::DefaultReactions,
+        Self::VoiceTranscripts,
+        Self::StickerSuggestions,
+        Self::ChatBackup,
+        Self::TransferChats,
+        Self::ChatHistory,
+    ];
+
+    /// Row and page title, the same wording.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::MediaVisibility => "Media visibility",
+            Self::DefaultReactions => "Default reactions",
+            Self::VoiceTranscripts => "Voice message transcripts",
+            Self::StickerSuggestions => "Sticker suggestions",
+            Self::ChatBackup => "Chat backup",
+            Self::TransferChats => "Transfer chats",
+            Self::ChatHistory => "Chat history",
+        }
+    }
+
+    /// Catalog key for [`ChatDoorKind::title`].
+    #[must_use]
+    pub const fn title_key(self) -> &'static str {
+        match self {
+            Self::MediaVisibility => "chats_page.media_visibility",
+            Self::DefaultReactions => "chats_page.default_reactions",
+            Self::VoiceTranscripts => "chats_page.voice_transcripts",
+            Self::StickerSuggestions => "chats_page.sticker_suggestions",
+            Self::ChatBackup => "chats_page.backup",
+            Self::TransferChats => "chats_page.transfer_chats",
+            Self::ChatHistory => "chats_page.history",
+        }
+    }
+
+    /// The row subtitle, the frozen frame wording in
+    /// English; empty where the frame stands the
+    /// title alone.
+    #[must_use]
+    pub const fn subtitle(self) -> &'static str {
+        match self {
+            Self::MediaVisibility => {
+                "Show newly downloaded media in your device gallery."
+            }
+            Self::VoiceTranscripts => "Read new voice messages aloud",
+            Self::StickerSuggestions => {
+                "See suggested stickers while typing a message"
+            }
+            Self::ChatHistory => "Archive, export or delete chats",
+            Self::DefaultReactions | Self::ChatBackup | Self::TransferChats => "",
+        }
+    }
+
+    /// Catalog key for [`ChatDoorKind::subtitle`];
+    /// the title key where no subtitle stands, so
+    /// the door page names no empty line.
+    #[must_use]
+    pub const fn subtitle_key(self) -> &'static str {
+        match self {
+            Self::MediaVisibility => "chats_page.media_visibility_caption",
+            Self::VoiceTranscripts => "chats_page.voice_transcripts_caption",
+            Self::StickerSuggestions => "chats_page.sticker_suggestions_caption",
+            Self::ChatHistory => "chats_page.history_caption",
+            Self::DefaultReactions | Self::ChatBackup | Self::TransferChats => {
+                self.title_key()
+            }
+        }
+    }
 }
 
 /// One mobile root door whose settings have no backing
@@ -2902,6 +3018,8 @@ impl SettingsPage {
             Self::CustomTheme => "Custom theme",
             Self::AppLockSetup => "App lock",
             Self::RootDoor(kind) => kind.title(),
+            Self::ChatDoor(kind) => kind.title(),
+            Self::FontSize => "Font size",
         }
     }
 
@@ -2929,6 +3047,8 @@ impl SettingsPage {
             Self::CustomTheme => "custom_theme.title",
             Self::AppLockSetup => "app_lock.title",
             Self::RootDoor(kind) => kind.title_key(),
+            Self::ChatDoor(kind) => kind.title_key(),
+            Self::FontSize => "chats_page.font_size",
         }
     }
 
@@ -2949,7 +3069,7 @@ impl SettingsPage {
             | Self::BlockedContacts
             | Self::LockedChats
             | Self::DefaultTimer => Some(Self::Privacy),
-            Self::Storage => Some(Self::Chats),
+            Self::Storage | Self::ChatDoor(_) | Self::FontSize => Some(Self::Chats),
             Self::CustomTheme | Self::AppLockSetup => Some(Self::Advanced),
             Self::Wallpaper => Some(Self::CustomTheme),
             Self::ManageStorage => Some(Self::Storage),
@@ -5914,6 +6034,8 @@ pub fn render<T: 'static>(
         SettingsPage::CustomTheme => custom_theme_body(props, cx, on_action).into_any_element(),
         SettingsPage::AppLockSetup => app_lock_body(props, cx, on_action).into_any_element(),
         SettingsPage::RootDoor(kind) => root_door_body(props, kind),
+        SettingsPage::ChatDoor(kind) => chat_door_body(props, kind),
+        SettingsPage::FontSize => font_size_body(props, cx, on_action).into_any_element(),
     };
     div()
         .w_full()
@@ -9247,6 +9369,9 @@ fn chats_body<T: 'static>(
     // carries no storage row, and the chat media store
     // and its auto-download choices drill from here.
     let theme = props.theme;
+    if mobile_panel(theme) {
+        return mobile_chats_body(props, cx, on_action);
+    }
     let state = props.state;
     div().flex().flex_col().children(vec![
         section_label(theme, label("chats_page.display", "Display", props.locale))
@@ -9339,6 +9464,259 @@ fn chats_body<T: 'static>(
             on_action,
         ),
     ])
+}
+
+/// The mobile chat settings body, the frozen
+/// Android frame whole: Chat settings holds enter
+/// to send, media visibility, font size, default
+/// reactions, voice message transcripts and
+/// sticker suggestions; Archived chats holds keep
+/// chats archived; then chat backup, transfer
+/// chats and chat history close the page. Enter
+/// to send, keep chats archived and font size
+/// settle on the standing state; the rows with
+/// no backing in this client open their honest
+/// unavailable door instead of flipping a value
+/// nothing reads. The desktop panel keeps the
+/// egui row set above whole.
+fn mobile_chats_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let locale = props.locale;
+    let door = |kind: ChatDoorKind| SettingsAction::OpenPage(SettingsPage::ChatDoor(kind));
+    div().flex().flex_col().children(vec![
+        mobile_section_label(
+            theme,
+            label("chats_page.chat_settings", "Chat settings", locale),
+        )
+        .into_any_element(),
+        mobile_chat_row(
+            props,
+            "settings-chats-enter",
+            None,
+            label("chats_page.enter_sends", "Enter to send", locale),
+            label(
+                "chats_page.enter_sends_caption",
+                "The Enter key will send your message",
+                locale,
+            ),
+            Trailing::MobileSwitch(props.state.enter_to_send),
+            SettingsAction::Toggle(SettingToggle::EnterToSend),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-chats-media-visibility",
+            None,
+            label(ChatDoorKind::MediaVisibility.title_key(), ChatDoorKind::MediaVisibility.title(), locale),
+            label(
+                ChatDoorKind::MediaVisibility.subtitle_key(),
+                ChatDoorKind::MediaVisibility.subtitle(),
+                locale,
+            ),
+            Trailing::MobileSwitchDoor(true),
+            door(ChatDoorKind::MediaVisibility),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-chats-font-size",
+            None,
+            label("chats_page.font_size", "Font size", locale),
+            label(props.state.font_size.label_key(), props.state.font_size.label(), locale),
+            Trailing::None,
+            SettingsAction::OpenPage(SettingsPage::FontSize),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-chats-default-reactions",
+            Some(Icon::Smile.into()),
+            label(ChatDoorKind::DefaultReactions.title_key(), ChatDoorKind::DefaultReactions.title(), locale),
+            "",
+            Trailing::StarBadge,
+            door(ChatDoorKind::DefaultReactions),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-chats-voice-transcripts",
+            None,
+            label(ChatDoorKind::VoiceTranscripts.title_key(), ChatDoorKind::VoiceTranscripts.title(), locale),
+            label(
+                ChatDoorKind::VoiceTranscripts.subtitle_key(),
+                ChatDoorKind::VoiceTranscripts.subtitle(),
+                locale,
+            ),
+            Trailing::None,
+            door(ChatDoorKind::VoiceTranscripts),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-chats-sticker-suggestions",
+            None,
+            label(ChatDoorKind::StickerSuggestions.title_key(), ChatDoorKind::StickerSuggestions.title(), locale),
+            label(
+                ChatDoorKind::StickerSuggestions.subtitle_key(),
+                ChatDoorKind::StickerSuggestions.subtitle(),
+                locale,
+            ),
+            Trailing::MobileSwitchDoor(false),
+            door(ChatDoorKind::StickerSuggestions),
+            cx,
+            on_action,
+        ),
+        mobile_divider(theme).into_any_element(),
+        mobile_section_label(
+            theme,
+            label("chats_page.archived_chats", "Archived chats", locale),
+        )
+        .into_any_element(),
+        mobile_chat_row(
+            props,
+            "settings-chats-keep-archived",
+            None,
+            label("chats_page.keep_archived", "Keep chats archived", locale),
+            label(
+                "chats_page.keep_archived_caption",
+                "Archived chats stay archived when new messages arrive",
+                locale,
+            ),
+            Trailing::MobileSwitch(props.state.keep_chats_archived),
+            SettingsAction::Toggle(SettingToggle::KeepChatsArchived),
+            cx,
+            on_action,
+        ),
+        mobile_divider(theme).into_any_element(),
+        mobile_chat_row(
+            props,
+            "settings-chats-backup",
+            Some(Icon::Update.into()),
+            label(ChatDoorKind::ChatBackup.title_key(), ChatDoorKind::ChatBackup.title(), locale),
+            "",
+            Trailing::None,
+            door(ChatDoorKind::ChatBackup),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-chats-transfer",
+            Some(Icon::Devices.into()),
+            label(ChatDoorKind::TransferChats.title_key(), ChatDoorKind::TransferChats.title(), locale),
+            "",
+            Trailing::None,
+            door(ChatDoorKind::TransferChats),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-chats-history",
+            Some(Icon::History.into()),
+            label(ChatDoorKind::ChatHistory.title_key(), ChatDoorKind::ChatHistory.title(), locale),
+            label(
+                ChatDoorKind::ChatHistory.subtitle_key(),
+                ChatDoorKind::ChatHistory.subtitle(),
+                locale,
+            ),
+            Trailing::None,
+            door(ChatDoorKind::ChatHistory),
+            cx,
+            on_action,
+        ),
+    ])
+}
+
+/// The mobile section line: regular secondary
+/// type seated 26 pt from the left edge, the
+/// frozen frame's section ink seat, over the
+/// desktop section label's semibold inset.
+fn mobile_section_label(theme: Theme, label: &'static str) -> Div {
+    div()
+        .pl(px(26.0))
+        .pt(px(18.0))
+        .pb(px(8.0))
+        .text_color(theme.colors.text_secondary.gpui())
+        .text_size(px(15.0))
+        .line_height(px(20.0))
+        .child(label)
+}
+
+/// The mobile group divider: a full width
+/// hairline, the frozen frame's group rule,
+/// over the desktop divider's inset line.
+fn mobile_divider(theme: Theme) -> Div {
+    div().h(px(1.0)).w_full().bg(theme.colors.hairline.gpui())
+}
+
+/// One mobile chat door page: the row subtitle
+/// where the frame stands one, then the honest
+/// unavailable line, the root door construction.
+fn chat_door_body(props: &SettingsDeepProps<'_>, kind: ChatDoorKind) -> AnyElement {
+    let theme = props.theme;
+    let mut children: Vec<AnyElement> = Vec::new();
+    if !kind.subtitle().is_empty() {
+        children.push(
+            prose(theme, label(kind.subtitle_key(), kind.subtitle(), props.locale))
+                .into_any_element(),
+        );
+    }
+    children.push(
+        prose(
+            theme,
+            if kind == ChatDoorKind::ChatBackup {
+                label(
+                    "chats_page.backup_unavailable",
+                    "WhatNext cannot create or restore chat backups yet. Your chats stay in the encrypted archive on this device.",
+                    props.locale,
+                )
+            } else {
+                label(
+                    "settings.door_unavailable",
+                    "This setting is not available in WhatNext yet.",
+                    props.locale,
+                )
+            },
+        )
+        .into_any_element(),
+    );
+    div().flex().flex_col().children(children).into_any_element()
+}
+
+/// The font size picker behind the mobile row:
+/// the three standing steps as radio rows, the
+/// pick settling on the state the conversation
+/// type ladder already reads.
+fn font_size_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let mut children: Vec<AnyElement> = Vec::new();
+    for (index, choice) in FontSizeChoice::ALL.iter().enumerate() {
+        let choice = *choice;
+        children.push(radio_row(
+            props,
+            ("settings-font-size", index),
+            label(choice.label_key(), choice.label(), props.locale),
+            String::new(),
+            props.state.font_size == choice,
+            SettingsAction::SetFontSize(choice),
+            cx,
+            on_action,
+        ));
+    }
+    div().flex().flex_col().children(children)
 }
 
 /// The personal dictionary editor under the spell
@@ -11823,13 +12201,18 @@ pub fn parse_spell_personal(text: &str) -> Vec<String> {
 /// so the whole-row target never hides them.
 fn row_a11y(title: &str, subtitle: &str, trailing: &Trailing) -> a11y::A11y {
     let node = match trailing {
-        Trailing::Switch(on) => a11y::switch(title.to_owned(), *on),
+        Trailing::Switch(on) | Trailing::MobileSwitch(on) => {
+            a11y::switch(title.to_owned(), *on)
+        }
         Trailing::Radio(selected) => {
             let mut node = a11y::A11y::new(Role::RadioButton, title.to_owned());
             node.toggled = Some(a11y::TriState::from_bool(*selected));
             node
         }
         Trailing::Chevron
+        | Trailing::MobileSwitchDoor(_)
+        | Trailing::StarBadge
+        | Trailing::None
         | Trailing::Button(_)
         | Trailing::SecondaryButton(_)
         | Trailing::Link(_)
@@ -11902,6 +12285,22 @@ impl From<(&'static str, usize)> for RowId {
 enum Trailing {
     Chevron,
     Switch(bool),
+    /// The mobile chat settings switch, 56 by 34
+    /// with the check or minus thumb the frozen
+    /// frame paints, on a row whose toggle settles.
+    MobileSwitch(bool),
+    /// The same mobile switch paint on a door row
+    /// whose setting has no backing yet: the row
+    /// opens the honest unavailable page, so the
+    /// accessible node stays a button, never a
+    /// switch that settles nothing.
+    MobileSwitchDoor(bool),
+    /// The star badge the default reactions row
+    /// carries at its right edge.
+    StarBadge,
+    /// No trailing control, the font size and
+    /// voice transcripts rows.
+    None,
     Radio(bool),
     /// The quiet outline button an action row carries
     /// instead of a chevron, the egui button beside its
@@ -11967,6 +12366,56 @@ fn row<T: 'static>(
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
+    row_inner(
+        props, id, mark, title, subtitle, trailing, danger, false, action, cx, on_action,
+    )
+}
+
+/// One mobile chat settings row: the frozen frame
+/// construction, text seat at 78 pt behind the
+/// 46 pt icon seat (empty where the frame stands
+/// no glyph) and the mobile trailing paint.
+#[allow(clippy::too_many_arguments)]
+fn mobile_chat_row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id: &'static str,
+    mark: Option<RowMark>,
+    title: &'static str,
+    subtitle: &'static str,
+    trailing: Trailing,
+    action: SettingsAction,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    row_inner(
+        props,
+        id.into(),
+        mark,
+        title.to_string(),
+        subtitle.to_string(),
+        trailing,
+        false,
+        true,
+        action,
+        cx,
+        on_action,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn row_inner<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id: RowId,
+    mark: Option<RowMark>,
+    title: String,
+    subtitle: String,
+    trailing: Trailing,
+    danger: bool,
+    mobile: bool,
+    action: SettingsAction,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
     let theme = props.theme;
     let node = row_a11y(&title, &subtitle, &trailing);
     // The registry key builds behind the guard: a
@@ -11986,12 +12435,12 @@ fn row<T: 'static>(
     let ink = if danger { theme.colors.danger } else { theme.colors.text_primary };
     let value_one_line = matches!(trailing, Trailing::Chevron);
     let mut el = div()
-        .min_h(px(ROW_MIN_H))
+        .min_h(px(if mobile { MOBILE_CHAT_ROW_MIN_H } else { ROW_MIN_H }))
         .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s1_5))
+        .py(px(if mobile { 10.0 } else { theme.spacing.s1_5 }))
         .flex()
         .items_center()
-        .gap(px(theme.spacing.s3))
+        .gap(px(if mobile { theme.spacing.s4 } else { theme.spacing.s3 }))
         .cursor_pointer()
         .when(focused, |el| {
             el.bg(theme.colors.bg_search.gpui())
@@ -11999,7 +12448,15 @@ fn row<T: 'static>(
                 .border_color(theme.colors.focus_ring.gpui())
         })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()));
-    if let Some(mark) = mark {
+    if mobile {
+        // The 46 pt seat stands whole whether or
+        // not a glyph rides it, so every title
+        // lands on the frame's 78 pt text seat.
+        el = el.child(match mark {
+            Some(mark) => icon_seat_sized(theme, mark, MOBILE_ICON_SEAT, MOBILE_ICON_SIZE),
+            None => div().w(px(MOBILE_ICON_SEAT)).flex_none(),
+        });
+    } else if let Some(mark) = mark {
         el = el.child(icon_seat(theme, mark));
     }
     el = el.child(
@@ -12014,8 +12471,12 @@ fn row<T: 'static>(
                     .overflow_hidden()
                     .truncate()
                     .text_color(ink.gpui())
-                    .text_size(px(theme.type_scale.body))
-                    .line_height(px(theme.type_scale.leading_body))
+                    .text_size(px(if mobile { 17.0 } else { theme.type_scale.body }))
+                    .line_height(px(if mobile {
+                        22.0
+                    } else {
+                        theme.type_scale.leading_body
+                    }))
                     .child(title),
             )
             .when(!subtitle.is_empty(), |block| {
@@ -12024,7 +12485,11 @@ fn row<T: 'static>(
                         .when(value_one_line, |line| line.overflow_hidden().truncate())
                         .text_color(theme.colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.body2))
-                        .line_height(px(theme.type_scale.leading_body2))
+                        .line_height(px(if mobile {
+                            19.0
+                        } else {
+                            theme.type_scale.leading_body2
+                        }))
                         .child(subtitle),
                 )
             }),
@@ -12032,6 +12497,17 @@ fn row<T: 'static>(
     el = match trailing {
         Trailing::Chevron => el.child(chevron(theme)),
         Trailing::Switch(on) => el.child(switch(theme, on)),
+        Trailing::MobileSwitch(on) | Trailing::MobileSwitchDoor(on) => {
+            el.child(mobile_switch(theme, on))
+        }
+        Trailing::StarBadge => el.child(
+            div().flex_none().child(icons::element_resting(
+                Icon::Star,
+                MOBILE_ICON_SIZE,
+                theme.colors.text_secondary,
+            )),
+        ),
+        Trailing::None => el,
         Trailing::Radio(selected) => el.child(radio(theme, selected)),
         Trailing::Button(label) => el.child(row_button(theme, label, false)),
         Trailing::SecondaryButton(label) => el.child(row_button(theme, label, true)),
@@ -12662,6 +13138,43 @@ fn switch(theme: Theme, on: bool) -> Div {
             }
             .gpui()),
         )
+}
+
+/// The mobile switch the frozen chat settings
+/// frame paints: a 56 by 34 capsule, the accent
+/// track with a dark check thumb while on, the
+/// outlined track with a grey minus thumb while
+/// off, seated 18 pt from the right edge by the
+/// row pad.
+fn mobile_switch(theme: Theme, on: bool) -> Div {
+    let colors = theme.colors;
+    let thumb = div()
+        .size(px(28.0))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(if on { colors.bg_panel } else { colors.text_faint }.gpui())
+        .child(icons::element(
+            if on { Icon::Check } else { Icon::Minus },
+            16.0,
+            if on { colors.accent } else { colors.bg_panel },
+            true,
+        ));
+    div()
+        .flex_none()
+        .w(px(56.0))
+        .h(px(34.0))
+        .rounded_full()
+        .px(px(3.0))
+        .flex()
+        .items_center()
+        .when(on, |track| track.justify_end())
+        .when(on, |track| track.bg(colors.accent.gpui()))
+        .when(!on, |track| {
+            track.border_2().border_color(colors.text_faint.gpui())
+        })
+        .child(thumb)
 }
 
 /// The native radio: a 20 pt ring with a 2 pt stroke and
@@ -14690,7 +15203,7 @@ mod tests {
         assert!(wall.contains(concat!("flex_", "wrap()")), "the swatch grid wraps");
         assert!(wall.contains(concat!("trun", "cate()")), "swatch labels ellipsize");
         let start = src.find("fn chats_body").expect("chats body");
-        let end = start + src[start..].find("fn spell_personal_editor").expect("spell editor");
+        let end = start + src[start..].find("fn mobile_chats_body").expect("mobile chats body");
         let body = &src[start..end];
         let order = [
             "settings-chats-theme",
@@ -14713,6 +15226,48 @@ mod tests {
         ] {
             assert!(!body.contains(gone), "{gone} stays off the Chat panel");
         }
+        // The mobile body stands the frozen frame
+        // row set whole, in frame order, behind
+        // the mobile construction gate.
+        assert!(body.contains("mobile_panel(theme)"), "mobile gate stands");
+        let mstart = src.find("fn mobile_chats_body").expect("mobile chats body");
+        let mend = mstart
+            + src[mstart..]
+                .find("fn mobile_section_label")
+                .expect("mobile section label");
+        let mobile = &src[mstart..mend];
+        let mobile_order = [
+            "settings-chats-enter",
+            "settings-chats-media-visibility",
+            "settings-chats-font-size",
+            "settings-chats-default-reactions",
+            "settings-chats-voice-transcripts",
+            "settings-chats-sticker-suggestions",
+            "settings-chats-keep-archived",
+            "settings-chats-backup",
+            "settings-chats-transfer",
+            "settings-chats-history",
+        ];
+        let positions: Vec<usize> = mobile_order
+            .iter()
+            .map(|id| mobile.find(id).expect("mobile row stands"))
+            .collect();
+        assert!(
+            positions.windows(2).all(|pair| pair[0] < pair[1]),
+            "frozen mobile row order"
+        );
+        for kind in ChatDoorKind::ALL {
+            let page = SettingsPage::ChatDoor(kind);
+            assert_eq!(page.parent(), Some(SettingsPage::Chats));
+            assert_eq!(page.title(), kind.title());
+        }
+        assert_eq!(SettingsPage::FontSize.parent(), Some(SettingsPage::Chats));
+        let mut font_state =
+            SettingsDeepState { page: SettingsPage::FontSize, ..Default::default() };
+        assert!(font_state.apply(SettingsAction::SetFontSize(FontSizeChoice::Small)));
+        assert_eq!(font_state.font_size, FontSizeChoice::Small);
+        assert!(font_state.apply(SettingsAction::Back));
+        assert_eq!(font_state.page, SettingsPage::Chats);
         // The root subtitle is the egui panel line, and
         // wallpaper no longer matches the Chats root row.
         let chats_root = &ROOT_ROWS[2];

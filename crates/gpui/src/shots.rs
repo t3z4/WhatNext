@@ -2176,6 +2176,12 @@ mod driver {
                     ShotKind::SettingsCustomTheme => SettingsPage::CustomTheme,
                     _ => SettingsPage::Root,
                 },
+                // The chats shot stands the frozen
+                // frame's demo state: enter to send
+                // off and the small font step, the
+                // values the mobile row set paints.
+                enter_to_send: false,
+                font_size: settings_deep::FontSizeChoice::Small,
                 ..SettingsDeepState::default()
             };
             let direct_id = |name: &str| {
