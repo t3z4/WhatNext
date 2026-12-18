@@ -2701,7 +2701,7 @@ const SENDER_AVATAR: f32 = 26.0;
 /// through the shared facade with the sender record's
 /// picture state whole: the photo when it landed, the
 /// plain tile disc while its fetch is still in flight,
-/// and the sender's initial (or silhouette) in their own
+/// and the sender's silhouette in their own
 /// tint pair only when no picture stands behind the seat,
 /// the egui `paint_sender_avatar` dispatch. The other
 /// bubbles of the run keep the empty seat so their edges
@@ -7442,7 +7442,7 @@ mod tests {
         // Both of Liam's run rows carry the landed photo
         // behind the one shared allocation, my own row
         // keeps absent, and Sofia's seat loads instead of
-        // painting her initial while the fetch stands.
+        // painting her silhouette while the fetch stands.
         assert!(matches!(
             states[0],
             AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
@@ -7458,7 +7458,7 @@ mod tests {
         assert_eq!(looked_up.borrow().as_slice(), ["Liam Carter", "Liam Carter", "Sofia Reyes"]);
         // An album stamps every item, because the card's
         // seat clones the first one: a loading sender
-        // never falls back to the initial there either.
+        // never falls back to the silhouette there either.
         let album = |id: u64, sent_at: i64| {
             let mut message = Message::outgoing(id, 2, "", sent_at);
             message.sender = Sender::Other("Sofia Reyes".to_owned());

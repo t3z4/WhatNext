@@ -6441,7 +6441,8 @@ pub struct ContactEntry {
     pub name: String,
     /// Phone or about line under the name.
     pub subtitle: String,
-    /// Avatar source; `None` paints the silhouette disc.
+    /// Avatar source; `None` paints the person
+    /// silhouette through the avatar facade.
     pub avatar: Option<ImageSource>,
 }
 
@@ -6518,7 +6519,11 @@ pub struct ForwardTarget {
     pub chat_id: ChatId,
     /// Display title.
     pub name: String,
-    /// Avatar source; `None` paints the silhouette disc.
+    /// Which native default form the chat wears without
+    /// a photo, the caller's fact from the chat record.
+    pub kind: crate::avatar::AvatarKind,
+    /// Avatar source; `None` paints the kind's default
+    /// form through the avatar facade.
     pub avatar: Option<ImageSource>,
 }
 
@@ -6527,6 +6532,7 @@ impl std::fmt::Debug for ForwardTarget {
         f.debug_struct("ForwardTarget")
             .field("chat_id", &self.chat_id)
             .field("name", &self.name)
+            .field("kind", &self.kind)
             .field("avatar", &self.avatar.as_ref().map(|_| "<image>"))
             .finish()
     }
@@ -11765,33 +11771,17 @@ pub fn render_contacts<T: 'static>(
             .enumerate()
             .map(|(index, contact)| {
                 let selected = state.selected.contains(&contact.id);
-                let initial = contact
-                    .name
-                    .chars()
-                    .next()
-                    .map(|ch| ch.to_uppercase().to_string())
-                    .unwrap_or_default();
-                let avatar: AnyElement = match &contact.avatar {
-                    Some(source) => sized_image(
-                        theme,
-                        source,
-                        crate::asset_cache::ImageClass::Avatar,
-                        theme.layout.avatar_list,
-                        theme.layout.avatar_list,
-                        ObjectFit::Cover,
-                    ),
-                    None => div()
-                        .size(px(theme.layout.avatar_list))
-                        .rounded_full()
-                        .bg(colors.bg_search.gpui())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(colors.text_secondary.gpui())
-                        .text_size(px(theme.type_scale.heading))
-                        .child(initial)
-                        .into_any_element(),
-                };
+                // The one avatar facade: the photo as
+                // itself, otherwise the person silhouette
+                // in the identity tint pair, never a
+                // manual initial disc.
+                let avatar: AnyElement = crate::avatar::element(
+                    theme,
+                    &contact.name,
+                    crate::avatar::AvatarKind::Person,
+                    contact.avatar.as_ref(),
+                    theme.layout.avatar_list,
+                );
                 let id = contact.id;
                 let row_id = format!("media-contact-row-{index}");
                 let focused =
@@ -12039,33 +12029,17 @@ pub fn render_forward<T: 'static>(
             .enumerate()
             .map(|(index, target)| {
                 let selected = state.picked.contains(&target.chat_id);
-                let initial = target
-                    .name
-                    .chars()
-                    .next()
-                    .map(|ch| ch.to_uppercase().to_string())
-                    .unwrap_or_default();
-                let avatar: AnyElement = match &target.avatar {
-                    Some(source) => sized_image(
-                        theme,
-                        source,
-                        crate::asset_cache::ImageClass::Avatar,
-                        theme.layout.avatar_list,
-                        theme.layout.avatar_list,
-                        ObjectFit::Cover,
-                    ),
-                    None => div()
-                        .size(px(theme.layout.avatar_list))
-                        .rounded_full()
-                        .bg(colors.bg_search.gpui())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(colors.text_secondary.gpui())
-                        .text_size(px(theme.type_scale.heading))
-                        .child(initial)
-                        .into_any_element(),
-                };
+                // The one avatar facade: the photo as
+                // itself, otherwise the chat kind's
+                // silhouette form, never a manual initial
+                // disc.
+                let avatar: AnyElement = crate::avatar::element(
+                    theme,
+                    &target.name,
+                    target.kind,
+                    target.avatar.as_ref(),
+                    theme.layout.avatar_list,
+                );
                 let chat_id = target.chat_id;
                 let row_id = format!("media-forward-row-{index}");
                 let focused = register_focus_stop(
@@ -12646,8 +12620,18 @@ mod tests {
         assert!(state.toggle(ChatId(5)));
         assert!(state.toggle(ChatId(6)));
         let targets = vec![
-            ForwardTarget { chat_id: ChatId(1), name: "Emma".to_owned(), avatar: None },
-            ForwardTarget { chat_id: ChatId(2), name: "Liam".to_owned(), avatar: None },
+            ForwardTarget {
+                chat_id: ChatId(1),
+                name: "Emma".to_owned(),
+                kind: crate::avatar::AvatarKind::Person,
+                avatar: None,
+            },
+            ForwardTarget {
+                chat_id: ChatId(2),
+                name: "Liam".to_owned(),
+                kind: crate::avatar::AvatarKind::Person,
+                avatar: None,
+            },
         ];
         state.query = "emm".to_owned();
         let visible = state.visible(&targets);

@@ -1,10 +1,12 @@
 //! The one avatar facade every GPUI surface paints through:
 //! a profile photo when the model carries one, otherwise the
 //! native WhatsApp default form for the identity kind. No
-//! surface draws its own default disc any more: chat list,
-//! channels, the conversation header and group sender
-//! column, and the connect account switcher adopted the
-//! facade in batch 11, the surfaces batch 10 left behind.
+//! surface draws its own default disc any more: the chat
+//! list, channels, the conversation header and group
+//! sender column, the connect account switcher, and the
+//! media contact and forward pickers all paint through
+//! this facade, so a photo-less identity wears the same
+//! silhouette form on every seat.
 //!
 //! The default forms are the settled egui construction
 //! (`crates/ui-kit/src/widgets/avatars.rs`), which records the
@@ -521,18 +523,17 @@ pub fn composite_geometry(size: f32) -> (f32, f32, f32) {
 
 /// The composite square's photo-less glyph seat: its size
 /// (0.46 of the side) and its left and top origin inside
-/// the square. The glyph stands in the square's exposed
-/// upper-left area, its center offset up and left from
-/// the square's center by 0.17 of the side, the native
-/// construction the egui composite records: the group
-/// circle inscribed at the bottom right covers the
-/// square's center almost entirely, so a centered glyph
-/// reads as a sliver behind the circle.
+/// the square. The glyph stands centered in the square
+/// exactly, origin `(side - glyph) / 2` on both axes,
+/// whatever the group circle overlaps: the egui
+/// composite offsets it up and left to clear the circle,
+/// and the owner overrode that offset on 12 Dec 2026
+/// (the glyph stays in the middle, overlap or not).
 #[must_use]
 pub fn composite_glyph_geometry(side: f32) -> (f32, f32) {
     let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
     let glyph = side * 0.46;
-    (side * 0.10, glyph)
+    ((side - glyph) / 2.0, glyph)
 }
 
 /// The chat list parent-line avatar: the community's own
@@ -540,9 +541,10 @@ pub fn composite_glyph_geometry(side: f32) -> (f32, f32) {
 /// avatar as a smaller circle overlapping it at the bottom
 /// right with a ring in the row's surface, the native
 /// construction the egui composite paints. The square's
-/// photo-less glyph stands in the exposed upper-left
-/// area at 0.46 of the side ([`composite_glyph_geometry`]),
-/// clear of the group circle; the circle's glyph spans
+/// photo-less glyph stands centered in the square at
+/// 0.46 of the side, the group circle overlapping it as
+/// it falls (the owner override recorded on
+/// [`composite_glyph_geometry`]); the circle's glyph spans
 /// the group proportion of its diameter. A delivered
 /// photo paints as itself in either element. `None` reads as
 /// known-absent for either element; a caller whose fetch
@@ -651,9 +653,9 @@ pub fn community_composite_state(
 }
 
 /// The composite square's photo-less form: the group
-/// glyph in the square's exposed upper-left area in the
-/// community seed's tint pair, the construction
-/// [`community_composite`] records.
+/// glyph centered in the square in the community seed's
+/// tint pair, the construction [`community_composite`]
+/// records.
 fn composite_square_default(theme: Theme, side: f32, seed: u8) -> AnyElement {
     let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
     let pair = pair_for(theme, AvatarKind::Community, seed);
@@ -793,26 +795,18 @@ mod tests {
     }
 
     #[test]
-    fn composite_glyph_stands_in_the_exposed_upper_left() {
-        // The native construction the egui composite
-        // records: the glyph center sits up and left of
-        // the square center by 0.17 of the side, clear of
-        // the group circle inscribed at the bottom right,
-        // at the list seat and off it. A centered glyph
-        // would hide behind that circle.
+    fn composite_glyph_stands_centered_in_the_square() {
+        // Owner rule, 12 Dec 2026: the community glyph
+        // stays in the middle of its square no matter
+        // what the group circle overlaps. Origin plus
+        // half the glyph size is half the side, both
+        // axes, at the list seat and off it.
         for size in [49.0_f32, 40.0, 64.0] {
-            let (side, circle, offset) = composite_geometry(size);
+            let (side, _, _) = composite_geometry(size);
             let (origin, glyph) = composite_glyph_geometry(side);
             assert!((glyph - side * 0.46).abs() < 0.001);
-            assert!((origin + glyph / 2.0 - side * 0.33).abs() < 0.001);
-            // The glyph center stands outside the group
-            // circle, so the mark reads whole and only
-            // its corner can meet the ring.
-            let square_origin = (size - side) / 2.0;
-            let glyph_center = square_origin + origin + glyph / 2.0;
-            let circle_center = offset + circle / 2.0;
-            let apart = (circle_center - glyph_center) * std::f32::consts::SQRT_2;
-            assert!(apart > circle / 2.0);
+            assert!((origin + glyph / 2.0 - side / 2.0).abs() < 0.001);
+            assert!((origin - (side - glyph) / 2.0).abs() < 0.001);
         }
     }
 

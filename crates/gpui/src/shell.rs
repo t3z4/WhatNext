@@ -32573,6 +32573,7 @@ impl Shell {
                         .map(|chat| media::ForwardTarget {
                             chat_id: chat.id,
                             name: chat.name.clone(),
+                            kind: crate::avatar::AvatarKind::for_chat(chat),
                             avatar: chat_photo_source(chat),
                         })
                         .collect();
