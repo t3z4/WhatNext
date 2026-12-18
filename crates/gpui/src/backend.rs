@@ -9777,6 +9777,18 @@ mod tests {
         assert_eq!(backend.model().message(echo).unwrap().body, "Lake loop");
         let echo = backend.answer_interactive(carousel, 0).unwrap();
         assert_eq!(backend.model().message(echo).unwrap().body, "Ridge loop");
+        // The seeded carousel stands two cards per
+        // row, so the second row's labels answer at
+        // flat indices 2 and 3, card by card.
+        let echo = backend.answer_interactive(carousel, 2).unwrap();
+        assert_eq!(backend.model().message(echo).unwrap().body, "Forest loop");
+        assert_eq!(backend.model().message(echo).unwrap().reply_to, Some(carousel));
+        let echo = backend.answer_interactive(carousel, 3).unwrap();
+        assert_eq!(backend.model().message(echo).unwrap().body, "Summit loop");
+        assert!(matches!(
+            backend.answer_interactive(carousel, 4),
+            Err(BackendError::Invalid(_))
+        ));
         assert!(matches!(
             backend.answer_interactive(buttons, 9),
             Err(BackendError::Invalid(_))

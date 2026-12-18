@@ -242,6 +242,67 @@ const POLL_W: f32 = 320.0;
 const CONTACT_W: f32 = 280.0;
 const CONTACT_ACTION_H: f32 = 36.0;
 const EVENT_W: f32 = 340.0;
+/// Carousel geometry, the egui carousel whole: cards
+/// stand two per row at the native 150 pt card width
+/// with an 8 pt gap, so a full row measures 308 pt,
+/// and a card stands at least the egui 118 pt floor
+/// with its button block anchored to its bottom. At
+/// most ten cards paint and at most ten buttons per
+/// card, the egui caps that keep a hostile or
+/// malformed payload from growing a bubble without
+/// bound.
+const CAROUSEL_CARDS_PER_ROW: usize = 2;
+const CAROUSEL_MAX_CARDS: usize = 10;
+const CAROUSEL_MAX_BUTTONS_PER_CARD: usize = 10;
+const CAROUSEL_CARD_W: f32 = 150.0;
+const CAROUSEL_GAP: f32 = 8.0;
+const CAROUSEL_ROW_W: f32 =
+    CAROUSEL_CARDS_PER_ROW as f32 * CAROUSEL_CARD_W + CAROUSEL_GAP;
+const CAROUSEL_CARD_MIN_H: f32 = 118.0;
+
+/// One carousel card's width inside a bubble inner
+/// width, the egui `carousel_card_w` whole: the
+/// native 150 pt card while two of them plus their
+/// gap fit, yielding together when a narrower pane
+/// leaves less room, so the second card never
+/// paints past the bubble's edge. A stray
+/// non-finite measure rests at no width instead of
+/// handing layout a NaN.
+#[must_use]
+pub fn carousel_card_width(inner_w: f32) -> f32 {
+    if !inner_w.is_finite() {
+        return 0.0;
+    }
+    ((inner_w - CAROUSEL_GAP) / CAROUSEL_CARDS_PER_ROW as f32).clamp(0.0, CAROUSEL_CARD_W)
+}
+
+/// The rows `card_count` carousel cards paint in:
+/// two per row up to the painted cap, a lone last
+/// card keeping its own row at the card width
+/// instead of stretching across the bubble.
+#[must_use]
+pub fn carousel_rows(card_count: usize) -> usize {
+    card_count.min(CAROUSEL_MAX_CARDS).div_ceil(CAROUSEL_CARDS_PER_ROW)
+}
+
+/// The flat choice index a tap on button
+/// `button_index` of carousel card `card_index`
+/// dispatches, card by card over every button the
+/// payload carries. The painted caps never shift
+/// it: a card carrying more buttons than paint
+/// still counts whole, so the index names the same
+/// label the backend resolves it against.
+#[must_use]
+pub fn carousel_choice_index(
+    button_counts: &[usize],
+    card_index: usize,
+    button_index: usize,
+) -> usize {
+    button_counts
+        .iter()
+        .take(card_index)
+        .fold(button_index, |index, count| index.saturating_add(*count))
+}
 
 /// The stream room one row paints in: the side
 /// margin, the pane width behind it, the width row
@@ -5658,8 +5719,9 @@ fn order_body<T: 'static>(
 /// its icon and label centred in the accent. List
 /// sections paint their rows inline under their
 /// titles (the selection sheet is a stated
-/// remainder); carousel cards stack with their
-/// labels as rows. On a received message the rows
+/// remainder); carousel cards stand two per row
+/// with their labels as rows inside each card, the
+/// egui grid. On a received message the rows
 /// are the answer control; on my own they are
 /// static labels, because there is nothing to
 /// answer. A kind with no standing paints its body
@@ -5677,7 +5739,17 @@ fn interactive_body<T: 'static>(
     let Some(interactive) = &message.interactive else {
         return text_body(theme, row, weak, on_action, None, room.search_term);
     };
-    let card_w = card_width_for_pane(POLL_W, room.pane_width, room.extra);
+    // A carousel stands on its full row measure, two
+    // native cards plus their gap, so the row fills
+    // the bubble instead of leaving slack beside the
+    // second card; the other kinds keep the poll
+    // measure. Both cap at the pane room whole.
+    let fixed_w = if matches!(interactive, InteractiveMessage::Carousel { .. }) {
+        CAROUSEL_ROW_W
+    } else {
+        POLL_W
+    };
+    let card_w = card_width_for_pane(fixed_w, room.pane_width, room.extra);
     let mut body = div()
         .w(px(card_w))
         .flex()
@@ -5770,41 +5842,74 @@ fn interactive_body<T: 'static>(
             }
         }
         InteractiveMessage::Carousel { cards } => {
-            let mut index = 0;
-            for card in cards {
-                let mut card_el = div()
-                    .mt(px(theme.spacing.s2))
-                    .rounded(px(theme.radius.micro))
-                    .bg(inner_fill(theme, message.is_outgoing()).gpui())
-                    .px(px(theme.spacing.s2))
-                    .py(px(theme.spacing.s1_5))
+            // Two cards per row, the egui grid whole:
+            // the native 150 pt card yielding with the
+            // pane, an 8 pt gap both ways, the first
+            // row 6 pt under the body. A lone last
+            // card keeps the card width. Cards in a
+            // row stretch to one height and the button
+            // block anchors to the card's bottom, so
+            // labels line up across the row the way
+            // the egui uniform card height lines them
+            // up. At most ten cards and ten buttons
+            // per card paint, the egui caps; the flat
+            // choice index still counts every button
+            // the payload carries, so a tap names the
+            // label the backend resolves it against.
+            let shown = cards.len().min(CAROUSEL_MAX_CARDS);
+            let one_card_w = carousel_card_width(card_w);
+            let button_counts: Vec<usize> =
+                cards.iter().map(|card| card.buttons.len()).collect();
+            for (row_index, pair) in cards[..shown].chunks(CAROUSEL_CARDS_PER_ROW).enumerate() {
+                let mut row_el = div()
+                    .mt(px(if row_index == 0 { 6.0 } else { CAROUSEL_GAP }))
                     .flex()
-                    .flex_col();
-                if !card.title.is_empty() {
-                    card_el = card_el.child(
-                        div()
-                            .text_size(px(theme.type_scale.body2))
-                            .line_height(px(theme.type_scale.leading_body2))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(card.title.clone()),
-                    );
+                    .gap(px(CAROUSEL_GAP));
+                for (column, card) in pair.iter().enumerate() {
+                    let card_index = row_index * CAROUSEL_CARDS_PER_ROW + column;
+                    let mut card_el = div()
+                        .w(px(one_card_w))
+                        .flex_none()
+                        .min_h(px(CAROUSEL_CARD_MIN_H))
+                        .rounded(px(theme.radius.micro))
+                        .bg(inner_fill(theme, message.is_outgoing()).gpui())
+                        .px(px(theme.spacing.s2))
+                        .py(px(theme.spacing.s1_5))
+                        .flex()
+                        .flex_col();
+                    if !card.title.is_empty() {
+                        card_el = card_el.child(
+                            div()
+                                .text_size(px(theme.type_scale.body2))
+                                .line_height(px(theme.type_scale.leading_body2))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(card.title.clone()),
+                        );
+                    }
+                    if !card.body.is_empty() {
+                        card_el = card_el.child(
+                            div()
+                                .text_size(px(theme.type_scale.caption))
+                                .line_height(px(theme.type_scale.leading_caption))
+                                .text_color(colors.text_secondary.gpui())
+                                .child(card.body.clone()),
+                        );
+                    }
+                    if !card.buttons.is_empty() {
+                        card_el = card_el.child(div().flex_1());
+                    }
+                    for (button_index, label) in
+                        card.buttons.iter().take(CAROUSEL_MAX_BUTTONS_PER_CARD).enumerate()
+                    {
+                        let index =
+                            carousel_choice_index(&button_counts, card_index, button_index);
+                        card_el = card_el.child(interactive_choice_row(
+                            theme, row, index, Icon::Reply, label, "", weak, on_action,
+                        ));
+                    }
+                    row_el = row_el.child(card_el);
                 }
-                if !card.body.is_empty() {
-                    card_el = card_el.child(
-                        div()
-                            .text_size(px(theme.type_scale.caption))
-                            .line_height(px(theme.type_scale.leading_caption))
-                            .text_color(colors.text_secondary.gpui())
-                            .child(card.body.clone()),
-                    );
-                }
-                for label in &card.buttons {
-                    card_el = card_el.child(interactive_choice_row(
-                        theme, row, index, Icon::Reply, label, "", weak, on_action,
-                    ));
-                    index += 1;
-                }
-                body = body.child(card_el);
+                body = body.child(row_el);
             }
         }
     }
@@ -5870,7 +5975,12 @@ fn interactive_choice_row<T: 'static>(
                 inner
                     .id((
                         "interactive-choice",
-                        (id.0 as usize).saturating_mul(32).saturating_add(index),
+                        // The stride clears a full
+                        // carousel's hundred painted
+                        // labels, so one message's last
+                        // card never shares an element id
+                        // with the next message's first.
+                        (id.0 as usize).saturating_mul(128).saturating_add(index),
                     ))
                     .cursor_pointer(),
             )
@@ -8332,6 +8442,43 @@ mod tests {
         );
         assert_eq!(card_width_for_pane(EVENT_W, 0.0, 0.0), EVENT_W);
         assert_eq!(card_width_for_pane(EVENT_W, f32::NAN, 0.0), EVENT_W);
+    }
+
+    #[test]
+    fn carousel_cards_stand_two_per_row_at_the_native_width() {
+        // The egui carousel whole: a full row is two
+        // native 150 pt cards plus the 8 pt gap, and
+        // the cards yield together when the pane
+        // leaves less than the row measure, so the
+        // second card never paints past the edge.
+        assert_eq!(CAROUSEL_ROW_W, 308.0);
+        assert_eq!(carousel_card_width(CAROUSEL_ROW_W), 150.0);
+        assert_eq!(carousel_card_width(400.0), 150.0);
+        assert_eq!(carousel_card_width(200.0), 96.0);
+        assert_eq!(carousel_card_width(8.0), 0.0);
+        assert_eq!(carousel_card_width(0.0), 0.0);
+        assert_eq!(carousel_card_width(f32::NAN), 0.0);
+        // Two per row up to the painted cap; a lone
+        // last card keeps its own row.
+        assert_eq!(carousel_rows(0), 0);
+        assert_eq!(carousel_rows(1), 1);
+        assert_eq!(carousel_rows(2), 1);
+        assert_eq!(carousel_rows(3), 2);
+        assert_eq!(carousel_rows(4), 2);
+        assert_eq!(carousel_rows(10), 5);
+        assert_eq!(carousel_rows(25), 5);
+        // The flat choice index counts every button
+        // the payload carries card by card, so the
+        // painted caps never shift the label a tap
+        // names: the second card's first label stands
+        // past all twelve of the first card's, not
+        // past the ten that paint.
+        let counts = [12, 2, 1];
+        assert_eq!(carousel_choice_index(&counts, 0, 0), 0);
+        assert_eq!(carousel_choice_index(&counts, 0, 9), 9);
+        assert_eq!(carousel_choice_index(&counts, 1, 0), 12);
+        assert_eq!(carousel_choice_index(&counts, 1, 1), 13);
+        assert_eq!(carousel_choice_index(&counts, 2, 0), 14);
     }
 
     #[test]

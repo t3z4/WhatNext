@@ -2806,6 +2806,18 @@ impl DemoModel {
                     image: None,
                     buttons: vec!["Lake loop".to_owned()],
                 },
+                InteractiveCard {
+                    title: "Forest loop".to_owned(),
+                    body: "Pines and a stream crossing.".to_owned(),
+                    image: None,
+                    buttons: vec!["Forest loop".to_owned()],
+                },
+                InteractiveCard {
+                    title: "Summit loop".to_owned(),
+                    body: "The long climb to the top.".to_owned(),
+                    image: None,
+                    buttons: vec!["Summit loop".to_owned()],
+                },
             ],
         });
 

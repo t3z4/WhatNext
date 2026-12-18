@@ -43148,3 +43148,33 @@ expiry sweep the egui shell runs still has no GPUI
 counterpart, so an unkept message past its expiry
 leaves through the archive rather than mid-session.
 No parity item rises; checked parity stays 6 of 110.
+## Carousel cards two per row (batch 130)
+
+The carousel remainder from the batch 129
+interactive lane closes. The cards no longer stack
+full width: they stand two per row in the egui
+grid whole, the native 150 pt card with an 8 pt
+gap both ways on the 308 pt row measure, yielding
+together when a narrower pane leaves less room so
+the second card never paints past the bubble's
+edge, and a lone last card keeps the card width
+instead of stretching. A card stands at least the
+egui 118 pt floor, cards in a row stretch to one
+height, and the button block anchors to the card's
+bottom so labels line up across the row. At most
+ten cards paint and at most ten buttons per card,
+the egui caps. The flat choice index a tap
+dispatches counts every button the payload carries
+card by card, so the painted caps never shift the
+label the backend resolves it against, and the
+choice element id stride clears a full carousel's
+hundred painted labels. The demo carousel now
+seeds four labelled English cards, two full rows,
+and answers the second row at flat indices 2 and
+3 with the same quoted echo. Stated remainders:
+the list selection sheet still does not stand,
+rows paint inline instead; a live carousel answer
+on the paired account stays UNVERIFIED, and the
+card image the contract carries still paints no
+tile. No parity item rises on this lane; checked
+parity stays 6 of 110.
