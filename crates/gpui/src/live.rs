@@ -4493,7 +4493,8 @@ impl LiveBackend {
                 if self.messages.contains_key(key) {
                     continue;
                 }
-                if let Some(id) = self.ids().known_message(&key.0, &key.1) {
+                let known_id = self.ids().known_message(&key.0, &key.1);
+                if let Some(id) = known_id {
                     self.forget_expired_message(key, id);
                 } else {
                     self.message_labels.remove(key);
