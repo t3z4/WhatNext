@@ -1,27 +1,32 @@
 //! The one avatar facade every GPUI surface paints through:
 //! a profile photo when the model carries one, otherwise the
 //! native WhatsApp default form for the identity kind. No
-//! surface draws its own initial disc any more: chat list,
-//! channels, the conversation header and group sender
-//! column, and the connect account switcher adopted the
-//! facade in batch 11, the surfaces batch 10 left behind.
+//! surface draws its own default disc any more: the chat
+//! list, channels, the conversation header and group
+//! sender column, the connect account switcher, and the
+//! media contact and forward pickers all paint through
+//! this facade, so a photo-less identity wears the same
+//! silhouette form on every seat.
 //!
 //! The default forms are the settled egui construction
 //! (`crates/ui-kit/src/widgets/avatars.rs`), which records the
 //! owner's native evidence, not an invention:
 //!
-//! * a named person paints the name's first letter (one
-//!   letter, never two) in the identity's tint pair;
-//! * a bare number or a name with no leading letter paints
-//!   the person silhouette in the same pair;
-//! * a group paints the group glyph in its tint pair, a
-//!   channel the channel glyph in the neutral pair, and a
-//!   community the communities glyph on a rounded square;
+//! * a person known to have no picture paints the person
+//!   silhouette in the identity's tint pair, named or a
+//!   bare number alike: the frozen native chat list shows
+//!   the silhouette, never an initial letter;
+//! * a group paints the group silhouette glyph on its
+//!   circle in its tint pair, a channel the channel glyph
+//!   in the neutral pair, and a community the communities
+//!   glyph on a rounded square, the one special shape;
 //! * the signed-in account paints the silhouette in the
 //!   neutral gray pair, with no hue;
-//! * Meta AI paints the WDS flower in its measured gradient
-//!   ([`crate::icons::element_meta_ai`]) on the neutral disc,
-//!   driven by the model's `meta_ai` flag the way the egui
+//! * Meta AI paints its official avatar form, the WDS
+//!   flower in its measured gradient
+//!   ([`crate::icons::element_meta_ai`]) filling the white
+//!   disc its profile picture carries, never the neutral
+//!   gray disc, driven by the model's `meta_ai` flag the way the egui
 //!   row and header read `chat.meta_ai`: the live adapter
 //!   sets it from the bot address alone and the demo
 //!   dataset carries one labelled fixture, so the kind is
@@ -54,12 +59,12 @@
 //! group sender seat is a bytes seat as well, stamped
 //! from the sender record's fetch facts, so a sender
 //! whose picture is still loading paints the plain disc
-//! instead of their initial standing in.
+//! instead of their silhouette standing in.
 
 use std::sync::Arc;
 
 use gpui::{
-    div, img, prelude::*, px, AnyElement, FontWeight, Image, ImageFormat, ImageSource, ObjectFit,
+    div, img, prelude::*, px, AnyElement, Image, ImageFormat, ImageSource, ObjectFit,
 };
 
 use crate::icons::{self, Icon};
@@ -71,10 +76,11 @@ use crate::theme::{AvatarPair, Color, Theme};
 /// account, channel), never guessed from the name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AvatarKind {
-    /// A one-to-one contact: initial letter, or the person
-    /// silhouette when the name yields no letter.
+    /// A one-to-one contact: the person silhouette in
+    /// the tint pair, whatever the display name.
     Person,
-    /// A group chat: the group glyph in the tint pair.
+    /// A group chat: the group silhouette glyph on the
+    /// circle, in the tint pair.
     Group,
     /// A channel: the channel glyph in the neutral pair.
     Channel,
@@ -83,7 +89,8 @@ pub enum AvatarKind {
     Community,
     /// The signed-in account: silhouette, neutral pair.
     Own,
-    /// Meta AI: the gradient flower on the neutral disc.
+    /// Meta AI: the official avatar form, the gradient
+    /// flower filling its white disc.
     MetaAi,
 }
 
@@ -124,21 +131,8 @@ impl AvatarKind {
     }
 }
 
-/// The initial a photo-less person paints: the first letter
-/// of the display name, uppercased. `None` when the name
-/// carries no leading letter (a bare phone number above
-/// all): those identities paint the silhouette. Ported from
-/// ui-kit `avatar_initial`, push-name marker included.
-#[must_use]
-pub fn initial(name: &str) -> Option<char> {
-    let name = name.trim_start();
-    let name = name.strip_prefix('~').map_or(name, str::trim_start);
-    let first = name.chars().next()?;
-    first.is_alphabetic().then(|| first.to_uppercase().next().unwrap_or(first))
-}
-
 /// A stable tint slot seed for an identity name: FNV-1a over
-/// the name normalized the way [`initial`] reads it, trimmed,
+/// the name normalized, trimmed,
 /// the push-name marker stripped and lowercased, so the same
 /// identity keeps its hue on every surface whether a seat
 /// carries the marker or the plain name, and whatever case
@@ -182,7 +176,7 @@ pub fn element(
 /// [`element`] with the picture state whole, for the
 /// name-only seats (the drawer's member, request and
 /// add rows): a fetch in flight paints the plain tile
-/// disc, never the initial or silhouette standing in,
+/// disc, never the silhouette standing in,
 /// the egui `paint_person_avatar_state` member rule.
 #[must_use]
 pub fn element_state(
@@ -200,7 +194,7 @@ pub fn element_state(
 /// surface must tell apart. `Photo` paints the picture.
 /// `Loading` paints the plain tile disc: the fetch is in
 /// flight and whether a picture exists is not known yet,
-/// so no initial, silhouette or glyph may stand in for
+/// so no silhouette or glyph may stand in for
 /// it. `Absent` paints the native default form: the
 /// identity is known to have no picture, and only then
 /// is the default honest.
@@ -550,9 +544,9 @@ pub fn composite_glyph_geometry(side: f32) -> (f32, f32) {
 /// photo-less glyph stands centered in the square at
 /// 0.46 of the side, the group circle overlapping it as
 /// it falls (the owner override recorded on
-/// [`composite_glyph_geometry`]); the circle's glyph
-/// spans 0.58 of its diameter. A delivered photo paints
-/// as itself in either element. `None` reads as
+/// [`composite_glyph_geometry`]); the circle's glyph spans
+/// the group proportion of its diameter. A delivered
+/// photo paints as itself in either element. `None` reads as
 /// known-absent for either element; a caller whose fetch
 /// may still be in flight owes
 /// [`community_composite_state`] instead.
@@ -681,8 +675,8 @@ fn composite_square_default(theme: Theme, side: f32, seed: u8) -> AnyElement {
 }
 
 /// The composite circle's photo-less form: the group
-/// glyph at 0.58 of the diameter in the group seed's
-/// tint pair.
+/// glyph at the group proportion of the diameter in the
+/// group seed's tint pair.
 fn composite_circle_default(theme: Theme, circle: f32, seed: u8) -> AnyElement {
     // A stray circle measure rests finite instead of
     // painting an unbounded disc and glyph.
@@ -696,36 +690,40 @@ fn composite_circle_default(theme: Theme, circle: f32, seed: u8) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .child(glyph(Icon::Group, circle * 0.58, pair))
+        .child(glyph(Icon::Group, circle * default_glyph_ratio(AvatarKind::Group), pair))
         .into_any_element()
 }
 
-/// The initial's font size at disc `size`: 0.425 of the
-/// disc, cap height about 0.59 of the radius, the egui
-/// painter's proportion. The leading pins to the same
-/// measure: the egui painter centres the letter's ink,
-/// not its line box, because the line box carries
-/// descender space below the cap and a bare initial
-/// centred on the box reads high in the disc. GPUI text
-/// has no ink bounds to centre on, so the disc's flex
-/// centring gets the tightest box it can, the em box
-/// itself, never the default leading standing taller
-/// than the letter it centres.
-fn initial_font_size(size: f32) -> f32 {
-    if size.is_finite() {
-        size.clamp(0.0, 16_384.0) * 0.425
-    } else {
-        0.0
+/// The default glyph's box as a share of the disc (or
+/// the community tile), measured on the frozen native
+/// chat list and communities frames: the person
+/// silhouette and the channel mark span half the disc,
+/// the group and communities silhouettes a little over
+/// half, and the Meta AI flower fills its white disc
+/// the way the official avatar picture does. The glyph
+/// ink inside its box is narrower than the box (the
+/// group ink spans the box whole, the person ink about
+/// two thirds of it), so these shares land the ink at
+/// the native register instead of the oversized marks
+/// the earlier 0.67 and 0.72 shares painted.
+fn default_glyph_ratio(kind: AvatarKind) -> f32 {
+    match kind {
+        AvatarKind::Person | AvatarKind::Channel | AvatarKind::Own => 0.50,
+        AvatarKind::Group | AvatarKind::Community => 0.54,
+        AvatarKind::MetaAi => 0.72,
     }
 }
 
-/// The photo-less form: the kind's mark on its disc (or the
-/// community rounded square). Glyph proportions are the egui
-/// painter's: silhouette and channel span 0.67 of the disc,
-/// group 0.72, community 0.72 of the tile, the Meta AI
-/// flower 0.625, and the initial's font size
-/// [`initial_font_size`].
-fn default_mark(theme: Theme, name: &str, kind: AvatarKind, size: f32, seed: u8) -> gpui::Div {
+/// The photo-less form: the kind's mark on its disc (or
+/// the community rounded square), at
+/// [`default_glyph_ratio`]. A person paints the
+/// silhouette whatever the name, a group the group
+/// silhouette on its circle, and Meta AI the official
+/// flower on its white disc. Only an identity known to
+/// have no picture reaches this form; a delivered photo
+/// and a fetch in flight paint through [`seeded_state`]
+/// before it.
+fn default_mark(theme: Theme, _name: &str, kind: AvatarKind, size: f32, seed: u8) -> gpui::Div {
     let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let pair = pair_for(theme, kind, seed);
     let disc = div()
@@ -737,20 +735,13 @@ fn default_mark(theme: Theme, name: &str, kind: AvatarKind, size: f32, seed: u8)
         .items_center()
         .justify_center()
         .text_color(pair.glyph.gpui());
+    let glyph_size = size * default_glyph_ratio(kind);
     match kind {
-        AvatarKind::Person => match initial(name) {
-            Some(letter) => disc
-                .text_size(px(initial_font_size(size)))
-                .line_height(px(initial_font_size(size)))
-                .font_weight(FontWeight::MEDIUM)
-                .child(letter.to_string()),
-            None => disc.child(glyph(Icon::Person, size * 0.67, pair)),
-        },
-        AvatarKind::Group => disc.child(glyph(Icon::Group, size * 0.72, pair)),
-        AvatarKind::Channel => disc.child(glyph(Icon::Channel, size * 0.67, pair)),
-        AvatarKind::Community => disc.child(glyph(Icon::Communities, size * 0.72, pair)),
-        AvatarKind::Own => disc.child(glyph(Icon::Person, size * 0.67, pair)),
-        AvatarKind::MetaAi => disc.child(icons::element_meta_ai(size * 0.625)),
+        AvatarKind::Person | AvatarKind::Own => disc.child(glyph(Icon::Person, glyph_size, pair)),
+        AvatarKind::Group => disc.child(glyph(Icon::Group, glyph_size, pair)),
+        AvatarKind::Channel => disc.child(glyph(Icon::Channel, glyph_size, pair)),
+        AvatarKind::Community => disc.child(glyph(Icon::Communities, glyph_size, pair)),
+        AvatarKind::MetaAi => disc.child(icons::element_meta_ai(glyph_size)),
     }
 }
 
@@ -767,13 +758,21 @@ fn glyph(icon: Icon, size: f32, pair: AvatarPair) -> AnyElement {
     icons::element_centered_ink(icon, size, pair.glyph, true)
 }
 
-/// The tint pair a kind paints in: identity hues for person,
-/// group and community; the neutral own-account pair for
-/// channel, own account and Meta AI.
+/// The tint pair a kind paints in: identity hues for
+/// person, group and community; the neutral own-account
+/// pair for channel and the own account; and for Meta
+/// AI the white disc its official avatar picture
+/// carries, identical in both schemes, the gradient
+/// flower laid over it. The glyph tone stands unused
+/// for Meta AI, whose flower paints its own ramp.
 fn pair_for(theme: Theme, kind: AvatarKind, seed: u8) -> AvatarPair {
     match kind {
         AvatarKind::Person | AvatarKind::Group | AvatarKind::Community => theme.avatar_pair(seed),
-        AvatarKind::Channel | AvatarKind::Own | AvatarKind::MetaAi => theme.own_avatar_pair(),
+        AvatarKind::Channel | AvatarKind::Own => theme.own_avatar_pair(),
+        AvatarKind::MetaAi => AvatarPair {
+            disc: Color::opaque(0xff_ffff),
+            glyph: Color::opaque(0xff_ffff),
+        },
     }
 }
 
@@ -812,30 +811,29 @@ mod tests {
     }
 
     #[test]
-    fn initial_is_one_letter_or_the_silhouette() {
-        assert_eq!(initial("Emma Wilson"), Some('E'));
-        assert_eq!(initial("Family"), Some('F'));
-        assert_eq!(initial("~Ben"), Some('B'));
-        assert_eq!(initial("  sofia"), Some('S'));
-        // A bare number and an empty name paint the
-        // silhouette, never a digit or a question mark.
-        assert_eq!(initial("+44 20 7946 0958"), None);
-        assert_eq!(initial("628123456789"), None);
-        assert_eq!(initial(""), None);
-        assert_eq!(initial("   "), None);
-    }
-
-    #[test]
-    fn initial_leading_pins_to_the_font_size() {
-        // The egui painter centres the initial's ink, not
-        // its line box; the GPUI disc centres the text
-        // box, so the leading the box is centred by is
-        // the font size itself at every seat, the list
-        // disc and the drawer hero alike, never a taller
-        // default leading pushing the cap high.
-        for size in [49.0_f32, 40.0, 128.0] {
-            assert!((initial_font_size(size) - size * 0.425).abs() < 0.001);
+    fn default_glyph_ratios_keep_the_native_register() {
+        // The frozen native frames: silhouette marks at
+        // about half the disc, never the oversized 0.67
+        // and 0.72 shares, and the Meta AI flower
+        // filling its white disc. The group stays a
+        // circle and the community the one rounded
+        // square at every seat.
+        assert_eq!(default_glyph_ratio(AvatarKind::Person), 0.50);
+        assert_eq!(default_glyph_ratio(AvatarKind::Own), 0.50);
+        assert_eq!(default_glyph_ratio(AvatarKind::Channel), 0.50);
+        assert_eq!(default_glyph_ratio(AvatarKind::Group), 0.54);
+        assert_eq!(default_glyph_ratio(AvatarKind::Community), 0.54);
+        assert_eq!(default_glyph_ratio(AvatarKind::MetaAi), 0.72);
+        for kind in [
+            AvatarKind::Person,
+            AvatarKind::Group,
+            AvatarKind::Channel,
+            AvatarKind::Own,
+            AvatarKind::MetaAi,
+        ] {
+            assert_eq!(kind.radius(49.0), 24.5);
         }
+        assert_eq!(AvatarKind::Community.radius(49.0), 11.0);
     }
 
     #[test]
@@ -844,7 +842,7 @@ mod tests {
         assert_ne!(seed_for("Emma"), seed_for("Ben"));
         // The push-name marker is not part of the identity:
         // a seat carrying it and a seat carrying the plain
-        // name paint the same initial, so they keep the
+        // name paint the same silhouette, so they keep the
         // same hue too, for a named sender and a bare
         // number alike.
         assert_eq!(seed_for("~Ben"), seed_for("Ben"));
@@ -909,7 +907,7 @@ mod tests {
         assert_eq!(kind_of(1), AvatarKind::Person);
         // The rest of the egui dispatch: a channel wears
         // the channel glyph and the self chat the neutral
-        // own form, never a person initial in a tint pair.
+        // own form, never a person silhouette in a tint pair.
         let mut channel = model.chat(crate::model::ChatId(1)).unwrap().clone();
         channel.kind = crate::model::ChatKind::Channel;
         assert_eq!(AvatarKind::for_chat(&channel), AvatarKind::Channel);
@@ -922,7 +920,7 @@ mod tests {
     fn loading_never_paints_the_default_form() {
         // The egui three-state rule: a fetch in flight
         // paints the plain tile disc for every kind, the
-        // default initial, silhouette and glyph forms
+        // default silhouette and glyph forms
         // only for an identity known to have no picture,
         // and a landed photo paints itself. The older
         // Option seat keeps reading None as known-absent.
@@ -939,7 +937,8 @@ mod tests {
             assert!(matches!(paint_of(AvatarPhoto::Absent), Paint::Default));
             assert!(matches!(paint_of(AvatarPhoto::Photo(&source)), Paint::Photo(_)));
             // The loading disc keeps the kind's shape: the
-            // community rounded square, a disc for the rest.
+            // community rounded square, a disc for the rest,
+            // the group and Meta AI circles included.
             let want = if kind == AvatarKind::Community { 11.0 } else { 24.5 };
             assert_eq!(kind.radius(49.0), want);
         }
@@ -991,27 +990,21 @@ mod tests {
     fn kinds_pick_their_native_pair_and_shape() {
         let dark = Theme::for_scheme(Scheme::Dark);
         let light = Theme::for_scheme(Scheme::Light);
-        // Own, channel and Meta AI share the neutral pair in
-        // both schemes; a person keeps the hue slot across
+        // Own and channel share the neutral pair in both
+        // schemes; Meta AI paints the white disc of its
+        // official avatar in both, never the neutral
+        // gray; a person keeps the hue slot across
         // schemes while the register changes.
-        for kind in [AvatarKind::Own, AvatarKind::Channel, AvatarKind::MetaAi] {
+        for kind in [AvatarKind::Own, AvatarKind::Channel] {
             assert_eq!(pair_for(dark, kind, 3), dark.own_avatar_pair());
             assert_eq!(pair_for(light, kind, 3), light.own_avatar_pair());
+        }
+        for theme in [dark, light] {
+            assert_eq!(pair_for(theme, AvatarKind::MetaAi, 3).disc, Color::opaque(0xff_ffff));
+            assert_ne!(pair_for(theme, AvatarKind::MetaAi, 3), theme.own_avatar_pair());
         }
         assert_ne!(pair_for(dark, AvatarKind::Person, 3), pair_for(light, AvatarKind::Person, 3));
         assert_eq!(AvatarKind::Person.radius(49.0), 24.5);
         assert_eq!(AvatarKind::Community.radius(49.0), 11.0);
-    }
-}
-
-#[cfg(test)]
-mod batch12_initial_size_tests {
-    use super::*;
-
-    #[test]
-    fn stray_disc_size_rests_empty() {
-        assert_eq!(initial_font_size(f32::NAN), 0.0);
-        assert_eq!(initial_font_size(f32::INFINITY), 0.0);
-        assert_eq!(initial_font_size(40.0), 17.0);
     }
 }

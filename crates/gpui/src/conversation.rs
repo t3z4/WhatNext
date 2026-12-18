@@ -2661,12 +2661,13 @@ fn header<T: 'static>(
 
 /// Header avatar through the shared facade: a delivered
 /// profile photo as itself, the plain loading disc while
-/// its fetch is still in flight, otherwise one initial
-/// letter in the identity tint pair for a named person,
-/// the silhouette for a bare number, the group glyph for
-/// a group, and the WDS flower in its measured gradient
-/// for the Meta AI bot (the model's `meta_ai` flag, never
-/// the display name). No presence dot: WhatsApp shows
+/// its fetch is still in flight, otherwise the
+/// silhouette in the identity tint pair for a person,
+/// named or a bare number alike, the group silhouette
+/// on its circle for a group, and the official avatar
+/// form, the WDS flower in its measured gradient
+/// filling the white disc, for the Meta AI bot (the
+/// model's `meta_ai` flag, never the display name). No presence dot: WhatsApp shows
 /// online state as the subtitle text only, never as a
 /// badge on the avatar.
 fn avatar(theme: Theme, chat: &Chat) -> gpui::AnyElement {
@@ -2700,7 +2701,7 @@ const SENDER_AVATAR: f32 = 26.0;
 /// through the shared facade with the sender record's
 /// picture state whole: the photo when it landed, the
 /// plain tile disc while its fetch is still in flight,
-/// and the sender's initial (or silhouette) in their own
+/// and the sender's silhouette in their own
 /// tint pair only when no picture stands behind the seat,
 /// the egui `paint_sender_avatar` dispatch. The other
 /// bubbles of the run keep the empty seat so their edges
@@ -7441,7 +7442,7 @@ mod tests {
         // Both of Liam's run rows carry the landed photo
         // behind the one shared allocation, my own row
         // keeps absent, and Sofia's seat loads instead of
-        // painting her initial while the fetch stands.
+        // painting her silhouette while the fetch stands.
         assert!(matches!(
             states[0],
             AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
@@ -7457,7 +7458,7 @@ mod tests {
         assert_eq!(looked_up.borrow().as_slice(), ["Liam Carter", "Liam Carter", "Sofia Reyes"]);
         // An album stamps every item, because the card's
         // seat clones the first one: a loading sender
-        // never falls back to the initial there either.
+        // never falls back to the silhouette there either.
         let album = |id: u64, sent_at: i64| {
             let mut message = Message::outgoing(id, 2, "", sent_at);
             message.sender = Sender::Other("Sofia Reyes".to_owned());

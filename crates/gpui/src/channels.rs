@@ -2976,8 +2976,8 @@ fn create_row<T: 'static>(
 /// Avatar through the shared facade: the caller's photo
 /// when fetched, else the native default form for the kind
 /// (the channel glyph in the neutral pair for a channel,
-/// one initial letter in the tint pair for a person, the
-/// silhouette for a bare number). Never a fake photo, and
+/// the silhouette in the tint pair for a person, named
+/// or a bare number alike). Never a fake photo, and
 /// the mark is decorative to assistive tech (the row names
 /// the identity).
 fn avatar(

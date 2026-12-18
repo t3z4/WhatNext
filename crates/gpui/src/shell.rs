@@ -32642,6 +32642,7 @@ impl Shell {
                         .map(|chat| media::ForwardTarget {
                             chat_id: chat.id,
                             name: chat.name.clone(),
+                            kind: crate::avatar::AvatarKind::for_chat(chat),
                             avatar: chat_photo_source(chat),
                         })
                         .collect();
@@ -39621,7 +39622,7 @@ mod tests {
         // No stated address: the unique direct chat
         // fallback stands whole. Emma carries no demo
         // profile photo fixture, so the seat settles
-        // absent and paints her initials disc through
+        // absent and paints her silhouette disc through
         // the avatar fallback.
         let senders = vec![("Emma Wilson".to_owned(), None)];
         let states = sender_seat_states(&senders, None, chats, &mut live);

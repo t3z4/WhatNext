@@ -38511,3 +38511,56 @@ framing native capture in light and dark, a real GPU
 window, and Windows and macOS all stand unproven. The
 parity map shell item stands unchecked; this lane
 claims no 1:1 surface.
+
+## Chat list group and Meta AI avatar lane
+
+Audit over base `c587163f3` against the frozen native
+chat list and communities frames, from the ec789284
+home capture: the Family group circle carried an
+oversized group mark at 0.72 of the disc; named
+contacts without a picture painted initial letters,
+the media contact and forward pickers still drawing
+their own manual initial discs; and the Meta AI row
+painted the gradient flower small on the neutral gray
+disc. None of that stands in the frozen native
+frames. A person known to have no picture paints
+the person silhouette in the
+identity tint pair, named or a bare number alike. A
+group paints the group silhouette on its circle, a
+community keeps the one special shape, the rounded
+square, and on a parent-line row that square stands
+behind the group circle with its glyph centered in
+the square exactly, origin `(side - glyph) / 2` on
+both axes, whatever the circle overlaps: the owner
+overrode the egui composite's up-and-left offset on
+12 Dec 2026, and that override stands. Meta AI paints
+its official avatar form, the gradient flower filling
+the white disc its profile picture carries, in both
+schemes. The default marks now span the native
+register, half the disc for the person, channel and
+own silhouettes, 0.54 for the group and communities
+silhouettes, 0.72 for the Meta AI flower, through the
+one avatar facade every surface paints through, the
+media contact and forward pickers included, so the
+chat list row and the other seats keep one anatomy.
+The three-state rule stands whole: a delivered photo
+paints as itself, Meta AI included, a fetch in flight
+paints the plain loading shape, and the default form
+is only for an identity known to have no picture. The
+initial-letter construction leaves the facade whole,
+helper and tests included.
+
+Tests pin the composite glyph standing centered in
+the square under the owner override,
+the default glyph ratios and the circle shapes with
+the community square the one exception, the Meta AI
+white disc in both schemes against the neutral pair,
+and the demo contact resolving to the person kind
+with no photo fixture. No new UI wording, so the i18n
+pins stand. Still UNVERIFIED: this lane ran no build,
+test, clippy, check or capture by instruction, so the
+new tests, the home rows against a same framing
+native capture in light and dark, a real GPU window,
+and Windows and macOS all stand unproven. The parity
+map chat list item stands unchecked; this lane claims
+no 1:1 surface.

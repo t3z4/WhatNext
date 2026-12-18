@@ -179,7 +179,7 @@ impl Color {
 pub struct AvatarPair {
     /// The disc fill.
     pub disc: Color,
-    /// The initial letter or glyph tone over the disc.
+    /// The silhouette glyph tone over the disc.
     pub glyph: Color,
 }
 
