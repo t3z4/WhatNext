@@ -39769,3 +39769,44 @@ capture in light and dark, a real GPU window,
 and Windows and macOS all stand unproven. The
 parity map chat list item stands unchecked;
 this lane claims no 1:1 surface.
+
+## Settings surface anatomy lane (batch 103)
+
+Fresh mobile 9:16 captures (405x720, dark, headless
+shots on the worker box) of archived, the settings
+root, the chats page and the profile editor over base
+`0cf08f115`, diffed against the frozen Android frames
+with chrome-only masks: archived 33.67 percent,
+chat settings 3.28 percent, settings 39.80 percent,
+profile 14.29 percent, all UNVERIFIED and above the
+2 percent threshold; content and language differ, so
+the numbers measure anatomy plus content, never a
+parity claim. The worst real defect group stood on
+the settings root and the archived panel: the root
+account block collapsed in the scrolling column, its
+thought bubble invisible and its 146.7 pt avatar disc
+painting over the Profile, Privacy and Chats rows
+with only the bubble tail dots standing in flow, and
+both panels painted at the fixed 440 pt measure on a
+405 pt surface, clipping the archived Select action
+and search pill at the right edge.
+
+The account block now reserves its whole measured
+height (bubble, tail dots, disc and bottom pad,
+229.72 pt) and never shrinks, the bubble and disc
+wrapper stand flex-none at their measures, and the
+profile avatar wrapper carries the same shrink
+guard. The settings panel and the search panel
+follow the width they are given, capped at the
+440 pt measure, so a phone-width surface paints
+whole and the desktop panel stands unchanged. A new
+headless capture set paints the four surfaces at the
+mobile framing beside the 310 shot core set, whose
+count stands. Tests pin the reserved block height.
+No new UI wording, so the i18n pins stand. Still
+UNVERIFIED: the diff numbers stay above threshold,
+light scheme, a real GPU window, and Windows and
+macOS stand unproven, and the profile capture pairs
+against a settings landing frame, not its own
+surface. The parity map settings item stands
+unchecked; this lane claims no 1:1 surface.

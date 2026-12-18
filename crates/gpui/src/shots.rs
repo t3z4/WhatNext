@@ -116,6 +116,13 @@
 //!   -- --ignored --nocapture
 //! ```
 //!
+//! Beside the core set, `capture_settings_mobile_shots`
+//! paints archived, the settings root, the chats page
+//! and the profile editor dark at the mobile 9:16
+//! framing (405x720), the four surfaces the frozen
+//! mobile reference frames pair against; the core set
+//! paints them at the 440 pt panel framing only.
+//!
 //! No overflow workaround stands behind this run: the new
 //! chat section header id that panicked debug builds in
 //! batch 8 folds with wrapping arithmetic since batch 9,
@@ -4370,6 +4377,34 @@ mod driver {
         }
         Ok(reports)
     }
+
+    /// The settings family at the mobile 9:16 framing
+    /// (405x720, dark): archived, the settings root, the
+    /// chats page and the profile editor, the four
+    /// surfaces the frozen mobile reference frames pair
+    /// against. The core set paints these at the 440 pt
+    /// panel framing only, which cannot answer how the
+    /// anatomy stands at phone width, so this set stands
+    /// beside it without changing the core count.
+    pub fn capture_settings_mobile_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (kind, slug) in [
+            (ShotKind::Archived, "archived"),
+            (ShotKind::Settings, "settings"),
+            (ShotKind::SettingsChats, "settings-chats"),
+            (ShotKind::SettingsProfile, "settings-profile"),
+        ] {
+            reports.push(capture_one(
+                out_dir,
+                &format!("{slug}-dark-mobile"),
+                405.0,
+                720.0,
+                move |_, cx| cx.new(|cx| ShotView::new(kind, Scheme::Dark, cx)),
+            )?);
+        }
+        Ok(reports)
+    }
     /// A probe entity that paints the editor once and
     /// records the focus stops that paint registered,
     /// so a test can lock the painted Tab order itself
@@ -4504,13 +4539,16 @@ mod driver {
 }
 
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
-pub use driver::capture_core_shots;
+pub use driver::{capture_core_shots, capture_settings_mobile_shots};
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 mod capture_tests {
-    use super::{capture_core_shots, editor_painted_focus_stops, tray_painted_focus_stops};
+    use super::{
+        capture_core_shots, capture_settings_mobile_shots, editor_painted_focus_stops,
+        tray_painted_focus_stops,
+    };
 
     /// The editor's painted focus stops in painted
     /// order, collected from a real render per tool:
@@ -4585,6 +4623,34 @@ mod capture_tests {
         );
         assert_eq!(stops[9].1, "wave", "tiles announce by file stem");
         assert_eq!(stops[10].1, "nod");
+    }
+
+    /// The settings family at the mobile 9:16 framing,
+    /// the frozen-reference diff pair set. Ignored by
+    /// default for the same reason as the core run; every
+    /// shot must prove it painted at 810x1440 device
+    /// pixels.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_settings_mobile_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_settings_mobile_shots(&out_dir).expect("settings mobile capture");
+        assert_eq!(reports.len(), 4);
+        for report in &reports {
+            println!("{}", report.summary());
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (810, 1440),
+                "mobile framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
     }
 
     /// The parity shot run. Ignored by default because it
