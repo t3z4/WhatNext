@@ -40760,3 +40760,42 @@ proposed anatomy gate stands unadopted and no
 parity item rises. No new UI wording, so the i18n
 pins stand. Still UNVERIFIED: light scheme, a
 real GPU window, and Windows and macOS.
+
+## Mobile communities divider band lane (batch 111)
+
+The batch 110 anatomy split left the communities
+worst band at row4, 4.97 percent over the proposed
+4 percent line, while anatomy stood at 0.80 and
+every seat check passed. Measuring that band
+against the frozen frame 07 showed the whole diff
+was one construction seat: 3240 of its 3253
+anatomy diff pixels were the full width divider,
+painted at 225 pt in the capture against the
+frame 227 pt, the trade the tile seat lane made
+to land the child tiles with centred row content.
+The header now stands 15 pt over the divider
+where it stood 13, and the overview child rows
+carry a 4 pt bottom pad, so their content stands
+19 pt under the row top and 23 pt over the row
+bottom at the same 86 pt pitch. The divider lands
+on the frame seat and every tile and label seat
+stands where it stood; the community home rows
+keep their centred construction. Each section
+stands 2 pt taller, as the frame rhythm measures.
+
+The recapture on the worker box (810x1440, dark,
+English, the mobile overview seat test passing)
+reads communities anatomy 0.05 percent against
+0.80 before, the row4 band 0.02 against 4.97,
+the worst band now row0 at 0.33, seat checks 11
+of 11 unchanged, total in scope 7.78 against 8.26
+and full frame 9.77 against 10.04. The masked
+total stands 3.80, its mask ending over the
+divider, and the shell capture stands pixel
+identical to batch 110, no regression. The green
+token delta stands 69, info only, untouched. The
+proposed anatomy gate stands unadopted, so its
+pass here claims no parity and no parity item
+rises. No new UI wording, so the i18n pins stand.
+Still UNVERIFIED: light scheme, a real GPU
+window, and Windows and macOS.
