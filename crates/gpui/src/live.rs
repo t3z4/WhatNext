@@ -12818,8 +12818,20 @@ impl LiveBackend {
         // paints it, the persisted value is carried
         // unchanged, and this is the seam it drives. Own
         // messages never unarchive here: sending already
-        // settles the row through the send path.
+        // settles the row through the send path. Only a
+        // genuinely new live arrival counts, the
+        // notification gate's own reading: a re-upsert
+        // of a filed message (a receipt or edit echo
+        // after the chat was archived), a history-sync
+        // or on-demand page row, and a stub notice are
+        // not a new incoming message, so none of them
+        // resurrects the chat. A message sent while
+        // offline still counts: it is new and live on
+        // the wire however old its stamp stands.
         if archive_flags.is_none()
+            && is_new
+            && !live.from_history
+            && !stub_notice
             && !live.from_me
             && !self.settings.keep_chats_archived
             && self.chats.get(&live.chat_jid).is_some_and(|entry| entry.chat.archived)
@@ -38735,6 +38747,35 @@ mod tests {
         live.update_settings(changed).unwrap();
         live.apply_wire_event(incoming("m2", true));
         assert_eq!(live.archived_count(), 1, "own message stands");
+        // None of these is a new incoming message, so
+        // none resurrects the archived chat: a re-upsert
+        // of the message filed before the switch
+        // flipped, a history-sync row, and a stub
+        // notice.
+        live.apply_wire_event(incoming("m1", false));
+        assert_eq!(live.archived_count(), 1, "re-upsert stands archived");
+        let mut history = LiveMessage::text(
+            "m-history",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "old hello",
+            1_700_000_350,
+            false,
+        );
+        history.from_history = true;
+        live.apply_wire_event(WireEvent::MessageUpsert(history));
+        assert_eq!(live.archived_count(), 1, "history row stands archived");
+        let mut notice = LiveMessage::text(
+            "m-notice",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "notice",
+            1_700_000_380,
+            false,
+        );
+        notice.kind = LiveMessageKind::Notice(LiveNoticeKind::Business);
+        live.apply_wire_event(WireEvent::MessageUpsert(notice));
+        assert_eq!(live.archived_count(), 1, "stub notice stands archived");
         live.drain_events();
         live.apply_wire_event(incoming("m3", false));
         assert_eq!(live.archived_count(), 0, "incoming unarchives when off");
