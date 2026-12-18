@@ -470,6 +470,23 @@ impl Recorder {
         }
     }
 
+    /// A recorder with no capture thread and no
+    /// samples, for tests that arm a whole take
+    /// beside its state without a microphone: the
+    /// finish door takes both halves and the encode
+    /// refuses honestly with nothing recorded,
+    /// exactly as a silent real take would.
+    #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
+    pub(crate) fn silent() -> Self {
+        Self {
+            capture: Arc::new(Mutex::new(Capture::default())),
+            stop: Arc::new(AtomicBool::new(false)),
+            thread: None,
+            started: Instant::now(),
+            clock: Mutex::new(PauseClock::default()),
+        }
+    }
+
     /// Seconds of audio recorded so far: wall time
     /// since the start minus every pause, capped.
     #[must_use]
