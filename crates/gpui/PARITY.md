@@ -43947,3 +43947,51 @@ and 67 on the live window archive and unarchive
 restart, 42 on a paired profile frame with desktop
 and light, and 60 on a real community. Checked
 parity stays 6 of 110.
+
+## System notice chips for typed summaries (batch 136)
+
+A typed summary the backend classifier states instead
+of content (a pin or unpin, an album header, a
+channel comment with no readable inner body, a group
+invite) filed as a plain text message, so it painted
+as a participant bubble with a sender header, a menu,
+a reaction strip and a reply row, as if the sender
+had typed the label. The port now carries the core
+`System` kind whole: the live adapter files the
+summary label under it, and the stream paints one
+centered system chip in the date chip surface and
+the secondary ink, the egui `system_chip` row. The
+chip breaks the sender run around it, carries no
+sender name or avatar seat, never anchors or
+consumes the unread divider, and is nobody's
+outgoing message even when the pin was mine. It
+carries no menu, reaction strip, delete form,
+comment target or copy text, and its label stays in
+the chat preview alone, never in search or the
+shareable history records the text filing used to
+admit it to.
+
+Proof on the worker box at this lane's head: the new
+live filing test (pin, album and channel comment
+labels file as system rows, preview by label, never
+outgoing, never searchable), the conversation run
+test (the chip breaks the run, carries no sender
+seat and never anchors the unread divider) and the
+extended system-row menu test pass; the model filter
+passes 55 of 55 with 1 ignored; the conversation
+filter passes 60 of 62 and the message menu filter
+20 of 21, the three failures (two bubble geometry
+pins and one highlight step pin) failing the same
+way at the lane base on the same box, so the lane
+adds no regression. The five settings mobile
+surfaces capture at 810 by 1440 dark English byte
+identical to the batch 121 final set, so no adopted
+anatomy moved. Stated remainders: the chip label is
+the backend's English typed summary, unlocalized
+exactly as the egui row states it; the gpui chip
+truncates on one line where the egui pill wraps at
+85 percent of the pane, so a long unhandled label
+can clip; and a live pin watched on the paired
+account plus a frozen native frame for the chip
+stay UNVERIFIED. No parity item rises on this lane;
+checked parity stays 6 of 110.
