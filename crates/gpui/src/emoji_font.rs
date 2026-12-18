@@ -97,7 +97,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use gpui::{App, FontFallbacks};
+use gpui::{App, FontFallbacks, HighlightStyle, SharedString, StyledText};
 
 /// The color emoji families, native face of this platform
 /// first (a Windows device with Noto installed still
@@ -209,6 +209,32 @@ fn primary_family_from(device_family: Option<&str>) -> String {
         .into_iter()
         .next()
         .unwrap_or_else(|| EMOJI_FAMILIES[0].to_owned())
+}
+
+/// A label whose emoji ranges shape against the color
+/// emoji family itself, the counts and words around them
+/// on the inherited text face. The empty highlights are
+/// load-bearing, not decoration: GPUI applies a font
+/// family override only to a text run lying whole inside
+/// the override range, and a label with no highlights is
+/// one run whole, so the override alone silently does
+/// nothing and the heart shapes monochrome on the text
+/// face while a glyph that face lacks falls through the
+/// backend shaping fallback in color. A default
+/// highlight on each emoji range splits the runs exactly
+/// at the emoji boundaries and changes no ink, which is
+/// what lets the override land.
+#[must_use]
+pub fn emoji_styled_text(label: String, emoji_ranges: Vec<std::ops::Range<usize>>) -> StyledText {
+    let family = SharedString::from(emoji_family());
+    let highlights = emoji_ranges
+        .iter()
+        .cloned()
+        .map(|range| (range, HighlightStyle::default()));
+    let overrides = emoji_ranges.into_iter().map(|range| (range, family.clone()));
+    StyledText::new(label)
+        .with_highlights(highlights)
+        .with_font_family_overrides(overrides)
 }
 
 /// What [`register`] found and did, for the caller's log

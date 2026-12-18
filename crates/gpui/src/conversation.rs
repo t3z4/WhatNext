@@ -66,7 +66,7 @@ use std::rc::Rc;
 use gpui::{
     canvas, div, img, list, point, prelude::*, px, AnyElement, Bounds, Context, Div, FollowMode,
     FontWeight, HighlightStyle, ImageSource, ListAlignment, ListState, MouseButton, ObjectFit,
-    PathBuilder, Pixels, Role, SharedString, Stateful, StyledImage, StyledText,
+    PathBuilder, Pixels, Role, Stateful, StyledImage, StyledText,
 };
 
 use crate::a11y;
@@ -6245,8 +6245,6 @@ pub fn reaction_pill_height(theme: Theme) -> f32 {
 fn reaction_pill_surface(theme: Theme, reactions: &[(String, u32)]) -> Div {
     let colors = theme.colors;
     let (label, emoji_ranges) = reaction_tally_text(reactions);
-    let family = SharedString::from(crate::emoji_font::emoji_family());
-    let overrides: Vec<_> = emoji_ranges.into_iter().map(|range| (range, family.clone())).collect();
     let mut pill = div()
         .px(px(6.0))
         .rounded_full()
@@ -6256,7 +6254,7 @@ fn reaction_pill_surface(theme: Theme, reactions: &[(String, u32)]) -> Div {
         .shadow_sm()
         .text_size(px(theme.type_scale.caption))
         .line_height(px(theme.type_scale.leading_caption))
-        .child(StyledText::new(label).with_font_family_overrides(overrides));
+        .child(crate::emoji_font::emoji_styled_text(label, emoji_ranges));
     pill.text_style().font_fallbacks = Some(crate::emoji_font::font_fallbacks());
     pill
 }

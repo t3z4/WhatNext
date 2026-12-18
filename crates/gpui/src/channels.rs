@@ -124,7 +124,7 @@ use std::rc::Rc;
 
 use gpui::{
     div, img, prelude::*, px, uniform_list, AnyElement, Context, Div, FontWeight, ImageSource,
-    ObjectFit, Stateful, StyledImage, StyledText,
+    ObjectFit, Stateful, StyledImage,
 };
 
 use crate::a11y;
@@ -5051,10 +5051,7 @@ fn reaction_pill<T: 'static>(
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .when(focused, |pill| pill.border_2().border_color(colors.focus_ring.gpui()))
-        .child(StyledText::new(label).with_font_family_overrides(vec![(
-            emoji_range,
-            gpui::SharedString::from(crate::emoji_font::emoji_family()),
-        )]));
+        .child(crate::emoji_font::emoji_styled_text(label, vec![emoji_range]));
     pill.text_style().font_fallbacks = Some(crate::emoji_font::font_fallbacks());
     let pill = pill.id(format!("channels-reaction-{}-{index}", post.id)).on_click(cx.listener(
         move |this, _event, _window, cx| {
@@ -7954,12 +7951,9 @@ mod tests {
             .and_then(|rest| rest.split("fn poll_block").next())
             .expect("the reaction pill stands in this file");
         assert!(
-            pill.contains(".child(StyledText::new(label).with_font_family_overrides("),
-            "the label paints as a styled text run"
-        );
-        assert!(
-            pill.contains("crate::emoji_font::emoji_family()"),
-            "the emoji range shapes against the color emoji family"
+            pill.contains(".child(crate::emoji_font::emoji_styled_text(label, vec![emoji_range]))"),
+            "the label paints as a styled text run whose emoji range shapes \
+             against the color emoji family"
         );
         assert!(
             pill.contains(

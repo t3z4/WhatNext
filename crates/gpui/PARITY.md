@@ -38793,6 +38793,23 @@ this path and the shared flow reports as before.
 Windows and macOS keep the shared flow whole, since
 their native text systems carry no such loader rule.
 
+The first capture rerun then painted the thumbs up
+yellow beside a still white heart, which isolated a
+second silent failure in the pill itself: GPUI applies
+a font family override only to a text run lying whole
+inside the override range, and the pill label carried
+no highlights, so it stood as one run whole and the
+override never landed. The thumbs up painted in color
+only through the backend shaping fallback, the one
+glyph the text face lacks, while the heart shaped
+monochrome on that face. Both reaction pills, the
+conversation tally and the channel pill, now paint
+through one emoji styled text helper that lays a
+default highlight on each emoji range, splitting the
+runs exactly at the emoji boundaries and changing no
+ink, so the family override lands on the emoji runs
+and the counts stay on the text face.
+
 Tests pin the digit group stretch with the groups
 above it unmoved, the whole-font checksum invariant, a
 face already mapping `m` left byte for byte, refusal
