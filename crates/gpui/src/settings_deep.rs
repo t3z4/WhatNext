@@ -127,6 +127,46 @@ pub const MOBILE_ROOT_NAME_H: f32 = 32.0;
 /// disc centre, so the band covers the bubble, its
 /// tail dots and the disc's top half.
 pub const MOBILE_ROOT_DOODLE_H: f32 = 150.0;
+/// Mobile drilled-page header height: the frozen
+/// Android chat settings frame stands its divider
+/// under the back row at 53.5 pt at the 405 pt
+/// measure, the Archived page's mobile header
+/// measure, where the desktop panel stands the
+/// theme header measure. The root keeps its own
+/// landing construction above.
+pub const MOBILE_PAGE_HEADER_H: f32 = 53.5;
+/// Mobile drilled-page back arrow ink seat and
+/// width: the frame's arrow ink stands 16.5 pt
+/// wide from x 17.5 pt to x 34 pt, and the title
+/// ink starts at x 56.5 pt, the seat standing
+/// half a point left so the painted ink lands
+/// on it.
+pub const MOBILE_PAGE_BACK_INK_X: f32 = 17.5;
+pub const MOBILE_PAGE_BACK_INK_W: f32 = 16.5;
+pub const MOBILE_PAGE_TITLE_X: f32 = 55.5;
+/// Mobile drilled-page back hit disc: the standing
+/// 40 pt header disc, seated so its glyph ink
+/// lands on the frame's seat above.
+pub const MOBILE_PAGE_BACK_DISC: f32 = 40.0;
+
+/// The mobile drilled-page back seat whole: the
+/// glyph box that paints the arrow ink at its
+/// measured width, the button's left seat that
+/// rests that ink at its measured x inside the
+/// hit disc, and the title gap past the button
+/// that rests the title ink at its measured x.
+/// One seam for the header painter and its test,
+/// read off the asset's own ink bounds, the
+/// Archived mobile header's construction.
+fn mobile_page_back_seat() -> (f32, f32, f32) {
+    let (min_x, _, max_x, _) =
+        icons::ink_bounds(Icon::ArrowBack, false).expect("the back arrow ink bounds stand");
+    let glyph = MOBILE_PAGE_BACK_INK_W * icons::VIEW_BOX / (max_x - min_x);
+    let ink_left = glyph * min_x / icons::VIEW_BOX;
+    let button_x = MOBILE_PAGE_BACK_INK_X - ink_left - (MOBILE_PAGE_BACK_DISC - glyph) / 2.0;
+    let title_gap = MOBILE_PAGE_TITLE_X - button_x - MOBILE_PAGE_BACK_DISC;
+    (glyph, button_x, title_gap)
+}
 
 /// Whether the panel paints the mobile construction
 /// at the theme's list measure: below the native
@@ -6085,14 +6125,48 @@ fn header<T: 'static>(
             SettingsAction::EditProfile,
         );
     }
+    // A drilled page below the native width stands
+    // the phone toolbar the frozen chat settings
+    // frame carries: the back ink and title ink at
+    // their measured seats over the divider at
+    // 53.5 pt, the Archived mobile header's
+    // construction, where the desktop panel header
+    // stood 64 pt with its title seat 69 pt in.
+    // The mobile root and the desktop panel keep
+    // their standing constructions whole.
+    let mobile_page = page.parent().is_some() && mobile_panel(theme);
+    let (back_glyph, back_x, title_gap) = mobile_page_back_seat();
     let mut bar = div()
         .relative()
         .overflow_hidden()
-        .h(px(theme.layout.header))
-        .px(px(theme.spacing.s4))
+        .h(px(if mobile_page {
+            MOBILE_PAGE_HEADER_H
+        } else {
+            theme.layout.header
+        }))
+        .px(px(if mobile_page { 0.0 } else { theme.spacing.s4 }))
         .flex()
         .items_center()
-        .gap(px(theme.spacing.s3))
+        .gap(px(if mobile_page { 0.0 } else { theme.spacing.s3 }))
+        .when(mobile_page, |bar| {
+            // The frame's ink centres near 23.5 pt
+            // over the divider at 53.5 pt, so the
+            // row centres 2 pt above the bar's own
+            // centre; its divider stands a faint
+            // step over the ground (near 22, 27, 31
+            // on 11, 16, 20), never the desktop
+            // border rung.
+            bar.pr(px(theme.spacing.s4))
+                .pb(px(5.0))
+                .border_b_1()
+                .border_color(
+                    theme
+                        .colors
+                        .bg_panel
+                        .mix(theme.colors.text_primary, 0.045)
+                        .gpui(),
+                )
+        })
         .when(mobile_root && !mobile_root_collapsed, |bar| {
             bar.child(crate::conversation::doodle_layer(
                 theme,
@@ -6104,7 +6178,8 @@ fn header<T: 'static>(
             bar.child(
                 a11y::button(label("common.back", "Back", props.locale).to_string())
                     .apply(div().id("settings-deep-back"))
-                    .size(px(40.0))
+                    .when(mobile_page, |el| el.ml(px(back_x)))
+                    .size(px(MOBILE_PAGE_BACK_DISC))
                     .flex_none()
                     .rounded_full()
                     .flex()
@@ -6119,7 +6194,7 @@ fn header<T: 'static>(
                     .hover(|style| style.bg(theme.colors.bg_search.gpui()))
                     .child(icons::element_resting(
                         Icon::ArrowBack,
-                        icons::SIZE_MENU,
+                        if mobile_page { back_glyph } else { icons::SIZE_MENU },
                         theme.colors.text_primary,
                     ))
                     .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -6137,10 +6212,25 @@ fn header<T: 'static>(
             div()
                 .flex_1()
                 .min_w(px(0.0))
+                .when(mobile_page, |el| el.ml(px(title_gap)))
                 .overflow_hidden()
                 .truncate()
-                .text_size(px(theme.type_scale.heading))
-                .font_weight(FontWeight::SEMIBOLD)
+                // The frame's title ink stands near
+                // 38.5 pt wide and 15.5 pt tall for
+                // the four-letter page name: the
+                // dialog-title step at medium, over
+                // the desktop heading semibold whose
+                // ink stood 44 pt wide.
+                .text_size(px(if mobile_page {
+                    theme.type_scale.dialog_title
+                } else {
+                    theme.type_scale.heading
+                }))
+                .font_weight(if mobile_page {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::SEMIBOLD
+                })
                 .child(if mobile_root && !mobile_root_collapsed {
                     String::new()
                 } else {
@@ -15184,6 +15274,38 @@ mod tests {
             account_block_height_for(MOBILE_ROOT_AVATAR_D, mobile.spacing.s3, MOBILE_ROOT_NAME_H);
         assert!(mobile_block_h > ROOT_BUBBLE_H + MOBILE_ROOT_AVATAR_D + MOBILE_ROOT_NAME_H);
         assert!(MOBILE_ROOT_DOODLE_H > ROOT_BUBBLE_H + MOBILE_ROOT_AVATAR_D / 2.0);
+    }
+
+    #[test]
+    fn mobile_page_header_stands_at_the_measured_toolbar() {
+        // The frozen Android chat settings frame at
+        // the 405 pt measure: the back arrow ink
+        // 16.5 pt wide at x 17.5 pt, the title ink
+        // at x 56.5 pt and the divider under the
+        // back row at y 53.5 pt, where the desktop
+        // panel header stood 64 pt with the title
+        // seat 69 pt in. The mobile root keeps its
+        // landing construction and the desktop
+        // panel its standing header whole.
+        let (glyph, button_x, title_gap) = mobile_page_back_seat();
+        let (min_x, _, max_x, _) =
+            icons::ink_bounds(Icon::ArrowBack, false).expect("the back arrow ink bounds stand");
+        let ink_x =
+            button_x + (MOBILE_PAGE_BACK_DISC - glyph) / 2.0 + glyph * min_x / icons::VIEW_BOX;
+        let ink_w = glyph * (max_x - min_x) / icons::VIEW_BOX;
+        assert!((ink_x - 17.5).abs() < 0.01, "back ink x {ink_x}");
+        assert!((ink_w - 16.5).abs() < 0.01, "back ink width {ink_w}");
+        assert!((button_x + MOBILE_PAGE_BACK_DISC + title_gap - 55.5).abs() < 0.01, "title seat");
+        assert_eq!(MOBILE_PAGE_HEADER_H, 53.5);
+        assert_eq!(MOBILE_PAGE_BACK_DISC, 40.0);
+        let desktop = Theme::for_scheme(Scheme::Dark);
+        assert!(!mobile_panel(desktop));
+        assert_eq!(desktop.layout.header, 64.0);
+        let mut mobile = desktop.portrait_ground();
+        mobile.layout.chat_list = 405.0;
+        assert!(mobile_panel(mobile));
+        assert!(SettingsPage::Chats.parent().is_some());
+        assert!(SettingsPage::Root.parent().is_none());
     }
 
     #[test]

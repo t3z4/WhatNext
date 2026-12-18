@@ -40211,6 +40211,53 @@ the projected ink, light scheme, a real GPU
 window, and Windows and macOS. The parity map
 header item stands unchecked; this lane claims
 no 1:1 surface.
+
+## Chat settings header lane (batch 106)
+
+The chat-settings pair stood closest to the
+threshold at head `9c62f57c0`: 3.22 percent,
+2.83 percent strict and mean absolute channel
+error 5.76 over the header-only mask (117 px
+kept of 1440, the row sets below the chrome
+differ and stay masked). The anatomy under the
+number: a drilled settings page below the
+native panel width still painted the desktop
+panel header, 64 pt tall with the back ink at
+x 29.5 to 42.5 pt and the heading semibold
+title ink at x 69 to 113 pt, where the frozen
+chat settings frame stands the phone toolbar,
+the back ink 16.5 pt wide at x 17.5 pt, the
+title ink at x 56.5 pt near 38.5 pt wide and
+15.5 pt tall, ink centred near 23.5 pt over a
+faint divider at y 53.5 pt (near 22, 27, 31 on
+the 11, 16, 20 ground). A drilled page at the
+mobile measure now stands that construction,
+the Archived mobile header's seat formula read
+off the arrow asset's own ink bounds, the
+dialog-title step at medium, and the divider a
+faint step over the ground instead of the
+desktop border rung. The mobile root keeps its
+landing construction and the desktop panel its
+standing header whole; the recapture's root and
+archived shots stand byte-identical to before.
+Tests pin the back ink seat and width, the
+title seat and the header measure. No new UI
+wording, so the i18n pins stand.
+
+The recapture on the worker box (settings
+mobile set 4 of 4 painted at 810x1440 dark in
+English, the mobile page header test passing)
+reads 1.96 percent, 1.52 percent strict and
+mean absolute channel error 2.97 over the same
+header-only mask, under the 2 percent
+threshold for the kept chrome. The rows below
+the header stay masked and unmeasured: their
+set and order still differ from the frame, so
+this claims the toolbar seat only, no 1:1
+surface and no parity item rises. Still
+UNVERIFIED: the chat settings rows against the
+frame, light scheme, a real GPU window, and
+Windows and macOS.
 ## Archived divider and seat lane (batch 106)
 
 The batch 105 anatomy of the mobile Archived page
