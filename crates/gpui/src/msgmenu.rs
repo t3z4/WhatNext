@@ -151,13 +151,14 @@ pub struct MessageMenuContext {
 }
 
 /// A system row, never a participant bubble: an
-/// official notice or the unsupported line. The egui
+/// official notice, the unsupported line or a typed
+/// summary (pin, album, channel comment). The egui
 /// stream paints both as centered rows and continues
 /// before the bubble path, so neither carries a menu,
 /// a reaction strip or a delete form, the native
 /// treatment whole.
 fn system_row(message: &Message) -> bool {
-    matches!(message.kind, MessageKind::Notice | MessageKind::Unsupported)
+    matches!(message.kind, MessageKind::Notice | MessageKind::Unsupported | MessageKind::System)
 }
 
 /// Whether Delete for everyone may stand on one
@@ -494,7 +495,12 @@ mod tests {
         let mut tombstone = message(false, MessageKind::Text);
         tombstone.deleted = true;
         assert!(!message_menu_rows(&tombstone, announcement).contains(&MessageMenuRow::Comment));
-        for kind in [MessageKind::Notice, MessageKind::Unsupported, MessageKind::Unavailable] {
+        for kind in [
+            MessageKind::Notice,
+            MessageKind::Unsupported,
+            MessageKind::Unavailable,
+            MessageKind::System,
+        ] {
             assert!(
                 !message_menu_rows(&message(false, kind), announcement)
                     .contains(&MessageMenuRow::Comment),
@@ -762,7 +768,7 @@ mod tests {
             },
             MessageMenuContext { in_channel: true, live: true, ..Default::default() },
         ];
-        for kind in [MessageKind::Notice, MessageKind::Unsupported] {
+        for kind in [MessageKind::Notice, MessageKind::Unsupported, MessageKind::System] {
             for mine in [false, true] {
                 let mut row = message(mine, kind);
                 row.status = MessageStatus::Failed;

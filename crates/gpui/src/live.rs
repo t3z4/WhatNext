@@ -14973,7 +14973,11 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
         LiveMessageKind::Poll { question, .. } => (MessageKind::Poll, question.clone()),
         LiveMessageKind::Event { name, .. } => (MessageKind::Event, name.clone()),
         LiveMessageKind::Contact { name, .. } => (MessageKind::Contact, name.clone()),
-        LiveMessageKind::Other(label) => (MessageKind::Text, label.clone()),
+        // A typed summary is a system row, never a text
+        // message: filing the pin, album or channel
+        // comment label as Text painted it as a bubble
+        // the sender typed, the egui conversion whole.
+        LiveMessageKind::Other(label) => (MessageKind::System, label.clone()),
         LiveMessageKind::Unsupported(label) => (MessageKind::Unsupported, label.clone()),
         LiveMessageKind::Notice(_) => (MessageKind::Notice, live.body.clone()),
         LiveMessageKind::Order { .. } => (MessageKind::Order, live.body.clone()),
@@ -15139,7 +15143,10 @@ impl LiveBackend {
         }
         if matches!(
             post.kind,
-            MessageKind::Notice | MessageKind::Unsupported | MessageKind::Unavailable
+            MessageKind::Notice
+                | MessageKind::Unsupported
+                | MessageKind::Unavailable
+                | MessageKind::System
         ) {
             return Err(BackendError::Invalid("backend.message_not_commentable"));
         }
@@ -19548,7 +19555,8 @@ impl BackendPort for LiveBackend {
                             | MessageKind::ListMsg
                             | MessageKind::Carousel
                             | MessageKind::Unavailable
-                            | MessageKind::Notice => ChannelPostKind::Unsupported,
+                            | MessageKind::Notice
+                            | MessageKind::System => ChannelPostKind::Unsupported,
                             MessageKind::Poll => ChannelPostKind::Poll,
                         }
                     },
@@ -34719,6 +34727,33 @@ mod tests {
             other => panic!("expected resent SendComment, got {other:?}"),
         }
         assert_eq!(live.messages[&(COMMUNITY.to_owned(), minted)].status, MessageStatus::Sending);
+    }
+
+    #[test]
+    fn typed_summaries_file_as_system_rows_never_text_bubbles() {
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        // The pin, album and channel comment labels the
+        // backend classifier states file as system rows
+        // carrying their label, the egui conversion
+        // whole; my own pin is still nobody's outgoing
+        // bubble.
+        for (id, label, from_me) in [
+            ("p1", "Pinned a message", true),
+            ("a1", "Album", false),
+            ("c1", "Channel comment", false),
+        ] {
+            let mut summary = LiveMessage::text(id, DM, None, label, 1_700_000_400, from_me);
+            summary.kind = LiveMessageKind::Other(label.to_owned());
+            live.apply_wire_event(WireEvent::MessageUpsert(summary));
+        }
+        let messages = live.messages(chat_id).unwrap();
+        for label in ["Pinned a message", "Album", "Channel comment"] {
+            let row = messages.iter().find(|m| m.body == label).expect("the row stands");
+            assert_eq!(row.kind, MessageKind::System, "{label}");
+            assert_eq!(row.preview(), label);
+            assert!(!row.is_outgoing(), "{label} is not an outgoing bubble");
+            assert!(row.search_text().is_none(), "{label} is not searchable content");
+        }
     }
 
     #[test]

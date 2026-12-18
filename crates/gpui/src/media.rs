@@ -271,7 +271,8 @@ impl MediaKind {
             | MessageKind::ListMsg
             | MessageKind::Carousel
             | MessageKind::Unavailable
-            | MessageKind::Notice => {
+            | MessageKind::Notice
+            | MessageKind::System => {
                 link.map(|link| Self::Link { url: link.url.clone(), title: link.title.clone() })
             }
         }
