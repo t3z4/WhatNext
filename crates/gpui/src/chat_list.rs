@@ -398,6 +398,52 @@ fn chip_selected_ink(theme: Theme) -> Color {
         theme.colors.accent
     }
 }
+/// The unselected chip's ink: the desktop secondary
+/// token, and in the mobile dark construction the
+/// frozen frame's measured #9BA0A4 (155,160,164),
+/// a step brighter than the shared #989CA0
+/// (152,156,160) secondary and faint rungs the
+/// search hint and the Archived label paint true
+/// on, so the chip alone takes its measured ink
+/// and the shared tokens do not move. A custom
+/// faint token stands: only the native dark faint
+/// rung, the desktop #8F8F8F or the portrait
+/// ground's #989CA0, takes the measured ink. Light
+/// keeps its secondary token, no light phone frame
+/// stands to measure against.
+fn chip_unselected_ink(theme: Theme) -> Color {
+    if mobile_panel(theme)
+        && theme.is_dark()
+        && matches!(theme.colors.text_faint.hex, 0x8f_8f8f | 0x98_9ca0)
+    {
+        Color::opaque(0x9b_a0a4)
+    } else if mobile_panel(theme) && theme.is_dark() {
+        theme.colors.text_faint
+    } else {
+        theme.colors.text_secondary
+    }
+}
+/// The Archived entry icon ink: the secondary token
+/// at the native width and in light, and in the
+/// mobile dark construction the frozen frame's
+/// measured #949A9E (148,154,158), a step darker
+/// than the shared #989CA0 (152,156,160) secondary
+/// rung the search hint and the entry label paint
+/// true on, so the mark alone takes its measured
+/// ink and the shared token does not move. A custom
+/// secondary stands: only the native dark secondary
+/// rung, the desktop #B0B0B0 or the portrait
+/// ground's #989CA0, takes the measured ink.
+fn entry_icon_ink(theme: Theme) -> Color {
+    if mobile_panel(theme)
+        && theme.is_dark()
+        && matches!(theme.colors.text_secondary.hex, 0xb0_b0b0 | 0x98_9ca0)
+    {
+        Color::opaque(0x94_9a9e)
+    } else {
+        theme.colors.text_secondary
+    }
+}
 
 /// The plain row height for the panel's construction:
 /// the desktop measure at the native width, the frozen
@@ -3185,23 +3231,25 @@ fn filter_chips<T: 'static>(
             let label = strip_labels[index].clone();
             let stop = chip_focus_stop(filter).expect("a chip filter stands a stop");
             let focused = focused_stop == Some(stop);
-            // The mobile dark unselected label rests
-            // on the faint rung, the portrait ground's
-            // measured #989CA0 secondary ink, and the
+            // The mobile dark unselected label takes
+            // its own measured #9BA0A4 ink through
+            // the chip seam, a step brighter than
+            // the shared #989CA0 rung, and the
             // selected label takes the pale measured
-            // ink; the
-            // desktop row keeps its secondary and
-            // accent inks whole.
+            // ink; the desktop row keeps its
+            // secondary and accent inks whole.
             let (fill, ink, hover) = if selected {
                 (
                     colors.chip_active,
                     chip_selected_ink(theme),
                     colors.chip_active.mix(colors.text_primary, 0.06),
                 )
-            } else if mobile && theme.is_dark() {
-                (colors.bg_panel, colors.text_faint, colors.bg_panel_alt)
             } else {
-                (colors.bg_panel, colors.text_secondary, colors.bg_panel_alt)
+                (
+                    colors.bg_panel,
+                    chip_unselected_ink(theme),
+                    colors.bg_panel_alt,
+                )
             };
             div()
                 .id(stop)
@@ -3455,7 +3503,7 @@ fn archived_entry<T: 'static>(
                 .child(icons::element_resting(
                     Icon::Archive,
                     entry_glyph,
-                    colors.text_secondary,
+                    entry_icon_ink(theme),
                 )),
         )
         .child(
@@ -5909,7 +5957,9 @@ mod tests {
             );
             assert_eq!(entry_measures(theme), (4.0, 44.0, 68.0, 20.0, 0.0));
             assert_eq!(entry_label_ink(theme), theme.colors.text_primary);
+            assert_eq!(entry_icon_ink(theme), theme.colors.text_secondary);
             assert_eq!(chip_selected_ink(theme), theme.colors.accent);
+            assert_eq!(chip_unselected_ink(theme), theme.colors.text_secondary);
             assert_eq!(panel_top_pad(theme), theme.spacing.s2);
             let mut mobile = theme;
             mobile.layout.chat_list = 405.0;
@@ -6022,6 +6072,13 @@ mod tests {
         assert!(entry.contains("Icon::Archive,\n                    entry_glyph,"));
         assert!(entry.contains(".ml(px(entry_label_gap))"));
         assert!(entry.contains(".text_color(entry_label_ink(theme).gpui())"));
+        assert!(entry.contains("entry_icon_ink(theme)"));
+        let chips = source
+            .split("fn filter_chips<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn show_archived_entry").next())
+            .expect("the filter chip painter stands in this file");
+        assert!(chips.contains("chip_unselected_ink(theme)"));
         // The mobile home pill words its placeholder the
         // Android way; the desktop pill keeps the web
         // wording, in both locales (the mobile line
@@ -6037,6 +6094,36 @@ mod tests {
         // A custom accent keeps its own selected ink.
         dark.colors.accent = Color::opaque(0x53_bdeb);
         assert_eq!(chip_selected_ink(dark), dark.colors.accent);
+        // The batch 96 anatomy paints the unselected
+        // chip label and the Archived mark on the
+        // shared #989CA0 rung against the frame's
+        // #9BA0A4 chip ink and #949A9E mark, while
+        // the search hint and the entry label paint
+        // true on that rung, so each seat takes its
+        // measured ink alone and the shared
+        // secondary and faint tokens do not move.
+        let mut chip_dark = Theme::dark();
+        chip_dark.layout.chat_list = 405.0;
+        assert_eq!(chip_unselected_ink(chip_dark).hex, 0x9b_a0a4);
+        assert_eq!(entry_icon_ink(chip_dark).hex, 0x94_9a9e);
+        let mut chip_portrait = Theme::dark().portrait_ground();
+        chip_portrait.layout.chat_list = 405.0;
+        assert_eq!(chip_portrait.colors.text_secondary.hex, 0x98_9ca0);
+        assert_eq!(chip_portrait.colors.text_faint.hex, 0x98_9ca0);
+        assert_eq!(entry_label_ink(chip_portrait).hex, 0x98_9ca0);
+        assert_eq!(chip_unselected_ink(chip_portrait).hex, 0x9b_a0a4);
+        assert_eq!(entry_icon_ink(chip_portrait).hex, 0x94_9a9e);
+        // Light keeps its secondary token on both
+        // seats, and a custom faint or secondary
+        // token stands in mobile dark.
+        let mut chip_light = Theme::light();
+        chip_light.layout.chat_list = 405.0;
+        assert_eq!(chip_unselected_ink(chip_light), chip_light.colors.text_secondary);
+        assert_eq!(entry_icon_ink(chip_light), chip_light.colors.text_secondary);
+        chip_dark.colors.text_faint = Color::opaque(0x70_7070);
+        assert_eq!(chip_unselected_ink(chip_dark).hex, 0x70_7070);
+        chip_dark.colors.text_secondary = Color::opaque(0xa0_a0a0);
+        assert_eq!(entry_icon_ink(chip_dark).hex, 0xa0_a0a0);
         // The portrait ground carries the measured
         // selected chip fill in dark, idempotently,
         // and never overwrites a custom derived fill.

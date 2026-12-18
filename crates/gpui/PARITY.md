@@ -39536,3 +39536,41 @@ light and dark, a real GPU window, and Windows and
 macOS all stand unproven. The parity map chat list
 item stands unchecked; this lane claims no 1:1
 surface.
+
+## Mobile dark chip and Archived icon ink lane (batch 98)
+
+Audit over base `cc53ba091` against the batch 96
+anatomy of the mobile home capture and the frozen
+Android chat list frame, the unselected chip label
+and the Archived entry mark only. Both seats
+painted the shared secondary rung #989CA0
+(152,156,160) in the capture, against the frame's
+#9BA0A4 (155,160,164) on the unselected chip label
+and #949A9E (148,154,158) on the Archived mark,
+each a delta of near 4 a channel. The search hint
+and the Archived label paint true on #989CA0, so
+the shared secondary and faint tokens do not move
+for two seats that sit off that rung in opposite
+directions.
+
+Below the native panel width in the dark scheme
+the unselected chip label now takes #9BA0A4 and
+the Archived mark #949A9E through their own ink
+seams, native tokens only: a custom faint or
+secondary token stands, light keeps its secondary
+token on both seats, and at the native width the
+desktop secondary ink stands byte for byte. The
+selected chip ink, the search hint, the Archived
+label and count, and every seat, measure and
+action did not move. Tests pin both measured inks
+on the desktop and portrait native rungs, the
+shared #989CA0 tokens and entry label standing,
+and the light, custom and native width seats. No
+new UI wording, so the i18n pins stand. Still
+UNVERIFIED: this lane ran no build, test, clippy,
+check or capture by instruction, so the new pins,
+both inks against a same framing native capture
+in light and dark, a real GPU window, and Windows
+and macOS all stand unproven. The parity map chat
+list item stands unchecked; this lane claims no
+1:1 surface.
