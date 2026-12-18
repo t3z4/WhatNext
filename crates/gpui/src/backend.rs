@@ -70,7 +70,7 @@
 //! | live call | wire `StartCall` / `StartGroupCall` / `JoinCallLink` and the in-call controls, adopted on `CallChanged`, settled by their typed answer events; the demo backend refuses, the egui live-mode rule |
 //! | [`Settings`] | own profile (name, About, photo bytes) plus privacy commands |
 //! | `Chat.about` / `Chat.photo` | `FetchContactAbout` / `FetchAvatar` answers (`ContactAbout`, `AvatarBytes`) |
-//! | `Message.media_bytes` | wire media thumbnails, upgraded by the `FetchPhoto` answer (`PhotoBytes`); view-once carries none |
+//! | `Message.media_bytes` | wire media thumbnails, upgraded by the `FetchPhoto` and `FetchSticker` answers (`PhotoBytes`, `StickerBytes`); view-once carries none |
 //! | `Chat.avatar_seed` | derived from the JID, the egui derivation; the wire carries no seed |
 //! | pairing QR | wire `QrCode` payload, encoded by `backend::qr_matrix` |
 //! | [`SearchHit`] | store `SearchHit`; the date filter narrows by the hit's day, and a blank query with a day reads that day's messages |
@@ -78,7 +78,7 @@
 //! | block / disappearing timer | wire `BlockContact` seeded by `Blocklist`, `SetDisappearingTimer` echoed by `DisappearingChanged`; optimistic with failure rollback |
 //! | channel reaction / follower mute / favorite / block | wire `WatchChannel` armed on stream open with `ChannelCountersUpdated` replacing reaction and poll tallies, `ReactToChannelUpdate`, `SetChannelFollowerMuted`, the roster chat's favorite `ChatAction`, and the JID-generic `BlockContact` on the newsletter address; optimistic with failure rollback |
 //! | typing / presence | wire `SetTyping`, `SetOwnPresence`, `SetPresenceSubscription`, the egui change-only discipline |
-//! | sticker favorites | synced filehashes adopted from `StickerFavoriteChanged` and persisted in the encrypted archive where one stands; the set has no picker tile yet (queued with the sticker fetch seam); device-local pack favorites persist in the slot document and never claim to sync |
+//! | sticker favorites | synced filehashes adopted from `StickerFavoriteChanged` and persisted in the encrypted archive where one stands; the set has no picker tile yet, so `FetchStickerByRef` still waits on that tile and its by-hash reference read; device-local pack favorites persist in the slot document and never claim to sync |
 //! | privacy audience | wire `SetPrivacy` / `SetPrivacyExceptions`, answered by `PrivacyState` with `{category}_exceptions` lists; dispatch first, mirror once the command left |
 //!
 //! Two deliberate differences from the real boundary. First, reads are
@@ -4286,6 +4286,35 @@ pub trait BackendPort {
     /// [`BackendPort::request_photo_bytes`] leaves it,
     /// and view-once photos stay unfetched.
     fn retry_photo_bytes(&mut self, _ids: &[MessageId]) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Asks the backend for the full display bytes of the
+    /// named sticker messages, the rows a conversation is
+    /// about to paint. The wire still frame already rides
+    /// on [`Message::media_bytes`], so this fetch upgrades
+    /// it to the sticker itself; the answer replaces
+    /// `media_bytes` on the message. Fetch-once per
+    /// message, the egui `ensure_sticker_fetch` rule: an
+    /// in-flight, landed, or failed fetch is skipped, a
+    /// Lottie sticker is never fetched (its bytes are
+    /// animation JSON and the still frame stands), and
+    /// view-once stickers are never fetched at all. The
+    /// demo sticker carries its labelled fixture already,
+    /// so the default is a no-op; the live adapter sends
+    /// the wire `FetchSticker` per message.
+    fn request_sticker_bytes(&mut self, _ids: &[MessageId]) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Warms the backend's send caches for one chat, the
+    /// egui open rule: a later send then skips the
+    /// preparatory queries it would otherwise pay inline.
+    /// Fire and forget, no answer event stands. The demo
+    /// backend has no send caches, so the default is a
+    /// no-op; the live adapter sends the wire
+    /// `WarmChatCache`.
+    fn warm_chat_cache(&mut self, _chat_id: ChatId) -> BackendResult<()> {
         Ok(())
     }
 

@@ -45,8 +45,19 @@
 //!   location snapshot) lands on `Message::media_bytes` at
 //!   upsert, and `request_photo_bytes` fetches a shown
 //!   photo's full pixels per message, deduplicated, the
-//!   egui `ensure_photo_fetch` rule. The `PhotoBytes`
-//!   answer upgrades the same field in place. View-once
+//!   egui `ensure_photo_fetch` rule, and
+//!   `request_sticker_bytes` fetches a shown sticker's
+//!   own bytes the same way (`FetchSticker`, never for
+//!   a Lottie sticker or a view-once one). The
+//!   `PhotoBytes` and `StickerBytes` answers upgrade
+//!   the same field in place. Opening a chat warms the
+//!   send caches (`WarmChatCache`, fire and forget),
+//!   and the healable chat titles are reported for
+//!   resolution on connect and again after the first
+//!   completed sync (`ResolveTitles`, the egui report
+//!   points), so a placeholder title a later launch
+//!   inherited still heals without a fresh history
+//!   sync. View-once
 //!   media is the hard exception: its thumbnail, its
 //!   re-download reference, and any fetched bytes are
 //!   never stored, and no fetch is ever sent for it.
@@ -793,7 +804,8 @@ use backend::{
     DeliveryState, EventRsvp as WireRsvp, HistoryMessageRecord, HistoryShareReport, LabelAction,
     LiveChannel, LiveChannelRole, LiveChat, LiveChatKind, LiveMessage, LiveMessageKind,
     LiveNoticeKind, LivePreview, LiveStatus, MediaKind, ParticipantOp, PhotoRef,
-    PinDuration as WirePinDuration, PosterRef, QuotedRef, ReceiptKind, VideoRef, VoiceRef,
+    PinDuration as WirePinDuration, PosterRef, QuotedRef, ReceiptKind, StickerRef, VideoRef,
+    VoiceRef,
 };
 
 use crate::backend::{
@@ -1835,6 +1847,22 @@ struct MessageMeta {
     /// kept for view-once media.
     photo_ref: Option<PhotoRef>,
     photo_fetch: PhotoFetch,
+    /// The wire kind is a sticker, the one kind the
+    /// `FetchSticker` command serves. It shares the
+    /// port `Image` kind with photos, so it never
+    /// enters the photo fetch.
+    is_sticker: bool,
+    /// The sticker's archived re-download reference,
+    /// kept beside the message the way the egui
+    /// session keeps `sticker_refs`. Never kept for
+    /// view-once media.
+    sticker_ref: Option<StickerRef>,
+    /// Sticker fetch state, the photo fetch's dedupe.
+    sticker_fetch: PhotoFetch,
+    /// A Lottie sticker's bytes are animation JSON,
+    /// not an image: never fetched, the embedded
+    /// still frame stands, the egui rule.
+    sticker_lottie: bool,
     /// The wire kind is a voice note, the one kind the
     /// `FetchVoice` and `MarkAsPlayed` commands serve.
     is_voice: bool,
@@ -4247,6 +4275,31 @@ impl LiveBackend {
         }
     }
 
+    /// Report the chats whose titles still stand as
+    /// healable placeholders for resolution, the egui
+    /// `healable_title_jids` report: a raw or masked
+    /// identifier, the formatted phone, or the address
+    /// label the roster rests at while no name is
+    /// known. A later launch gets no fresh history
+    /// sync to heal from, so the connect and the first
+    /// completed sync are the triggers; the backend
+    /// retries each fetch a bounded number of times
+    /// and answers through the rename path, whose
+    /// heal guard already stands here. Fire and
+    /// forget: a dead worker loses the report and the
+    /// next connect reports again.
+    fn resolve_healable_titles(&self) {
+        let jids: Vec<String> = self
+            .chats
+            .iter()
+            .filter(|(jid, entry)| title_is_healable(&entry.chat.name, jid))
+            .map(|(jid, _)| jid.clone())
+            .collect();
+        if !jids.is_empty() {
+            let _ = self.send(WireCommand::ResolveTitles { jids });
+        }
+    }
+
     /// Latch the first completed sync and run the
     /// deferred link-preview handover. The one latch:
     /// `SyncCompleted` alone proves bootstrap finished,
@@ -4261,7 +4314,17 @@ impl LiveBackend {
         if self.logged_out {
             return;
         }
+        // The first completed sync re-reports the
+        // healable titles now that the roster exists:
+        // on a fresh pairing `Connected` fired before
+        // the history sync delivered it, so the
+        // connect report collected nothing. Later
+        // syncs do not repeat it, the egui rule.
+        let first_sync = !self.link_previews_synced_once;
         self.link_previews_synced_once = true;
+        if first_sync {
+            self.resolve_healable_titles();
+        }
         self.handover_link_previews();
         self.request_labels_rebuild();
     }
@@ -5082,6 +5145,10 @@ impl LiveBackend {
                 // account's first save is not refused
                 // forever behind a dead pending record.
                 self.fail_pending_own_profile("Saving your profile failed: the session ended.");
+                // The healable titles the roster already
+                // holds are reported for resolution, the
+                // egui connect report.
+                self.resolve_healable_titles();
                 self.pending.push(PortEvent::Connected);
             }
             WireEvent::LoggedOut => {
@@ -6116,6 +6183,9 @@ impl LiveBackend {
                     meta.is_photo = false;
                     meta.photo_ref = None;
                     meta.photo_fetch = PhotoFetch::Idle;
+                    meta.is_sticker = false;
+                    meta.sticker_ref = None;
+                    meta.sticker_fetch = PhotoFetch::Idle;
                     meta.reactions.clear();
                     meta.my_reaction = None;
                     meta.reaction_actors.clear();
@@ -8809,6 +8879,21 @@ impl LiveBackend {
                     }
                 }
             }
+            WireEvent::StickerBytes { chat_jid, message_id, bytes } => {
+                self.apply_sticker_bytes(&chat_jid, &message_id, bytes);
+            }
+            WireEvent::StickerFetchFailed { chat_jid, message_id } => {
+                // Per message, never a global error: the
+                // still frame keeps painting. Only a
+                // fetch still in flight can fail; a late
+                // failure must not clobber bytes that
+                // already landed, the photo rule.
+                if let Some(meta) = self.message_meta.get_mut(&(chat_jid, message_id)) {
+                    if meta.sticker_fetch == PhotoFetch::Loading {
+                        meta.sticker_fetch = PhotoFetch::Failed;
+                    }
+                }
+            }
             // A stray label report behind the
             // `LoggedOut` names the ended account:
             // filing it would write definitions and
@@ -9786,6 +9871,76 @@ impl LiveBackend {
             if self.send(WireCommand::FetchPhoto { chat_jid, message_id, photo_ref }).is_err() {
                 if let Some(meta) = self.message_meta.get_mut(&key) {
                     meta.photo_fetch = PhotoFetch::Failed;
+                }
+                return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
+            }
+        }
+        Ok(())
+    }
+
+    /// One sticker answer onto its message: the fetched
+    /// bytes become the tile's bytes, upgrading the
+    /// still frame. View-once stickers are dropped
+    /// unread, and an empty answer settles a loading
+    /// fetch failed, the photo rule.
+    fn apply_sticker_bytes(&mut self, chat_jid: &str, message_id: &str, bytes: Vec<u8>) {
+        let key = (chat_jid.to_owned(), message_id.to_owned());
+        let Some(meta) = self.message_meta.get_mut(&key) else {
+            return;
+        };
+        if meta.view_once || !meta.is_sticker {
+            return;
+        }
+        if bytes.is_empty() {
+            if meta.sticker_fetch == PhotoFetch::Loading {
+                meta.sticker_fetch = PhotoFetch::Failed;
+            }
+            return;
+        }
+        meta.sticker_fetch = PhotoFetch::Loaded;
+        if let Some(message) = self.messages.get_mut(&key) {
+            message.media_bytes = Some(Arc::from(bytes));
+        }
+        self.push_chat_upsert(chat_jid);
+    }
+
+    /// The shown-row sticker fetch, the egui
+    /// `ensure_sticker_fetch` rule: send `FetchSticker`
+    /// once per sticker message, skip anything already
+    /// in flight, landed, or failed, and never send
+    /// for a view-once sticker, a Lottie sticker, or a
+    /// non-sticker message. A command that cannot
+    /// leave records the failure instead of spinning,
+    /// exactly as the egui dispatch does.
+    fn fetch_sticker_bytes(&mut self, ids: &[MessageId]) -> BackendResult<()> {
+        self.poll();
+        if self.logged_out {
+            return Ok(());
+        }
+        for id in ids {
+            let Some(key) = self.ids().message_wire.get(id).cloned() else {
+                continue;
+            };
+            let sticker_ref = {
+                let Some(meta) = self.message_meta.get_mut(&key) else {
+                    continue;
+                };
+                if !meta.is_sticker || meta.view_once || meta.sticker_lottie {
+                    continue;
+                }
+                if meta.sticker_fetch != PhotoFetch::Idle {
+                    continue;
+                }
+                meta.sticker_fetch = PhotoFetch::Loading;
+                meta.sticker_ref.clone()
+            };
+            let (chat_jid, message_id) = key.clone();
+            if self
+                .send(WireCommand::FetchSticker { chat_jid, message_id, sticker_ref })
+                .is_err()
+            {
+                if let Some(meta) = self.message_meta.get_mut(&key) {
+                    meta.sticker_fetch = PhotoFetch::Failed;
                 }
                 return Err(BackendError::Unavailable("backend worker is gone".to_owned()));
             }
@@ -10877,6 +11032,8 @@ impl LiveBackend {
             self.message_meta.get(&key).map_or(PhotoFetch::Idle, |meta| meta.poster_fetch);
         let previous_voice_fetch =
             self.message_meta.get(&key).map_or(PhotoFetch::Idle, |meta| meta.voice_fetch);
+        let previous_sticker_fetch =
+            self.message_meta.get(&key).map_or(PhotoFetch::Idle, |meta| meta.sticker_fetch);
         // A landed poster is fetched pixels too: it
         // survives a re-upsert whose payload carries no
         // thumbnail, or the tile would stand on its
@@ -10886,6 +11043,7 @@ impl LiveBackend {
             None
         } else if previous_fetch == PhotoFetch::Loaded
             || previous_poster_fetch == PhotoFetch::Loaded
+            || previous_sticker_fetch == PhotoFetch::Loaded
         {
             self.messages
                 .get(&key)
@@ -10959,6 +11117,7 @@ impl LiveBackend {
         };
         let photo_fetch = settled_fetch(previous_fetch);
         let poster_fetch = settled_fetch(previous_poster_fetch);
+        let sticker_fetch = settled_fetch(previous_sticker_fetch);
         // The poll and event standings this upsert
         // carries, with the ballot tables they aggregate
         // from. An archive-loaded upsert states the
@@ -11259,6 +11418,13 @@ impl LiveBackend {
                 // fetch it later by accident.
                 photo_ref: if live.view_once { None } else { live.photo_ref.clone() },
                 photo_fetch,
+                is_sticker: matches!(
+                    live.kind,
+                    LiveMessageKind::Media { media: MediaKind::Sticker, .. }
+                ),
+                sticker_ref: if live.view_once { None } else { live.sticker_ref.clone() },
+                sticker_fetch,
+                sticker_lottie: live.sticker_lottie,
                 is_voice: matches!(
                     live.kind,
                     LiveMessageKind::Media { media: MediaKind::Voice, .. }
@@ -13973,6 +14139,10 @@ impl LiveBackend {
                 view_once,
                 photo_ref: None,
                 photo_fetch: PhotoFetch::Idle,
+                is_sticker: false,
+                sticker_ref: None,
+                sticker_fetch: PhotoFetch::Idle,
+                sticker_lottie: false,
                 is_voice: false,
                 voice_ref: None,
                 is_video: false,
@@ -15123,6 +15293,10 @@ impl BackendPort for LiveBackend {
                 view_once: false,
                 photo_ref: None,
                 photo_fetch: PhotoFetch::Idle,
+                is_sticker: false,
+                sticker_ref: None,
+                sticker_fetch: PhotoFetch::Idle,
+                sticker_lottie: false,
                 is_voice: false,
                 voice_ref: None,
                 is_video: false,
@@ -20179,6 +20353,19 @@ impl BackendPort for LiveBackend {
 
     fn retry_photo_bytes(&mut self, ids: &[MessageId]) -> BackendResult<()> {
         self.fetch_photo_bytes(ids, true)
+    }
+
+    fn request_sticker_bytes(&mut self, ids: &[MessageId]) -> BackendResult<()> {
+        self.fetch_sticker_bytes(ids)
+    }
+
+    fn warm_chat_cache(&mut self, chat_id: ChatId) -> BackendResult<()> {
+        self.poll();
+        if self.logged_out {
+            return Ok(());
+        }
+        let chat_jid = self.chat_jid(chat_id)?;
+        self.send(WireCommand::WarmChatCache { chat_jid })
     }
 
     fn qr_payload(&self) -> Option<String> {
@@ -39045,6 +39232,89 @@ mod tests {
             [DM.to_owned()],
             "the delete reaches the archive, so the seed cannot resurrect the chat"
         );
+    }
+
+    #[test]
+    fn sticker_fetch_warm_and_title_resolution_dispatch() {
+        let (mut live, cmd_rx, chat_id) = seeded();
+        // A shown sticker fetches once by its archived
+        // reference; a Lottie sticker and a photo row in
+        // the same shown set never enter the fetch.
+        let mut sticker = media_message("s1", MediaKind::Sticker, 1_700_000_400);
+        sticker.sticker_thumbnail = Some(vec![0x89, 0x50, 3]);
+        sticker.sticker_ref = Some(StickerRef {
+            direct_path: "/v/sticker".to_owned(),
+            media_key: vec![1; 32],
+            file_sha256: vec![2; 32],
+            file_enc_sha256: vec![3; 32],
+            file_length: 10,
+        });
+        live.apply_wire_event(WireEvent::MessageUpsert(sticker));
+        let mut lottie = media_message("s2", MediaKind::Sticker, 1_700_000_460);
+        lottie.sticker_thumbnail = Some(vec![0x89, 0x50, 4]);
+        lottie.sticker_lottie = true;
+        live.apply_wire_event(WireEvent::MessageUpsert(lottie));
+        let shown = live.messages(chat_id).unwrap();
+        let ids: Vec<MessageId> = shown.iter().map(|message| message.id).collect();
+        live.request_sticker_bytes(&ids).unwrap();
+        live.request_sticker_bytes(&ids).unwrap();
+        let asked: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(asked.len(), 1, "one fetch, fetch-once: {asked:?}");
+        assert!(
+            matches!(
+                &asked[0],
+                WireCommand::FetchSticker { chat_jid, message_id, sticker_ref: Some(_) }
+                    if chat_jid == DM && message_id == "s1"
+            ),
+            "the sticker fetch names its reference: {asked:?}"
+        );
+        // The answer upgrades the still frame in place,
+        // and a re-upsert never downgrades it back.
+        live.apply_wire_event(WireEvent::StickerBytes {
+            chat_jid: DM.to_owned(),
+            message_id: "s1".to_owned(),
+            bytes: vec![0x52, 0x49, 0x46, 0x46],
+        });
+        let mut again = media_message("s1", MediaKind::Sticker, 1_700_000_400);
+        again.sticker_thumbnail = Some(vec![0x89, 0x50, 3]);
+        live.apply_wire_event(WireEvent::MessageUpsert(again));
+        let landed = live
+            .messages(chat_id)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.media_bytes.as_deref() == Some(&[0x52, 0x49, 0x46, 0x46][..]));
+        assert!(landed.is_some(), "the fetched sticker bytes stand");
+        // Opening warms the send caches, fire and forget.
+        live.warm_chat_cache(chat_id).unwrap();
+        let warmed: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(
+            matches!(&warmed[..], [WireCommand::WarmChatCache { chat_jid }] if chat_jid == DM),
+            "the warm names the open chat: {warmed:?}"
+        );
+        // A healable title reports on connect and again
+        // after the first completed sync, then never
+        // again on a later sync.
+        let mut placeholder =
+            live_chat("10000000002@s.whatsapp.net", "10000000002", LiveChatKind::Dm, 1_700_000_520);
+        placeholder.preview = "Hello".to_owned();
+        live.apply_wire_event(WireEvent::ChatUpsert(placeholder));
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        let reported: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert!(
+            matches!(
+                &reported[..],
+                [WireCommand::ResolveTitles { jids }]
+                    if jids == &["10000000002@s.whatsapp.net".to_owned()]
+            ),
+            "connect reports the healable title only: {reported:?}"
+        );
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        live.apply_wire_event(WireEvent::SyncCompleted);
+        let synced: Vec<WireCommand> = cmd_rx
+            .try_iter()
+            .filter(|command| matches!(command, WireCommand::ResolveTitles { .. }))
+            .collect();
+        assert_eq!(synced.len(), 1, "the first sync re-reports once: {synced:?}");
     }
 
     #[test]
