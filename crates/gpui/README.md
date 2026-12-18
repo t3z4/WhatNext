@@ -168,7 +168,9 @@ cargo test -p gpui-app --features archive
 ```
 
 Open proof items live in PARITY.md: screenshot pairs per surface
-and frame time on a real GPU window. The shell renders from a
+and frame time on a real GPU window. OWNER-CAPTURE.md lists the
+native frames the owner still has to capture for the unpaired
+surfaces. The shell renders from a
 boxed backend port (live by default, demo behind `--demo`) and
 exposes a public scheme setter for light shell shots. The
 PARITY.md verdict table summarises the ledger log and the
