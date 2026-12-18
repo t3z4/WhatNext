@@ -39304,3 +39304,42 @@ capture in light and dark, a real GPU window, and
 Windows and macOS all stand unproven. The parity
 map chat list item stands unchecked; this lane
 claims no 1:1 surface.
+
+## Mobile home Archived entry seat lane
+
+Audit over base `33dd55b0a` against the frozen Android
+chat list frame, the mobile home only. The kept band
+over the Archived row was the worst band of the home
+mobile diff at 28.17 percent, and the anatomy under it
+measured out: on the frame the chips close near y498
+and the Archived label centres near y601, a 103 px
+drop, 41 pt at the frame's measure (118 px to 48 pt),
+with the first chat avatar topping near y694, so the
+first row's top stands near 223 pt below the cropped
+top and the entry row closes near 48 pt tall. The
+capture at the same seats dropped the label only
+27 pt from the chips' foot, the desktop seat of 4 pt
+over a 44 pt row riding at phone width, and the first
+chat row topped near y440 of 1440.
+
+Below the native panel width the Archived entry now
+seats 16 pt under the chip row in a 48 pt row, so its
+centre drops the measured 40 pt from the chips' foot
+and the first chat row starts 16 pt lower than it
+stood. At the native width the desktop seat and
+height stand byte for byte, 4 pt over 44 pt, and the
+row's glyph, label, count, stop and action did not
+move. The width-normalized diff keeps a residual near
+20 px on this band by construction: the capture panel
+stands 405 pt wide against the frame's near 375 pt
+measure, so equal pt anatomy paints fewer pixels per
+pt in the capture than in the normalized frame, and
+that scale remainder is not a seat error this lane
+chases. No new UI wording, so the i18n pins stand.
+Still UNVERIFIED: this lane ran no build, test,
+clippy, check or capture by instruction, so the new
+pins, the seat against a same framing native capture
+in light and dark, a real GPU window, and Windows
+and macOS all stand unproven. The parity map chat
+list item stands unchecked; this lane claims no 1:1
+surface.
