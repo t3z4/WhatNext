@@ -40333,3 +40333,45 @@ below the chrome (their name weights still
 paint semibold and medium against the frame's
 regular), light scheme, a real GPU window, and
 Windows and macOS. No parity item rises.
+
+## Mobile home list chips lane (batch 107)
+
+The batch 106 home diff (7.54 percent, chrome
+anatomy 56/56) kept its worst cells in the title
+and chip text bands. Measuring the chip band
+against the frozen Android frame showed a
+construction defect behind the language content:
+the frame paints the owner's custom list as a
+fifth chip cut at the right edge under the strip
+fade, while the mobile strip painted only the
+four built-in chips and rested empty from 341 pt
+to the panel edge, although the demo model
+carries two custom lists. The strip now paints
+every custom list as its own chip behind Groups
+in list order on the mobile construction, the
+standing list in the selected fill, a press
+toggling the list filter over the All base; the
+desktop strip keeps the standing list's chip
+beside the lists chevron whole, and the desktop
+capture stands byte-identical to before. The
+list chips tab in painted order behind Groups
+with their own stops, and the reveal scrolls to
+the focused list chip by strip index.
+
+The recapture on the worker box (810x1440, dark,
+English) paints the Family chip cut at the right
+edge under the fade, the frame's construction.
+Over the same kept chrome mask the diff reads
+7.61 percent, 4.59 percent strict and mean
+absolute channel error 7.48, up from 7.54,
+4.56 and 7.45 before: the demo list name and
+its seat differ from the owner's list, so the
+content pixels move against the frame while the
+construction lands. Chrome anatomy stands
+56/56. The number stays above the 2 percent
+threshold and claims no parity; no parity item
+rises. Tests pin the mobile list set, the
+keyboard pick and the registry order. No new UI
+wording, so the i18n pins stand. Still
+UNVERIFIED: light scheme, a real GPU window,
+and Windows and macOS.

@@ -20,8 +20,10 @@
 //! margin and one 32 pt chip row 26 pt under the pill
 //! (All plain, Unread and Groups counted, Favorites
 //! plain, the Android counted labels) scrolling
-//! sideways with no lists chevron disc, the next chip
-//! resting cut at the right edge under its fade, where
+//! sideways with no lists chevron disc, the custom
+//! lists riding the strip behind Groups as their own
+//! chips, the next chip resting cut at the right edge
+//! under its fade, where
 //! the native panel width keeps the lists chevron fixed
 //! at the row's right end; the mobile strip carries a
 //! right edge fade and a trailing pad
@@ -737,6 +739,40 @@ pub fn chip_focus_stop(filter: ChatFilter) -> Option<&'static str> {
     }
 }
 
+/// The focus stop one custom-list chip stands on in
+/// the mobile strip, its list id behind the prefix so
+/// the painted chip, the shell registry and the
+/// keyboard pick name the same list.
+#[must_use]
+pub fn list_chip_stop(id: &str) -> String {
+    format!("chat-list-list-chip-{id}")
+}
+
+/// The custom lists the mobile strip paints behind
+/// the four built-in chips, in the model's list
+/// order: id, name and whether the list filter
+/// stands on it. Built-in kinds and predefined
+/// labels keep their own doors and paint no chip,
+/// the lists dropdown rule. The desktop strip
+/// paints only the standing list's chip beside its
+/// chevron, so this set is the mobile construction
+/// alone.
+#[must_use]
+pub fn mobile_list_chips(model: &DemoModel) -> Vec<(String, String, bool)> {
+    model
+        .labels()
+        .into_iter()
+        .filter(|label| label.is_custom_list())
+        .map(|label| {
+            (
+                label.id.clone(),
+                label.name.clone(),
+                model.label_filter() == Some(label.id.as_str()),
+            )
+        })
+        .collect()
+}
+
 /// The strip index one focused stop stands at, in painted
 /// chip order with the standing label chip behind the
 /// four, so the reveal scrolls to the child the ring
@@ -768,6 +804,9 @@ pub fn control_action(stop: &str) -> Option<ChatListAction> {
         FOCUS_NEW_CHAT => Some(ChatListAction::NewChat),
         FOCUS_CAMERA => Some(ChatListAction::OpenCamera),
         FOCUS_LABEL_CHIP => Some(ChatListAction::ClearLabelFilter),
+        _ if stop.starts_with("chat-list-list-chip-") => Some(ChatListAction::SelectLabel(
+            stop["chat-list-list-chip-".len()..].to_owned().into(),
+        )),
         FOCUS_FILTER_CHEVRON => Some(ChatListAction::OpenLabelFilter),
         FOCUS_ARCHIVED_ENTRY => Some(ChatListAction::OpenArchived),
         FOCUS_SEARCH => Some(ChatListAction::FocusSearch),
@@ -1460,7 +1499,7 @@ impl ChatListState {
                     };
                     let empty = match standing.as_ref() {
                         Some(legs) if legs.stands_for(model, locale) => {
-                            (legs.empty_link, legs.empty_loading, legs.empty_painted)
+                            (legs.empty_link.clone(), legs.empty_loading, legs.empty_painted)
                         }
                         _ => (None, false, false),
                     };
@@ -1723,11 +1762,11 @@ impl ChatListState {
         let mut slot = self.frame_legs.borrow_mut();
         if let Some(legs) = slot.as_ref() {
             if legs.stands_for(model, locale) {
-                if let Some(link) = legs.empty_link {
+                if let Some(link) = &legs.empty_link {
                     if (legs.empty_painted && painted_rows_empty.is_none())
                         || legs.empty_loading == loading
                     {
-                        return link;
+                        return link.clone();
                     }
                 }
             }
@@ -1763,7 +1802,7 @@ impl ChatListState {
         };
         match slot.as_mut() {
             Some(legs) if legs.stands_for(model, locale) => {
-                legs.empty_link = Some(link);
+                legs.empty_link = Some(link.clone());
                 legs.empty_loading = loading;
                 legs.empty_painted = painted_rows_empty.is_some();
             }
@@ -1780,13 +1819,13 @@ impl ChatListState {
                     counts_standing: false,
                     tally: (0, 0),
                     all_archived: false,
-                    empty_link: Some(link),
+                    empty_link: Some(link.clone()),
                     empty_loading: loading,
                     empty_painted: painted_rows_empty.is_some(),
                 });
             }
         }
-        link
+        link.clone()
     }
 
     /// Scroll the row at `index` into view with the
@@ -1862,7 +1901,20 @@ impl ChatListState {
         strip_width: f32,
         labels: &[SharedString],
     ) -> Option<usize> {
-        let Some(index) = chip_focus_index(focused_stop, labels.len()) else {
+        let index = chip_focus_index(focused_stop, labels.len());
+        self.reveal_chip_index(index, strip_width, labels)
+    }
+
+    /// The reveal above by painted strip index, for
+    /// the mobile custom-list chips whose stop names
+    /// a list the strip labels alone cannot place.
+    pub fn reveal_chip_index(
+        &self,
+        index: Option<usize>,
+        strip_width: f32,
+        labels: &[SharedString],
+    ) -> Option<usize> {
+        let Some(index) = index else {
             *self.chip_revealed.borrow_mut() = None;
             return None;
         };
@@ -1898,7 +1950,7 @@ impl ChatListState {
 /// Everything the panel can ask its owner to do. The owner
 /// applies the mutation to the model and notifies; this module
 /// never mutates anything.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ChatListAction {
     /// Open a chat (the owner marks it read, like a native tap).
     OpenChat(ChatId),
@@ -1907,6 +1959,11 @@ pub enum ChatListAction {
     /// Press the standing label chip: the label filter
     /// clears back to All, the egui chip rule.
     ClearLabelFilter,
+    /// Press a custom-list chip in the mobile strip:
+    /// the list filter lands on it over the All base,
+    /// and pressing the standing list's chip clears
+    /// back to All, the Android Lists row toggle.
+    SelectLabel(SharedString),
     /// The filter row's chevron: the custom-lists
     /// dropdown, the egui Lists door.
     OpenLabelFilter,
@@ -2432,7 +2489,7 @@ fn icon_disc<T: 'static>(
                 .hover(move |style| style.bg(hover.gpui()))
                 .child(icons::element_resting(icon, glyph, ink)),
         )
-        .on_click(cx.listener(move |this, _event, _window, cx| on_action(this, action, cx)))
+        .on_click(cx.listener(move |this, _event, _window, cx| on_action(this, action.clone(), cx)))
 }
 
 /// The search glyph's ink: the faint rung at rest, the
@@ -3304,6 +3361,18 @@ fn filter_chips<T: 'static>(
     // neither edge of it and queues nothing, so a hand
     // scroll of the strip stands.
     let label = &words.label_chip;
+    // The mobile construction paints every custom
+    // list as its own chip behind Groups, the frozen
+    // Android frame's Lists row; the desktop strip
+    // keeps only the standing list's chip beside the
+    // chevron. The set reads off the model whole, so
+    // a list created, renamed or deleted moves the
+    // strip with it.
+    let mobile_lists = if theme.layout.chat_list < NATIVE_PANEL_W {
+        mobile_list_chips(model)
+    } else {
+        Vec::new()
+    };
     // The painted labels stand shared whole in the
     // standing words: the strip latch, the
     // accessibility name and the painted child
@@ -3311,8 +3380,16 @@ fn filter_chips<T: 'static>(
     // chip formats or label chip copies again while
     // the counts and name stand.
     let mut strip_labels: Vec<SharedString> = words.chips.to_vec();
-    if let Some(label) = label {
-        strip_labels.push(label.clone());
+    if mobile_lists.is_empty() {
+        if let Some(label) = label {
+            strip_labels.push(label.clone());
+        }
+    } else {
+        strip_labels.extend(
+            mobile_lists
+                .iter()
+                .map(|(_, name, _)| SharedString::from(name.clone())),
+        );
     }
     // Below the native panel width the row is the
     // mobile construction and paints no lists chevron
@@ -3332,7 +3409,22 @@ fn filter_chips<T: 'static>(
     if !mobile {
         strip_width -= theme.spacing.s2 + CHEVRON_DISC;
     }
-    state.reveal_focused_chip(focused_stop, strip_width, &strip_labels);
+    let focused_index = focused_stop.and_then(|stop| {
+        CHIPS
+            .iter()
+            .position(|&(filter, _)| chip_focus_stop(filter) == Some(stop))
+            .or_else(|| {
+                mobile_lists
+                    .iter()
+                    .position(|(id, _, _)| list_chip_stop(id) == stop)
+                    .map(|at| CHIPS.len() + at)
+            })
+            .or_else(|| {
+                (strip_labels.len() > CHIPS.len() && stop == FOCUS_LABEL_CHIP)
+                    .then_some(CHIPS.len())
+            })
+    });
+    state.reveal_chip_index(focused_index, strip_width, &strip_labels);
     let colors = theme.colors;
     // The unselected chip's inset ring: the panel mixed toward
     // the ink, 10 percent in dark and 20 in light (ui-kit chip).
@@ -3399,7 +3491,7 @@ fn filter_chips<T: 'static>(
     // native Lists construction: pressing it clears the
     // label filter back to All. A label deleted under the
     // filter paints no chip; the shell clears the stale id.
-    if label.is_some() {
+    if label.is_some() && mobile_lists.is_empty() {
         // The label chip's name is the strip label
         // already standing shared behind the chips.
         let name = strip_labels[4].clone();
@@ -3435,6 +3527,65 @@ fn filter_chips<T: 'static>(
                 .child(name)
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, ChatListAction::ClearLabelFilter, cx);
+                })),
+        );
+    }
+    // The mobile custom-list chips whole, in list
+    // order behind Groups: the standing list wears
+    // the selected fill and pale ink, the rest the
+    // unselected ring and ink, and a press toggles
+    // the list filter through the owner. No count
+    // rides a list chip, the frame's plain list name
+    // where the built-in Unread and Groups count.
+    for (at, (id, _name, selected)) in mobile_lists.iter().enumerate() {
+        let stop = list_chip_stop(id);
+        let focused = focused_stop == Some(stop.as_str());
+        let (fill, ink, hover) = if *selected {
+            (
+                colors.chip_active,
+                chip_selected_ink(theme),
+                colors.chip_active.mix(colors.text_primary, 0.06),
+            )
+        } else {
+            (
+                colors.bg_panel,
+                chip_unselected_ink(theme),
+                colors.bg_panel_alt,
+            )
+        };
+        let name = strip_labels[CHIPS.len() + at].clone();
+        let pick = SharedString::from(id.clone());
+        chips.push(
+            div()
+                .id(stop)
+                .role(Role::Button)
+                .aria_label(name.clone())
+                .aria_toggled(if *selected {
+                    Toggled::True
+                } else {
+                    Toggled::False
+                })
+                .h(px(chip_h))
+                .flex_none()
+                .px(px(chip_pad_x - 1.0))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .bg(fill.gpui())
+                .border_1()
+                .border_color(if focused { colors.accent } else { ring }.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(ink.gpui())
+                .cursor_pointer()
+                .hover(move |style| style.bg(hover.gpui()))
+                .child(name)
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(
+                        this,
+                        ChatListAction::SelectLabel(pick.clone()),
+                        cx,
+                    );
                 })),
         );
     }
@@ -5499,7 +5650,7 @@ fn selection_button<T: 'static>(
                 .hover(move |style| style.bg(colors.bg_search.gpui()))
                 .child(icons::element_resting(icon, icons::SIZE_MENU, colors.text_secondary)),
         )
-        .on_click(cx.listener(move |this, _event, _window, cx| on_action(this, action, cx)))
+        .on_click(cx.listener(move |this, _event, _window, cx| on_action(this, action.clone(), cx)))
 }
 
 // ----------------------------------------------------------------
@@ -5831,7 +5982,7 @@ fn empty_state<T: 'static>(
                 .cursor_pointer()
                 .child(label)
                 .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, action, cx);
+                    on_action(this, action.clone(), cx);
                 })),
         );
     }
@@ -6985,6 +7136,41 @@ mod tests {
         model.set_filter(ChatFilter::All);
         model.set_search_query("emma");
         assert_eq!(archived_entry_focus_label(&model, false, Locale::En), None);
+    }
+
+    #[test]
+    fn mobile_list_chips_stand_behind_groups() {
+        // The frozen Android strip paints every custom
+        // list as its own chip behind Groups, in list
+        // order, the standing list marked; the keyboard
+        // stop names the list and picks it whole.
+        let mut model = DemoModel::demo();
+        assert_eq!(
+            mobile_list_chips(&model),
+            [
+                ("demo-label-family".to_owned(), "Family".to_owned(), false),
+                ("demo-label-work".to_owned(), "Work".to_owned(), false),
+            ]
+        );
+        model.set_label_filter(Some("demo-label-work".to_owned()));
+        assert_eq!(
+            mobile_list_chips(&model)[1],
+            ("demo-label-work".to_owned(), "Work".to_owned(), true)
+        );
+        assert_eq!(
+            control_action(&list_chip_stop("demo-label-work")),
+            Some(ChatListAction::SelectLabel("demo-label-work".into()))
+        );
+        // The painter reads the mobile set and the
+        // desktop strip keeps the standing chip alone.
+        let source = include_str!(concat!("chat_list", ".rs"));
+        let chips = source
+            .split("fn filter_chips<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn show_archived_entry").next())
+            .expect("the filter chip painter stands in this file");
+        assert!(chips.contains("mobile_list_chips(model)"));
+        assert!(chips.contains("label.is_some() && mobile_lists.is_empty()"));
     }
 
     #[test]
@@ -8348,7 +8534,7 @@ mod tests {
         crate::r#virtual::next_paint_generation();
         let (kind, link) = state.paint_empty(&model, Locale::En, false, true);
         assert_eq!(kind, EmptyKind::Label("Work".to_owned()));
-        assert_eq!(link.map(|(_, action)| action), Some(ChatListAction::ClearLabelFilter));
+        assert_eq!(link.clone().map(|(_, action)| action), Some(ChatListAction::ClearLabelFilter));
         assert_eq!(
             state.registry_empty_link(&model, Locale::En, true),
             link,
