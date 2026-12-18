@@ -264,15 +264,18 @@ const MOBILE_CAMERA_GLYPH: f32 = 26.0;
 /// so the seats stand 5.5 pt apart.
 const MOBILE_HEADER_SEAT_GAP: f32 = 5.5;
 /// Mobile header seat shift toward the right edge:
-/// the capture rested the kebab ink 34.5 pt from
-/// the panel edge where the frozen frame rests it
-/// 21.5 pt, and the camera centre 15.5 pt left of
-/// the frame's, so the header row rides 13 pt into
-/// the panel's 16 pt side pad and the tighter seat
-/// gap carries the camera the remaining 2.5 pt. The
-/// kebab disc then closes 3 pt from the panel edge
-/// and its centre stands 23 pt in, the frame's seat.
-const MOBILE_HEADER_SEAT_SHIFT: f32 = 13.0;
+/// the batch 113 capture rests both header glyphs
+/// exactly 1 pt right of the frozen frame at the
+/// same ink width, height and top, the camera ink
+/// at 325.5 to 347 pt against the frame's 324.5
+/// to 346 and the kebab ink at 379.5 to 384 pt
+/// against 378.5 to 383, so the header row rides
+/// 12 pt into the panel's 16 pt side pad where it
+/// rode 13. The kebab disc then closes 4 pt from
+/// the panel edge and its centre stands 24 pt in,
+/// the frame's seat, and the camera ink lands on
+/// the frame's edges at the standing pitch.
+const MOBILE_HEADER_SEAT_SHIFT: f32 = 12.0;
 /// Mobile chat row height: the batch 101 anatomy
 /// measures the frozen frame's row pitch at 81.88 pt
 /// at this panel's measure against the capture's
@@ -6282,18 +6285,16 @@ mod tests {
         // The camera and kebab seats stand at the
         // frame's pitch and right seat: centres 45.5 pt
         // apart over the 40 pt seats, the kebab centre
-        // 23 pt from the panel edge where the capture
-        // rested its ink 34.5 pt in against the frame's
-        // 21.5 pt, and the camera carried 15.5 pt right
-        // by the shift and the tighter gap together.
+        // 24 pt from the panel edge, where the batch
+        // 113 capture rested both glyphs exactly 1 pt
+        // right of the frame at the same ink width,
+        // height and top, the camera ink 325.5 to
+        // 347 pt against 324.5 to 346 and the kebab
+        // ink 379.5 to 384 pt against 378.5 to 383.
         assert_eq!(MOBILE_HEADER_SEAT_GAP, 5.5);
-        assert_eq!(MOBILE_HEADER_SEAT_SHIFT, 13.0);
+        assert_eq!(MOBILE_HEADER_SEAT_SHIFT, 12.0);
         assert_eq!(HEADER_DISC + MOBILE_HEADER_SEAT_GAP, 45.5);
-        assert_eq!(Theme::dark().spacing.s4 - MOBILE_HEADER_SEAT_SHIFT + HEADER_DISC / 2.0, 23.0);
-        assert_eq!(
-            MOBILE_HEADER_SEAT_SHIFT + (Theme::dark().spacing.s2 - MOBILE_HEADER_SEAT_GAP),
-            15.5
-        );
+        assert_eq!(Theme::dark().spacing.s4 - MOBILE_HEADER_SEAT_SHIFT + HEADER_DISC / 2.0, 24.0);
         // The shift and gap ride the mobile header row
         // alone; the desktop header keeps its own gap
         // and no negative margin.
