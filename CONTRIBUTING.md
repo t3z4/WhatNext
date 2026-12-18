@@ -22,6 +22,7 @@ and the client crates never draw anything.
 | `crates/core` | Pure logic, no GUI: data model, theme tokens, credentials, crash reports, rich-message reducers, update logic, debug redaction. |
 | `crates/backend` | The `Backend` trait plus the event/command protocol, the real WhatsApp backend, a deterministic fake backend for tests and screenshots, QR encoding, audio, and the panic-containing supervisor. |
 | `crates/store` | The app's own chat archive on SQLite, with versioned migrations. |
+| `crates/passkey` | The passkey link ceremony shared by both shells: WebAuthn request parsing, the authenticator engine, and assertion assembly. |
 | `crates/spell` | Composer spell checking shared by both shells: the Hunspell engine wrapper plus the bundled English and Indonesian dictionaries. |
 | `crates/video` | Received-video playback shared by both shells: the MP4 demuxer, OpenH264 decode and the worker player. |
 | `crates/camera` | Camera capture for video calls, one module per platform behind a single `Camera` API. |
@@ -34,7 +35,7 @@ and the client crates never draw anything.
 |---|---|
 | `crates/app` | The egui application; ships the `whatnext` binary. A thin shell over `core`: screens, live session wiring, demo data. |
 | `crates/ui-kit` | Pure drawing: widgets, icons, fonts, and theme helpers shared by the app's surfaces, plus the vendored chat doodle tiles both shells paint. It never sees app state or the backend. |
-| `crates/gpui` | The GPUI rewrite of the interface, surface by surface behind the same backend and store contracts; parity standing lives in `crates/gpui/PARITY.md`. |
+| `crates/gpui` | The GPUI rewrite (package `gpui-app`, binary `whatnext-gpui`, not shipped yet; see `crates/gpui/RELEASE.md`) of the interface, surface by surface behind the same backend and store contracts; parity standing lives in `crates/gpui/PARITY.md`. |
 | `crates/app/src/conversation/` | The open conversation: `composer.rs` (input row, send path) and `stream.rs` (day chips, unread divider, scrolling). |
 | `crates/app/src/rich_ui/` | Rich message surfaces: `pickers.rs`, `menus.rs`, `poll.rs`. |
 | `crates/app/src/settings/` | One module per Settings category; the panel search filters the panel rows only. |

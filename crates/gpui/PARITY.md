@@ -42362,3 +42362,59 @@ for badge, pin, mute, tick, draft and reaction rows
 (item 14); and the desktop, light, touch and GPU
 readings behind items 11 to 13. No new UI wording,
 so the i18n pins stand.
+
+## Outside-corpus surface audit and promotion prep (batch 124)
+
+The surfaces with no frozen native frame (conversation,
+composer, drawer, status, channels, calls, search,
+light, desktop) were audited against what can be
+measured without one: the token tables in theme.rs and
+the frozen WDS theme blocks. No parity item rises;
+every surface named here stays UNVERIFIED against a
+native frame, and no color was changed on token
+evidence alone.
+
+Literal census, non-test code, at the batch 124 base:
+composer, composer_view, drawer (info_dock), channels,
+search and desktop paint no off-ladder text size and
+no off-ladder corner radius; their color literals are
+white on media or the invite QR ground, both
+scheme-independent by construction. Conversation
+carries seven off-ladder text sizes (13, 12.5, 11, 10
+and 17 pt at the selection bar, the bubble clock, the
+event tile) and one 3 pt radius; calls carries the
+6 and 5 pt skeleton radii; the shell carries 11 pt
+debug and banner text and 6 pt radii. These read as
+measured seats, not drift, but without a frozen frame
+that reading stays UNVERIFIED and none was moved.
+Status paints its viewer from named constants; four
+of its fills (fafafa, c15add, 0a0a0a, white) exist in
+the frozen WDS blocks, the stage greys do not, and the
+stage is dark in both schemes by design.
+
+Contrast, computed from the token tables: every text
+pair in both schemes clears 4.5 to 1 except light
+text_faint on the chat ground at 4.13 and the light
+warning ink on white at 1.86. The warning value is
+not a defect to fix toward contrast: the frozen WDS
+light block carries secondary-warning ffb938, lower
+still, so the shipped f0b429 already sits above the
+native value and changing it without a light frame
+would move away from WhatsApp, not toward it. Light
+tick_read on the chat ground reads 3.56, an icon ink,
+recorded here so a future light frame can judge it.
+
+Promotion prep landed beside the audit, still without
+touching staging or main: the documentation drift
+that kept check-docs red (passkey, spell and gpui-app
+unnamed in CONTRIBUTING and ARCHITECTURE, four stale
+MODULES line counts) is fixed and check-docs passes,
+and RELEASE.md now inventories the measured
+promotion surfaces, including the open account and
+archive migration decision: GPUI slots are gpui and
+gpui-<n> under accounts/, the egui first account is
+the default slot with a top-level archive.db, and as
+the tree stands a promoted build would not adopt an
+egui session. Packaging, updater asset names and the
+egui-only rehearsal lane are inventoried there too.
+Items 109 and 110 do not rise.
