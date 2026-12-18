@@ -1587,12 +1587,12 @@ pub const EN: &[(&str, &str)] = &[
     ("menu.delivered_to", "Delivered to"),
     ("menu.downloading", "Downloading\u{2026}"),
     ("menu.forward", "Forward…"),
+    ("menu.keep", "Keep"),
     ("menu.message_info", "Message info"),
     ("menu.message_info_live_only", "Detailed receipt events appear here in live mode."),
     ("menu.pin_24h", "Pin for 24 hours"),
     ("menu.pin_30d", "Pin for 30 days"),
     ("menu.pin_7d", "Pin for 7 days"),
-    ("menu.keep", "Keep"),
     ("menu.pin_message", "Pin message"),
     ("menu.played_by", "Played by"),
     ("menu.react", "React"),
@@ -3636,12 +3636,12 @@ pub const ID: &[(&str, &str)] = &[
     ("menu.delivered_to", "Terkirim ke"),
     ("menu.downloading", "Mengunduh\u{2026}"),
     ("menu.forward", "Teruskan…"),
+    ("menu.keep", "Simpan"),
     ("menu.message_info", "Info pesan"),
     ("menu.message_info_live_only", "Peristiwa laporan terperinci muncul di sini dalam mode live."),
     ("menu.pin_24h", "Sematkan selama 24 jam"),
     ("menu.pin_30d", "Sematkan selama 30 hari"),
     ("menu.pin_7d", "Sematkan selama 7 hari"),
-    ("menu.keep", "Simpan"),
     ("menu.pin_message", "Sematkan pesan"),
     ("menu.played_by", "Diputar oleh"),
     ("menu.react", "Beri reaksi"),
@@ -4527,7 +4527,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2022, "central catalog key count");
+            assert_eq!(table.len(), 2025, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4569,7 +4569,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (776), with no key in two tables: a duplicate would
+        // (779), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4589,7 +4589,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2258, "1482 egui keys plus 776 GPUI-only");
+        assert_eq!(seen.len(), 2261, "1482 egui keys plus 779 GPUI-only");
     }
 
     #[test]
@@ -19104,7 +19104,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 776 GPUI-only keys have no file to lock
+        // keys; the 779 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
