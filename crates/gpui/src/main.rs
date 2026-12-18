@@ -224,6 +224,7 @@ type OpenedArchive = (
     Option<gpui_app::live::LabelArchiveStore>,
     Option<gpui_app::live::SyncedStickerStore>,
     Option<gpui_app::live::QuickReplyArchiveStore>,
+    Option<gpui_app::live::ArchiveExpirySweeper>,
 );
 
 #[cfg(feature = "archive")]
@@ -251,7 +252,8 @@ fn open_archive(data_dir: &std::path::Path, slot: &str) -> Result<OpenedArchive,
                 Some(gpui_app::live::store_account_sets(shared.clone())),
                 Some(gpui_app::live::store_labels(shared.clone())),
                 Some(gpui_app::live::store_synced_stickers(shared.clone())),
-                Some(gpui_app::live::store_quick_replies(shared)),
+                Some(gpui_app::live::store_quick_replies(shared.clone())),
+                Some(gpui_app::live::store_expiry_sweeper(shared)),
             ))
         }
         Err(error) => {
@@ -259,7 +261,7 @@ fn open_archive(data_dir: &std::path::Path, slot: &str) -> Result<OpenedArchive,
                 "whatnext-gpui: chat archive unavailable ({error}); archive search off, \
                  session-cache search only"
             );
-            Ok((key, None, None, None, None, None))
+            Ok((key, None, None, None, None, None, None))
         }
     }
 }
@@ -339,7 +341,15 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     // the real session, so no placeholder key ever
     // encrypts a live start.
     #[cfg(feature = "archive")]
-    let (db_key, archive_search, account_sets, label_archive, synced_stickers, quick_reply_archive) =
+    let (
+        db_key,
+        archive_search,
+        account_sets,
+        label_archive,
+        synced_stickers,
+        quick_reply_archive,
+        expiry_archive,
+    ) =
         match open_archive(&data_dir, slot) {
             Ok(opened) => opened,
             Err(message) => {
@@ -414,6 +424,15 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     #[cfg(feature = "archive")]
     let live = match quick_reply_archive {
         Some(replies) => live.with_quick_reply_archive(replies),
+        None => live,
+    };
+    // The archive-side expiry pass: rows the cache
+    // no longer retains leave the archive in-session
+    // on the sweep's minute cadence, kept rows
+    // standing.
+    #[cfg(feature = "archive")]
+    let live = match expiry_archive {
+        Some(sweeper) => live.with_expiry_archive(sweeper),
         None => live,
     };
     live

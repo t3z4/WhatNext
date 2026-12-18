@@ -43217,3 +43217,61 @@ the carousel cards still stack instead of the
 egui two per row, and a live pick on the paired
 account stays UNVERIFIED. No parity item rises
 on this lane; checked parity stays 6 of 110.
+## In-session expiry sweep (batch 130)
+
+The remainder the batch 129 keep lane named is
+closed: the in-session expiry sweep the egui shell
+runs now has its GPUI counterpart, so an unkept
+disappearing message leaves mid-session instead of
+through the archive at restart. The model carries
+the core expiry rule whole (a kept message stands
+past its timer, no timer never expires, the expiry
+second itself is due) and sweeps due rows with the
+touched chats' activity and roster previews
+recomputed from what remains. The port gains the
+sweep verb: the shell asks at most once a second
+from its drain, and each backend answers ahead of
+its next deadline from the deadline alone, so no
+frame or poll pays a scan; a filing, a send echo
+and an unkeep pull the deadline earlier at once,
+so the gate never stands late, and a stale early
+deadline costs one scan that recomputes it. Live,
+the sweep rides the poll cadence, due rows leave
+the cache, the archive and their per-message
+records (receipts, labels, secrets, pending write
+snapshots) whole, and each removal announces
+through the ordinary deletion event beside the
+recomputed chat row, so reply and comment targets,
+pickers, choices and menus naming the message close
+with it. The archive-side pass for rows the cache
+no longer retains rides a minute cadence through
+the store's own expired-row delete, kept rows
+standing there too, the cache's kept rows
+re-asserting their archive kept bit ahead of that
+pass so a lost flag write never costs a kept row
+its archive seat. Demo answers over its labelled
+disappearing message, a send into a disappearing
+chat stamps the timer on the wall clock, and a
+deadline-armed idle wake (a minute cap while no
+deadline stands near) sweeps a due message without
+input, where live already wakes on its poll. Behind
+the app gate the drain halts and the sweep waits
+with it, the egui lock rule. Time tests pin the
+rule at the model (before the deadline, the due
+second, kept standing, unkeep re-arming, preview
+recompute), the demo backend (deadline gate, kept
+standing, deletion and chat events, a stamped send)
+and live (cache and archive removal, the minute
+cadence answering from the deadline alone, kept
+standing, unkeep re-arming); box runs at this lane's
+head pass the expiry filter 8 of 8, model 54 of 54
+with 1 ignored, backend 55 of 55 and keep 75 of 75,
+and the archive-feature all-targets check is clean,
+while two live and three shell tests fail the same
+way on the base head, so they stand pre-existing and
+outside this lane. What stands unproven:
+a live expiry watched on the paired account stays
+UNVERIFIED, and a saved download file of an expired
+message is not removed by this lane, where the egui
+sweep removes it. No parity item rises; checked
+parity stays 6 of 110.
