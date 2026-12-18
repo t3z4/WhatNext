@@ -3337,8 +3337,8 @@ pub struct Shell {
     /// arms it (a short stream that never scrolls away
     /// from its top still asks once), scrolling well
     /// away from the top re-arms it, and a dispatch or
-    /// a landed page disarms it, so resting at the top
-    /// never loops requests.
+    /// a landed page disarms it, so resting in the
+    /// trigger zone never loops requests.
     history_armed: HashSet<ChatId>,
     rows: Rc<Vec<ConversationRow>>,
     list_state: ListState,
@@ -5956,10 +5956,14 @@ impl Shell {
                     // A landed page disarms the trigger
                     // until the stream scrolls away from
                     // the top again, the egui settlement:
-                    // resting at the top over the new
-                    // rows never asks the next page in a
-                    // loop. The boundary pill and loading
-                    // row repaint from the port standing.
+                    // resting in the trigger zone over
+                    // the new rows never asks the next
+                    // page in a loop, and the prepend
+                    // splice standing the top below the
+                    // arm row is what re-arms a reader
+                    // still scrolling up. The boundary
+                    // pill and the loading row repaint
+                    // from the port standing.
                     self.history_armed.remove(&chat_id);
                     refresh_rows |= Some(chat_id) == self.open_chat;
                 }
@@ -6957,12 +6961,15 @@ impl Shell {
 
     /// The older-history trigger, on the poll cadence
     /// because scrolling itself raises no shell render:
-    /// the stream resting at its top with the trigger
-    /// armed asks the phone for the page before the
-    /// oldest message on hand, the egui section 22
-    /// rule. The trigger re-arms only after the stream
-    /// has scrolled well away from the top (opening
-    /// the chat arms it once, so a stream too short to
+    /// the stream top standing inside the threshold
+    /// zone with the trigger armed asks the phone for
+    /// the page before the oldest message on hand, the
+    /// egui section 22 rule read as a band near the top
+    /// rather than the first row alone, so the page can
+    /// land before the scroll hits the hard top. The
+    /// trigger re-arms only after the stream has
+    /// scrolled well away from the top (opening the
+    /// chat arms it once, so a stream too short to
     /// scroll away still asks), a dispatch disarms it
     /// whole, and the adapter's own fetching and
     /// exhausted latches refuse a second ask behind
@@ -7266,11 +7273,12 @@ impl Shell {
         // chat switch, a deletion, a divider moving)
         // resets whole as before.
         let prepended = match (refresh, old_first) {
-            (RowsRefresh::Reset, Some((old_at, first_id))) if new_len > old_len => rows
+            (RowsRefresh::Reset, Some((old_at, first_id))) => rows
                 .iter()
                 .position(|row| row.contains_message(first_id))
-                .and_then(|new_at| new_at.checked_sub(old_at))
-                .filter(|delta| *delta > 0 && *delta == new_len - old_len),
+                .and_then(|new_at| {
+                    conversation::prepended_row_delta(old_len, new_len, old_at, new_at)
+                }),
             _ => None,
         };
         self.rows = Rc::new(rows);
@@ -8557,10 +8565,10 @@ impl Shell {
         // Opening arms the older-history trigger once:
         // a stream too short to scroll away from its
         // top still asks for the page before its oldest
-        // message when it rests there, and a long one
-        // asks when the scroll first reaches the top.
-        // The dispatch and the landed page disarm it,
-        // so resting at the top never loops.
+        // message when it rests in the trigger zone,
+        // and a long one asks when the scroll first
+        // enters that zone. The dispatch and the landed
+        // page disarm it, so resting there never loops.
         self.history_armed.insert(id);
         // The conversation header and info dock paint this
         // identity's About and photo.
