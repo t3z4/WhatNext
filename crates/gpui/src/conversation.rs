@@ -1455,7 +1455,10 @@ pub fn build_rows_localized(
             // upgraded them. Only the tile kinds take
             // them; view-once never does.
             photo: match message.kind {
-                MessageKind::Image | MessageKind::Video | MessageKind::Location => {
+                MessageKind::Image
+                | MessageKind::Video
+                | MessageKind::Sticker
+                | MessageKind::Location => {
                     message.paintable_media_bytes().cloned()
                 }
                 _ => None,
@@ -1593,7 +1596,9 @@ pub fn attach_photo_bytes(
             _ => continue,
         };
         for row in items {
-            if row.message.kind == MessageKind::Image && !row.message.view_once {
+            if matches!(row.message.kind, MessageKind::Image | MessageKind::Sticker)
+                && !row.message.view_once
+            {
                 if let Some(bytes) = lookup(row.message.id) {
                     row.photo = Some(bytes);
                 }
@@ -1635,9 +1640,11 @@ pub fn attach_sender_photos(
     }
 }
 
-/// The photo message ids a shown-row fetch should ask
-/// about, in stream order: every image row that is not
-/// view-once. The adapter's fetch marks deduplicate
+/// The photo and sticker message ids a shown-row fetch
+/// should ask about, in stream order: every image or
+/// sticker row that is not view-once, one shown set the
+/// photo and sticker fetches each filter by kind in the
+/// adapter. The adapter's fetch marks deduplicate
 /// in-flight, landed, and failed fetches, so the caller
 /// asks for every shown row on every rebuild, the same
 /// contract as the contact-details fetch; view-once rows
@@ -1646,7 +1653,10 @@ pub fn attach_sender_photos(
 pub fn shown_photo_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
     rows.iter()
         .flat_map(|row| row.message_rows())
-        .filter(|row| row.message.kind == MessageKind::Image && !row.message.view_once)
+        .filter(|row| {
+            matches!(row.message.kind, MessageKind::Image | MessageKind::Sticker)
+                && !row.message.view_once
+        })
         .map(|row| row.message.id)
         .collect()
 }
@@ -1798,6 +1808,9 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
             } else {
                 let label = match quoted.kind {
                     MessageKind::Image => Some(i18n::t("message.photo", locale).to_owned()),
+                    MessageKind::Sticker => {
+                        Some(i18n::t("stickers.sticker", locale).to_owned())
+                    }
                     MessageKind::Video if quoted.video_note => {
                         Some(i18n::t("message.video_note", locale).to_owned())
                     }
@@ -1858,7 +1871,7 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                     None
                 } else {
                     match quoted.kind {
-                        MessageKind::Image => {
+                        MessageKind::Image | MessageKind::Sticker => {
                             Some(QuoteMedia::Photo(quoted.paintable_media_bytes().cloned()))
                         }
                         MessageKind::Video => {
@@ -4113,6 +4126,17 @@ fn bubble<T: 'static>(
     // bubble fill.
     let picked = room.selected.map(|set| set.contains(&message.id));
     let fill = if outgoing { colors.bubble_out } else { colors.bubble_in };
+    // A bare sticker: the artwork stands transparent
+    // with no bubble fill, padding, shadow or tail,
+    // and the timestamp rides in its own pill below
+    // the artwork, the egui bare sticker whole. A
+    // deleted sticker's tombstone and a spent
+    // view-once sticker's receipt keep the bubble, and
+    // a channel post keeps its card column.
+    let bare_sticker = message.kind == MessageKind::Sticker
+        && !message.deleted
+        && !(message.view_once && message.view_once_opened)
+        && !row.channel_post;
     let radius = px(theme.radius.bubble);
     // The width cap is the egui bubble law: 0.72 of
     // the stream beside the row furniture, at most
@@ -4127,11 +4151,10 @@ fn bubble<T: 'static>(
         .relative()
         .max_w(px(max_w))
         .when(row.channel_post, |bubble| bubble.w(px(max_w)))
-        .px(px(BUBBLE_PAD_X))
-        .py(px(BUBBLE_PAD_Y))
+        .when(!bare_sticker, |bubble| {
+            bubble.px(px(BUBBLE_PAD_X)).py(px(BUBBLE_PAD_Y)).bg(fill.gpui()).shadow_sm()
+        })
         .rounded(radius)
-        .bg(fill.gpui())
-        .shadow_sm()
         .text_color(colors.text_primary.gpui())
         .cursor_pointer();
 
@@ -4175,7 +4198,7 @@ fn bubble<T: 'static>(
         });
     });
 
-    if row.first_in_run && !row.channel_post {
+    if row.first_in_run && !row.channel_post && !bare_sticker {
         bubble = bubble.child(tail_triangle(outgoing, fill));
     }
     if let Some((label, many)) = message.forwarded_label(locale) {
@@ -4227,7 +4250,20 @@ fn bubble<T: 'static>(
     // A captionless photo carries its meta as an overlay on
     // the tile, the native placement; every other bubble
     // keeps the meta line under its body.
-    if !meta_overlays_media(message) {
+    if bare_sticker {
+        // The timestamp pill below the artwork's
+        // bottom right, the overlay pill's own form
+        // standing static under a bare sticker.
+        bubble = bubble.child(
+            div().flex().justify_end().pt(px(theme.spacing.s1)).child(
+                div()
+                    .px(px(theme.spacing.s1_5))
+                    .rounded_full()
+                    .bg(theme.colors.modal_backdrop.gpui())
+                    .child(meta_line(theme, message, locale, true)),
+            ),
+        );
+    } else if !meta_overlays_media(message) {
         bubble = bubble.child(meta_line(theme, message, locale, false));
     }
     if !message.reactions.is_empty() {
@@ -4596,6 +4632,7 @@ fn message_body<T: 'static>(
             text_body(theme, row, weak, on_action, math_room(row, room), room.search_term)
         }
         MessageKind::Image => media_body(theme, row, locale, weak, on_action, room.search_term),
+        MessageKind::Sticker => sticker_body(theme, row, locale),
         MessageKind::Video => {
             video_body(theme, row, locale, weak, on_action, gif_frame, room.search_term)
         }
@@ -4730,6 +4767,12 @@ fn view_once_row(message: &Message) -> Option<ViewOnceRow> {
         MessageKind::Video => ViewOnceRow::Sealed("view_once.video"),
         MessageKind::Voice if message.view_once_opened => ViewOnceRow::OpenedReceipt,
         MessageKind::Voice => ViewOnceRow::Sealed("view_once.voice"),
+        // A spent view-once sticker collapses to its
+        // opened receipt, the egui sticker row whole; an
+        // unopened one stands on the bare sticker tile
+        // placeholder in `sticker_body`, never a photo
+        // sentence and never bytes.
+        MessageKind::Sticker if message.view_once_opened => ViewOnceRow::OpenedReceipt,
         _ => return None,
     })
 }
@@ -4871,6 +4914,100 @@ fn photo_placeholder(theme: Theme) -> Div {
         .items_center()
         .justify_center()
         .child(icons::element_resting(Icon::Image, icons::SIZE_LARGE, colors.text_faint))
+}
+
+/// A sticker's paint size, the egui `sticker_dims`
+/// whole: its longest side capped at 160 with its own
+/// aspect kept, a square 140 until the bytes state an
+/// aspect. A stray aspect rests on the square instead
+/// of painting unbounded.
+fn sticker_dims(aspect: Option<f32>) -> (f32, f32) {
+    match aspect {
+        Some(a) if a.is_finite() && a > 0.05 && a < 20.0 => {
+            if a >= 1.0 {
+                (160.0, 160.0 / a)
+            } else {
+                (160.0 * a, 160.0)
+            }
+        }
+        _ => (140.0, 140.0),
+    }
+}
+
+/// The aspect the sticker bytes themselves state, from
+/// their header alone; bytes no format claims state
+/// none and the square stands.
+fn sticker_aspect(bytes: &[u8]) -> Option<f32> {
+    let (width, height) = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    (width > 0 && height > 0).then(|| width as f32 / height as f32)
+}
+
+/// Sticker body: bare artwork at sticker size, no
+/// frame, no caption, no kind label, the egui sticker
+/// paint whole. Until pixels resolve, and for an
+/// unopened view-once sticker whose bytes never stand
+/// on this model, the rounded tile with the sticker
+/// mark stands at the square measure; a spent
+/// view-once sticker is its opened receipt alone.
+fn sticker_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
+    let colors = theme.colors;
+    let message = &row.message;
+    if message.view_once && message.view_once_opened {
+        if let Some(body) = view_once_body(theme, message, locale) {
+            return body;
+        }
+    }
+    let bytes = if message.view_once { None } else { row.photo.as_deref() };
+    let (w, h) = sticker_dims(bytes.and_then(sticker_aspect));
+    match bytes.and_then(crate::avatar::media_source) {
+        Some(source) => {
+            let loading = theme;
+            let fallback = theme;
+            div().w(px(w)).h(px(h)).child(
+                img(source)
+                    .w(px(w))
+                    .h(px(h))
+                    .object_fit(ObjectFit::Contain)
+                    .with_loading(move || {
+                        div()
+                            .w(px(w))
+                            .h(px(h))
+                            .rounded(px(16.0))
+                            .bg(loading.colors.bg_tile.gpui())
+                            .into_any_element()
+                    })
+                    .with_fallback(move || {
+                        div()
+                            .w(px(w))
+                            .h(px(h))
+                            .rounded(px(16.0))
+                            .bg(fallback.colors.bg_tile.gpui())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icons::element_resting(
+                                Icon::Sticker,
+                                icons::SIZE_LARGE,
+                                fallback.colors.text_faint,
+                            ))
+                            .into_any_element()
+                    }),
+            )
+        }
+        None => div()
+            .w(px(w))
+            .h(px(h))
+            .rounded(px(16.0))
+            .bg(colors.bg_tile.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icons::element_resting(Icon::Sticker, icons::SIZE_LARGE, colors.text_faint)),
+    }
 }
 
 /// The meta cluster over a captionless photo: time and ticks
@@ -9048,6 +9185,59 @@ mod tests {
         video.video_size_bytes = 2_400_000;
         video.video_note = true;
         assert_eq!(video_tile_facts(&video).as_deref(), Some("0:09"));
+    }
+
+    #[test]
+    fn sticker_dims_album_and_shown_fetch_stand_apart_from_photos() {
+        // The egui sticker measure whole: longest side
+        // 160 with the aspect kept, square 140 unknown.
+        assert_eq!(sticker_dims(None), (140.0, 140.0));
+        assert_eq!(sticker_dims(Some(2.0)), (160.0, 80.0));
+        assert_eq!(sticker_dims(Some(0.5)), (80.0, 160.0));
+        assert_eq!(sticker_dims(Some(f32::NAN)), (140.0, 140.0));
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(1)).unwrap().clone();
+        let base = model.messages_for(ChatId(1))[0].clone();
+        let make = |id: u64, kind: MessageKind| {
+            let mut message = base.clone();
+            message.id = MessageId(id);
+            message.kind = kind;
+            message.body = String::new();
+            message.reply_to = None;
+            message.quoted_body = None;
+            message.view_once = false;
+            message.deleted = false;
+            message
+        };
+        // Two stickers and a photo from one sender never
+        // collapse into the photo album grid, and the
+        // shown fetch set names all three rows.
+        let messages = [
+            make(1, MessageKind::Sticker),
+            make(2, MessageKind::Sticker),
+            make(3, MessageKind::Image),
+        ];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let rows = build_rows(&chat, &refs, model.now_minutes(), None);
+        assert!(
+            rows.iter().all(|row| !matches!(row, ConversationRow::Album(_))),
+            "stickers never enter the album grid"
+        );
+        assert_eq!(
+            shown_photo_ids(&rows),
+            vec![MessageId(1), MessageId(2), MessageId(3)],
+            "the shown set carries sticker rows to their fetch"
+        );
+        // A spent view-once sticker is the opened
+        // receipt; an unopened one paints no sealed
+        // photo sentence and carries no bytes.
+        let mut spent = make(4, MessageKind::Sticker);
+        spent.view_once = true;
+        spent.view_once_opened = true;
+        assert_eq!(view_once_row(&spent), Some(ViewOnceRow::OpenedReceipt));
+        let mut sealed = make(5, MessageKind::Sticker);
+        sealed.view_once = true;
+        assert_eq!(view_once_row(&sealed), None);
     }
 
     #[test]

@@ -422,6 +422,12 @@ pub enum MessageKind {
     /// the length rides `voice_secs`.
     Audio,
     Document,
+    /// A sticker: bare artwork at sticker size, never
+    /// a photo card, the core `Sticker` kind whole.
+    /// Its still or fetched bytes ride `media_bytes`;
+    /// the body stays empty, a sticker carries no
+    /// caption, and previews name it a sticker.
+    Sticker,
     Location,
     /// A shared contact card; the standing rides
     /// [`Message::contact`].
@@ -1168,6 +1174,7 @@ impl Message {
                 .filter(|name| !name.is_empty())
                 .or_else(|| (!self.body.is_empty()).then_some(self.body.as_str())),
             MessageKind::Voice
+            | MessageKind::Sticker
             | MessageKind::Location
             | MessageKind::Contact
             | MessageKind::Poll
@@ -1228,6 +1235,7 @@ impl Message {
                 MessageKind::Voice => label("voice.record_label").to_owned(),
                 MessageKind::Audio => label("message.audio_file").to_owned(),
                 MessageKind::Document => label("message.document").to_owned(),
+                MessageKind::Sticker => label("stickers.sticker").to_owned(),
                 MessageKind::Text
                 | MessageKind::Location
                 | MessageKind::Contact
@@ -1282,6 +1290,10 @@ impl Message {
                     &painted
                 },
             ),
+            // A sticker previews by its kind alone: it
+            // carries no caption for a snippet to state,
+            // the core PreviewMedia sticker label whole.
+            MessageKind::Sticker => label("stickers.sticker").to_owned(),
             MessageKind::Location => labelled(label("attach.location"), &painted),
             // The body carries the question and the name,
             // the egui preview for both kinds.
@@ -1948,6 +1960,9 @@ pub enum ChannelPostKind {
     Video,
     Voice,
     Document,
+    /// A sticker update: bare artwork at sticker
+    /// size, never a photo tile.
+    Sticker,
     Poll,
     Unsupported,
 }

@@ -245,6 +245,10 @@ impl MediaKind {
     pub fn from_message(message: &Message, link: Option<&MediaLink>) -> Option<Self> {
         match message.kind {
             MessageKind::Image => Some(Self::Photo),
+            // A sticker stands on the media tab under
+            // its own kind and label, the core gallery
+            // set whole, never as a photo.
+            MessageKind::Sticker => Some(Self::Sticker),
             MessageKind::Video if message.gif_playback => {
                 Some(Self::Gif { duration_secs: message.video_secs })
             }

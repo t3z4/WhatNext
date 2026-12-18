@@ -262,12 +262,11 @@ impl MediaTab {
     /// (`conversation_counts` and the `gallery_*`
     /// collectors the egui dock paints from) without
     /// matching it. A deleted message stands on no tab
-    /// in both. Media here is the image and video kinds
-    /// and docs the document kind, a view-once photo
-    /// still standing as its placeholder tile; a wire
-    /// sticker arrives as image, so it stands as media
-    /// as in core, while a wire carousel arrives as
-    /// text, so it stands on no media tab where core
+    /// in both. Media here is the image, video and
+    /// sticker kinds and docs the document kind, a
+    /// view-once photo still standing as its
+    /// placeholder tile, as in core, while a carousel
+    /// stands on no media tab where core
     /// counts and collects it as media. A link is an
     /// attached link preview or an http(s) href the
     /// bubble linkify finds in the painted text (the
@@ -291,7 +290,10 @@ impl MediaTab {
             return false;
         }
         match self {
-            Self::Media => matches!(message.kind, MessageKind::Image | MessageKind::Video),
+            Self::Media => matches!(
+                message.kind,
+                MessageKind::Image | MessageKind::Video | MessageKind::Sticker
+            ),
             Self::Links => !message.view_once && gallery_link_url(message).is_some(),
             Self::Docs => message.kind == MessageKind::Document,
         }

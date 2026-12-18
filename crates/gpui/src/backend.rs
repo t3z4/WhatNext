@@ -5919,9 +5919,12 @@ impl BackendPort for DemoBackend {
             return Ok(id);
         }
         let (kind, body) = match media.kind {
-            OutgoingMediaKind::Photo | OutgoingMediaKind::Sticker => {
+            OutgoingMediaKind::Photo => {
                 (crate::model::MessageKind::Image, media.caption.trim().to_owned())
             }
+            // A sent sticker files as a sticker, no
+            // caption, the live echo's split whole.
+            OutgoingMediaKind::Sticker => (crate::model::MessageKind::Sticker, String::new()),
             OutgoingMediaKind::Video | OutgoingMediaKind::Gif => {
                 (crate::model::MessageKind::Video, media.caption.trim().to_owned())
             }
@@ -8795,6 +8798,19 @@ mod tests {
         assert_eq!(sent.id, id);
         assert_eq!(sent.kind, crate::model::MessageKind::Image);
         assert_eq!(sent.body, "look");
+        assert_eq!(sent.media_bytes.as_deref(), Some([1, 2, 3].as_slice()));
+        // A sent sticker files as a sticker with no
+        // caption, its pixels standing for the bubble.
+        let sticker = OutgoingMedia {
+            kind: OutgoingMediaKind::Sticker,
+            caption: "never a caption".to_owned(),
+            ..photo.clone()
+        };
+        backend.send_media(ChatId(1), &sticker).unwrap();
+        let sent = backend.messages(ChatId(1)).unwrap().pop().unwrap();
+        assert_eq!(sent.kind, crate::model::MessageKind::Sticker);
+        assert_eq!(sent.body, "");
+        assert_eq!(sent.preview(), "Sticker");
         assert_eq!(sent.media_bytes.as_deref(), Some([1, 2, 3].as_slice()));
         let empty = OutgoingMedia { data: Vec::new(), ..photo.clone() };
         assert!(backend.send_media(ChatId(1), &empty).is_err());
