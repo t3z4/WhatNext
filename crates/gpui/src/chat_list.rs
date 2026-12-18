@@ -7,11 +7,13 @@
 //! title with the 32 pt kebab and the green 40 pt new-chat
 //! disc at the right edge, a 40 pt search pill and one
 //! 28 pt filter-chip row (All, Unread, Favorites, Groups,
-//! counted labels); below that width the mobile
+//! the web counted labels); below that width the mobile
 //! construction measured against the frozen Android chat
 //! list frame: bold 24 title, plain 40 pt header seats
 //! with the kebab at the right edge and no green disc, a
-//! 48 pt search pill and one 32 pt chip row scrolling
+//! 48 pt search pill and one 32 pt chip row (All plain,
+//! Unread and Groups counted, Favorites plain, the
+//! Android counted labels) scrolling
 //! sideways, the lists chevron fixed at its right end at
 //! the native panel width and riding the strip's own end
 //! below it, with a right edge fade and a trailing pad
@@ -575,7 +577,8 @@ pub struct ChatListState {
     /// list is not fought by the ring it already shows.
     row_revealed: RefCell<Option<(ChatId, usize)>>,
     /// The standing chip and archived words, one
-    /// seat per shipped locale: the counts each
+    /// seat per shipped locale and panel
+    /// construction: the counts each
     /// seat was built under and the shared labels
     /// themselves, so the paint and the focus
     /// registry clone one label form instead of
@@ -586,7 +589,7 @@ pub struct ChatListState {
     /// locale standing again behind the other
     /// takes its seat whole instead of rebuilding
     /// every word the move away left standing.
-    chip_words: RefCell<[Option<Rc<ChipLabels>>; Locale::ALL.len()]>,
+    chip_words: RefCell<[Option<Rc<ChipLabels>>; Locale::ALL.len() * 2]>,
     /// The tally standing under one roster
     /// stamp beside the tally seats it answers
     /// for: the all-archived tally with the
@@ -697,10 +700,11 @@ impl std::ops::Deref for StandingChipWords {
 /// whole while the chip beside it rebuilds,
 /// and the Archived words keeping theirs
 /// while the archived count stands. One seat
-/// stands per locale, so a locale standing
-/// again takes its labels whole, and the
-/// parts no locale names, the label chip
-/// name and the Archived count word, stand
+/// stands per locale and panel construction,
+/// so either standing again takes its labels
+/// whole, and the parts neither names, the
+/// label chip name and the Archived count
+/// word, stand
 /// shared across the seats while they stand.
 #[derive(Debug, Clone)]
 pub struct ChipLabels {
@@ -725,6 +729,10 @@ pub struct ChipLabels {
     pub chip_words: [(&'static str, Option<usize>); 4],
     /// The locale the labels were built under.
     locale: Locale,
+    /// Whether the labels were built under the
+    /// mobile construction, whose Favorites chip
+    /// stands plain where the desktop chip counts.
+    mobile: bool,
 }
 
 /// The tally one roster stamp stands: the
@@ -878,8 +886,9 @@ impl ChatListState {
         model: &DemoModel,
         locale: Locale,
         selection: Option<&ChatSelection>,
+        mobile: bool,
     ) -> StandingChipWords {
-        self.chip_words_standing(model, locale, selection)
+        self.chip_words_standing(model, locale, selection, mobile)
     }
 
     /// The standing chip words for the focus
@@ -901,8 +910,9 @@ impl ChatListState {
         model: &DemoModel,
         locale: Locale,
         selection: Option<&ChatSelection>,
+        mobile: bool,
     ) -> StandingChipWords {
-        self.chip_words_standing(model, locale, selection)
+        self.chip_words_standing(model, locale, selection, mobile)
     }
 
     fn chip_words_standing(
@@ -910,6 +920,7 @@ impl ChatListState {
         model: &DemoModel,
         locale: Locale,
         selection: Option<&ChatSelection>,
+        mobile: bool,
     ) -> StandingChipWords {
         let selection_key = selection.map(|selection| {
             (selection.instance(), selection.revision(), selection.count())
@@ -1158,17 +1169,19 @@ impl ChatListState {
             .as_ref()
             .filter(|legs| legs.stands_for(model, locale))
             .and_then(|legs| legs.label_name.as_deref());
-        // One seat stands per locale, so the
-        // seat this locale names answers whole
+        // One seat stands per locale and panel
+        // construction, so the seat this locale
+        // and construction name answers whole
         // while its counts and label name stand,
-        // however often the other locale stood
-        // between, and the other seat stands
-        // beside it for the parts no locale
-        // names. The seat is written only once
-        // the labels stand built whole, so a
-        // panic mid-build leaves both seats
-        // naming the labels they named before it.
-        let seat = locale_seat(locale);
+        // however often the other locale or the
+        // other construction stood between, and
+        // the other seats stand beside it for the
+        // parts neither names. The seat is
+        // written only once the labels stand
+        // built whole, so a panic mid-build
+        // leaves every seat naming the labels it
+        // named before it.
+        let seat = locale_seat(locale) * 2 + usize::from(mobile);
         let mut slot = self.chip_words.borrow_mut();
         if let Some(standing) = slot[seat].as_ref() {
             if standing.counts == counts
@@ -1200,9 +1213,9 @@ impl ChatListState {
         let other = slot
             .iter()
             .flatten()
-            .find(|standing| standing.locale != locale);
+            .find(|standing| standing.locale != locale || standing.mobile != mobile);
         let words = std::array::from_fn(|index| {
-            chip_words_counted(CHIPS[index].0, counts[index], locale)
+            chip_words_counted(CHIPS[index].0, counts[index], locale, mobile)
         });
         let chips = std::array::from_fn(|index| {
             if let Some(standing) = standing {
@@ -1269,6 +1282,7 @@ impl ChatListState {
             archived_count_word,
             chip_words: words,
             locale,
+            mobile,
         });
         slot[seat] = Some(labels.clone());
         StandingChipWords {
@@ -1724,7 +1738,7 @@ pub fn render_localized<T: 'static>(
     // paints neither, so it pays no counts pass
     // for words nothing names.
     let words = (!archived || selection.is_some())
-        .then(|| state.paint_chip_words(model, locale, selection));
+        .then(|| state.paint_chip_words(model, locale, selection, mobile_panel(theme)));
     // The selection bar stands under the header while
     // Select chats stands, the egui placement: close, the
     // live count, and the bulk actions, its archive
@@ -2690,31 +2704,41 @@ fn locale_seat(locale: Locale) -> usize {
 
 /// One chip's name beside a count already read, the
 /// [`chip_words`] rule with the count handed in:
-/// `None` for All and for a count standing at zero.
+/// `None` for All, for a count standing at zero, and
+/// on the mobile construction for Favorites, which
+/// the Android row paints plain while Unread and
+/// Groups carry their counts; the desktop row counts
+/// Favorites beside them, the web row whole.
 fn chip_words_counted<'a>(
     filter: ChatFilter,
     count: usize,
     locale: Locale,
+    mobile: bool,
 ) -> (&'a str, Option<usize>) {
     let key = CHIPS
         .iter()
         .find(|(chip, _)| *chip == filter)
         .map(|(_, key)| *key)
         .expect("a chip label names a chip filter");
-    (
-        i18n::t(key, locale),
-        (filter != ChatFilter::All && count > 0).then_some(count),
-    )
+    let counted =
+        filter != ChatFilter::All && !(mobile && filter == ChatFilter::Favorites) && count > 0;
+    (i18n::t(key, locale), counted.then_some(count))
 }
 
 /// One chip's painted label: the filter name, counted
-/// beside it for every chip but All while the count
-/// stands, the egui chip rule. The painted chip and its
-/// keyboard focus stop read this one label, so the ring
-/// never names a count the chip does not paint.
+/// beside it while the count stands under the panel
+/// construction's rule, [`chip_words_counted`] whole.
+/// The painted chip and its keyboard focus stop read
+/// this one label, so the ring never names a count
+/// the chip does not paint.
 #[must_use]
-pub fn chip_label(model: &DemoModel, filter: ChatFilter, locale: Locale) -> String {
-    let (name, count) = chip_words(model, filter, locale);
+pub fn chip_label(
+    model: &DemoModel,
+    filter: ChatFilter,
+    locale: Locale,
+    mobile: bool,
+) -> String {
+    let (name, count) = chip_words(model, filter, locale, mobile);
     match count {
         Some(count) => format!("{name} {}", count_label(count as u64)),
         None => name.to_owned(),
@@ -2723,9 +2747,9 @@ pub fn chip_label(model: &DemoModel, filter: ChatFilter, locale: Locale) -> Stri
 
 /// One chip's painted words before they join: its
 /// name and the count standing beside it, `None`
-/// for All and for a count standing at zero, the
-/// [`chip_label`] rule read borrowed, so the shell
-/// focus registry compares its standing label
+/// where the construction paints the chip plain,
+/// the [`chip_label`] rule read borrowed, so the
+/// shell focus registry compares its standing label
 /// against the parts and builds the joined words
 /// only while they moved.
 #[must_use]
@@ -2733,18 +2757,20 @@ pub fn chip_words<'a>(
     model: &DemoModel,
     filter: ChatFilter,
     locale: Locale,
+    mobile: bool,
 ) -> (&'a str, Option<usize>) {
-    chip_words_counted(filter, chip_count(model, filter), locale)
+    chip_words_counted(filter, chip_count(model, filter), locale, mobile)
 }
 
 /// The four chips' painted labels in chip order, for the
 /// shell focus registry, their counts read in the
 /// one [`chip_counts`] pass.
 #[must_use]
-pub fn chip_labels(model: &DemoModel, locale: Locale) -> [String; 4] {
+pub fn chip_labels(model: &DemoModel, locale: Locale, mobile: bool) -> [String; 4] {
     let counts = chip_counts(model);
     std::array::from_fn(|index| {
-        let (name, count) = chip_words_counted(CHIPS[index].0, counts[index], locale);
+        let (name, count) =
+            chip_words_counted(CHIPS[index].0, counts[index], locale, mobile);
         match count {
             Some(count) => format!("{name} {}", count_label(count as u64)),
             None => name.to_owned(),
@@ -2760,9 +2786,12 @@ pub fn chip_labels(model: &DemoModel, locale: Locale) -> [String; 4] {
 pub fn chip_word_list<'a>(
     model: &DemoModel,
     locale: Locale,
+    mobile: bool,
 ) -> [(&'a str, Option<usize>); 4] {
     let counts = chip_counts(model);
-    std::array::from_fn(|index| chip_words_counted(CHIPS[index].0, counts[index], locale))
+    std::array::from_fn(|index| {
+        chip_words_counted(CHIPS[index].0, counts[index], locale, mobile)
+    })
 }
 
 /// The Archived entry's painted accessible label while
@@ -3077,7 +3106,7 @@ fn filter_chips<T: 'static>(
                     // unreachable. At the native width the chevron
                     // stands outside the strip so it never scrolls
                     // away; below it the chevron closes the strip,
-                    // so the four counted chips stand whole at
+                    // so the four chips stand whole at
                     // the 405 pt portrait width instead of the
                     // Groups chip resting cut beside a fixed disc.
                     // A trailing pad at least the fade's
@@ -6194,12 +6223,13 @@ mod tests {
         // count, and the Archived entry naming its count
         // exactly while the entry stands.
         let mut model = DemoModel::demo();
-        let labels = chip_labels(&model, Locale::En);
+        let labels = chip_labels(&model, Locale::En, false);
         assert_eq!(labels[0], "All");
         assert!(labels[1].starts_with("Unread "), "counted: {}", labels[1]);
         // The borrowed words join to the painted
         // labels whole, chip and archived entry alike.
-        for ((name, count), label) in chip_word_list(&model, Locale::En).into_iter().zip(&labels)
+        for ((name, count), label) in
+            chip_word_list(&model, Locale::En, false).into_iter().zip(&labels)
         {
             let joined = match count {
                 Some(count) => format!("{name} {}", count_label(count as u64)),
@@ -6241,6 +6271,84 @@ mod tests {
     }
 
     #[test]
+    fn mobile_chip_counts_leave_favorites_plain() {
+        // The frozen Android row counts Unread and
+        // Groups and paints All and Favorites plain,
+        // however many favorites stand; the desktop
+        // web row counts Favorites beside them. A
+        // count standing at zero paints plain on
+        // both constructions.
+        let model = DemoModel::demo();
+        let counts = chip_counts(&model);
+        assert!(
+            counts[1] > 0 && counts[2] > 0 && counts[3] > 0,
+            "the demo counted chips stand: {counts:?}"
+        );
+        assert_eq!(
+            chip_labels(&model, Locale::En, true),
+            [
+                "All".to_owned(),
+                format!("Unread {}", count_label(counts[1] as u64)),
+                "Favorites".to_owned(),
+                format!("Groups {}", count_label(counts[3] as u64)),
+            ],
+            "the mobile row counts Unread and Groups alone"
+        );
+        assert_eq!(
+            chip_labels(&model, Locale::En, false)[2],
+            format!("Favorites {}", count_label(counts[2] as u64)),
+            "the desktop row counts Favorites whole"
+        );
+        for mobile in [false, true] {
+            assert_eq!(
+                chip_words_counted(ChatFilter::All, 9, Locale::En, mobile),
+                ("All", None)
+            );
+            assert_eq!(
+                chip_words_counted(ChatFilter::Unread, 0, Locale::En, mobile),
+                ("Unread", None)
+            );
+            assert_eq!(
+                chip_words_counted(ChatFilter::Groups, 0, Locale::En, mobile),
+                ("Groups", None)
+            );
+        }
+        assert_eq!(
+            chip_words_counted(ChatFilter::Favorites, 9, Locale::En, true),
+            ("Favorites", None)
+        );
+        assert_eq!(
+            chip_words_counted(ChatFilter::Favorites, 9, Locale::En, false),
+            ("Favorites", Some(9))
+        );
+        // One standing seat per construction: the
+        // mobile paint and registry share their
+        // plain Favorites label whole, the desktop
+        // paint beside it counts, and the mobile
+        // seat stands whole behind the desktop one
+        // instead of rebuilding or answering counted.
+        let state = ChatListState::new();
+        crate::r#virtual::next_paint_generation();
+        let painted = state.paint_chip_words(&model, Locale::En, None, true);
+        assert_eq!(&*painted.chips[2], "Favorites");
+        assert_eq!(painted.chip_words[2], ("Favorites", None));
+        let registered = state.registry_chip_words(&model, Locale::En, None, true);
+        assert!(Rc::ptr_eq(&painted.labels, &registered.labels));
+        crate::r#virtual::next_paint_generation();
+        let desktop = state.paint_chip_words(&model, Locale::En, None, false);
+        assert_eq!(
+            &*desktop.chips[2],
+            format!("Favorites {}", count_label(counts[2] as u64)).as_str()
+        );
+        crate::r#virtual::next_paint_generation();
+        let mobile_again = state.registry_chip_words(&model, Locale::En, None, true);
+        assert!(
+            Rc::ptr_eq(&painted.labels, &mobile_again.labels),
+            "the mobile seat stands whole behind the desktop seat"
+        );
+    }
+
+    #[test]
     fn standing_chip_words_share_across_the_paint_and_registry() {
         // The paint reads the counts in the one pass
         // and stamps them for the registry behind it:
@@ -6251,11 +6359,11 @@ mod tests {
         let mut model = DemoModel::demo();
         model.set_label_filter(Some("demo-label-work".to_owned()));
         let state = ChatListState::new();
-        let painted = state.paint_chip_words(&model, Locale::En, None);
+        let painted = state.paint_chip_words(&model, Locale::En, None, false);
         assert_eq!(painted.counts(), chip_counts(&model));
         assert_eq!(painted.archived_count(), model.archived_count());
         assert_eq!(painted.label_chip.as_ref().map(|name| &**name), Some("Work"));
-        let registered = state.registry_chip_words(&model, Locale::En, None);
+        let registered = state.registry_chip_words(&model, Locale::En, None, false);
         assert_eq!(registered.counts(), painted.counts());
         assert!(std::ptr::eq(painted.chips[1].as_ptr(), registered.chips[1].as_ptr()));
         assert!(std::ptr::eq(
@@ -6272,7 +6380,7 @@ mod tests {
         // left standing under the old legs.
         model.set_label_filter(None);
         assert!(model.set_archived(ChatId(2), true));
-        let moved = state.registry_chip_words(&model, Locale::En, None);
+        let moved = state.registry_chip_words(&model, Locale::En, None, false);
         assert_eq!(moved.counts(), chip_counts(&model));
         assert_eq!(moved.archived_count(), model.archived_count());
         assert_eq!(
@@ -6302,16 +6410,16 @@ mod tests {
         model.set_label_filter(Some("demo-label-work".to_owned()));
         let state = ChatListState::new();
         crate::r#virtual::next_paint_generation();
-        let english = state.paint_chip_words(&model, Locale::En, None);
+        let english = state.paint_chip_words(&model, Locale::En, None, false);
         assert_eq!(&*english.chips[0], "All");
         crate::r#virtual::next_paint_generation();
-        let indonesian = state.paint_chip_words(&model, Locale::Id, None);
+        let indonesian = state.paint_chip_words(&model, Locale::Id, None, false);
         assert_eq!(indonesian.counts(), english.counts());
         assert_eq!(indonesian.archived_count(), english.archived_count());
         assert_eq!(&*indonesian.chips[0], "Semua");
         assert_eq!(
             indonesian.chips.each_ref().map(|chip| (**chip).to_owned()),
-            chip_labels(&model, Locale::Id),
+            chip_labels(&model, Locale::Id, false),
             "the moved locale paints its own labels whole"
         );
         assert!(
@@ -6333,29 +6441,29 @@ mod tests {
             "the Archived label names its locale and rebuilds"
         );
         crate::r#virtual::next_paint_generation();
-        let english_again = state.registry_chip_words(&model, Locale::En, None);
+        let english_again = state.registry_chip_words(&model, Locale::En, None, false);
         assert!(
             Rc::ptr_eq(&english.labels, &english_again.labels),
             "the locale standing again takes its seat whole"
         );
         crate::r#virtual::next_paint_generation();
-        let indonesian_again = state.registry_chip_words(&model, Locale::Id, None);
+        let indonesian_again = state.registry_chip_words(&model, Locale::Id, None, false);
         assert!(
             Rc::ptr_eq(&indonesian.labels, &indonesian_again.labels),
             "the other seat stands whole behind it"
         );
         assert!(model.set_archived(ChatId(4), true));
         crate::r#virtual::next_paint_generation();
-        let indonesian_moved = state.paint_chip_words(&model, Locale::Id, None);
+        let indonesian_moved = state.paint_chip_words(&model, Locale::Id, None, false);
         assert_eq!(indonesian_moved.counts(), chip_counts(&model));
         assert_eq!(indonesian_moved.archived_count(), model.archived_count());
         crate::r#virtual::next_paint_generation();
-        let english_moved = state.paint_chip_words(&model, Locale::En, None);
+        let english_moved = state.paint_chip_words(&model, Locale::En, None, false);
         assert_eq!(english_moved.counts(), chip_counts(&model));
         assert_eq!(english_moved.archived_count(), model.archived_count());
         assert_eq!(
             english_moved.chips.each_ref().map(|chip| (**chip).to_owned()),
-            chip_labels(&model, Locale::En),
+            chip_labels(&model, Locale::En, false),
             "the move back paints its own labels whole"
         );
         assert!(
@@ -6399,16 +6507,16 @@ mod tests {
         selection.toggle(ChatId(2));
         let state = ChatListState::new();
         crate::r#virtual::next_paint_generation();
-        let first = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        let first = state.registry_chip_words(&model, Locale::En, Some(&selection), false);
         assert!(first.all_archived);
         crate::r#virtual::next_paint_generation();
         let clone = model.clone();
-        let second = state.registry_chip_words(&clone, Locale::En, Some(&selection));
+        let second = state.registry_chip_words(&clone, Locale::En, Some(&selection), false);
         assert_eq!(second.counts(), first.counts());
         assert!(Rc::ptr_eq(&first.labels, &second.labels), "the labels stand by refcount");
         selection.toggle(ChatId(1));
         crate::r#virtual::next_paint_generation();
-        let picked = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        let picked = state.registry_chip_words(&model, Locale::En, Some(&selection), false);
         assert!(!picked.all_archived, "the tally settles direct behind the stamp");
         assert_eq!(picked.counts(), first.counts());
         assert!(
@@ -6417,7 +6525,7 @@ mod tests {
         );
         assert!(model.set_archived(ChatId(3), true));
         crate::r#virtual::next_paint_generation();
-        let moved = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        let moved = state.registry_chip_words(&model, Locale::En, Some(&selection), false);
         assert_eq!(moved.counts(), chip_counts(&model), "a roster move resolves fresh");
         assert_eq!(moved.archived_count(), model.archived_count());
         assert!(
@@ -6432,11 +6540,11 @@ mod tests {
         // stamp and rebuilds no label behind it.
         assert!(model.rename_chat(ChatId(1), "Emma renamed"));
         crate::r#virtual::next_paint_generation();
-        let renamed = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        let renamed = state.registry_chip_words(&model, Locale::En, Some(&selection), false);
         assert_eq!(renamed.counts(), moved.counts());
         assert!(Rc::ptr_eq(&moved.labels, &renamed.labels));
         crate::r#virtual::next_paint_generation();
-        let stale_clone = state.registry_chip_words(&clone, Locale::En, Some(&selection));
+        let stale_clone = state.registry_chip_words(&clone, Locale::En, Some(&selection), false);
         assert_eq!(
             stale_clone.counts(),
             chip_counts(&clone),
@@ -6465,7 +6573,7 @@ mod tests {
         selection.toggle(ChatId(6));
         let state = ChatListState::new();
         crate::r#virtual::next_paint_generation();
-        let first = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        let first = state.registry_chip_words(&model, Locale::En, Some(&selection), false);
         assert!(first.all_archived, "the one picked chat stands archived");
         let fresh = DemoModel::from_parts(
             model.chats().to_vec(),
@@ -6486,21 +6594,21 @@ mod tests {
             "the fresh assembly mints its own stamp"
         );
         crate::r#virtual::next_paint_generation();
-        let shared = state.registry_chip_words(&fresh, Locale::En, Some(&selection));
+        let shared = state.registry_chip_words(&fresh, Locale::En, Some(&selection), false);
         assert!(shared.all_archived, "the equal seats share the standing tally");
         assert_eq!(shared.counts(), first.counts());
         assert_eq!(shared.archived_count(), first.archived_count());
         assert!(Rc::ptr_eq(&first.labels, &shared.labels), "the labels stand whole");
         selection.toggle(ChatId(1));
         crate::r#virtual::next_paint_generation();
-        let picked = state.registry_chip_words(&fresh, Locale::En, Some(&selection));
+        let picked = state.registry_chip_words(&fresh, Locale::En, Some(&selection), false);
         assert!(!picked.all_archived, "the pick move settles behind the shared seats");
         selection.toggle(ChatId(1));
         crate::r#virtual::next_paint_generation();
-        let unselected = state.registry_chip_words(&fresh, Locale::En, None);
+        let unselected = state.registry_chip_words(&fresh, Locale::En, None, false);
         assert!(!unselected.all_archived, "no selection, no tally");
         crate::r#virtual::next_paint_generation();
-        let reselected = state.registry_chip_words(&fresh, Locale::En, Some(&selection));
+        let reselected = state.registry_chip_words(&fresh, Locale::En, Some(&selection), false);
         assert!(reselected.all_archived, "the seat kept its tally behind no selection");
         // The archived leg swaps from the picked
         // row to a row the counts name the same,
@@ -6514,7 +6622,7 @@ mod tests {
         assert_eq!(chip_counts(&swapped), chip_counts(&fresh), "the counts stand equal");
         assert_eq!(swapped.archived_count(), fresh.archived_count());
         crate::r#virtual::next_paint_generation();
-        let moved = state.registry_chip_words(&swapped, Locale::En, Some(&selection));
+        let moved = state.registry_chip_words(&swapped, Locale::En, Some(&selection), false);
         assert!(!moved.all_archived, "the moved seat resolves the tally fresh");
         assert_eq!(moved.counts(), chip_counts(&swapped));
         assert_eq!(moved.archived_count(), swapped.archived_count());
@@ -6541,7 +6649,7 @@ mod tests {
         selection.toggle(ChatId(6));
         let state = ChatListState::new();
         crate::r#virtual::next_paint_generation();
-        let first = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        let first = state.registry_chip_words(&model, Locale::En, Some(&selection), false);
         assert!(first.all_archived, "the one picked chat stands archived");
         let mut reversed_chats = model.chats().to_vec();
         reversed_chats.reverse();
@@ -6564,18 +6672,18 @@ mod tests {
             "the fresh assembly mints its own stamp"
         );
         crate::r#virtual::next_paint_generation();
-        let shared = state.registry_chip_words(&reversed, Locale::En, Some(&selection));
+        let shared = state.registry_chip_words(&reversed, Locale::En, Some(&selection), false);
         assert!(shared.all_archived, "the reordered seats share the standing tally");
         assert_eq!(shared.counts(), first.counts());
         assert_eq!(shared.archived_count(), first.archived_count());
         assert!(Rc::ptr_eq(&first.labels, &shared.labels), "the labels stand whole");
         selection.toggle(ChatId(1));
         crate::r#virtual::next_paint_generation();
-        let picked = state.registry_chip_words(&reversed, Locale::En, Some(&selection));
+        let picked = state.registry_chip_words(&reversed, Locale::En, Some(&selection), false);
         assert!(!picked.all_archived, "the pick move settles behind the reorder");
         selection.toggle(ChatId(1));
         crate::r#virtual::next_paint_generation();
-        let back = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        let back = state.registry_chip_words(&model, Locale::En, Some(&selection), false);
         assert!(back.all_archived, "the first order standing again shares the tally");
         assert!(Rc::ptr_eq(&first.labels, &back.labels), "the labels stand whole");
         // The archived leg swaps from the picked
@@ -6590,7 +6698,7 @@ mod tests {
         assert_eq!(chip_counts(&swapped), chip_counts(&reversed), "the counts stand equal");
         assert_eq!(swapped.archived_count(), reversed.archived_count());
         crate::r#virtual::next_paint_generation();
-        let moved = state.registry_chip_words(&swapped, Locale::En, Some(&selection));
+        let moved = state.registry_chip_words(&swapped, Locale::En, Some(&selection), false);
         assert!(!moved.all_archived, "the moved seat resolves the tally fresh");
         assert_eq!(moved.counts(), chip_counts(&swapped));
         assert_eq!(moved.archived_count(), swapped.archived_count());
@@ -7428,26 +7536,29 @@ mod tests {
             &assemble(standing()),
             Locale::En,
             Some(&selection),
+            false,
         );
         assert!(first.all_archived, "the one picked chat stands archived");
         crate::r#virtual::next_paint_generation();
-        let missed = state.registry_chip_words(&assemble(part_written()), Locale::En, None);
+        let missed = state.registry_chip_words(&assemble(part_written()), Locale::En, None, false);
         assert!(!missed.all_archived, "no selection, no tally");
         crate::r#virtual::next_paint_generation();
         let back = state.registry_chip_words(
             &assemble(standing()),
             Locale::En,
             Some(&selection),
+            false,
         );
         assert!(back.all_archived, "the sorted seats share behind the miss");
         crate::r#virtual::next_paint_generation();
-        let missed = state.registry_chip_words(&assemble(part_written()), Locale::En, None);
+        let missed = state.registry_chip_words(&assemble(part_written()), Locale::En, None, false);
         assert!(!missed.all_archived, "no selection, no tally again");
         crate::r#virtual::next_paint_generation();
         let trapped = state.registry_chip_words(
             &assemble(part_written()),
             Locale::En,
             Some(&selection),
+            false,
         );
         assert!(
             !trapped.all_archived,
@@ -7458,6 +7569,7 @@ mod tests {
             &assemble(standing()),
             Locale::En,
             Some(&selection),
+            false,
         );
         assert!(back.all_archived, "the standing roster resolves whole again");
     }
@@ -7481,15 +7593,15 @@ mod tests {
         selection.toggle(ChatId(2));
         let state = ChatListState::new();
         crate::r#virtual::next_paint_generation();
-        let registered = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        let registered = state.registry_chip_words(&model, Locale::En, Some(&selection), false);
         assert!(registered.all_archived, "the one picked chat stands archived");
         assert_eq!(registered.label_chip.as_ref().map(|name| &**name), Some("Work"));
         assert!(model.set_archived(ChatId(3), true));
-        let cached = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        let cached = state.registry_chip_words(&model, Locale::En, Some(&selection), false);
         assert_eq!(cached.counts(), chip_counts(&model), "the fresh stamp resolves fresh");
         assert_eq!(cached.archived_count(), model.archived_count());
         selection.toggle(ChatId(1));
-        let picked = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        let picked = state.registry_chip_words(&model, Locale::En, Some(&selection), false);
         assert!(!picked.all_archived, "an unarchived pick settles the tally");
         // The pick move settled the tally by its
         // one toggled pick behind the stamp: the
@@ -7498,14 +7610,14 @@ mod tests {
         // tally alone.
         assert_eq!(picked.counts(), cached.counts(), "the standing counts stand");
         assert_eq!(picked.archived_count(), cached.archived_count());
-        let unpicked = state.registry_chip_words(&model, Locale::En, None);
+        let unpicked = state.registry_chip_words(&model, Locale::En, None, false);
         assert!(!unpicked.all_archived, "no selection, no tally");
         assert_eq!(unpicked.counts(), cached.counts());
-        let repicked = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        let repicked = state.registry_chip_words(&model, Locale::En, Some(&selection), false);
         assert!(!repicked.all_archived, "the tally settles direct again");
         assert_eq!(repicked.counts(), cached.counts());
         crate::r#virtual::next_paint_generation();
-        let fresh = state.registry_chip_words(&model, Locale::En, Some(&selection));
+        let fresh = state.registry_chip_words(&model, Locale::En, Some(&selection), false);
         assert_eq!(fresh.counts(), chip_counts(&model));
         assert_eq!(fresh.archived_count(), model.archived_count());
         // The empty link resolves once across the

@@ -39069,3 +39069,43 @@ header against a same framing native capture in light
 and dark, a real GPU window, and Windows and macOS all
 stand unproven. The parity map chat list item stands
 unchecked; this lane claims no 1:1 surface.
+
+## Mobile chip count lane
+
+Audit over base `f5899eccd` against the frozen Android
+chat list frame, the filter chip row only. The mobile
+capture painted All, Unread 4, Favorites 2 and Groups 2,
+one counted rule for both constructions, where the
+frame paints All plain, Unread 8, Favorites plain and
+Groups 4 ahead of the label chip. The desktop row keeps
+the web rule whole, All plain with Unread, Favorites
+and Groups counted, the owner's WA Web reference the
+egui row already names, so no desktop label moves.
+
+The counted rule now reads the panel construction: on
+the mobile construction Favorites stands plain however
+many favorites stand, Unread and Groups carry their
+counts, and All stands plain; a count at zero stands
+plain on both constructions. The paint passes the
+theme's mobile leg and the focus registry passes the
+same painted-width leg it already reads for the header
+order, read once beside the controls, so the ring names
+exactly the label the chip paints. The standing chip
+words keep one seat per locale and construction, so a
+resize across the native width takes the other
+construction's labels whole behind it instead of
+answering the counted Favorites label on the phone row
+or the plain one on the desktop row, and the parts
+neither leg names, the label chip name and the Archived
+count word, still stand shared across the seats. The
+chip order and the label chip behind Groups stand as
+they stood. Tests pin both constructions' labels over
+the demo counts, the zero and All legs, and the mobile
+seat standing whole behind the desktop seat. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED: this
+lane ran no build, test, clippy, check or capture by
+instruction, so the new pins, the mobile row against a
+same framing native capture in light and dark, a real
+GPU window, and Windows and macOS all stand unproven.
+The parity map chat list item stands unchecked; this
+lane claims no 1:1 surface.
