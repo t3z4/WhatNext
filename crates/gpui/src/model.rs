@@ -1042,7 +1042,6 @@ impl Message {
             order: None,
             interactive: None,
             link_preview: None,
-            interactive: None,
             notice: None,
         }
     }

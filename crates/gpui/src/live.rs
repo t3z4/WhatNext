@@ -1829,7 +1829,6 @@ enum PhotoFetch {
     Failed,
 }
 
-#[derive(Clone)]
 /// The wire spec of one outgoing interactive
 /// answer, retained beside its text echo the way
 /// the egui session retains `interactive_answers`:
@@ -1849,6 +1848,7 @@ struct InteractiveAnswerRecord {
     choice_text: String,
 }
 
+#[derive(Clone)]
 struct MessageMeta {
     sender_jid: Option<String>,
     from_me: bool,
