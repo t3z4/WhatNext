@@ -41179,7 +41179,7 @@ mod tests {
             cards: vec![backend::LiveCard {
                 title: "Ridge loop".to_owned(),
                 body: "Views over the valley.".to_owned(),
-                image: None,
+                image: Some("Ridge at sunrise".to_owned()),
                 buttons: vec!["Ridge loop".to_owned()],
             }],
         };
@@ -41190,9 +41190,14 @@ mod tests {
             .into_iter()
             .find(|message| message.kind == MessageKind::Carousel)
             .unwrap();
+        // The wire card's image label stands on the
+        // model whole, so the card paints its image
+        // tile with the real label.
         assert!(matches!(
             &carousel_row.interactive,
-            Some(InteractiveMessage::Carousel { cards }) if cards[0].buttons == ["Ridge loop"]
+            Some(InteractiveMessage::Carousel { cards })
+                if cards[0].buttons == ["Ridge loop"]
+                    && cards[0].image.as_deref() == Some("Ridge at sunrise")
         ));
         live.answer_interactive(carousel_row.id, 0).unwrap();
         let carded: Vec<WireCommand> = cmd_rx.try_iter().collect();

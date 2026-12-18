@@ -1679,6 +1679,100 @@ fn template_carousel_becomes_the_carousel_kind() {
     assert_eq!(cards[0].body, "Red, size 42");
 }
 
+/// A carousel card's image label comes off its wire
+/// header: the header image's accessibility label
+/// first, then its caption, then its URL, trimmed
+/// and never blank, and a product header reads the
+/// same chain off its product image. A header with
+/// no image, a blank image, a video or a bare
+/// thumbnail names no label, so the card paints no
+/// image tile for it.
+#[test]
+fn carousel_card_image_label_comes_from_the_wire_header() {
+    use whatsapp_rust::prelude::wa::message::interactive_message::header::Media;
+    use whatsapp_rust::prelude::wa::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    fn card_with_header(
+        media: Option<Media>,
+    ) -> wa::message::InteractiveMessage {
+        let mut header = wa::message::interactive_message::Header::default();
+        header.title = Some("Trail card".to_owned());
+        header.media = media;
+        let mut card = wa::message::InteractiveMessage::default();
+        card.header = MessageField::some(header);
+        card
+    }
+    fn image(
+        accessibility_label: Option<&str>,
+        caption: Option<&str>,
+        url: Option<&str>,
+    ) -> wa::message::ImageMessage {
+        let mut image = wa::message::ImageMessage::default();
+        image.accessibility_label = accessibility_label.map(ToOwned::to_owned);
+        image.caption = caption.map(ToOwned::to_owned);
+        image.url = url.map(ToOwned::to_owned);
+        image
+    }
+    let mut product_image = image(None, Some("Trail shoes, red"), None);
+    product_image.url = Some("https://media.example.invalid/shoes.jpg".to_owned());
+    let mut snapshot = wa::message::product_message::ProductSnapshot::default();
+    snapshot.product_image = MessageField::some(product_image);
+    let mut product = wa::message::ProductMessage::default();
+    product.product = MessageField::some(snapshot);
+    let mut video = wa::message::VideoMessage::default();
+    video.caption = Some("Ridge flyover".to_owned());
+    let mut carousel = wa::message::interactive_message::CarouselMessage::default();
+    carousel.cards = vec![
+        card_with_header(Some(Media::ImageMessage(Box::new(image(
+            Some("  Ridge at sunrise  "),
+            Some("The ridge"),
+            Some("https://media.example.invalid/ridge.jpg"),
+        ))))),
+        card_with_header(Some(Media::ImageMessage(Box::new(image(
+            None,
+            Some("Lake in shade"),
+            Some("https://media.example.invalid/lake.jpg"),
+        ))))),
+        card_with_header(Some(Media::ImageMessage(Box::new(image(
+            Some("   "),
+            None,
+            Some("https://media.example.invalid/pines.jpg"),
+        ))))),
+        card_with_header(Some(Media::ImageMessage(Box::new(image(
+            Some(""),
+            Some("  "),
+            None,
+        ))))),
+        card_with_header(Some(Media::ProductMessage(Box::new(product)))),
+        card_with_header(Some(Media::VideoMessage(Box::new(video)))),
+        card_with_header(Some(Media::JpegThumbnail(vec![0xFF, 0xD8, 0xFF]))),
+        card_with_header(None),
+        wa::message::InteractiveMessage::default(),
+    ];
+    let mut interactive = wa::message::InteractiveMessage::default();
+    interactive.interactive_message = Some(InteractiveOneof::CarouselMessage(Box::new(carousel)));
+    let mut msg = wa::Message::default();
+    msg.interactive_message = MessageField::some(interactive);
+    let (kind, _) = classify_message(&msg);
+    let LiveMessageKind::Carousel { cards, .. } = &kind else {
+        panic!("a bare carousel is a carousel, got {kind:?}");
+    };
+    let labels: Vec<Option<&str>> = cards.iter().map(|card| card.image.as_deref()).collect();
+    assert_eq!(
+        labels,
+        [
+            Some("Ridge at sunrise"),
+            Some("Lake in shade"),
+            Some("https://media.example.invalid/pines.jpg"),
+            None,
+            Some("Trail shoes, red"),
+            None,
+            None,
+            None,
+            None,
+        ]
+    );
+}
+
 /// A table of payloads no arm claims, each asserted to
 /// carry its own truthful label.
 /// Only a payload with nothing recognizable at all keeps

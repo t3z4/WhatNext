@@ -2091,9 +2091,48 @@ fn classify_unwrapped(msg: &whatsapp_rust::prelude::wa::Message) -> (LiveMessage
     classify_unwrapped_deep(msg, 0)
 }
 
+/// The image label one carousel card's wire header
+/// carries, when it carries an image at all: the
+/// image's own accessibility label first, then its
+/// caption, then its URL, the description-or-URL
+/// label the card contract stands on, trimmed and
+/// never blank. A product header reads the same
+/// chain off its product image. Every other header
+/// media (video, document, location, a bare
+/// thumbnail) names no image label, so the card
+/// paints no image tile for it instead of a tile
+/// wearing a label the wire never stated.
+fn carousel_card_image_label(
+    header: Option<&whatsapp_rust::prelude::wa::message::interactive_message::Header>,
+) -> Option<String> {
+    use whatsapp_rust::prelude::wa::message::interactive_message::header::Media;
+    fn image_label(image: &whatsapp_rust::prelude::wa::message::ImageMessage) -> Option<String> {
+        [
+            image.accessibility_label.as_deref(),
+            image.caption.as_deref(),
+            image.url.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|label| !label.is_empty())
+        .map(str::to_owned)
+    }
+    match header?.media.as_ref()? {
+        Media::ImageMessage(image) => image_label(image),
+        Media::ProductMessage(product) => product
+            .product
+            .as_option()
+            .and_then(|snapshot| snapshot.product_image.as_option())
+            .and_then(image_label),
+        _ => None,
+    }
+}
+
 /// The carousel kind of an interactive message, when the
-/// message is a carousel: the cards with their titles, bodies
-/// and button labels, under the message's own body text.
+/// message is a carousel: the cards with their titles, bodies,
+/// image labels and button labels, under the message's own
+/// body text.
 /// Shared by the interactive arm and the template arm, because
 /// a template can wrap an interactive message of exactly this
 /// shape.
@@ -2121,7 +2160,8 @@ fn carousel_kind(
                 }
                 _ => Vec::new(),
             };
-            crate::LiveCard { title, body, image: None, buttons }
+            let image = carousel_card_image_label(card.header.as_option());
+            crate::LiveCard { title, body, image, buttons }
         })
         .collect();
     let body = interactive.body.as_option().and_then(|b| b.text.clone()).unwrap_or_default();

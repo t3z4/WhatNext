@@ -43433,3 +43433,33 @@ account stays UNVERIFIED, and the real GPU frame
 cadence of the fade stays UNVERIFIED. No parity
 item rises on this lane; checked parity stays 6 of
 110.
+
+## Carousel card image label from the wire (batch 132)
+
+The live remainder from the batch 131 carousel
+tile lane closes. The wire adapter now fills a
+carousel card's image label from the card's wire
+header, where it filled none before: a header
+image stands its accessibility label first, then
+its caption, then its URL, the description-or-URL
+label the card contract carries, trimmed and
+never blank, and a product header reads the same
+chain off its product image. The gpui live
+adapter already carried the label onto the model
+whole, so a live card whose header states an
+image now paints the batch 131 image tile with
+the real label over its title, body and buttons,
+and the demo carousel stands unchanged in
+English. A header with no image, a blank image,
+a video, a document, a location or a bare
+thumbnail names no image label, so those cards
+paint no tile instead of a tile wearing a label
+the wire never stated. Proof on the worker box
+at this lane's head: PENDING. Stated remainders:
+the tile still paints a labelled placeholder,
+never the image bytes, because the contract
+carries no bytes; a header carrying only a bare
+thumbnail paints no tile; and a live carousel on
+the paired account stays UNVERIFIED. No parity
+item rises on this lane; checked parity stays
+6 of 110.
