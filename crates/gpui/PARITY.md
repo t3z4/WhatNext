@@ -43688,3 +43688,49 @@ paints no picture because no per-card fetch path
 stands, and the full core capture set did not
 finish on this box. No parity item rises on this
 lane; checked parity stays 6 of 110.
+
+## Reaction echo settlement forms (batch 134)
+
+The reaction surfaces were re-audited past the batch
+133 heart identity (own echo settlement, channel
+settlement queue, status tally recount, channel
+pills, picker glyphs, status heart). The most
+impactful real defect stood in settlement: the pick
+doors read `same_reaction`, but my own echo settled
+the pending write only on an exact glyph match. A
+strip heart write (U+2764 U+FE0F) echoed back as
+the bare heart (U+2764) therefore read as another
+device moving my standing, and the move ran through
+the tap accounting, which toggles the standing
+heart off: the tally lost my count and the heart
+cleared itself on its own confirmation. The echo
+now settles under the reaction identity, and a
+report restating the standing reaction in its other
+form moves nothing. The channel settlement queue
+adopts under the same identity instead of
+superseding on a presentation mismatch, the status
+tally recount joins actors split across the two
+heart forms into the one entry its summary paints,
+and the channel pills fold a split summary into
+the one heart pill with the joined count instead
+of two heart pills spending two shown seats, the
+conversation tally fold. A removal glyph and a
+zero count paint no pill. No new UI wording stands,
+so the i18n pins stand and the demo copy stays
+English.
+
+Proof on the worker box at this lane's head: the
+GPUI reaction filter passes 24 of 24 and the new
+heart echo test passes, covering the bare-heart
+echo settling the strip-heart write with the tally
+standing, another device restating the heart in
+the bare form moving nothing, and the channel
+queue settling by confirmation; the new folded
+reactions test stands in the reaction filter,
+joining the split heart into one pill entry.
+Stated remainders: a live bare-heart echo watched
+on the paired account stays UNVERIFIED, and the
+other audited surfaces showed no defect of this
+weight in this pass, which is an audit result, not
+a parity claim. No parity item rises on this lane;
+checked parity stays 6 of 110.
