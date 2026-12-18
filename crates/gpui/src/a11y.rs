@@ -1200,7 +1200,7 @@ pub enum FocusError {
 /// crafted collision slows one registry,
 /// never another account.
 #[derive(Debug, Default)]
-struct IdHasher(u64);
+pub(crate) struct IdHasher(u64);
 
 impl std::hash::Hasher for IdHasher {
     fn finish(&self) -> u64 {
