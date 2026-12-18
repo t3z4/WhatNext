@@ -154,16 +154,16 @@ pub const MOBILE_ROOT_DISC_TOP: f32 = 35.5;
 /// bubble stretches with its line.
 pub const MOBILE_ROOT_BUBBLE_MAX_W: f32 = 132.0;
 /// Mobile root header glyph edge and seats: the
-/// frame's back, search and edit ink centres stand
-/// near x 25.8, 275.6 and 379.3 pt and y 24 pt at
-/// the 405 pt measure, the ink near 18 pt wide, so
-/// the glyphs stand 24 pt in their 40 pt hit discs
-/// seated 5.8 pt from the edges with the frame's
-/// QR seat standing empty between search and edit
-/// (a 63.7 pt gap between the two discs).
+/// frame's back, search, QR and edit ink centres
+/// stand near x 25.8, 275.6, 327.3 and 379.3 pt
+/// and y 24 pt at the 405 pt measure, the ink near
+/// 18 pt wide, so the glyphs stand 24 pt in their
+/// 40 pt hit discs seated 5.8 pt from the edges
+/// with an 11.6 pt gap between the trailing discs,
+/// the QR disc centred between search and edit.
 pub const MOBILE_ROOT_GLYPH: f32 = 24.0;
 pub const MOBILE_ROOT_SEAT_EDGE: f32 = 5.8;
-pub const MOBILE_ROOT_SEAT_GAP: f32 = 63.7;
+pub const MOBILE_ROOT_SEAT_GAP: f32 = 11.6;
 /// Mobile root collapsed title seat: scrolled past
 /// the account block, the frame's account name ink
 /// starts near x 61.5 pt, so the title stands
@@ -2841,7 +2841,8 @@ pub enum SettingsPage {
     AppLockSetup,
     /// One mobile root door with no backing page in
     /// this client yet (Subscription, Account, Lists,
-    /// Broadcasts, Events, Parental controls): the row
+    /// Broadcasts, Events, Parental controls and the
+    /// header QR seat): the row
     /// stands in the frozen mobile row order and the
     /// page states the gap instead of painting controls
     /// that settle nothing.
@@ -2976,17 +2977,21 @@ pub enum RootDoorKind {
     Events,
     /// Parental controls.
     ParentalControls,
+    /// The header QR seat.
+    QrCode,
 }
 
 impl RootDoorKind {
-    /// Every door, in the frozen mobile root order.
-    pub const ALL: [Self; 6] = [
+    /// Every door, in the frozen mobile root order,
+    /// the header QR seat closing the list.
+    pub const ALL: [Self; 7] = [
         Self::Subscription,
         Self::Account,
         Self::Lists,
         Self::Broadcasts,
         Self::Events,
         Self::ParentalControls,
+        Self::QrCode,
     ];
 
     /// Row and page title, the same wording.
@@ -2999,6 +3004,7 @@ impl RootDoorKind {
             Self::Broadcasts => "Broadcasts",
             Self::Events => "Events",
             Self::ParentalControls => "Parental controls",
+            Self::QrCode => "QR code",
         }
     }
 
@@ -3012,6 +3018,7 @@ impl RootDoorKind {
             Self::Broadcasts => "settings.mobile_broadcasts",
             Self::Events => "settings.mobile_events",
             Self::ParentalControls => "settings.mobile_parental",
+            Self::QrCode => "settings.mobile_qr_code",
         }
     }
 
@@ -3026,6 +3033,7 @@ impl RootDoorKind {
             Self::Broadcasts => "Manage lists and send broadcasts",
             Self::Events => "View and manage events",
             Self::ParentalControls => "Settings for your family",
+            Self::QrCode => "Your contact QR code",
         }
     }
 
@@ -3039,6 +3047,7 @@ impl RootDoorKind {
             Self::Broadcasts => "settings.mobile_broadcasts_sub",
             Self::Events => "settings.mobile_events_sub",
             Self::ParentalControls => "settings.mobile_parental_sub",
+            Self::QrCode => "settings.mobile_qr_code_sub",
         }
     }
 }
@@ -6195,12 +6204,12 @@ const ROOT_BUBBLE_H: f32 = 34.0;
 
 /// One trailing icon seat on the mobile root header:
 /// the frozen Android landing frame carries its
-/// search and edit seats at the header's right edge
-/// over the doodle ground, no account title and no
-/// search pill. Each seat is a real door the panel
-/// already owns; the frame's QR seat stands absent
-/// because no QR glyph or own-QR door stands in the
-/// registry, and inventing one is out of bounds.
+/// search, QR and edit seats at the header's right
+/// edge over the doodle ground, no account title and
+/// no search pill. Search and edit are doors the
+/// panel already owns; the QR seat opens the honest
+/// unavailable door, because no own-QR page stands
+/// in this client yet.
 fn root_header_icon<T: 'static>(
     props: &SettingsDeepProps<'_>,
     id: &'static str,
@@ -6214,6 +6223,9 @@ fn root_header_icon<T: 'static>(
     let name = match action {
         SettingsAction::EditProfile => {
             label("settings.panel_profile", "Profile", props.locale).to_string()
+        }
+        SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::QrCode)) => {
+            label("settings.mobile_qr_code", "QR code", props.locale).to_string()
         }
         _ => label("settings.panel_search", "Search", props.locale).to_string(),
     };
@@ -6279,8 +6291,8 @@ fn header<T: 'static>(
     let add_focused = stop_focused(props, "settings-blocked-add");
     // The mobile root stands the phone construction:
     // no account title in the header (the name stands
-    // centred under the disc) and the search and edit
-    // seats at the right edge, the frozen landing
+    // centred under the disc) and the search, QR and
+    // edit seats at the right edge, the frozen landing
     // frame whole. The desktop panel keeps its title.
     let mobile_root = page == SettingsPage::Root && mobile_panel(theme);
     // Scrolled past the account block, the mobile root
@@ -6292,6 +6304,11 @@ fn header<T: 'static>(
             "settings-deep-search-icon",
             || label("settings.panel_search", "Search", props.locale),
             SettingsAction::EditSettingsSearch,
+        );
+        register_button_stop(
+            "settings-deep-qr-code",
+            || label("settings.mobile_qr_code", "QR code", props.locale),
+            SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::QrCode)),
         );
         register_button_stop(
             "settings-deep-edit-profile",
@@ -6435,6 +6452,15 @@ fn header<T: 'static>(
                 "settings-deep-search-icon",
                 Icon::Search,
                 SettingsAction::EditSettingsSearch,
+                MOBILE_ROOT_SEAT_GAP,
+                cx,
+                on_action,
+            ))
+            .child(root_header_icon(
+                props,
+                "settings-deep-qr-code",
+                Icon::QrCode,
+                SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::QrCode)),
                 MOBILE_ROOT_SEAT_GAP,
                 cx,
                 on_action,
@@ -6640,7 +6666,7 @@ const MOBILE_ROOT_ROWS: &[RootEntry] = &[
     RootEntry {
         id: "settings-root-lists",
         action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::Lists)),
-        icon: Icon::ContactPage,
+        icon: Icon::Contacts,
         title_key: "settings.mobile_lists",
         title: "Lists",
         subtitle_key: "settings.mobile_lists_sub",
@@ -15990,7 +16016,7 @@ mod tests {
         // 99.5 pt under the bubble, the bubble caps
         // near the frame width, and the header glyph
         // discs seat their ink centres on the frame
-        // centres with the QR seat empty between
+        // centres with the QR disc centred between
         // search and edit.
         assert_eq!(mobile.layout.header + MOBILE_ROOT_DOODLE_H, 166.0);
         assert_eq!(mobile.layout.header + MOBILE_ROOT_DISC_TOP, 99.5);
@@ -16008,7 +16034,26 @@ mod tests {
         assert!((MOBILE_ROOT_SEAT_EDGE + 20.0 - 25.8).abs() < 0.01);
         assert!((405.0 - MOBILE_ROOT_SEAT_EDGE - 20.0 - 379.2).abs() < 0.01);
         assert!(
-            (405.0 - MOBILE_ROOT_SEAT_EDGE - 40.0 - MOBILE_ROOT_SEAT_GAP - 20.0 - 275.5).abs()
+            (405.0
+                - MOBILE_ROOT_SEAT_EDGE
+                - 40.0
+                - MOBILE_ROOT_SEAT_GAP
+                - 40.0
+                - MOBILE_ROOT_SEAT_GAP
+                - 20.0
+                - 276.0)
+                .abs()
+                < 0.01
+        );
+        // The QR disc centre stands midway between
+        // the search and edit centres, on the frame
+        // seat near 327.3 pt. The half point over the
+        // measured search centre keeps the painted
+        // search ink on its frame seat at capture
+        // scale, where the exact centre painted it
+        // half a point left.
+        assert!(
+            (405.0 - MOBILE_ROOT_SEAT_EDGE - 40.0 - MOBILE_ROOT_SEAT_GAP - 20.0 - 327.6).abs()
                 < 0.01
         );
     }
