@@ -42087,3 +42087,30 @@ wording, so the i18n pins stand. Still UNVERIFIED:
 the light floating button and bottom bar against a
 native frame, a real GPU window, and Windows and
 macOS.
+
+## Demo opt-in audit (batch 122)
+
+The default launch path stands audited end to end for
+items 6 and 108. A plain launch is the live shell: with
+the `whatsapp` feature it spawns the real session on the
+gpui slot and pairs by QR or code, and without the
+feature `live_launch_decision` refuses the start on the
+failed-start panel with the reason. No fake session and
+no demo data stand in for a linked account on either
+path; the older lane readings above that name a
+`FakeBackend` live launch or a `WHATNEXT_GPUI_DEMO=1`
+spelling are superseded where they disagree. Two demo
+doors outside the flag stood open and now stand shut:
+the environment spelling is gone, so the exact `--demo`
+flag is the only way in, and the connect screen's demo
+entry pill and its focus stop paint only inside a demo
+session (re-entry after exit demo), never on a live
+pairing screen; the shell handler refuses the crossing
+from live as well. The unavailable toast stands at 25
+call sites, all honest refusals: fallback match arms,
+missing-record arms, and actions with no backend
+standing yet (payments, business doors, channel
+directory, cart and share-profile without a record).
+None paints dummy data or pretends success, and wiring
+those actions is backend work beyond this lane, so no
+parity item rises and the checked count stands.

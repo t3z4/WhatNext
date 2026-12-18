@@ -23948,28 +23948,19 @@ impl Shell {
         cx.notify();
     }
 
-    /// Enters the demo from a live shell: the live
-    /// session parks untouched and resumes on exit, the
-    /// egui `enter_demo_session`. Demo data is labelled
-    /// by the mode everywhere it paints.
+    /// Re-enters the demo inside a demo session (the
+    /// connect screen's demo entry after exit demo on a
+    /// `--demo` launch). A live shell never crosses into
+    /// demo data: demo is the explicit `--demo` flag
+    /// alone, so no pairing-screen path paints dummy
+    /// chats over a real account slot (batch 122 audit,
+    /// item 108).
     fn enter_demo(&mut self, cx: &mut Context<Self>) {
-        if self.mode == ShellMode::Demo {
-            self.land(Destination::Chats, cx);
+        if self.mode != ShellMode::Demo {
+            cx.notify();
             return;
         }
-        self.demo_return_slot = self.backend.current_account_slot();
-        self.park_current_session();
-        let old = std::mem::replace(&mut self.backend, Box::new(DemoBackend::demo()));
-        drop(old);
-        self.mode = ShellMode::Demo;
-        self.reset_account_state();
-        self.platform.connect.linked();
-        self.connection = ConnectionState::Online;
-        self.destination = Destination::Chats;
-        self.open_chat = self.view.visible_chats().first().map(|chat| chat.id);
-        self.refresh_view();
-        self.refresh_rows(RowsRefresh::Reset);
-        cx.notify();
+        self.land(Destination::Chats, cx);
     }
 
     /// Leaves the demo: back to the parked live slot

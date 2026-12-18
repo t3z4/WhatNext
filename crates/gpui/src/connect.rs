@@ -1323,7 +1323,14 @@ pub fn connect_focus_stops(
         strings.terms_privacy,
         ConnectAction::TermsPrivacy,
     );
-    focus_stop(&mut stops, group, "connect-demo", strings.try_demo, ConnectAction::TryDemo);
+    // The demo entry stands only inside a demo session
+    // (re-entry after exit demo on a `--demo` launch). A
+    // live pairing screen offers no path into demo data:
+    // demo is the explicit `--demo` flag alone (batch
+    // 122 audit, item 108).
+    if view.demo {
+        focus_stop(&mut stops, group, "connect-demo", strings.try_demo, ConnectAction::TryDemo);
+    }
     stops
 }
 
@@ -2187,8 +2194,11 @@ pub fn connect_screen<T: 'static>(
         .child(card)
         .child(div().h(px(theme.spacing.s6)))
         .child(connect_footer(pal, strings, cx, on_action))
-        .child(div().h(px(theme.spacing.s2)))
-        .child(demo_entry(pal, strings, cx, on_action));
+        .when(view.demo, |column| {
+            column
+                .child(div().h(px(theme.spacing.s2)))
+                .child(demo_entry(pal, strings, cx, on_action))
+        });
     div()
         .size_full()
         .flex()
@@ -5152,8 +5162,7 @@ mod tests {
                 "connect-help",
                 "connect-to-phone",
                 "connect-get-started",
-                "connect-terms",
-                "connect-demo"
+                "connect-terms"
             ]
         );
         // Code form with the picker open: the country
@@ -5175,7 +5184,6 @@ mod tests {
                 "connect-to-qr",
                 "connect-get-started",
                 "connect-terms",
-                "connect-demo",
             ]
         );
         // With no digit typed Next rests disabled and
@@ -5195,6 +5203,17 @@ mod tests {
             !ids(&connect_focus_stops(&view(&code, &phone, &ceremony), &strings))
                 .iter()
                 .any(|id| id == "connect-next")
+        );
+        // The demo entry stands only inside a demo
+        // session: a live pairing screen (demo false,
+        // asserted above) carries no path into demo
+        // data, a demo session keeps its re-entry.
+        let mut demo_view = view(&state, &phone, &ceremony);
+        demo_view.demo = true;
+        assert!(
+            ids(&connect_focus_stops(&demo_view, &strings))
+                .iter()
+                .any(|id| id == "connect-demo")
         );
         // A start failure leads with its recovery pair
         // and the switcher stands in the brand bar.

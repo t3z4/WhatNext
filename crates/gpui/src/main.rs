@@ -10,7 +10,7 @@
 //! launch refuses on the failed-start panel with the reason
 //! (see `backend::live_launch_decision`), because no fake
 //! session ever stands in for a linked account. The demo shell
-//! stands behind an explicit `--demo` flag (or `WHATNEXT_GPUI_DEMO=1`) for
+//! stands behind the explicit `--demo` flag alone for
 //! shots and surface work; `--live` stays accepted as the
 //! explicit spelling of the default.
 //!
@@ -181,18 +181,16 @@ fn bench() {
 /// is opt-in now: anything else, `--live` included, is the
 /// live adapter.
 fn demo_requested() -> bool {
-    demo_requested_from(
-        std::env::args(),
-        std::env::var("WHATNEXT_GPUI_DEMO").ok().as_deref(),
-    )
+    demo_requested_from(std::env::args())
 }
 
-/// The pure demo decision: only the exact `--demo` flag or
-/// the exact env value `1` opens the demo shell, so a stray
-/// argument or a truthy-looking env value never paints demo
-/// data on the default live launch.
-fn demo_requested_from(mut args: impl Iterator<Item = String>, env: Option<&str>) -> bool {
-    args.any(|arg| arg == "--demo") || env == Some("1")
+/// The pure demo decision: only the exact `--demo` flag
+/// opens the demo shell. No environment variable spells
+/// the same choice, so a stray argument or an inherited
+/// environment never paints demo data on the default
+/// live launch (batch 122 audit, item 108).
+fn demo_requested_from(mut args: impl Iterator<Item = String>) -> bool {
+    args.any(|arg| arg == "--demo")
 }
 
 /// The account slot this binary owns, separate from the egui
@@ -773,10 +771,10 @@ mod tests {
                 .collect::<Vec<_>>()
                 .into_iter()
         };
-        assert!(demo_requested_from(args(&["app", "--demo"]), None));
-        assert!(demo_requested_from(args(&["app"]), Some("1")));
-        assert!(!demo_requested_from(args(&["app"]), None));
-        assert!(!demo_requested_from(args(&["app", "--live"]), Some("true")));
-        assert!(!demo_requested_from(args(&["app", "--demo=1"]), Some("0")));
+        assert!(demo_requested_from(args(&["app", "--demo"])));
+        assert!(!demo_requested_from(args(&["app"])));
+        assert!(!demo_requested_from(args(&["app", "--live"])));
+        assert!(!demo_requested_from(args(&["app", "--demo=1"])));
+        assert!(!demo_requested_from(args(&["app", "--Demo"])));
     }
 }
