@@ -41889,3 +41889,40 @@ live group data and the desktop and light readings. No
 new UI wording, so the i18n pins stand. Still
 UNVERIFIED: the light bottom bar against a native frame,
 a real GPU window, and Windows and macOS.
+## Full-scope glyph seats and floating button glyph (batch 121)
+
+No frozen frame exists for status, calls, channels,
+search or new-chat: the seven owner frames are all in
+use, so no new corpus surface is claimed this batch.
+Instead the full-scope home and communities pairs now
+register the same bottom-nav glyph zones and divider,
+pill and badge-dot seat zones the batch 120 navbar
+sub-pairs adopted, glyph zones masked like text with
+an ink bbox seat check, plus a home floating button
+glyph zone on the same justification. On the batch
+120 captures that reading passes the adopted gate on
+both surfaces whole: home full 0 to 720 pt anatomy
+1.14 percent, worst band 3.55, seat 29 of 31, mask
+49.97; communities anatomy 0.10, worst band 0.69,
+seat 27 of 28, mask 38.52. The band failures of the
+batch 120 full-scope reading were the unregistered
+glyph marks, not new anatomy.
+
+One seat miss was a real construction defect: the
+floating button glyph ink painted 25 by 18.5 pt
+against the frozen frame's measured 21.5 by 16.5 pt,
+a 3 pt right-edge miss. The glyph box takes the
+24 pt header step in place of 28 pt. Recapture on
+the worker box (810x1440, dark, English, the
+floating button test passing, core capture stopped
+after the needed surfaces) reads the glyph seat
+within 1.5 pt and home seat 30 of 31, anatomy and
+band unchanged, communities byte-identical, and the
+only changed pixels on the home capture are the
+glyph ink itself. No parity item rises: the mobile
+9:16 item still lacks touch and GPU proof and the
+communities list item still lacks live group data
+and the desktop and light readings. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED:
+light scheme, a real GPU window, and Windows and
+macOS.
