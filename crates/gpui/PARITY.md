@@ -41945,3 +41945,38 @@ earlier basis. No new UI wording, so the i18n pins
 stand. Still UNVERIFIED: the light floating button
 and bottom bar against a native frame, a real GPU
 window, and Windows and macOS.
+
+## Communities navbar band lane (batch 121)
+
+The communities full-scope worst band (y 630 to
+720 pt, 4.07 percent against the adopted 4
+percent band gate) was measured pixel by pixel
+against the batch 120 bottom-nav sub-pair, which
+passes at 2.20. The band diff is 3314 pixels, all
+of it glyph edge antialiasing inside the four
+glyph boxes and the active pill rim; the divider
+row diffs 0 pixels, the badge disc 0, and the
+labels 0 because they were already masked. Glyph
+ink boxes sit within 1 pt of the frozen frame and
+ink area within 18 percent, and the sub-pair seat
+checks pass 11 of 11, so no construction defect
+stands behind the band. The rate was a
+denominator artifact: the full-scope label zones
+were full-column rects at y 685 to 720 pt,
+masking 32340 band pixels of clean background
+and shrinking the kept band from 113684 to 81344
+pixels, which inflates the same 3314 diff pixels
+from 2.92 to 4.07 percent. The label zones now
+match the sub-pair rects (y 688 to 709 pt, label
+ink width), which removes mask instead of adding
+it: mask coverage falls 37.72 to 34.79 percent
+of scope, label ink stays inside the tight rects,
+and every seat check reads the same. Communities
+full scope now reads anatomy 0.48 percent, worst
+band 2.92, seat 20 of 21, and passes the adopted
+anatomy gate; home and archived readings do not
+move. This lane changes no painting code, so the
+batch 120 capture stands byte-identical and the
+bottom-bar tests are the box proof. No parity
+item rises. Still UNVERIFIED: light scheme, a
+real GPU window, and Windows and macOS.
