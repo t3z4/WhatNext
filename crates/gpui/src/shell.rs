@@ -11723,6 +11723,13 @@ impl Shell {
             ChatListAction::OpenLabelFilter => self.open_menu(MenuKind::FilterLabels, cx),
             ChatListAction::OpenArchived => self.open_search_page(search::SearchPage::Archived, cx),
             ChatListAction::NewChat => self.open_new_chat(new_chat::NewChatPage::Picker, cx),
+            ChatListAction::OpenCamera => {
+                // Focus records the camera seat itself,
+                // so the capture dialog close hands focus
+                // back to it, the kebab rule.
+                self.focus_stop = Some(chat_list::FOCUS_CAMERA.into());
+                self.open_camera_capture(cx);
+            }
             ChatListAction::OpenMenu => {
                 // Focus records the kebab itself, so the
                 // menu close hands focus back to it.
@@ -36740,17 +36747,19 @@ fn chat_list_panel_painted(
 /// Whether a painted chat-list control answers its
 /// focus stop: the back chevron answers only in the
 /// Archived destination whose header paints it, the
-/// kebab, new-chat disc, chips, label chip, lists
-/// chevron and Archived entry only on the plain list
-/// that paints them, and the selection bar in either,
-/// as painted. The stop decides, not the action: the
-/// back chevron and the All chip ask for the same
+/// kebab, new-chat disc, camera seat, chips, label
+/// chip, lists chevron and Archived entry only on
+/// the plain list that paints them, and the selection
+/// bar in either, as painted. The stop decides, not
+/// the action: the back chevron and the All chip ask
+/// for the same
 /// filter from opposite headers.
 fn chat_list_control_answers(stop: &str, archived: bool) -> bool {
     match stop {
         chat_list::FOCUS_BACK => archived,
         chat_list::FOCUS_KEBAB
         | chat_list::FOCUS_NEW_CHAT
+        | chat_list::FOCUS_CAMERA
         | chat_list::FOCUS_SEARCH
         | chat_list::FOCUS_SEARCH_CLEAR
         | chat_list::FOCUS_LABEL_CHIP
@@ -37617,7 +37626,7 @@ fn stale_row_menu(menu: Option<MenuKind>, visible: &[ChatId]) -> bool {
 struct ChatListControls<'a> {
     archived: bool,
     /// The panel paints the mobile construction, so
-    /// the header seats plain new chat left of the
+    /// the header seats the plain camera left of the
     /// kebab and the registry tabs them in that order.
     mobile_panel: bool,
     selection_count: Option<usize>,
@@ -38910,8 +38919,8 @@ fn focus_entries(
     if panel_painted {
         // The chat-list controls tab before the row list
         // in painted order: the header (back in the
-        // Archived destination, else the kebab and the
-        // new-chat seat in their painted order), the
+        // Archived destination, else the header seats
+        // in their painted order), the
         // selection bar, the search pill and its clear
         // disc, then the filter chips,
         // the standing label chip, the lists chevron, the
@@ -38936,14 +38945,14 @@ fn focus_entries(
                     // Painted order: the desktop header
                     // seats the kebab left of the green
                     // new-chat disc, the mobile header
-                    // seats plain new chat left of the
+                    // seats the plain camera left of the
                     // kebab at the right edge. The flag
                     // reads the painted panel width, so a
                     // narrow non-portrait panel tabs in
                     // its mobile painted order too.
                     let header_stops = if controls.mobile_panel {
                         [
-                            (chat_list::FOCUS_NEW_CHAT, "chats.new_chat"),
+                            (chat_list::FOCUS_CAMERA, "attach.camera"),
                             (chat_list::FOCUS_KEBAB, "conversation.more_options"),
                         ]
                     } else {
@@ -50249,6 +50258,7 @@ mod tests {
         assert!(!chat_list_control_answers(chat_list::FOCUS_BACK, false));
         for stop in [
             chat_list::FOCUS_NEW_CHAT,
+            chat_list::FOCUS_CAMERA,
             chat_list::FOCUS_SEARCH,
             chat_list::FOCUS_SEARCH_CLEAR,
             chat_list::FOCUS_LABEL_CHIP,
@@ -51830,17 +51840,19 @@ mod tests {
         assert!(!plain.iter().any(|id| id == chat_list::FOCUS_SELECTION_CLOSE));
         assert!(!plain.iter().any(|id| id == chat_list::FOCUS_BACK));
         // A narrow non-portrait panel paints the mobile
-        // header, plain new chat left of the kebab, so
+        // header, the plain camera left of the kebab, so
         // the registry tabs that order off the mobile
         // flag alone, the layout mode here still
-        // two-pane.
+        // two-pane. The desktop new-chat disc stands in
+        // no mobile header.
         let narrow = entries(controls(false, None, true));
         let header: Vec<&str> = narrow
             .iter()
             .map(String::as_str)
-            .filter(|id| *id == chat_list::FOCUS_KEBAB || *id == chat_list::FOCUS_NEW_CHAT)
+            .filter(|id| *id == chat_list::FOCUS_KEBAB || *id == chat_list::FOCUS_CAMERA)
             .collect();
-        assert_eq!(header, [chat_list::FOCUS_NEW_CHAT, chat_list::FOCUS_KEBAB]);
+        assert_eq!(header, [chat_list::FOCUS_CAMERA, chat_list::FOCUS_KEBAB]);
+        assert!(!narrow.iter().any(|id| id == chat_list::FOCUS_NEW_CHAT));
         // Select chats with picks: close and the four
         // bulk buttons tab in painted order before the
         // list, so the mode runs keyboard-only.
