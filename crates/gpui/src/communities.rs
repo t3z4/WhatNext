@@ -172,9 +172,18 @@ pub const EXAMPLES_URL: &str = "https://faq.whatsapp.com/495856382464992";
 const MOBILE_HEADER_H: f32 = 48.0;
 /// Mobile header seat shift toward the right edge:
 /// the kebab disc rides this far into the panel pad
-/// so its ink rests at the frame's right inset, the
-/// chat list header's measured shift.
-const MOBILE_HEADER_SEAT_SHIFT: f32 = 13.0;
+/// so its ink rests at the frame's right inset. The
+/// shift stood copied from the chat list header at
+/// 13 pt until batch 115 measured this panel's own
+/// frozen frame 07: the capture kebab ink rested at
+/// x 379.5 to 384 pt against the frame's 379 to
+/// 383, a point past its right edge at the same ink
+/// height, so the row rides 12 pt into the panel
+/// pad and the ink lands at 378.5 to 383, the disc
+/// closing 4 pt from the panel edge with its centre
+/// 24 pt in, the chat list seat measured in batch
+/// 114.
+const MOBILE_HEADER_SEAT_SHIFT: f32 = 12.0;
 /// Mobile header glyph size: the frozen frame's kebab
 /// stands near 24 pt, over the desktop menu step.
 const MOBILE_HEADER_GLYPH: f32 = 24.0;
@@ -6791,6 +6800,12 @@ mod tests {
         assert_eq!(MOBILE_TILE + 4.0, 56.0, "the badge assembly width");
         assert_eq!(MOBILE_TILE + 2.0, 54.0, "the badge assembly height");
         assert_eq!(MOBILE_HEADER_H + MOBILE_NEW_ROW_TOP, 69.0, "the tile top seat");
+        // The kebab seat rides 12 pt into the panel
+        // pad, measured on this panel's own frame in
+        // batch 115: at the copied 13 pt shift the ink
+        // rested a point past the frame's right edge.
+        assert_eq!(MOBILE_HEADER_SEAT_SHIFT, 12.0);
+        assert_eq!(mobile.spacing.s4 - MOBILE_HEADER_SEAT_SHIFT, 4.0);
         assert_eq!(MOBILE_ROW_PAD_LEFT, 15.0, "the mobile tile seat");
         assert_eq!(
             MOBILE_ROW_PAD_LEFT + MOBILE_TILE + 4.0 + MOBILE_LABEL_GAP,
