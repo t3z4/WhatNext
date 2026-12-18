@@ -624,8 +624,18 @@ pub enum ConversationAction {
     Search,
     /// Header overflow button.
     More,
-    /// A bubble tapped: its context menu.
+    /// A bubble tapped: its context menu. A bare
+    /// sticker tap raises [`Self::OpenStickerPack`]
+    /// instead, and the secondary click raises this
+    /// for every bubble, the egui doors whole.
     Message(MessageId),
+    /// A bare sticker tapped: open its sticker pack
+    /// panel, the native tap on a sticker, never the
+    /// message menu. A deleted sticker's tombstone, a
+    /// spent view-once receipt and a channel sticker
+    /// post keep the menu tap; Select messages keeps
+    /// the pick toggle.
+    OpenStickerPack(MessageId),
     /// A failed bubble's error disc tapped: the
     /// two-row resend/delete menu, the egui disc menu,
     /// never the context menu.
@@ -4162,10 +4172,7 @@ fn bubble<T: 'static>(
     // deleted sticker's tombstone and a spent
     // view-once sticker's receipt keep the bubble, and
     // a channel post keeps its card column.
-    let bare_sticker = message.kind == MessageKind::Sticker
-        && !message.deleted
-        && !(message.view_once && message.view_once_opened)
-        && !row.channel_post;
+    let bare_sticker = sticker_tap_opens_pack(message, row.channel_post);
     let radius = px(theme.radius.bubble);
     // The width cap is the egui bubble law: 0.72 of
     // the stream beside the row furniture, at most
@@ -4221,9 +4228,37 @@ fn bubble<T: 'static>(
             on_action(this, ConversationAction::MessageAnchor(id, x, y), cx);
         });
     });
+    // The secondary click is the context menu door
+    // for every bubble, the egui rule: it anchors at
+    // the pointer and opens the message menu, so a
+    // bare sticker keeps its menu here while its
+    // primary tap opens the pack panel below. While
+    // Select messages stands the menu stays shut and
+    // the click toggles nothing, the chat list rule.
+    let selecting = room.selected.is_some();
+    let weak_context = weak.clone();
+    bubble = bubble.on_mouse_down(gpui::MouseButton::Right, move |event, _window, app| {
+        if selecting {
+            return;
+        }
+        let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
+        let _ = weak_context.update(app, |this, cx| {
+            on_action(this, ConversationAction::MessageAnchor(id, x, y), cx);
+            on_action(this, ConversationAction::Message(id), cx);
+        });
+    });
+    // A bare sticker's primary tap opens its pack
+    // panel, never the menu; while selecting, the
+    // tap is the pick toggle like every bubble.
+    let opens_pack = bare_sticker && !selecting;
     bubble = bubble.on_click(move |_event, _window, app| {
         let _ = weak_click.update(app, |this, cx| {
-            on_action(this, ConversationAction::Message(id), cx);
+            let action = if opens_pack {
+                ConversationAction::OpenStickerPack(id)
+            } else {
+                ConversationAction::Message(id)
+            };
+            on_action(this, action, cx);
         });
     });
 
@@ -4973,6 +5008,23 @@ fn sticker_aspect(bytes: &[u8]) -> Option<f32> {
         .into_dimensions()
         .ok()?;
     (width > 0 && height > 0).then(|| width as f32 / height as f32)
+}
+
+/// Whether a primary tap on this bubble opens the
+/// sticker pack panel instead of the message menu:
+/// the bare sticker alone, the egui sticker click
+/// whole. A deleted sticker is its tombstone, a
+/// spent view-once sticker its opened receipt, and
+/// a channel sticker post its card column; none of
+/// those is artwork a pack stands behind, so their
+/// tap keeps the menu. An unopened view-once
+/// sticker still opens the panel, as in egui.
+#[must_use]
+pub fn sticker_tap_opens_pack(message: &Message, channel_post: bool) -> bool {
+    message.kind == MessageKind::Sticker
+        && !message.deleted
+        && !(message.view_once && message.view_once_opened)
+        && !channel_post
 }
 
 /// Sticker body: bare artwork at sticker size, no
@@ -9349,6 +9401,38 @@ mod tests {
         let mut sealed = make(5, MessageKind::Sticker);
         sealed.view_once = true;
         assert_eq!(view_once_row(&sealed), None);
+    }
+
+    #[test]
+    fn sticker_tap_opens_the_pack_only_for_bare_artwork() {
+        let model = DemoModel::demo();
+        let base = model.messages_for(ChatId(1))[0].clone();
+        let mut sticker = base.clone();
+        sticker.kind = MessageKind::Sticker;
+        sticker.deleted = false;
+        sticker.view_once = false;
+        sticker.view_once_opened = false;
+        // The bare sticker, loaded or still fetching,
+        // opens the pack panel on its primary tap.
+        assert!(sticker_tap_opens_pack(&sticker, false));
+        // An unopened view-once sticker still opens
+        // it, the egui sticker click whole.
+        sticker.view_once = true;
+        assert!(sticker_tap_opens_pack(&sticker, false));
+        // The spent receipt, the tombstone and the
+        // channel card keep the menu tap: no artwork
+        // stands for a pack to open behind.
+        sticker.view_once_opened = true;
+        assert!(!sticker_tap_opens_pack(&sticker, false));
+        sticker.view_once = false;
+        sticker.view_once_opened = false;
+        sticker.deleted = true;
+        assert!(!sticker_tap_opens_pack(&sticker, false));
+        sticker.deleted = false;
+        assert!(!sticker_tap_opens_pack(&sticker, true));
+        // No other kind takes the sticker door.
+        sticker.kind = MessageKind::Image;
+        assert!(!sticker_tap_opens_pack(&sticker, false));
     }
 
     #[test]

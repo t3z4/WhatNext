@@ -44170,3 +44170,72 @@ and 67 on the live window archive and unarchive
 restart, 42 on a paired profile frame with desktop
 and light, and 60 on a real community. Checked
 parity stays 6 of 110.
+## Sticker tap opens the pack panel (batch 137)
+
+The batch 136 sticker lane left one stated
+remainder: a sticker tap opened the message menu
+where the egui tap opens the sticker pack. The
+primary tap on a bare sticker now opens the pack
+panel instead, the native tap whole. The panel is
+the standing picker on its stickers tab, the one
+pack surface this shell already paints; no second
+pack dialog stands beside it. The pack selected
+is the one this session sent the sticker from:
+the send records the message to pack sticker
+identity, the egui texture-handle match in this
+shell's terms, and the tap resolves it against
+the refreshed pack scan. The wire and the model
+carry no pack id for a received sticker, so it
+opens the favorites and recents seat, where its
+synced favorite or recent tile stands when the
+sync named one, and no pack is invented for it.
+An unopened view-once sticker opens the panel as
+in egui; a deleted sticker's tombstone, a spent
+view-once receipt and a channel sticker post
+keep the menu tap, since no artwork stands for a
+pack to open behind. Select messages keeps the
+pick toggle on the tap and answers nothing for
+the pack door. The secondary click is now the
+context menu door for every bubble, anchored at
+the pointer, the egui rule, so the sticker keeps
+its menu there; while selecting it stays shut
+and toggles nothing, the chat list rule. No new
+UI wording stands, so the i18n pins stand and the
+demo copy stays English.
+
+Proof on the worker box at this lane's head
+(patch sha256 verified identical before
+applying): the sticker filter passes 14 of 14,
+the new tests covering the bare-artwork tap rule
+and the holding-pack resolution; the picker
+filter passes 18 of 18; the headless shell test
+passes, a sent sticker's tap opening the panel
+on the stickers tab unfiltered on the favorites
+seat with no menu, and the menu door still
+landing on the message menu; and the
+conversation filter passes 64 with 2 failures,
+the two bubble geometry pins failing the same
+way at the lane base on the same box, so the
+lane adds no regression. No capture stands on
+this lane: no paint moved, the panel is the
+standing picker surface, and the demo fixture
+carries no sticker message for a frame to paint.
+The box stable toolchain is newer than the
+measured lint ceiling, so `cargo fmt --check`
+and clippy report their standing base diffs and
+errors there too (1195 fmt diffs on the lane
+against 1196 at the base, none in the lane's
+ranges, and 144 clippy errors on both); no
+clean claim is made for either.
+Stated remainders: the egui pack dialog itself
+(pack header, tapped sticker preview, favorite
+state row, highlighted grid) is not ported, the
+picker panel stands in its place; a received
+sticker's pack stays unknown, as in egui; the
+failed-tile fetch retry the egui sticker click
+carries has no tile state in this shell to key
+on; and a real pointer tap, secondary click and
+long press in a GPU window plus a live sticker
+on the paired account stay UNVERIFIED. No parity
+item rises on this lane; checked parity stays 6
+of 110.

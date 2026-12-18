@@ -3786,6 +3786,13 @@ pub struct Shell {
     sticker_packs: Vec<media::StickerPack>,
     sticker_files: HashMap<u64, PathBuf>,
     sticker_recents: Vec<u64>,
+    /// Sticker messages this session sent from a
+    /// local pack, message id to pack sticker id:
+    /// the session identity a sticker tap resolves
+    /// its pack by, the egui texture-handle match.
+    /// A received sticker carries no pack id on the
+    /// wire or the model, so it never stands here.
+    sent_sticker_items: HashMap<MessageId, u64>,
     /// The picker's synced sticker tiles as the port
     /// last resolved them, favorites and recents above
     /// the local packs; thumbs build once per filehash
@@ -4615,6 +4622,7 @@ impl Shell {
             sticker_packs: Vec::new(),
             sticker_files: HashMap::new(),
             sticker_recents: Vec::new(),
+            sent_sticker_items: HashMap::new(),
             synced_sticker_favorites: Vec::new(),
             synced_sticker_recents: Vec::new(),
             synced_sticker_thumbs: HashMap::new(),
@@ -5519,6 +5527,7 @@ impl Shell {
         self.sticker_packs.clear();
         self.sticker_files.clear();
         self.sticker_recents.clear();
+        self.sent_sticker_items.clear();
         self.synced_sticker_favorites.clear();
         self.synced_sticker_recents.clear();
         self.synced_sticker_thumbs.clear();
@@ -12807,6 +12816,7 @@ impl Shell {
                 | ConversationAction::OpenOrder(_)
                 | ConversationAction::OpenPreviewLink(_)
                 | ConversationAction::OpenNotice(_)
+                | ConversationAction::OpenStickerPack(_)
                 | ConversationAction::FailedMessage(_)
                 | ConversationAction::QuoteJump(..)
                 | ConversationAction::OpenEncryptionNotice => return,
@@ -12829,6 +12839,7 @@ impl Shell {
             ConversationAction::Search => self.open_in_chat_search(cx),
             ConversationAction::More => self.open_menu(MenuKind::ConversationMore, cx),
             ConversationAction::Message(id) => self.open_menu(MenuKind::Message(id), cx),
+            ConversationAction::OpenStickerPack(id) => self.open_sticker_pack(id, cx),
             ConversationAction::FailedMessage(id) => {
                 self.open_menu(MenuKind::FailedMessage(id), cx)
             }
@@ -23551,7 +23562,11 @@ impl Shell {
             waveform: None,
         };
         match self.backend.send_media(chat_id, &media) {
-            Ok(_) => {
+            Ok(message_id) => {
+                // The session identity behind a later
+                // tap on this sticker: which pack
+                // sticker it was sent from.
+                self.sent_sticker_items.insert(message_id, id);
                 media::push_media_recent(&mut self.sticker_recents, id);
                 self.refresh_sticker_marks();
                 self.close_emoji_panel_to_composer();
@@ -23562,6 +23577,49 @@ impl Shell {
             }
             Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
+    }
+
+    /// A bare sticker tapped: its pack panel, the
+    /// native tap, never the message menu (the
+    /// secondary click keeps that door). The panel
+    /// is the standing picker on its stickers tab.
+    /// The pack selected is the one this session
+    /// sent the sticker from, when that identity
+    /// stands; the wire and the model carry no pack
+    /// id for a received sticker, so it opens the
+    /// favorites and recents seat, where its synced
+    /// favorite or recent tile stands when the sync
+    /// named one, and no pack is invented for it.
+    fn open_sticker_pack(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
+        let Some(message) = self.open_message(id) else {
+            return;
+        };
+        if !conversation::sticker_tap_opens_pack(&message, false) {
+            return;
+        }
+        // The menu the anchor press may have armed
+        // never stands over the panel.
+        self.menu = None;
+        self.open_emoji_panel(PickerTab::Stickers, cx);
+        if !self.emoji_open {
+            return;
+        }
+        // A fresh opening or a tab switch already
+        // cleared the query; the pack seat is this
+        // tap's own choice, set after the opening so
+        // its pack refresh is the one resolved
+        // against.
+        self.picker_state.query.clear();
+        self.picker_state.pack = self
+            .sent_sticker_items
+            .get(&id)
+            .and_then(|item| media::sticker_pack_index_for_item(&self.sticker_packs, *item));
+        self.picker_state.scroll.reset_top();
+        cx.notify();
     }
 
     /// A conversation video tile tapped: the gallery
@@ -50795,6 +50853,57 @@ mod tests {
         assert_eq!(state.category, media::EmojiCategory::Recent);
         assert_eq!(state.pack, Some(1));
         assert_eq!(state.skin_tone, media::SkinTone::Medium);
+    }
+
+    /// A bare sticker tap opens the pack panel on
+    /// the stickers tab and no message menu; the
+    /// menu door itself still opens the menu, the
+    /// secondary click's landing.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn sticker_tap_opens_the_pack_panel_not_the_menu() {
+        with_headless_shell(|shell, cx| {
+            let (chat, _) = two_chat_ids(shell);
+            shell.activate_chat(chat, cx);
+            let sticker = shell
+                .backend
+                .send_media(
+                    chat,
+                    &OutgoingMedia {
+                        kind: OutgoingMediaKind::Sticker,
+                        data: vec![1, 2, 3],
+                        mime: "image/webp".to_owned(),
+                        caption: String::new(),
+                        file_name: None,
+                        seconds: 0,
+                        view_once: false,
+                        waveform: None,
+                    },
+                )
+                .expect("the demo sticker send files");
+            shell.drain_backend_events();
+            shell.refresh_view();
+            assert_eq!(
+                shell.open_message(sticker).map(|message| message.kind),
+                Some(MessageKind::Sticker),
+                "the sent sticker files as a sticker"
+            );
+            shell.picker_state.query = "cat".to_owned();
+            shell.picker_state.pack = Some(3);
+            shell.on_conversation_action(ConversationAction::OpenStickerPack(sticker), cx);
+            assert!(shell.emoji_open, "the tap opens the picker panel");
+            assert_eq!(shell.picker_state.tab, PickerTab::Stickers);
+            assert!(shell.picker_state.query.is_empty(), "the panel stands unfiltered");
+            // No session pack identity stands for a
+            // sticker filed behind the shell, so the
+            // favorites and recents seat opens and no
+            // pack is invented.
+            assert_eq!(shell.picker_state.pack, None);
+            assert!(shell.menu.is_none(), "the tap opens no message menu");
+            // The context door still lands on the menu.
+            shell.on_conversation_action(ConversationAction::Message(sticker), cx);
+            assert_eq!(shell.menu, Some(MenuKind::Message(sticker)));
+        });
     }
 
     #[test]
