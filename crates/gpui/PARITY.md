@@ -38258,3 +38258,44 @@ strip against a same framing native capture in light
 and dark, a real GPU window, and Windows and macOS
 all stand unproven. The parity map chat list item
 stands unchecked; this lane claims no 1:1 surface.
+
+## Pinned banner seat lane
+
+Audit over base `b7b8ade26` against the desktop
+capture `ec789284`: the pinned message banner
+painted at the very top of the conversation
+column, above the chat header, while WhatsApp
+seats the pinned bar under the conversation
+header. The banner anatomy itself already stood:
+the pin glyph, the pinned label with its count,
+the newest pinned message preview on one
+ellipsized line, and a tap or Enter that reveals
+that message with the locate wash. The frozen
+WhatsApp asset set in the workspace carries the
+push pin glyphs and no pinned banner anatomy or
+close control, so no close button was invented
+for this seat; the banner still reveals the
+newest pin only, the standing cycle note above.
+
+The root cause was the seat, not the banner: the
+shell painted the banner as a column child ahead
+of the conversation pane, and the header paints
+inside that pane, so the banner landed above the
+header it names itself under. The pane now takes
+the shell-built banner as a field and paints it
+directly under its own header, ahead of the
+selection bar, the blocked strip and the stream,
+which is also the order the focus registry
+already tabbed it in. With no chat record there
+is no header and no banner, and the focus stop
+answers the same gate, so the empty pane never
+registers a banner nothing paints.
+
+No new UI wording, so the i18n pins stand. Still
+UNVERIFIED: this lane ran no build, test, clippy,
+check or capture by instruction, so the banner
+seat against a same framing native capture in
+light and dark, a real GPU window, and Windows
+and macOS all stand unproven. The parity map
+conversation item stands unchecked; this lane
+claims no 1:1 surface.

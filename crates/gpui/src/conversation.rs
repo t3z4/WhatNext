@@ -1730,6 +1730,14 @@ pub struct Conversation<'a> {
     /// is not beside the conversation. Two-pane never
     /// paints it, the list itself is the way back.
     pub show_back: bool,
+    /// The pinned message banner the shell built for
+    /// the open chat, painted directly under the
+    /// conversation header and above the stream, the
+    /// WhatsApp seat. The shell owns its content and
+    /// reveal click; the pane only gives it the seat
+    /// under its own header, never above it. `None`
+    /// while no message stands pinned.
+    pub pinned_banner: Option<Stateful<Div>>,
 }
 
 impl<'a> Conversation<'a> {
@@ -1763,6 +1771,7 @@ impl<'a> Conversation<'a> {
             search_term: "",
             own_profile_name: "",
             show_back: false,
+            pinned_banner: None,
         }
     }
 
@@ -1788,7 +1797,8 @@ impl<'a> Conversation<'a> {
         self
     }
 
-    /// Builds the pane: header, virtualized stream, scroll pill.
+    /// Builds the pane: header, the pinned banner
+    /// under it, virtualized stream, scroll pill.
     /// With no chat open this is the native empty right side.
     pub fn render<T: 'static>(self, cx: &mut Context<T>, on_action: ConversationHandler<T>) -> Div {
         let theme = scaled_theme(self.theme, self.font_size_points);
@@ -1865,6 +1875,7 @@ impl<'a> Conversation<'a> {
                 cx,
                 on_action,
             ))
+            .when_some(self.pinned_banner, |pane, banner| pane.child(banner))
             .when_some(self.selection, |pane, selection| {
                 pane.child(selection_bar(theme, selection, locale, focused_stop, cx, on_action))
             })

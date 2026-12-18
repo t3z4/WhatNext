@@ -30645,6 +30645,10 @@ impl Shell {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Stateful<Div>> {
+        // No chat record, no header, and so no banner
+        // under it: the empty pane stands alone.
+        let chat_id = self.open_chat?;
+        self.model().chat(chat_id)?;
         let (latest_id, preview, count) = self.latest_pinned_message()?;
         let colors = theme.colors;
         let label = pinned_label(self.locale, count);
@@ -30795,6 +30799,10 @@ impl Shell {
         pane.search_term =
             if self.in_chat_search_painted() { self.search_state.in_chat.query.trim() } else { "" };
         pane.show_back = self.platform.mode.is_single_pane();
+        // The banner seats inside the pane under its
+        // header, the WhatsApp seat; the column never
+        // paints it above the header.
+        pane.pinned_banner = pinned_banner;
         pane.chat_doodle = self.settings_state.chat_doodle;
         pane.font_size_points = self.settings_state.font_size.points() as u32;
         // The visible GIF tile loops in place: hand
@@ -30819,10 +30827,6 @@ impl Shell {
                 Self::on_search_action,
             ));
         }
-        let column = match pinned_banner {
-            Some(banner) => column.child(banner),
-            None => column,
-        };
         let column = column.child(pane.render(cx, Self::on_conversation_action));
         if let Some(chat) = chat {
             // Files dropped from the OS stage through the
@@ -33895,9 +33899,12 @@ impl Shell {
                 .open_chat
                 .is_some_and(|chat_id| self.model().chat(chat_id).is_some());
             ConversationAccessoryControls {
-                pinned_label: self.latest_pinned_message().map(|(_, preview, count)| {
-                    format!("{}: {preview}", pinned_label(self.locale, count))
-                }),
+                pinned_label: chat_record
+                    .then(|| self.latest_pinned_message())
+                    .flatten()
+                    .map(|(_, preview, count)| {
+                        format!("{}: {preview}", pinned_label(self.locale, count))
+                    }),
                 recording_paused: self
                     .recording
                     .filter(|state| chat_record && state.locked)
