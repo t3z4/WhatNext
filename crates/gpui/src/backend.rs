@@ -76,7 +76,7 @@
 //! | [`SearchHit`] | store `SearchHit`; the date filter narrows by the hit's day, and a blank query with a day reads that day's messages |
 //! | broadcast list | a roster chat of kind Broadcast; the contract carries no create, edit, delete or send for lists, so live writes refuse and only the demo applies them |
 //! | block / disappearing timer | wire `BlockContact` seeded by `Blocklist`, `SetDisappearingTimer` echoed by `DisappearingChanged`; optimistic with failure rollback |
-//! | channel reaction / follower mute / favorite / block | wire `ReactToChannelUpdate`, `SetChannelFollowerMuted`, the roster chat's favorite `ChatAction`, and the JID-generic `BlockContact` on the newsletter address; optimistic with failure rollback |
+//! | channel reaction / follower mute / favorite / block | wire `WatchChannel` armed on stream open with `ChannelCountersUpdated` replacing reaction and poll tallies, `ReactToChannelUpdate`, `SetChannelFollowerMuted`, the roster chat's favorite `ChatAction`, and the JID-generic `BlockContact` on the newsletter address; optimistic with failure rollback |
 //! | typing / presence | wire `SetTyping`, `SetOwnPresence`, `SetPresenceSubscription`, the egui change-only discipline |
 //! | sticker favorites | synced filehashes adopted from `StickerFavoriteChanged` and persisted in the encrypted archive where one stands; the set has no picker tile yet (queued with the sticker fetch seam); device-local pack favorites persist in the slot document and never claim to sync |
 //! | privacy audience | wire `SetPrivacy` / `SetPrivacyExceptions`, answered by `PrivacyState` with `{category}_exceptions` lists; dispatch first, mirror once the command left |

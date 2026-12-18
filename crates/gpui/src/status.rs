@@ -4146,7 +4146,7 @@ fn my_status_row<T: 'static>(
                     div()
                         .overflow_hidden()
                         .truncate()
-                        .text_size(px(17.0))
+                        .text_size(px(theme.type_scale.body))
                         .font_weight(FontWeight::MEDIUM)
                         .child(s("updates.my_status", props.locale).to_owned()),
                 )
@@ -4553,7 +4553,7 @@ fn feed_row_parts<T: 'static>(
                     div()
                         .overflow_hidden()
                         .truncate()
-                        .text_size(px(17.0))
+                        .text_size(px(theme.type_scale.body))
                         .font_weight(FontWeight::MEDIUM)
                         .child(row.name.clone()),
                 )
@@ -4620,7 +4620,7 @@ fn hidden_row_parts<T: 'static>(
         .items_center()
         .cursor_pointer()
         .when(focused, |toggle| toggle.border_2().border_color(colors.focus_ring.gpui()))
-        .text_size(px(13.0))
+        .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .text_color(colors.accent.gpui())
         .child(action_label)
@@ -4914,7 +4914,7 @@ fn audience_row<T: 'static>(
             .gap(px(theme.spacing.half))
             .cursor_pointer()
             .when(edit_focused, |edit| edit.border_2().border_color(colors.focus_ring.gpui()))
-            .text_size(px(13.0))
+            .text_size(px(theme.type_scale.body2))
             .text_color(colors.accent.gpui())
             .child(format!("{subline} · {}", s("common.edit", props.locale)))
             .child(icons::element(Icon::ChevronRight, icons::SIZE_BADGE, colors.accent, false))
@@ -5513,7 +5513,7 @@ fn share_circle<T: 'static>(
                 .justify_center()
                 .child(icons::element(icon, icons::SIZE_MENU, colors.text_primary, false)),
         )
-        .child(div().flex().justify_center().text_size(px(12.5)).child(label))
+        .child(div().flex().justify_center().text_size(px(theme.type_scale.caption)).child(label))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
         }));
@@ -5572,7 +5572,7 @@ pub fn render_portrait<T: 'static>(
         .text_color(colors.text_primary.gpui())
         .child(
             div()
-                .text_size(px(19.0))
+                .text_size(px(theme.type_scale.dialog_title))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(s("updates.title", props.locale).to_owned()),
         )
@@ -5731,7 +5731,7 @@ fn author_card<T: 'static>(
                 .bottom(px(theme.spacing.s2))
                 .overflow_hidden()
                 .truncate()
-                .text_size(px(13.0))
+                .text_size(px(theme.type_scale.body2))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if dark_cover { STAGE_INK.gpui() } else { colors.text_primary.gpui() })
                 .child(row.name.clone()),
@@ -5817,7 +5817,7 @@ fn my_status_card<T: 'static>(
                 .bottom(px(theme.spacing.s2))
                 .overflow_hidden()
                 .truncate()
-                .text_size(px(13.0))
+                .text_size(px(theme.type_scale.body2))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if dark_cover { STAGE_INK.gpui() } else { colors.text_primary.gpui() })
                 .child(s("updates.my_status", props.locale).to_owned()),
@@ -5886,7 +5886,7 @@ fn add_status_card<T: 'static>(
                 .bottom(px(theme.spacing.s2))
                 .overflow_hidden()
                 .truncate()
-                .text_size(px(13.0))
+                .text_size(px(theme.type_scale.body2))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(s("updates.add_status", props.locale).to_owned()),
         )
@@ -6097,7 +6097,7 @@ fn viewer_header<T: 'static>(
                         .font_weight(FontWeight::MEDIUM)
                         .child(name),
                 )
-                .child(div().text_size(px(13.0)).text_color(STAGE_INK_SECONDARY.gpui()).child(
+                .child(div().text_size(px(theme.type_scale.body2)).text_color(STAGE_INK_SECONDARY.gpui()).child(
                     age_label(
                         props.now_unix,
                         item.posted_at,
@@ -6491,7 +6491,7 @@ fn stage_content(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
                     div()
                         .flex()
                         .justify_center()
-                        .text_size(px(23.0))
+                        .text_size(px(theme.type_scale.headline1))
                         .line_height(px(30.0))
                         .font_weight(match font {
                             3 => FontWeight::SEMIBOLD,
@@ -6578,7 +6578,7 @@ fn stage_label(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
             div()
                 .flex()
                 .justify_center()
-                .text_size(px(15.0))
+                .text_size(px(theme.type_scale.dialog_body))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(STAGE_INK.gpui())
                 .child(item.preview(props.locale)),
@@ -6707,7 +6707,7 @@ fn viewer_footer<T: 'static>(
                 .cursor_pointer()
                 .when(focused, |row| row.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
                 .child(icons::element(Icon::Eye, icons::SIZE_ROW, STAGE_INK, false))
-                .child(div().text_size(px(13.0)).child(header))
+                .child(div().text_size(px(theme.type_scale.body2)).child(header))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, StatusAction::ToggleViewers, cx);
                 }));
@@ -6880,7 +6880,7 @@ fn viewers_sheet<T: 'static>(
                         .flex_1()
                         .overflow_hidden()
                         .truncate()
-                        .text_size(px(13.0))
+                        .text_size(px(theme.type_scale.body2))
                         .child(viewer.name.clone()),
                 )
                 .child(
@@ -7170,7 +7170,7 @@ fn composer_top_bar<T: 'static>(
             .when(font_focused, |button| {
                 button.border_2().border_color(Color::opaque(0xff_ffff).gpui())
             })
-            .text_size(px(19.0))
+            .text_size(px(theme.type_scale.dialog_title))
             .font_weight(preview.weight)
             .when(preview.italic, |button| button.italic())
             .when(preview.monospace, |button| button.font_family(COMPOSER_MONO_FAMILY))
@@ -7249,7 +7249,7 @@ fn composer_text_field<T: 'static>(
             div()
                 .flex()
                 .justify_center()
-                .text_size(px(32.0))
+                .text_size(px(theme.type_scale.large_title))
                 .line_height(px(40.0))
                 .font_weight(preview.weight)
                 .when(preview.italic, |text| text.italic())
@@ -7383,7 +7383,7 @@ fn composer_caption<T: 'static>(
         .w(px(stage_width(props.width, 160.0, 560.0)))
         .h(px(46.0))
         .px(px(theme.spacing.s5))
-        .rounded(px(23.0))
+        .rounded_full()
         .bg(CAPTION_FILL.gpui())
         .flex()
         .items_center()
@@ -7394,7 +7394,7 @@ fn composer_caption<T: 'static>(
             div()
                 .overflow_hidden()
                 .truncate()
-                .text_size(px(15.0))
+                .text_size(px(theme.type_scale.dialog_body))
                 .text_color(if empty { CAPTION_HINT.gpui() } else { STAGE_INK.gpui() })
                 .child(if empty { hint } else { composer.draft.clone() }),
         )
@@ -7422,7 +7422,7 @@ fn composer_notice(props: &StatusProps<'_>) -> Div {
             div()
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s2))
-                .rounded(px(17.0))
+                .rounded_full()
                 .bg(NOTICE_FILL.gpui())
                 .text_size(px(theme.type_scale.caption))
                 .child(error.clone()),
@@ -7465,7 +7465,7 @@ fn composer_bottom_bar<T: 'static>(
         .id("status-composer-audience")
         .h(px(40.0))
         .px(px(theme.spacing.s3))
-        .rounded(px(20.0))
+        .rounded_full()
         .bg(Color::with_alpha(0x00_0000, 150).gpui())
         .flex()
         .items_center()
@@ -7726,7 +7726,7 @@ fn privacy_sheet<T: 'static>(
         .child(
             div()
                 .flex_1()
-                .text_size(px(19.0))
+                .text_size(px(theme.type_scale.dialog_title))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(s("updates.status_privacy", props.locale).to_owned()),
         )
@@ -7895,7 +7895,7 @@ fn composer_picker<T: 'static>(
                         .flex_1()
                         .overflow_hidden()
                         .truncate()
-                        .text_size(px(19.0))
+                        .text_size(px(theme.type_scale.dialog_title))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(s(picker.mode.label_key(), props.locale).to_owned()),
         );

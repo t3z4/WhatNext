@@ -31,7 +31,9 @@ the path to that day, not a claim that it has arrived.
   and the GitHub Release. Nothing in it builds `gpui-app`.
 - The manual workflow `.github/workflows/gpui-release.yml`
   is the rehearsal lane: `workflow_dispatch` only, never a
-  tag, never a published release. It builds
+  tag, never a published release. Its one input picks all
+  four platforms (the default) or a single leg for triage;
+  the dispatch checklist below is the dry run for it. It builds
   `whatnext-gpui` in the release profile with
   `--features whatsapp` on Linux x86_64, Linux arm64,
   Windows x86_64, and macOS arm64, packages it side by
@@ -73,6 +75,85 @@ the path to that day, not a claim that it has arrived.
   Authenticode, no macOS signing or notarization, and the
   .deb Depends list is the egui list carried over, not yet
   re-measured against the GPUI binary.
+
+## Dispatch dry run: the rehearsal checklist (batch 127)
+
+This is the preparation for the first manual dispatch of
+`.github/workflows/gpui-release.yml`, written before that
+dispatch happens so the run, when the owner orders it, is
+checked against a list instead of improvised. Nothing here
+dispatches, publishes, or promotes anything; the workflow
+itself holds `contents: read`, persists no checkout
+credential, and uploads artifacts only, kept 14 days.
+
+Before dispatching:
+
+- [ ] The ref picked in the dispatch form is the branch
+      whose head is meant to be rehearsed (normally
+      `gpui`), and its head SHA is recorded. A dispatch
+      from any other ref rehearses that ref, whatever the
+      run is later claimed to prove.
+- [ ] The guards pass on that exact head:
+      `scripts/check-ci-parity.sh` and
+      `scripts/check-gpui-promotion.sh`. They pin the
+      manual-only trigger, the one platform input
+      defaulting to `all`, the read-only token, the four
+      runner labels, the packaging legs, and uploads that
+      fail on an empty `dist` instead of warning.
+- [ ] The `platform` input is `all` for whole-matrix
+      evidence. A single-leg dispatch
+      (`linux-x86_64`, `linux-arm64`, `windows-x86_64`,
+      or `macos-arm64`) is triage for that leg after a
+      failure and proves that leg only; it never stands
+      in for the four-leg run.
+- [ ] No version tag is created for the rehearsal, and
+      `build.yml` is not dispatched. The rehearsal lane
+      and the shipping lane stay separate until the
+      promotion checklist below is done.
+
+What a green `all` run must show, per leg:
+
+- linux-x86_64 and linux-arm64: artifact
+  `whatnext-gpui-linux-<arch>` holding the raw
+  `whatnext-gpui-linux-<arch>` binary, the `.tar.gz`
+  `usr/` tree, the `whatnext-gpui_<version>_<deb-arch>.deb`,
+  the `.AppImage`, and `SHA256SUMS` covering all four.
+- windows-x86_64: artifact `whatnext-gpui-windows-x86_64`
+  holding `whatnext-gpui-windows-x86_64.exe`,
+  `whatnext-gpui-Setup.exe`, and `SHA256SUMS` covering
+  both. The leg re-verifies its own sums before upload,
+  like the other three legs.
+- macos-arm64: artifact `whatnext-gpui-macos-arm64`
+  holding the raw binary, `whatnext-gpui-macos-arm64.dmg`,
+  and `SHA256SUMS` covering both.
+- Every leg built with `--locked --release -p gpui-app
+  --features whatsapp`; a leg that built anything else
+  is a failed rehearsal even if it is green.
+
+After the run:
+
+- [ ] Download each artifact and verify `SHA256SUMS`
+      against the files as downloaded
+      (`sha256sum -c SHA256SUMS`, `shasum -a 256 -c` on
+      macOS, `Get-FileHash` on Windows), not only the
+      in-job check.
+- [ ] Record the run URL, the ref and head SHA, the
+      platform input, and the per-leg verdict in
+      PARITY.md. A failed leg stays failed in the record;
+      a later single-leg triage run is recorded as its
+      own run, not merged into the first.
+- [ ] State the limits with the result: the packages are
+      unsigned (no Authenticode, no macOS signing or
+      notarization), the .deb Depends list is still the
+      carried-over egui list, RPM and Arch have no
+      rehearsal leg, and a green dispatch proves the
+      build and packaging legs only. It does not prove
+      daily live use, GPU frame time, or 1:1 surfaces,
+      and it promotes nothing.
+
+Until that dispatch is ordered and run, the four platform
+legs on the real binary stay UNVERIFIED, exactly as the
+inventory above states.
 
 ## Build the release candidate by hand
 
