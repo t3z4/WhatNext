@@ -5970,11 +5970,20 @@ fn header<T: 'static>(
         );
     }
     let mut bar = div()
+        .relative()
+        .overflow_hidden()
         .h(px(theme.layout.header))
         .px(px(theme.spacing.s4))
         .flex()
         .items_center()
         .gap(px(theme.spacing.s3))
+        .when(mobile_root, |bar| {
+            bar.child(crate::conversation::doodle_layer(
+                theme,
+                theme.layout.chat_list,
+                theme.layout.header,
+            ))
+        })
         .when(page.parent().is_some(), |bar| {
             bar.child(
                 a11y::button(label("common.back", "Back", props.locale).to_string())
@@ -6566,10 +6575,11 @@ fn account_block<T: 'static>(
                     .w_full()
                     .h(px(MOBILE_ROOT_DOODLE_H))
                     .overflow_hidden()
-                    .child(crate::conversation::doodle_layer(
+                    .child(crate::conversation::doodle_layer_at(
                         theme,
                         theme.layout.chat_list,
                         MOBILE_ROOT_DOODLE_H,
+                        theme.layout.header,
                     )),
             )
         })
