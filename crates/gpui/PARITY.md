@@ -43319,3 +43319,41 @@ live window archive, restart and unarchive for 15 and
 6 of 110, and a real phone page landing while the reader
 scrolls up through the zone stays UNVERIFIED until
 watched on the paired account.
+## List selection sheet exit animation (batch 131)
+
+The list selection sheet remainder from the batch
+130 sheet lane closes. The sheet now stands on the
+egui popup phase whole: it fades in on the snappy
+spring (stiffness 520, damping 0.92, settled near
+WA Web's 0.2 s small-surface span) and out on the
+stiffer exit spring (760, critically damped, WA
+Web's 0.15 s exit class), the sheet opacity and the
+backdrop alpha riding the same phase, with no slide
+or scale the egui sheet does not paint. The title
+and sections snapshot while the sheet stands open,
+so a pick, the close button, the backdrop, Escape
+or a revocation clears the choice at once and the
+snapshot fades out behind it, its rows disabled
+while it fades and nothing dispatching from the
+fade. The run is interruptible the egui way:
+closing mid-entrance or reopening mid-exit
+retargets the spring from its standing value and
+velocity, so the direction flips with its momentum
+and never jumps or restarts from rest. With
+animation off the sheet lands in its end state on
+the same frame, and a settled exit clears the
+snapshot and the phase whole so an idle shell never
+repaints for a dead run. The demo list message
+opens, picks and dismisses in English exactly as
+batch 130 left it. Proof on the worker box at this
+lane's head: the sheet phase and geometry tests
+pass 2 of 2, and the headless list filter passes
+35 of 35, the batch 130 opener and pick test and
+the new exit, reopen and animation-off test among
+them; the shell filter passes 204 with the same 6
+failures the clean base head carries on the same
+box, proven pre-existing there. Stated remainders: a live pick on the paired
+account stays UNVERIFIED, and the real GPU frame
+cadence of the fade stays UNVERIFIED. No parity
+item rises on this lane; checked parity stays 6 of
+110.
