@@ -25,8 +25,9 @@
 //!   being invented: a chat subtitle only appears once a presence
 //!   event names it, a channel's unread count and last post come
 //!   from its roster chat row, a community's unread count is the
-//!   sum of its subgroup chats, and a call's peer name is the chat
-//!   title when the roster knows it, else the raw JID.
+//!   sum of its announcement and subgroup chats, and a call's
+//!   peer name is the chat title when the roster knows it, else
+//!   the raw JID.
 //! * Identity details are fetched per shown row, never in
 //!   bulk: `request_contact_details` sends the wire
 //!   `FetchContactAbout` and `FetchAvatar` once per direct
@@ -14329,8 +14330,17 @@ impl LiveBackend {
         // never carried its parentage still counts
         // toward the community badge and its place in
         // the list, the same groups the home paints.
+        // The announcement (parent) group counts too:
+        // its preview already stands on the community
+        // row, so an announcement-only community must
+        // not read as read and inactive while its own
+        // announcement chat carries unread posts.
         let mut unread = 0_u32;
         let mut activity = community.last_activity;
+        if let Some(parent) = self.chats.get(jid) {
+            unread = unread.saturating_add(parent.chat.unread_count);
+            activity = activity.max(parent.chat.last_activity);
+        }
         for chat_jid in &joined_jids {
             if let Some(entry) = self.chats.get(chat_jid) {
                 unread = unread.saturating_add(entry.chat.unread_count);
@@ -20401,13 +20411,14 @@ impl BackendPort for LiveBackend {
             .filter(|jid| self.communities.contains_key(jid))
             .ok_or(BackendError::UnknownCommunity(id))?;
         // No single wire command marks a community read; its
-        // unread is the subgroups', so each unread subgroup is
-        // marked read on the wire.
+        // unread is the announcement and subgroups', so each
+        // unread one is marked read on the wire.
         // Joined subgroups are the parent-tagged rows
         // plus the subgroup answer's standing rows, the
         // snapshot's own derivation: a group the answer
         // named counts toward the badge, so marking
-        // the community read must clear it too.
+        // the community read must clear it too, and the
+        // announcement chat counts beside them.
         let listed: HashSet<&str> = self
             .community_subgroups
             .get(&jid)
@@ -20418,8 +20429,8 @@ impl BackendPort for LiveBackend {
             .iter()
             .filter(|(chat_jid, entry)| {
                 (entry.parent_jid.as_deref() == Some(jid.as_str())
-                    || listed.contains(chat_jid.as_str()))
-                    && *chat_jid != &jid
+                    || listed.contains(chat_jid.as_str())
+                    || *chat_jid == &jid)
                     && entry.chat.unread_count > 0
             })
             .map(|(chat_jid, _)| chat_jid.clone())
@@ -37320,7 +37331,9 @@ mod tests {
         assert!(matches!(cmd_rx.try_recv(), Ok(WireCommand::MarkChatRead { .. })));
         assert_eq!(live.channels()[0].unread_count, 0);
 
-        // Community unread derives from subgroup chats.
+        // Community unread derives from its announcement
+        // and subgroup chats; no announcement row stands
+        // here, so the subgroup alone counts.
         live.apply_wire_event(WireEvent::ParticipatingCommunities {
             communities: vec![CommunityOverview {
                 jid: COMMUNITY.to_owned(),
@@ -40688,8 +40701,10 @@ mod tests {
             }],
         });
         let mut parent =
-            live_chat(COMMUNITY, "Computer Science 26", LiveChatKind::Group, 1_700_000_400);
+            live_chat(COMMUNITY, "Computer Science 26", LiveChatKind::Group, 1_700_000_700);
         parent.preview = "Lab session moved".to_owned();
+        parent.unread = 2;
+        parent.unread_reported = true;
         parent.is_parent = true;
         live.apply_wire_event(WireEvent::ChatUpsert(parent));
         let mut subgroup = live_chat(GROUP, "General", LiveChatKind::Group, 1_700_000_600);
@@ -40699,7 +40714,15 @@ mod tests {
         live.apply_wire_event(WireEvent::ChatUpsert(subgroup));
         let before = live.community_snapshot(COMMUNITY).unwrap();
         assert!(before.groups.is_empty(), "no parentage, no joined groups yet");
-        assert_eq!(before.unread_count, 0);
+        assert_eq!(
+            before.unread_count, 2,
+            "the announcement chat's own unread counts before any subgroup joins"
+        );
+        assert_eq!(
+            before.last_activity,
+            minutes(1_700_000_700),
+            "the announcement activity places the community"
+        );
         live.apply_wire_event(WireEvent::CommunitySubgroups {
             community_jid: COMMUNITY.to_owned(),
             subgroups: vec![
@@ -40739,11 +40762,14 @@ mod tests {
         assert_eq!(snapshot.other_groups.len(), 1, "the unjoined group stands apart");
         assert_eq!(snapshot.other_groups[0].name, "Study Group");
         assert_eq!(snapshot.other_groups[0].member_count, Some(9));
-        assert_eq!(snapshot.unread_count, 3, "the joined subgroup badge counts");
+        assert_eq!(
+            snapshot.unread_count, 5,
+            "announcement and joined subgroup unread count together"
+        );
         assert_eq!(
             snapshot.last_activity,
-            minutes(1_700_000_600),
-            "the joined subgroup activity places the community"
+            minutes(1_700_000_700),
+            "the newest announcement or subgroup activity places the community"
         );
         assert_eq!(snapshot.members.len(), 2, "linked participants fill the members");
         assert_eq!(snapshot.member_count, 2, "the member list stands in for the count");

@@ -18573,7 +18573,17 @@ impl Shell {
                 // when the roster carries it; the seeded demo
                 // announcement has no chat behind it and keeps
                 // its synthetic id, which the open action
-                // refuses honestly.
+                // refuses honestly. The row's preview is the
+                // parent chat's own, so its time, unread and
+                // row marks read that same chat when it
+                // stands: the community aggregate would paint
+                // subgroup unread on the announcement row
+                // beside the subgroup rows' own badges. Only
+                // the chat-less demo row reads the community
+                // fixture values.
+                let announcement_chat = community
+                    .announcement_chat
+                    .and_then(|chat_id| self.model().chat(chat_id));
                 let announcement = (!community.announcement.is_empty()
                     || community.announcement_chat.is_some())
                 .then(|| communities::GroupRow {
@@ -18584,20 +18594,18 @@ impl Shell {
                     title: community.name.clone(),
                     preview: (!community.announcement.is_empty())
                         .then(|| community.announcement.clone()),
-                    time: self.time_label(community.last_activity),
-                    unread: community.unread_count,
-                    mentions: community
-                        .announcement_chat
-                        .and_then(|chat_id| self.model().chat(chat_id))
-                        .map_or(0, |chat| chat.mention_count),
-                    muted: false,
-                    pinned: false,
-                    archived: false,
+                    time: self.time_label(
+                        announcement_chat
+                            .map_or(community.last_activity, |chat| chat.last_activity),
+                    ),
+                    unread: announcement_chat
+                        .map_or(community.unread_count, |chat| chat.unread_count),
+                    mentions: announcement_chat.map_or(0, |chat| chat.mention_count),
+                    muted: announcement_chat.is_some_and(|chat| chat.muted),
+                    pinned: announcement_chat.is_some_and(|chat| chat.pinned),
+                    archived: announcement_chat.is_some_and(|chat| chat.archived),
                     member_count: Some(u64::from(community.member_count)),
-                    photo: community
-                        .announcement_chat
-                        .and_then(|chat_id| self.model().chat(chat_id))
-                        .and_then(chat_photo_source),
+                    photo: announcement_chat.and_then(chat_photo_source),
                 });
                 communities::Community {
                     id: community.id.0.to_string(),
