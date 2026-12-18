@@ -122,11 +122,37 @@ pub const MOBILE_ROOT_AVATAR_D: f32 = 128.0;
 /// body2 measure.
 pub const MOBILE_ROOT_NAME_H: f32 = 32.0;
 /// Mobile root doodle band height inside the account
-/// block: the frame's doodle ground runs from the
-/// header through the thought bubble to near the
-/// disc centre, so the band covers the bubble, its
-/// tail dots and the disc's top half.
-pub const MOBILE_ROOT_DOODLE_H: f32 = 150.0;
+/// block: the frame's doodle ground ends near
+/// 176 pt from the top, below the disc centre and
+/// above its bottom edge, so with the 64 pt header
+/// carrying the band's first phase the block band
+/// stands 112 pt and the two phases meet at the
+/// header seam with no restart.
+pub const MOBILE_ROOT_DOODLE_H: f32 = 112.0;
+/// Mobile root disc top inside the account block:
+/// the frame's disc top stands near 70 pt from the
+/// top, tucked behind the thought bubble, so the
+/// disc paints absolute at 6 pt into the block and
+/// the bubble and its tail dots paint over it. The
+/// flow keeps a disc-height spacer so the name and
+/// the rows keep their measured seats.
+pub const MOBILE_ROOT_DISC_TOP: f32 = 6.0;
+/// Mobile root thought bubble width cap: the frame's
+/// bubble stands near 130 pt wide and ellipsizes a
+/// longer About inside it, where the desktop panel
+/// bubble stretches with its line.
+pub const MOBILE_ROOT_BUBBLE_MAX_W: f32 = 132.0;
+/// Mobile root header glyph edge and seats: the
+/// frame's back, search and edit ink centres stand
+/// near x 25.8, 275.6 and 379.3 pt and y 24 pt at
+/// the 405 pt measure, the ink near 18 pt wide, so
+/// the glyphs stand 24 pt in their 40 pt hit discs
+/// seated 5.8 pt from the edges with the frame's
+/// QR seat standing empty between search and edit
+/// (a 63.7 pt gap between the two discs).
+pub const MOBILE_ROOT_GLYPH: f32 = 24.0;
+pub const MOBILE_ROOT_SEAT_EDGE: f32 = 5.8;
+pub const MOBILE_ROOT_SEAT_GAP: f32 = 63.7;
 /// Mobile drilled-page header height: the frozen
 /// Android chat settings frame stands its divider
 /// under the back row at 53.5 pt at the 405 pt
@@ -6034,6 +6060,7 @@ fn root_header_icon<T: 'static>(
     id: &'static str,
     icon: Icon,
     action: SettingsAction,
+    margin_right: f32,
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> Stateful<Div> {
@@ -6048,6 +6075,7 @@ fn root_header_icon<T: 'static>(
     a11y::button(name)
         .apply(div().id(id))
         .size(px(40.0))
+        .mr(px(margin_right))
         .flex_none()
         .rounded_full()
         .flex()
@@ -6060,7 +6088,7 @@ fn root_header_icon<T: 'static>(
                 .border_color(theme.colors.focus_ring.gpui())
         })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_primary))
+        .child(icons::element_resting(icon, MOBILE_ROOT_GLYPH, theme.colors.text_primary))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action, cx);
         }))
@@ -6144,10 +6172,19 @@ fn header<T: 'static>(
         } else {
             theme.layout.header
         }))
-        .px(px(if mobile_page { 0.0 } else { theme.spacing.s4 }))
+        .px(px(if mobile_page || mobile_root {
+            0.0
+        } else {
+            theme.spacing.s4
+        }))
         .flex()
         .items_center()
-        .gap(px(if mobile_page { 0.0 } else { theme.spacing.s3 }))
+        .gap(px(if mobile_page || mobile_root {
+            0.0
+        } else {
+            theme.spacing.s3
+        }))
+        .when(mobile_root, |bar| bar.pb(px(16.0)))
         .when(mobile_page, |bar| {
             // The frame's ink centres near 23.5 pt
             // over the divider at 53.5 pt, so the
@@ -6179,6 +6216,7 @@ fn header<T: 'static>(
                 a11y::button(label("common.back", "Back", props.locale).to_string())
                     .apply(div().id("settings-deep-back"))
                     .when(mobile_page, |el| el.ml(px(back_x)))
+                    .when(mobile_root, |el| el.ml(px(MOBILE_ROOT_SEAT_EDGE)))
                     .size(px(MOBILE_PAGE_BACK_DISC))
                     .flex_none()
                     .rounded_full()
@@ -6194,7 +6232,13 @@ fn header<T: 'static>(
                     .hover(|style| style.bg(theme.colors.bg_search.gpui()))
                     .child(icons::element_resting(
                         Icon::ArrowBack,
-                        if mobile_page { back_glyph } else { icons::SIZE_MENU },
+                        if mobile_page {
+                            back_glyph
+                        } else if mobile_root {
+                            MOBILE_ROOT_GLYPH
+                        } else {
+                            icons::SIZE_MENU
+                        },
                         theme.colors.text_primary,
                     ))
                     .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -6213,6 +6257,7 @@ fn header<T: 'static>(
                 .flex_1()
                 .min_w(px(0.0))
                 .when(mobile_page, |el| el.ml(px(title_gap)))
+                .when(mobile_root, |el| el.ml(px(22.2)))
                 .overflow_hidden()
                 .truncate()
                 // The frame's title ink stands near
@@ -6244,6 +6289,7 @@ fn header<T: 'static>(
                 "settings-deep-search-icon",
                 Icon::Search,
                 SettingsAction::EditSettingsSearch,
+                MOBILE_ROOT_SEAT_GAP,
                 cx,
                 on_action,
             ))
@@ -6252,6 +6298,7 @@ fn header<T: 'static>(
                 "settings-deep-edit-profile",
                 Icon::Edit,
                 SettingsAction::EditProfile,
+                MOBILE_ROOT_SEAT_EDGE,
                 cx,
                 on_action,
             ));
@@ -6990,25 +7037,45 @@ fn account_block<T: 'static>(
         })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
         .when(mobile, |block| {
-            block.child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .w_full()
-                    .h(px(MOBILE_ROOT_DOODLE_H))
-                    .overflow_hidden()
-                    .child(crate::conversation::doodle_layer_at(
-                        theme,
-                        theme.layout.chat_list,
-                        MOBILE_ROOT_DOODLE_H,
-                        theme.layout.header,
-                    )),
-            )
+            block
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .w_full()
+                        .h(px(MOBILE_ROOT_DOODLE_H))
+                        .overflow_hidden()
+                        .child(crate::conversation::doodle_layer_at(
+                            theme,
+                            theme.layout.chat_list,
+                            MOBILE_ROOT_DOODLE_H,
+                            theme.layout.header,
+                        )),
+                )
+                // The disc paints behind the bubble at
+                // the frame seat; the flow spacer below
+                // keeps the name and rows where they
+                // stand.
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(MOBILE_ROOT_DISC_TOP))
+                        .left(px((theme.layout.chat_list - avatar_d) / 2.0))
+                        .child(crate::avatar::seeded_bytes(
+                            theme,
+                            props.profile_name,
+                            crate::avatar::AvatarKind::Own,
+                            props.own_photo,
+                            avatar_d,
+                            0,
+                        )),
+                )
         })
         .child(
             div()
                 .max_w_full()
+                .when(mobile, |el| el.max_w(px(MOBILE_ROOT_BUBBLE_MAX_W)))
                 .flex_none()
                 .h(px(ROOT_BUBBLE_H))
                 .px(px(theme.spacing.s4_5))
@@ -7023,7 +7090,7 @@ fn account_block<T: 'static>(
         )
         .child(
             div()
-                .mt(px(-dot_big * 0.225))
+                .mt(px(if mobile { -12.0 } else { -dot_big * 0.225 }))
                 .size(px(dot_big))
                 .flex_none()
                 .rounded_full()
@@ -7037,17 +7104,26 @@ fn account_block<T: 'static>(
                 .rounded_full()
                 .bg(theme.colors.bg_search.gpui()),
         )
-        .child(div().mt(px(7.0)).flex_none().h(px(avatar_d)).child(crate::avatar::seeded_bytes(
-            theme,
-            props.profile_name,
-            crate::avatar::AvatarKind::Own,
-            props.own_photo,
-            avatar_d,
-            0,
-        )))
+        .child(
+            div()
+                .mt(px(if mobile { 14.68 } else { 7.0 }))
+                .flex_none()
+                .h(px(avatar_d))
+                .when(!mobile, |el| {
+                    el.child(crate::avatar::seeded_bytes(
+                        theme,
+                        props.profile_name,
+                        crate::avatar::AvatarKind::Own,
+                        props.own_photo,
+                        avatar_d,
+                        0,
+                    ))
+                }),
+        )
         .when(mobile, |block| {
             block.child(
                 div()
+                    .mt(px(-14.0))
                     .flex_none()
                     .h(px(MOBILE_ROOT_NAME_H))
                     .flex()
@@ -15274,6 +15350,24 @@ mod tests {
             account_block_height_for(MOBILE_ROOT_AVATAR_D, mobile.spacing.s3, MOBILE_ROOT_NAME_H);
         assert!(mobile_block_h > ROOT_BUBBLE_H + MOBILE_ROOT_AVATAR_D + MOBILE_ROOT_NAME_H);
         assert!(MOBILE_ROOT_DOODLE_H > ROOT_BUBBLE_H + MOBILE_ROOT_AVATAR_D / 2.0);
+        // The head seats measured off the landing
+        // frame: the doodle band ends at 176 pt with
+        // the header phase, the disc top stands at
+        // 70 pt behind the bubble, the bubble caps
+        // near the frame width, and the header glyph
+        // discs seat their ink centres on the frame
+        // centres with the QR seat empty between
+        // search and edit.
+        assert_eq!(mobile.layout.header + MOBILE_ROOT_DOODLE_H, 176.0);
+        assert_eq!(mobile.layout.header + MOBILE_ROOT_DISC_TOP, 70.0);
+        assert_eq!(MOBILE_ROOT_BUBBLE_MAX_W, 132.0);
+        assert_eq!(MOBILE_ROOT_GLYPH, 24.0);
+        assert!((MOBILE_ROOT_SEAT_EDGE + 20.0 - 25.8).abs() < 0.01);
+        assert!((405.0 - MOBILE_ROOT_SEAT_EDGE - 20.0 - 379.2).abs() < 0.01);
+        assert!(
+            (405.0 - MOBILE_ROOT_SEAT_EDGE - 40.0 - MOBILE_ROOT_SEAT_GAP - 20.0 - 275.5).abs()
+                < 0.01
+        );
     }
 
     #[test]
