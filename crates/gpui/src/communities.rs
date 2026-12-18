@@ -3592,9 +3592,7 @@ fn group_row<T: 'static>(
         .pl(px(if mobile { MOBILE_ROW_PAD_LEFT } else { theme.spacing.s4 }))
         .pr(px(theme.spacing.s4))
         .when(!mobile, |row| row.py(px(theme.spacing.s2)))
-        .when(mobile && overview, |row| {
-            row.pb(px(MOBILE_CHILD_BOTTOM_PAD))
-        })
+        .when(mobile && overview, |row| row.pb(px(MOBILE_CHILD_BOTTOM_PAD)))
         .flex()
         .items_center()
         .gap(px(if mobile {
