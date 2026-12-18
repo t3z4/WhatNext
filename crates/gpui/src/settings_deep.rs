@@ -2743,6 +2743,98 @@ pub enum SettingsPage {
     CustomTheme,
     /// WhatNext App lock setup. Not a WhatsApp setting.
     AppLockSetup,
+    /// One mobile root door with no backing page in
+    /// this client yet (Subscription, Account, Lists,
+    /// Broadcasts, Events, Parental controls): the row
+    /// stands in the frozen mobile row order and the
+    /// page states the gap instead of painting controls
+    /// that settle nothing.
+    RootDoor(RootDoorKind),
+}
+
+/// One mobile root door whose settings have no backing
+/// in this client yet. The frozen landing and scrolled
+/// frames carry the row; the page behind it is the
+/// honest unavailable line, never a fabricated control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RootDoorKind {
+    /// Subscription.
+    Subscription,
+    /// Account.
+    Account,
+    /// Lists.
+    Lists,
+    /// Broadcasts.
+    Broadcasts,
+    /// Events.
+    Events,
+    /// Parental controls.
+    ParentalControls,
+}
+
+impl RootDoorKind {
+    /// Every door, in the frozen mobile root order.
+    pub const ALL: [Self; 6] = [
+        Self::Subscription,
+        Self::Account,
+        Self::Lists,
+        Self::Broadcasts,
+        Self::Events,
+        Self::ParentalControls,
+    ];
+
+    /// Row and page title, the same wording.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Subscription => "Subscription",
+            Self::Account => "Account",
+            Self::Lists => "Lists",
+            Self::Broadcasts => "Broadcasts",
+            Self::Events => "Events",
+            Self::ParentalControls => "Parental controls",
+        }
+    }
+
+    /// Catalog key for [`RootDoorKind::title`].
+    #[must_use]
+    pub const fn title_key(self) -> &'static str {
+        match self {
+            Self::Subscription => "settings.mobile_subscription",
+            Self::Account => "settings.mobile_account",
+            Self::Lists => "settings.mobile_lists",
+            Self::Broadcasts => "settings.mobile_broadcasts",
+            Self::Events => "settings.mobile_events",
+            Self::ParentalControls => "settings.mobile_parental",
+        }
+    }
+
+    /// The root row subtitle, the frozen frame wording
+    /// in English.
+    #[must_use]
+    pub const fn subtitle(self) -> &'static str {
+        match self {
+            Self::Subscription => "Explore premium benefits",
+            Self::Account => "Security notifications, change number",
+            Self::Lists => "Manage people and groups",
+            Self::Broadcasts => "Manage lists and send broadcasts",
+            Self::Events => "View and manage events",
+            Self::ParentalControls => "Settings for your family",
+        }
+    }
+
+    /// Catalog key for [`RootDoorKind::subtitle`].
+    #[must_use]
+    pub const fn subtitle_key(self) -> &'static str {
+        match self {
+            Self::Subscription => "settings.mobile_subscription_sub",
+            Self::Account => "settings.mobile_account_sub",
+            Self::Lists => "settings.mobile_lists_sub",
+            Self::Broadcasts => "settings.mobile_broadcasts_sub",
+            Self::Events => "settings.mobile_events_sub",
+            Self::ParentalControls => "settings.mobile_parental_sub",
+        }
+    }
 }
 
 impl SettingsPage {
@@ -2769,6 +2861,7 @@ impl SettingsPage {
             Self::Advanced => "Advanced",
             Self::CustomTheme => "Custom theme",
             Self::AppLockSetup => "App lock",
+            Self::RootDoor(kind) => kind.title(),
         }
     }
 
@@ -2795,6 +2888,7 @@ impl SettingsPage {
             Self::Advanced => "settings.panel_advanced",
             Self::CustomTheme => "custom_theme.title",
             Self::AppLockSetup => "app_lock.title",
+            Self::RootDoor(kind) => kind.title_key(),
         }
     }
 
@@ -5301,6 +5395,14 @@ pub struct SettingsDeepProps<'a> {
     pub spell_personal_text: &'a str,
     /// The dictionary field holds keyboard focus.
     pub spell_personal_focused: bool,
+    /// How far the mobile root body stands scrolled
+    /// under its header, in points. Zero at rest; the
+    /// scrolled capture stands it at
+    /// [`MOBILE_ROOT_SCROLLED_OFFSET`] so the collapsed
+    /// name header and the mid-list rows paint as the
+    /// frozen scrolled frame carries them. The live
+    /// panel scrolls natively and leaves this at zero.
+    pub root_scroll_offset: f32,
     /// The shell focus registry's standing stop id,
     /// when it names a row, segment group, person row
     /// or field on this page: that control paints its
@@ -5348,6 +5450,7 @@ impl<'a> SettingsDeepProps<'a> {
             pin_masked: "",
             spell_personal_text: "",
             spell_personal_focused: false,
+            root_scroll_offset: 0.0,
             focused_stop: None,
         }
     }
@@ -5770,6 +5873,7 @@ pub fn render<T: 'static>(
         SettingsPage::Advanced => advanced_body(props, cx, on_action).into_any_element(),
         SettingsPage::CustomTheme => custom_theme_body(props, cx, on_action).into_any_element(),
         SettingsPage::AppLockSetup => app_lock_body(props, cx, on_action).into_any_element(),
+        SettingsPage::RootDoor(kind) => root_door_body(props, kind),
     };
     div()
         .w_full()
@@ -5788,7 +5892,15 @@ pub fn render<T: 'static>(
                 .flex()
                 .flex_col()
                 .pb(px(theme.spacing.s6))
-                .child(body),
+                .child(
+                    div()
+                        .when(
+                            props.state.page == SettingsPage::Root
+                                && props.root_scroll_offset > 0.0,
+                            |body_wrap| body_wrap.mt(px(-props.root_scroll_offset)),
+                        )
+                        .child(body),
+                ),
         )
 }
 
@@ -5934,7 +6046,7 @@ fn header<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let page = props.state.page;
-    if page.parent().is_some() {
+    if page.parent().is_some() || (page == SettingsPage::Root && mobile_panel(theme)) {
         register_button_stop(
             "settings-deep-back",
             || label("common.back", "Back", props.locale),
@@ -5957,6 +6069,10 @@ fn header<T: 'static>(
     // seats at the right edge, the frozen landing
     // frame whole. The desktop panel keeps its title.
     let mobile_root = page == SettingsPage::Root && mobile_panel(theme);
+    // Scrolled past the account block, the mobile root
+    // header collapses to the account name and the
+    // doodle ground leaves, the frozen scrolled frame.
+    let mobile_root_collapsed = mobile_root && props.root_scroll_offset > 0.0;
     if mobile_root {
         register_button_stop(
             "settings-deep-search-icon",
@@ -5977,14 +6093,14 @@ fn header<T: 'static>(
         .flex()
         .items_center()
         .gap(px(theme.spacing.s3))
-        .when(mobile_root, |bar| {
+        .when(mobile_root && !mobile_root_collapsed, |bar| {
             bar.child(crate::conversation::doodle_layer(
                 theme,
                 theme.layout.chat_list,
                 theme.layout.header,
             ))
         })
-        .when(page.parent().is_some(), |bar| {
+        .when(page.parent().is_some() || mobile_root, |bar| {
             bar.child(
                 a11y::button(label("common.back", "Back", props.locale).to_string())
                     .apply(div().id("settings-deep-back"))
@@ -6025,7 +6141,11 @@ fn header<T: 'static>(
                 .truncate()
                 .text_size(px(theme.type_scale.heading))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(if mobile_root { String::new() } else { root_title(props) }),
+                .child(if mobile_root && !mobile_root_collapsed {
+                    String::new()
+                } else {
+                    root_title(props)
+                }),
         );
     if mobile_root {
         bar = bar
@@ -6088,6 +6208,7 @@ fn header<T: 'static>(
 /// the egui rows with no page behind them; every other
 /// row opens its page.
 struct RootEntry {
+    id: &'static str,
     action: SettingsAction,
     icon: Icon,
     title_key: &'static str,
@@ -6110,6 +6231,7 @@ struct RootEntry {
 /// profile editor and the shortcuts dialog directly.
 const ROOT_ROWS: &[RootEntry] = &[
     RootEntry {
+        id: "settings-root-profile",
         action: SettingsAction::EditProfile,
         icon: Icon::AccountCircle,
         title_key: "settings.panel_profile",
@@ -6118,6 +6240,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Name, profile photo, username",
     },
     RootEntry {
+        id: "settings-root-privacy",
         action: SettingsAction::OpenPage(SettingsPage::Privacy),
         icon: Icon::Lock,
         title_key: "settings.panel_privacy",
@@ -6126,6 +6249,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Blocked contacts, disappearing messages",
     },
     RootEntry {
+        id: "settings-root-chats",
         action: SettingsAction::OpenPage(SettingsPage::Chats),
         icon: Icon::ChatLines,
         title_key: "settings.chats",
@@ -6134,6 +6258,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Theme, chat settings",
     },
     RootEntry {
+        id: "settings-root-notifications",
         action: SettingsAction::OpenPage(SettingsPage::Notifications),
         icon: Icon::Bell,
         title_key: "settings.notifications",
@@ -6142,6 +6267,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Messages, groups, sounds",
     },
     RootEntry {
+        id: "settings-root-shortcuts",
         action: SettingsAction::OpenShortcutsDialog,
         icon: Icon::Keyboard,
         title_key: "settings.panel_shortcuts",
@@ -6150,6 +6276,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Quick actions",
     },
     RootEntry {
+        id: "settings-root-linked-devices",
         action: SettingsAction::OpenPage(SettingsPage::LinkedDevices),
         icon: Icon::Link,
         title_key: "connect.linked_devices",
@@ -6158,6 +6285,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "This device, log out",
     },
     RootEntry {
+        id: "settings-root-advanced",
         action: SettingsAction::OpenPage(SettingsPage::Advanced),
         icon: Icon::Settings,
         title_key: "settings.panel_advanced",
@@ -6166,6 +6294,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Renderer, quality, performance",
     },
     RootEntry {
+        id: "settings-root-help",
         action: SettingsAction::OpenPage(SettingsPage::Help),
         icon: Icon::Help,
         title_key: "settings.panel_help",
@@ -6174,6 +6303,208 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Help Center, contact us, Privacy Policy",
     },
 ];
+
+/// The mobile root rows in the frozen landing and
+/// scrolled frame order whole: Subscription, Linked
+/// devices, Account, Privacy, Lists, Chats, Appearance,
+/// Broadcasts, Events, Notifications, Storage and data,
+/// Parental controls, Accessibility and App language,
+/// then Help and feedback and the WhatNext Advanced door
+/// closing the list so no desktop door is lost at phone
+/// width. Profile stands behind the header edit seat and
+/// the account block, and Keyboard shortcuts stays a
+/// desktop row. Appearance opens the Custom theme page,
+/// Accessibility and App language open Advanced where
+/// those choices stand, and the six doors with no
+/// backing yet open their honest unavailable page.
+const MOBILE_ROOT_ROWS: &[RootEntry] = &[
+    RootEntry {
+        id: "settings-root-subscription",
+        action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::Subscription)),
+        icon: Icon::Diamond,
+        title_key: "settings.mobile_subscription",
+        title: "Subscription",
+        subtitle_key: "settings.mobile_subscription_sub",
+        subtitle: "Explore premium benefits",
+    },
+    RootEntry {
+        id: "settings-root-linked-devices",
+        action: SettingsAction::OpenPage(SettingsPage::LinkedDevices),
+        icon: Icon::Devices,
+        title_key: "connect.linked_devices",
+        title: "Linked devices",
+        subtitle_key: "settings.mobile_linked_sub",
+        subtitle: "Use WhatNext on other devices",
+    },
+    RootEntry {
+        id: "settings-root-account",
+        action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::Account)),
+        icon: Icon::Key,
+        title_key: "settings.mobile_account",
+        title: "Account",
+        subtitle_key: "settings.mobile_account_sub",
+        subtitle: "Security notifications, change number",
+    },
+    RootEntry {
+        id: "settings-root-privacy",
+        action: SettingsAction::OpenPage(SettingsPage::Privacy),
+        icon: Icon::Lock,
+        title_key: "settings.panel_privacy",
+        title: "Privacy",
+        subtitle_key: "settings.panel_privacy_sub",
+        subtitle: "Blocked contacts, disappearing messages",
+    },
+    RootEntry {
+        id: "settings-root-lists",
+        action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::Lists)),
+        icon: Icon::ContactPage,
+        title_key: "settings.mobile_lists",
+        title: "Lists",
+        subtitle_key: "settings.mobile_lists_sub",
+        subtitle: "Manage people and groups",
+    },
+    RootEntry {
+        id: "settings-root-chats",
+        action: SettingsAction::OpenPage(SettingsPage::Chats),
+        icon: Icon::ChatLines,
+        title_key: "settings.chats",
+        title: "Chats",
+        subtitle_key: "settings.mobile_chats_sub",
+        subtitle: "Chat history, backup",
+    },
+    RootEntry {
+        id: "settings-root-appearance",
+        action: SettingsAction::OpenPage(SettingsPage::CustomTheme),
+        icon: Icon::Palette,
+        title_key: "settings.mobile_appearance",
+        title: "Appearance",
+        subtitle_key: "settings.mobile_appearance_sub",
+        subtitle: "Chat theme, app icon, app theme",
+    },
+    RootEntry {
+        id: "settings-root-broadcasts",
+        action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::Broadcasts)),
+        icon: Icon::Forum,
+        title_key: "settings.mobile_broadcasts",
+        title: "Broadcasts",
+        subtitle_key: "settings.mobile_broadcasts_sub",
+        subtitle: "Manage lists and send broadcasts",
+    },
+    RootEntry {
+        id: "settings-root-events",
+        action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::Events)),
+        icon: Icon::CalendarMonth,
+        title_key: "settings.mobile_events",
+        title: "Events",
+        subtitle_key: "settings.mobile_events_sub",
+        subtitle: "View and manage events",
+    },
+    RootEntry {
+        id: "settings-root-notifications",
+        action: SettingsAction::OpenPage(SettingsPage::Notifications),
+        icon: Icon::Bell,
+        title_key: "settings.notifications",
+        title: "Notifications",
+        subtitle_key: "settings.mobile_notifications_sub",
+        subtitle: "Messages, groups & call ringtones",
+    },
+    RootEntry {
+        id: "settings-root-storage",
+        action: SettingsAction::OpenPage(SettingsPage::Storage),
+        icon: Icon::DataUsage,
+        title_key: "settings.storage_data",
+        title: "Storage and data",
+        subtitle_key: "settings.panel_storage_sub",
+        subtitle: "Network usage, auto-download",
+    },
+    RootEntry {
+        id: "settings-root-parental",
+        action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::ParentalControls)),
+        icon: Icon::ShieldPerson,
+        title_key: "settings.mobile_parental",
+        title: "Parental controls",
+        subtitle_key: "settings.mobile_parental_sub",
+        subtitle: "Settings for your family",
+    },
+    RootEntry {
+        id: "settings-root-accessibility",
+        action: SettingsAction::OpenPage(SettingsPage::Advanced),
+        icon: Icon::AccessibilityNew,
+        title_key: "settings.mobile_accessibility",
+        title: "Accessibility",
+        subtitle_key: "settings.mobile_accessibility_sub",
+        subtitle: "Increase contrast, animations",
+    },
+    RootEntry {
+        id: "settings-root-app-language",
+        action: SettingsAction::OpenPage(SettingsPage::Advanced),
+        icon: Icon::Language,
+        title_key: "settings.mobile_app_language",
+        title: "App language",
+        subtitle_key: "settings.mobile_app_language_sub",
+        subtitle: "English (device language)",
+    },
+    RootEntry {
+        id: "settings-root-help",
+        action: SettingsAction::OpenPage(SettingsPage::Help),
+        icon: Icon::Help,
+        title_key: "settings.panel_help",
+        title: "Help and feedback",
+        subtitle_key: "settings.panel_help_sub",
+        subtitle: "Help Center, contact us, Privacy Policy",
+    },
+    RootEntry {
+        id: "settings-root-advanced",
+        action: SettingsAction::OpenPage(SettingsPage::Advanced),
+        icon: Icon::Settings,
+        title_key: "settings.panel_advanced",
+        title: "Advanced",
+        subtitle_key: "settings.panel_advanced_sub",
+        subtitle: "Renderer, quality, performance",
+    },
+];
+
+/// The root rows for the panel construction: the frozen
+/// mobile order at phone width, the egui panel order on
+/// the desktop panel.
+fn root_rows(theme: Theme) -> &'static [RootEntry] {
+    if mobile_panel(theme) {
+        MOBILE_ROOT_ROWS
+    } else {
+        ROOT_ROWS
+    }
+}
+
+/// The scrolled mobile root offset the frozen scrolled
+/// frame stands at: the account block and the first
+/// four rows (Subscription through Privacy) scrolled
+/// away, the Privacy subtitle sliver still showing over
+/// the Lists row under the collapsed name header.
+pub const MOBILE_ROOT_SCROLLED_OFFSET: f32 = 526.0;
+
+/// One unbacked mobile root door page: the row subtitle
+/// and the honest unavailable line. No control stands
+/// here, because none of these settings has a backing
+/// in this client yet.
+fn root_door_body(props: &SettingsDeepProps<'_>, kind: RootDoorKind) -> AnyElement {
+    let theme = props.theme;
+    div()
+        .flex()
+        .flex_col()
+        .child(prose(
+            theme,
+            label(kind.subtitle_key(), kind.subtitle(), props.locale),
+        ))
+        .child(prose(
+            theme,
+            label(
+                "settings.door_unavailable",
+                "This setting is not available in WhatNext yet.",
+                props.locale,
+            ),
+        ))
+        .into_any_element()
+}
 
 /// Whether a root entry survives the panel search: every
 /// whitespace token of the query appears in its title or
@@ -6228,8 +6559,10 @@ fn root_body<T: 'static>(
             children.push(sync_paused_row(props).into_any_element());
         }
     }
-    let rows: Vec<&RootEntry> =
-        ROOT_ROWS.iter().filter(|entry| root_entry_matches(entry, query, props.locale)).collect();
+    let rows: Vec<&RootEntry> = root_rows(theme)
+        .iter()
+        .filter(|entry| root_entry_matches(entry, query, props.locale))
+        .collect();
     for entry in &rows {
         children.push(root_row(props, entry, cx, on_action));
     }
@@ -6679,17 +7012,7 @@ fn root_row<T: 'static>(
 ) -> AnyElement {
     let theme = props.theme;
     let action = entry.action;
-    let id = match action {
-        SettingsAction::EditProfile => "settings-root-profile",
-        SettingsAction::OpenPage(SettingsPage::Privacy) => "settings-root-privacy",
-        SettingsAction::OpenPage(SettingsPage::Chats) => "settings-root-chats",
-        SettingsAction::OpenPage(SettingsPage::Notifications) => "settings-root-notifications",
-        SettingsAction::OpenShortcutsDialog => "settings-root-shortcuts",
-        SettingsAction::OpenPage(SettingsPage::LinkedDevices) => "settings-root-linked-devices",
-        SettingsAction::OpenPage(SettingsPage::Advanced) => "settings-root-advanced",
-        SettingsAction::OpenPage(SettingsPage::Help) => "settings-root-help",
-        _ => "settings-root-row",
-    };
+    let id = entry.id;
     register_button_stop(
         id,
         || label(entry.title_key, entry.title, props.locale),
@@ -12329,6 +12652,53 @@ mod tests {
     }
 
     #[test]
+    fn mobile_root_rows_stand_in_the_frozen_frame_order() {
+        // The landing frame rows then the scrolled frame
+        // rows, whole, with Help and Advanced closing.
+        let titles: Vec<&str> = MOBILE_ROOT_ROWS.iter().map(|entry| entry.title).collect();
+        assert_eq!(
+            titles,
+            [
+                "Subscription",
+                "Linked devices",
+                "Account",
+                "Privacy",
+                "Lists",
+                "Chats",
+                "Appearance",
+                "Broadcasts",
+                "Events",
+                "Notifications",
+                "Storage and data",
+                "Parental controls",
+                "Accessibility",
+                "App language",
+                "Help and feedback",
+                "Advanced",
+            ]
+        );
+        // Every row carries its own stop id, so the
+        // Advanced doors never share a focus stop.
+        let mut ids: Vec<&str> = MOBILE_ROOT_ROWS.iter().map(|entry| entry.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), MOBILE_ROOT_ROWS.len());
+        // The unbacked doors drill to their unavailable
+        // page and back to the root.
+        for kind in RootDoorKind::ALL {
+            let page = SettingsPage::RootDoor(kind);
+            assert_eq!(page.parent(), Some(SettingsPage::Root));
+            assert_eq!(page.title(), kind.title());
+            assert!(!page.is_whatnext());
+        }
+        // The scrolled offset clears the account block
+        // and four 78 pt rows, keeping the Privacy
+        // subtitle sliver over Lists.
+        assert!(MOBILE_ROOT_SCROLLED_OFFSET > 4.0 * MOBILE_PANEL_ROW_H);
+        assert!(MOBILE_ROOT_SCROLLED_OFFSET < 5.0 * MOBILE_PANEL_ROW_H + 239.5);
+    }
+
+    #[test]
     fn linked_devices_page_drills_and_log_out_stays_with_the_caller() {
         assert_eq!(SettingsPage::LinkedDevices.parent(), Some(SettingsPage::Root));
         assert_eq!(SettingsPage::LinkedDevices.title(), "Linked devices");
@@ -14958,7 +15328,7 @@ mod tests {
         for online in OnlineAudience::ALL {
             pairs.push((online.label_key(), online.label()));
         }
-        for entry in ROOT_ROWS {
+        for entry in ROOT_ROWS.iter().chain(MOBILE_ROOT_ROWS) {
             pairs.push((entry.title_key, entry.title));
             pairs.push((entry.subtitle_key, entry.subtitle));
         }
