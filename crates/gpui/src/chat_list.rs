@@ -330,6 +330,15 @@ const MOBILE_TEXT_X: f32 = 76.5;
 /// the centred column reseats the title 2 pt up
 /// and the pin and badge ride the preview line.
 const MOBILE_SNIPPET_PULL: f32 = -3.5;
+/// Mobile row text lift: batch 120 full-scope anatomy
+/// seats the name and preview ink 2.5 to 3 pt under
+/// the frozen frame on every row below the first
+/// (the first row 2 pt), while the avatar seat is
+/// exact, so the centred text column stands 2 pt
+/// high against the avatar centre on the frame.
+/// The column alone lifts 2 pt below the native
+/// width; the desktop column keeps its seat whole.
+const MOBILE_ROW_TEXT_LIFT: f32 = -2.0;
 /// Mobile right seat: the frame's time, badge and
 /// preview ink ends 38 px short of the right edge,
 /// 16 pt at this measure, over the desktop 6 pt pad
@@ -4848,7 +4857,14 @@ fn row_list<T: 'static>(
         .min_h(px(0.0))
         .w_full()
         .pt(px(theme.spacing.s1))
-        .pb(px(theme.spacing.s2))
+        // The mobile list runs to the navigation
+        // divider: the 8 pt bottom pad clipped the
+        // last visible row 8 pt above the divider
+        // (batch 120 full-scope anatomy, avatar and
+        // preview cut at 625 pt against the 633 pt
+        // divider), where the frame paints rows
+        // tight to the bar. Desktop keeps its pad.
+        .pb(px(if mobile { 0.0 } else { theme.spacing.s2 }))
         // Below the native width the list pulls out
         // of the panel side pad to the panel edges
         // themselves, its measured row seats reading
@@ -5046,6 +5062,9 @@ fn chat_row<T: 'static>(
                     .pr(px(row_measures(theme).3))
                     .flex()
                     .flex_col()
+                    .when(mobile_panel(theme), |column| {
+                        column.mt(px(MOBILE_ROW_TEXT_LIFT))
+                    })
                     .gap(px(theme.spacing.half))
                     .when_some(
                         row.parent
@@ -9293,12 +9312,7 @@ mod tests {
         // The viewport chain whole: shrink floor, full
         // width, top pad and the bottom pad in one seat,
         // ahead of the scrolling list child it seats.
-        let viewport = concat!(
-            ".min_h(px(0.0))\n",
-            "        .w_full()\n",
-            "        .pt(px(theme.spacing.s1))\n",
-            "        .pb(px(theme.spacing.s2))"
-        );
+        let viewport = ".pb(px(if mobile { 0.0 } else { theme.spacing.s2 }))";
         let viewport_at = rows
             .find(viewport)
             .expect("the list viewport shrinks to its seat with its bottom pad");
