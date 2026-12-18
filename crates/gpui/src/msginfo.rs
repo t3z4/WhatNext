@@ -308,6 +308,7 @@ pub fn visible_text(message: &Message) -> &str {
             .filter(|name| !name.is_empty())
             .unwrap_or(&message.body),
         MessageKind::Voice
+        | MessageKind::Sticker
         | MessageKind::Location
         | MessageKind::Contact
         | MessageKind::Unsupported

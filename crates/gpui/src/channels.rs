@@ -703,6 +703,8 @@ pub enum PostKind {
     Voice,
     /// Document update.
     Document,
+    /// Sticker update: bare artwork at sticker size.
+    Sticker,
     /// Poll update; the options ride in [`Post::poll`].
     Poll,
     /// Link update with a preview label.
@@ -722,6 +724,7 @@ impl PostKind {
             Self::Video => Some(Icon::Videocam),
             Self::Voice => Some(Icon::Mic),
             Self::Document => Some(Icon::Document),
+            Self::Sticker => Some(Icon::Sticker),
             Self::Link => Some(Icon::Link),
             Self::Text | Self::Poll | Self::Unsupported => None,
         }
@@ -5281,12 +5284,18 @@ fn post_media<T: 'static>(
     );
     let node = a11y::image(media_label);
     let post_id = post.id.clone();
+    // A sticker post stands as bare artwork at
+    // sticker size, contained whole, never the wide
+    // photo tile cover-cropping it.
+    let sticker = post.kind == PostKind::Sticker;
+    let tile_h = if sticker { 160.0 } else { 240.0 };
     let tile = div()
         .id(format!("channels-post-media-{post_id}"))
-        .w_full()
-        .h(px(240.0))
+        .when(sticker, |tile| tile.w(px(160.0)))
+        .when(!sticker, |tile| tile.w_full())
+        .h(px(tile_h))
         .rounded(px(theme.radius.small))
-        .bg(colors.bg_tile.gpui())
+        .when(!sticker, |tile| tile.bg(colors.bg_tile.gpui()))
         .flex()
         .items_center()
         .justify_center()
@@ -5294,6 +5303,11 @@ fn post_media<T: 'static>(
         .cursor_pointer()
         .when(focused, |tile| tile.border_2().border_color(colors.focus_ring.gpui()))
         .child(match &post.media {
+            Some(source) if sticker => img(source.clone())
+                .w(px(160.0))
+                .h(px(160.0))
+                .object_fit(ObjectFit::Contain)
+                .into_any_element(),
             Some(source) => img(source.clone())
                 .w_full()
                 .h(px(240.0))
@@ -5353,8 +5367,10 @@ fn post_row<T: 'static>(
         .flex()
         .flex_col()
         .gap(px(theme.spacing.s2));
-    if matches!(post.kind, PostKind::Image | PostKind::Video | PostKind::Document | PostKind::Link)
-    {
+    if matches!(
+        post.kind,
+        PostKind::Image | PostKind::Video | PostKind::Document | PostKind::Link | PostKind::Sticker
+    ) {
         bubble = bubble.child(post_media(theme, post, cx, on_action));
     }
     if post.kind == PostKind::Voice {

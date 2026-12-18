@@ -7439,8 +7439,8 @@ impl Shell {
         if self.settings_state.download_photos != settings_deep::AutoDownload::Never {
             let shown = conversation::shown_photo_ids(&rows);
             let _ = self.backend.request_photo_bytes(&shown);
-            // Sticker rows share the image kind and the
-            // shown set; the adapter fetches only the
+            // Sticker rows share the shown set with
+            // photo rows; the adapter fetches only the
             // sticker rows among them, once each, the
             // egui ensure rule beside the photo fetch.
             let _ = self.backend.request_sticker_bytes(&shown);
@@ -17787,6 +17787,7 @@ impl Shell {
                         ChannelPostKind::Video => channels::PostKind::Video,
                         ChannelPostKind::Voice => channels::PostKind::Voice,
                         ChannelPostKind::Document => channels::PostKind::Document,
+                        ChannelPostKind::Sticker => channels::PostKind::Sticker,
                         ChannelPostKind::Poll => channels::PostKind::Poll,
                         ChannelPostKind::Unsupported => channels::PostKind::Unsupported,
                     },
@@ -37990,6 +37991,7 @@ fn member_fallback_label(address: &str) -> String {
 fn hit_kind(message: &crate::model::Message) -> search::HitKind {
     match message.kind {
         MessageKind::Image => search::HitKind::Photo,
+        MessageKind::Sticker => search::HitKind::Sticker,
         MessageKind::Video => search::HitKind::Video,
         MessageKind::Voice => search::HitKind::Voice,
         MessageKind::Audio => search::HitKind::Audio,

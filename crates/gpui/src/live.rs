@@ -14949,7 +14949,12 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
         LiveMessageKind::Text => (MessageKind::Text, live.body.clone()),
         LiveMessageKind::Media { media, caption, .. } => {
             let kind = match media {
-                MediaKind::Photo | MediaKind::Sticker => MessageKind::Image,
+                MediaKind::Photo => MessageKind::Image,
+                // A sticker is not a photo: filing it as
+                // Image painted the 300 by 200 photo card
+                // with a Photo preview over bare artwork
+                // the core kind set names Sticker whole.
+                MediaKind::Sticker => MessageKind::Sticker,
                 MediaKind::Video => MessageKind::Video,
                 MediaKind::Voice => MessageKind::Voice,
                 // An audio file is not a voice note: the
@@ -14961,8 +14966,8 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
                 MediaKind::Document => MessageKind::Document,
             };
             // The caption alone is the body, the egui
-            // conversion whole: a captionless photo or
-            // sticker stands bodyless under its tile, its
+            // conversion whole: a captionless photo
+            // stands bodyless under its tile, its
             // kind label painted by the preview and tile
             // rules, never filed as a caption the search
             // could match. A document's file name rides
@@ -17601,7 +17606,7 @@ impl BackendPort for LiveBackend {
                 (MediaKind::Video, true, MessageKind::Video, media.caption.trim().to_owned())
             }
             OutgoingMediaKind::Sticker => {
-                (MediaKind::Sticker, false, MessageKind::Image, String::new())
+                (MediaKind::Sticker, false, MessageKind::Sticker, String::new())
             }
             // A document or audio file's caption is its
             // body and its file name rides
@@ -19539,6 +19544,7 @@ impl BackendPort for LiveBackend {
                         match message.kind {
                             MessageKind::Text => ChannelPostKind::Text,
                             MessageKind::Image => ChannelPostKind::Image,
+                            MessageKind::Sticker => ChannelPostKind::Sticker,
                             // A channel video post keeps its
                             // kind: the stream tile paints the
                             // poster with its duration, never
@@ -41818,6 +41824,14 @@ mod tests {
         lottie.sticker_lottie = true;
         live.apply_wire_event(WireEvent::MessageUpsert(lottie));
         let shown = live.messages(chat_id).unwrap();
+        // A received sticker files as its own kind with
+        // a sticker preview, never a photo card, and no
+        // search text stands for it.
+        let stickers: Vec<_> =
+            shown.iter().filter(|message| message.kind == MessageKind::Sticker).collect();
+        assert_eq!(stickers.len(), 2, "both wire stickers file as stickers");
+        assert!(stickers.iter().all(|message| message.preview() == "Sticker"));
+        assert!(stickers.iter().all(|message| message.search_text().is_none()));
         let ids: Vec<MessageId> = shown.iter().map(|message| message.id).collect();
         live.request_sticker_bytes(&ids).unwrap();
         live.request_sticker_bytes(&ids).unwrap();
