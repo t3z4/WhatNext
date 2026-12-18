@@ -179,7 +179,8 @@ check("-p app" in build,
 gpui_release = read(".github/workflows/gpui-release.yml")
 check("workflow_dispatch:" in gpui_release,
       "gpui-release.yml must stay manual dispatch")
-for bad in ("tags:", "branches:", "contents: write",
+for bad in ("push:", "pull_request:", "schedule:",
+            "tags:", "branches:", "contents: write",
             "write-all", "gh release",
             "softprops/action-gh-release"):
     check(bad not in gpui_release,
