@@ -7981,14 +7981,13 @@ mod tests {
             assert_eq!(gallery_photos(&slice).len(), slice.len());
         }
         // The demo carousel tile paints its first card
-        // picture; the demo photo carries no bytes, so
-        // its drawer tile stands on the placeholder, the
-        // same field the conversation tile reads.
+        // picture and the demo photo paints its bytes,
+        // the same fields the conversation tiles read.
         let slice = gallery_messages(&messages, MediaTab::Media);
         let photos = gallery_photos(&slice);
         assert_eq!(photos.len(), 2);
         assert!(photos[0].is_some(), "carousel tile paints its card picture");
-        assert_eq!(photos[1], None);
+        assert!(photos[1].is_some(), "photo tile paints its bytes");
         // View-once never hands bytes to a drawer tile,
         // even with bytes on the message by mistake.
         let mut once = slice[0].clone();
