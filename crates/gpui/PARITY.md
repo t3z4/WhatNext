@@ -39574,3 +39574,52 @@ in light and dark, a real GPU window, and Windows
 and macOS all stand unproven. The parity map chat
 list item stands unchecked; this lane claims no
 1:1 surface.
+## Mobile bottom navbar anatomy lane (batch 100)
+
+Audit over base `6f0b820a2` against the batch 99
+anatomy of that head's mobile home capture and the
+frozen Android chat list frame, the Portrait bottom
+navigation bar only. The bar stood 65 pt divider to
+foot against the frame's 86.63 pt, the active pill
+64 by 32 pt seated 6 pt under the divider against
+67.72 by 34.3 pt at 13.19 pt, the label glyph 9.62 pt
+against 12.64 pt with its top at 45 pt against
+57.72 pt, the Chats count disc 20 pt centred 17 pt
+left of the pill's right edge and 6 pt under its top
+against a 14.95 pt disc centred at 22.43 and 8.79 pt,
+the Updates dot 9 pt against 12.31 pt, and every tab
+glyph small at the shared 24 pt box: Chats ink 21.5
+by 16 pt against 25.07 by 18.91, Updates 20 by 19.5
+against 21.99 by 21.55, Communities 24 by 15 against
+29.46 by 17.15, Calls 19.5 by 19 against 19.35 by
+19.79.
+
+The Portrait bar now stands 87 pt whole, the 86 pt
+tab row over its 1 pt divider. Each tab seats the
+nominal 68 by 34 pt pill 13 pt under the divider over
+a 6 pt gap and the 16 pt label on its 20 pt line, so
+the stack leaves 13 pt of foot room inside the row
+and the label glyph lands at the frame's height and
+seat. Each glyph box is sized per mark, 28 pt Chats,
+26.5 pt Updates, 28.5 pt Communities and 25 pt Calls,
+scaling that mark's own capture ink ratio onto the
+frame ink. The Chats count takes its own nominal
+15 pt phone disc at the 1.5 pt top and 15 pt right
+anchors, landing the measured centre, with the 11 pt
+digit whole inside it and wider counts growing
+leftward off the same right anchor. The Updates dot
+stands 12.5 pt on its standing centre. The desktop
+rail does not move: its 40 pt seats, 20 pt tab glyph
+step, shared 20 pt count disc, 10 pt dot and anchors
+stand byte for byte, and the Page step reads the same
+bar height constant the bar paints. Tests pin the
+measured seats, the stack arithmetic, each glyph ink
+inside the anatomy's 2 pt tolerance, the phone disc
+seat, and the rail construction standing apart from
+the phone seats. No new UI wording, so the i18n pins
+stand. Still UNVERIFIED: this lane ran no build, test,
+clippy, check or capture by instruction, so the new
+seats against a same framing native capture in light
+and dark, a real GPU window, and Windows and macOS
+all stand unproven. The parity map chat list item
+stands unchecked; this lane claims no 1:1 surface.

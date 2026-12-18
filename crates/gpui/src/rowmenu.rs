@@ -1339,10 +1339,10 @@ mod tests {
             (100.0, 100.0)
         );
         assert_eq!(page_rows(168.0, 900.0, 72.0), 10);
-        // Portrait: the viewport ends above the 65 pt
-        // bottom bar, so the page steps one row less
+        // Portrait: the viewport ends above the 87 pt
+        // bottom bar, so the page steps two rows less
         // than the window height would give.
-        assert_eq!(page_rows(168.0, 900.0 - 65.0, 72.0), 9);
+        assert_eq!(page_rows(168.0, 900.0 - 87.0, 72.0), 8);
         assert_eq!(page_rows(880.0, 900.0, 72.0), 1, "never below one row");
         assert_eq!(page_rows(168.0, 900.0, 0.0), 1);
         assert_eq!(page_rows(168.0, 900.0, f32::NAN), 1);
