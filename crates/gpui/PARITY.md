@@ -40960,3 +40960,38 @@ catalog rows stand in both tables for the QR door
 wording, the i18n pins moving to 3216 and 8183.
 Still UNVERIFIED: light scheme, a real GPU window,
 and Windows and macOS.
+
+## i18n guard lane (batch 112)
+
+Two i18n guard tests stood failing on the batch 111
+head, both guard false positives rather than
+untranslated copy. The dotted key guard named the
+three include_str filename literals in shell.rs,
+which stood outside its exact count filename
+allowance; the allowance now carries shell.rs at
+its three sites in that file beside the one
+colors.nav_selected_glyph source token probe the
+shell test names, and the workspace crate guard
+allowance carries the whatnext.log filename in the
+core debug tests the same way. The literal lookup
+guard could not enumerate chat_list.rs: the
+selection bar reads its archive flag off the
+standing chip words through is_some_and, and the
+words carry the chip label keys, so the predicate
+stood as an unrecognised method on a static
+receiver. Option and Result predicates now answer
+as the bool they return, behind any crate method
+of the same name folding first, and a probe in the
+guard scan test locks the branch keys behind such
+a flag still enumerating. The first full
+enumeration past that predicate reads 3430 lookup
+keys against the 3216 pin the per-lane increments
+had carried unchecked, the dotted scan past its
+allowance reads 8427 literal sites against 8183,
+the workspace scan reads 137 against 136, and the
+batch 111 QR rows
+stand recorded in the central count at 2022, the
+catalog total at 2258 with 776 GPUI-only keys, and
+the table value snapshot hash. No catalog row,
+wording or lookup site changes in this lane, and
+no parity item rises.

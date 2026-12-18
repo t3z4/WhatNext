@@ -4521,7 +4521,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2020, "central catalog key count");
+            assert_eq!(table.len(), 2022, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4563,7 +4563,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (774), with no key in two tables: a duplicate would
+        // (776), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4583,7 +4583,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2256, "1482 egui keys plus 774 GPUI-only");
+        assert_eq!(seen.len(), 2258, "1482 egui keys plus 776 GPUI-only");
     }
 
     #[test]
@@ -5847,8 +5847,15 @@ mod tests {
         // added. 3216 at the batch 111 settings QR seat
         // lane: the header QR seat names its key at the
         // focus stop and the accessible name sites (+2),
-        // two catalog rows added.
-        assert_eq!(checked, 3216, "statically named lookup keys scanned");
+        // two catalog rows added. 3430 at the batch 112
+        // i18n guard lane: the guard stood unable to
+        // enumerate the chat list selection bar flag
+        // read through is_some_and, so the pin carried
+        // per-lane increments no full enumeration had
+        // checked; the first enumeration past that
+        // predicate reads 3430, no lookup site or
+        // catalog row added by the lane itself.
+        assert_eq!(checked, 3430, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -6322,6 +6329,33 @@ mod tests {
         let (keys, templates, _) = ast_lookup_keys(runtime).expect("runtime keys stand");
         assert!(keys.is_empty(), "runtime key names nothing: {keys:?}");
         assert_eq!(templates, vec![("info_dock.rs".to_owned(), "call.{n}".to_owned())]);
+        // A bool flag read off a static receiver
+        // through an Option predicate names no key
+        // through the predicate, and the branch keys
+        // the flag chooses between still enumerate:
+        // the chat list selection bar reads its
+        // archive flag off the standing chip words
+        // this way.
+        let predicate: &[(&str, &str)] = &[(
+            "info_dock.rs",
+            concat!(
+                "use crate::i18n::{self, Locale};\n",
+                "fn archive_key(all: bool) -> &'static str {\n",
+                "if all { \"call",
+                ".admit\" } else { \"common.close\" }\n}\n",
+                "fn probe(l: Locale) {\n",
+                "let words = Some(\"call",
+                ".admit\");\n",
+                "i18n::t(archive_key(words.is_some_and(|key| !key.is_empty())), l);\n",
+                "}\n",
+            ),
+        )];
+        let (keys, _, _) = ast_lookup_keys(predicate).expect("predicate flag enumerates");
+        assert!(
+            keys.iter()
+                .any(|(_, owner, key)| owner == "central" && key == concat!("call", ".admit")),
+            "branch key behind a predicate flag captured: {keys:?}"
+        );
         // Unscanned compilation paths fail closed: a
         // dynamic include, a cfg_attr path, an explicit
         // extra target and a declared build script.
@@ -11641,6 +11675,27 @@ mod tests {
                     return Ok(element.keys.unwrap_or(KeyEval::Runtime));
                 }
                 return self.eval_key(&call.receiver);
+            }
+            // Option and Result predicates answer a
+            // bool, never a key: a static receiver
+            // behind one (the chip words standing in
+            // an Option, read through is_some_and for
+            // the selection bar's archive label flag)
+            // names no key through the predicate, and
+            // the branches the bool chooses between
+            // fold on their own. A crate method of
+            // the same name returning a key folds
+            // through the definitions above first.
+            if matches!(
+                method.as_str(),
+                "is_some" | "is_none" | "is_ok" | "is_err"
+            ) && call.args.is_empty()
+                || matches!(
+                    method.as_str(),
+                    "is_some_and" | "is_none_or" | "is_ok_and" | "is_err_and"
+                ) && call.args.len() == 1
+            {
+                return Ok(KeyEval::Runtime);
             }
             // A static receiver through a method the
             // guard cannot fold fails loud.
@@ -18053,6 +18108,7 @@ mod tests {
             ("shell.rs", "boom.png", 5),
             ("shell.rs", "c.png", 2),
             ("shell.rs", "clip.mp4", 1),
+            ("shell.rs", "colors.nav_selected_glyph", 1),
             ("shell.rs", "deep.webm", 1),
             ("shell.rs", "empty.png", 4),
             ("shell.rs", "gone.png", 2),
@@ -18063,6 +18119,7 @@ mod tests {
             ("shell.rs", "name.txt", 1),
             ("shell.rs", "ok.png", 2),
             ("shell.rs", "photo.png", 6),
+            ("shell.rs", "shell.rs", 3),
             ("shell.rs", "still.png", 1),
             ("shell.rs", "two.gif", 1),
             ("shots.rs", "icon.svg", 1),
@@ -18419,8 +18476,14 @@ mod tests {
         // QR seat lane: the two new catalog rows stand
         // in both tables (+4) and the QR door names its
         // title and subtitle keys and the header seat
-        // names its title key twice (+4).
-        assert_eq!(checked, 8183, "key-shaped literal sites scanned");
+        // names its title key twice (+4). 8427 at the
+        // batch 112 i18n guard lane: the guard stood
+        // failing on the shell filename literals, so
+        // the pin carried per-lane increments no full
+        // scan had checked; the first scan past the
+        // allowance reads 8427, no literal site added
+        // by the lane itself.
+        assert_eq!(checked, 8427, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -18530,6 +18593,7 @@ mod tests {
             ("store", "dbkey.rs", "db.key.bak", 1usize),
             ("core", "debug_tests.rs", "timeline.json", 2usize),
             ("core", "debug_tests.rs", "app.log", 1usize),
+            ("core", "debug_tests.rs", "whatnext.log", 1usize),
             ("core", "net.rs", "example.com", 1usize),
             ("passkey", "engine.rs", "web.whatsapp.com", 5usize),
             ("passkey", "engine.rs", "webauthn.get", 1usize),
@@ -19027,14 +19091,14 @@ mod tests {
             unused.is_empty(),
             "a workspace crate allowance went unused; update the exact counts: {unused:?}"
         );
-        assert_eq!(checked, 136, "key-shaped literals in the path dependencies");
+        assert_eq!(checked, 137, "key-shaped literals in the path dependencies");
         assert_eq!(central, 16, "central keys named in the path dependencies");
     }
 
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 743 GPUI-only keys have no file to lock
+        // keys; the 776 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -19058,6 +19122,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x4970_5167_b1be_54e0, "a table value changed; see the test note");
+        assert_eq!(hash, 0xbe51_24ce_5c90_6af2, "a table value changed; see the test note");
     }
 }
