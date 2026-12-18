@@ -38378,9 +38378,11 @@ label in the measured pale ink, with the portrait
 ground carrying the measured #1A3429 selected fill
 for the chip and the bottom bar pill alike. A custom
 accent keeps its own selected ink and derived fill.
-The portrait focus registry tabs the header seats in
-their new painted order. At the native width every
-desktop measure and token stands byte for byte.
+The focus registry takes the same mobile panel flag
+off the painted panel width, so the header seats tab
+in their painted order at every width, a narrow
+non-portrait panel included. At the native width
+every desktop measure and token stands byte for byte.
 
 Honest bounds: the frozen frame is WhatsApp Android,
 not WhatsApp Web narrow, and the two differ here. The
@@ -38394,10 +38396,11 @@ reads WhatNext, the product name, at the measured
 weight and size. No light phone frame stands, so the
 light mobile geometry follows the dark measures while
 its inks keep the light table. A yielded desktop
-window below 440 pt takes the mobile geometry while
-its focus order keeps the desktop seat order, since
-the registry reads the layout mode, not the panel
-width. No new UI wording, so the i18n pins stand.
+window below 440 pt takes the mobile geometry and
+the mobile header tab order with it, the registry
+reading the painted panel width through the same
+mobile flag the header paints by; that bound stands
+closed. No new UI wording, so the i18n pins stand.
 Still UNVERIFIED: this lane ran no build, test,
 clippy, check or capture by instruction, so the new
 tests, the mobile stack against a same framing native

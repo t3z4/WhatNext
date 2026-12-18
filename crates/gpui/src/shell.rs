@@ -33774,6 +33774,10 @@ impl Shell {
             self.platform.drawer_open,
             chat_panel_painted.then(|| ChatListControls {
                 archived: archived_destination,
+                mobile_panel: chat_list_mobile_panel(
+                    self.platform.mode,
+                    self.platform.window.width,
+                ),
                 selection_count: self.chat_selection.as_ref().map(ChatSelection::count),
                 all_archived: chip_words.as_ref().is_some_and(|words| words.all_archived),
                 delete_armed: self.chat_selection.as_ref().is_some_and(ChatSelection::delete_armed),
@@ -36420,6 +36424,23 @@ fn panel_paint_width(width: Option<f32>, mode: LayoutMode, window_width: f32) ->
     }
 }
 
+/// Whether the chat list panel paints the mobile
+/// construction at this window: the same painted panel
+/// width the header reads, the yielded two-pane measure
+/// in two-pane and the page measure in the small modes,
+/// capped at the native width the list theme carries.
+/// The focus registry reads this flag, not the layout
+/// mode, so a narrow non-portrait panel tabs its header
+/// seats in the mobile painted order.
+fn chat_list_mobile_panel(mode: LayoutMode, window_width: f32) -> bool {
+    let width = match mode {
+        LayoutMode::TwoPane => Some(two_pane_panel_width(window_width)),
+        LayoutMode::SinglePane | LayoutMode::Portrait => None,
+    };
+    let paint_width = panel_paint_width(width, mode, window_width);
+    chat_list::mobile_panel_width(paint_width.min(platform::LIST_PANEL_WIDTH))
+}
+
 /// The conversation zone beside the painted panel. Computed
 /// from the painted widths, not the platform share rule, so
 /// drawer placement measures the zone that is actually on
@@ -37445,6 +37466,10 @@ fn stale_row_menu(menu: Option<MenuKind>, visible: &[ChatId]) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ChatListControls<'a> {
     archived: bool,
+    /// The panel paints the mobile construction, so
+    /// the header seats plain new chat left of the
+    /// kebab and the registry tabs them in that order.
+    mobile_panel: bool,
     selection_count: Option<usize>,
     all_archived: bool,
     delete_armed: bool,
@@ -38760,10 +38785,13 @@ fn focus_entries(
                 } else {
                     // Painted order: the desktop header
                     // seats the kebab left of the green
-                    // new-chat disc, the portrait header
+                    // new-chat disc, the mobile header
                     // seats plain new chat left of the
-                    // kebab at the right edge.
-                    let header_stops = if mode == LayoutMode::Portrait {
+                    // kebab at the right edge. The flag
+                    // reads the painted panel width, so a
+                    // narrow non-portrait panel tabs in
+                    // its mobile painted order too.
+                    let header_stops = if controls.mobile_panel {
                         [
                             (chat_list::FOCUS_NEW_CHAT, "chats.new_chat"),
                             (chat_list::FOCUS_KEBAB, "conversation.more_options"),
@@ -49354,6 +49382,19 @@ mod tests {
         assert_eq!(panel_paint_width(Some(396.0), LayoutMode::TwoPane, 900.0), 396.0);
         assert_eq!(panel_paint_width(Some(440.0), LayoutMode::TwoPane, 1440.0), 440.0);
         assert_eq!(panel_paint_width(None, LayoutMode::Portrait, f32::NAN), 0.0);
+        // The mobile flag the focus registry reads
+        // follows that painted width in every mode: a
+        // yielded two-pane panel and a narrow
+        // single-pane page take the mobile header
+        // order, the native width keeps the desktop
+        // order, portrait included at the full 440.
+        assert!(chat_list_mobile_panel(LayoutMode::Portrait, 405.0));
+        assert!(chat_list_mobile_panel(LayoutMode::SinglePane, 480.0));
+        assert!(chat_list_mobile_panel(LayoutMode::TwoPane, 900.0));
+        assert!(!chat_list_mobile_panel(LayoutMode::TwoPane, 944.0));
+        assert!(!chat_list_mobile_panel(LayoutMode::TwoPane, 1440.0));
+        assert!(!chat_list_mobile_panel(LayoutMode::SinglePane, 600.0));
+        assert!(!chat_list_mobile_panel(LayoutMode::Portrait, 440.0));
     }
 
     #[test]
@@ -51556,9 +51597,10 @@ mod tests {
         let ids = |entries: Vec<FocusEntry>| {
             entries.iter().map(|entry| entry.id.to_string()).collect::<Vec<_>>()
         };
-        let controls = |archived, selection_count| {
+        let controls = |archived, selection_count, mobile_panel| {
             Some(ChatListControls {
                 archived,
+                mobile_panel,
                 selection_count,
                 all_archived: false,
                 delete_armed: false,
@@ -51602,7 +51644,7 @@ mod tests {
         // empty-state link tab in painted order before
         // the list, so searching and filtering run
         // keyboard-only.
-        let plain = entries(controls(false, None));
+        let plain = entries(controls(false, None, false));
         let painted: Vec<&str> =
             plain.iter().map(String::as_str).filter(|id| id.starts_with("chat-list")).collect();
         assert_eq!(
@@ -51625,10 +51667,22 @@ mod tests {
         );
         assert!(!plain.iter().any(|id| id == chat_list::FOCUS_SELECTION_CLOSE));
         assert!(!plain.iter().any(|id| id == chat_list::FOCUS_BACK));
+        // A narrow non-portrait panel paints the mobile
+        // header, plain new chat left of the kebab, so
+        // the registry tabs that order off the mobile
+        // flag alone, the layout mode here still
+        // two-pane.
+        let narrow = entries(controls(false, None, true));
+        let header: Vec<&str> = narrow
+            .iter()
+            .map(String::as_str)
+            .filter(|id| *id == chat_list::FOCUS_KEBAB || *id == chat_list::FOCUS_NEW_CHAT)
+            .collect();
+        assert_eq!(header, [chat_list::FOCUS_NEW_CHAT, chat_list::FOCUS_KEBAB]);
         // Select chats with picks: close and the four
         // bulk buttons tab in painted order before the
         // list, so the mode runs keyboard-only.
-        let selecting = entries(controls(false, Some(2)));
+        let selecting = entries(controls(false, Some(2), false));
         let bar: Vec<&str> = selecting
             .iter()
             .map(String::as_str)
@@ -51647,14 +51701,14 @@ mod tests {
         // Nothing picked: only the close stands, as
         // painted. Archived: no kebab, the back chevron
         // stands instead.
-        let empty = entries(controls(false, Some(0)));
+        let empty = entries(controls(false, Some(0), false));
         assert!(empty.iter().any(|id| id == chat_list::FOCUS_SELECTION_CLOSE));
         assert!(!empty.iter().any(|id| id == chat_list::FOCUS_SELECTION_DELETE));
         // Archived paints the back chevron alone over
         // the list: no kebab, new-chat disc, search pill,
         // chip row, entry or empty-link stop registers
         // for controls the destination does not paint.
-        let archived = entries(controls(true, None));
+        let archived = entries(controls(true, None, false));
         let painted: Vec<&str> =
             archived.iter().map(String::as_str).filter(|id| id.starts_with("chat-list")).collect();
         assert_eq!(painted, [chat_list::FOCUS_BACK, "chat-list"]);
@@ -51670,6 +51724,7 @@ mod tests {
         let controls = |selection_count, all_archived, delete_armed| {
             Some(ChatListControls {
                 archived: false,
+                mobile_panel: false,
                 selection_count,
                 all_archived,
                 delete_armed,
@@ -51779,6 +51834,7 @@ mod tests {
         let controls = || {
             Some(ChatListControls {
                 archived: false,
+                mobile_panel: false,
                 selection_count: Some(2),
                 all_archived: false,
                 delete_armed: false,
@@ -51867,6 +51923,7 @@ mod tests {
         let controls = |unread, archived| {
             Some(ChatListControls {
                 archived: false,
+                mobile_panel: false,
                 selection_count: None,
                 all_archived: false,
                 delete_armed: false,

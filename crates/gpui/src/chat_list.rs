@@ -165,12 +165,21 @@ const CHIP_STRIP_END_PAD: f32 = 24.0;
 /// phone or a yielded window and the chip row takes
 /// the mobile construction.
 const NATIVE_PANEL_W: f32 = 440.0;
-/// Whether the panel paints the mobile construction:
-/// below the native panel width the panel is the
-/// portrait phone or a yielded window, the same rule
-/// the chip strip's chevron seat already follows.
+/// Whether a panel painted at this width takes the
+/// mobile construction: below the native panel width
+/// the panel is the portrait phone or a yielded
+/// window, the same rule the chip strip's chevron
+/// seat already follows. The shell's focus registry
+/// reads this same rule over the painted panel width,
+/// so its header tab order follows the painted seats
+/// at every width, not the layout mode.
+pub(crate) fn mobile_panel_width(panel_width: f32) -> bool {
+    panel_width < NATIVE_PANEL_W
+}
+/// Whether the panel paints the mobile construction
+/// at the theme's list measure.
 fn mobile_panel(theme: Theme) -> bool {
-    theme.layout.chat_list < NATIVE_PANEL_W
+    mobile_panel_width(theme.layout.chat_list)
 }
 /// The chip height and side seat for the panel's
 /// construction, one seam for the counted chips, the
