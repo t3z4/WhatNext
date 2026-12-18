@@ -6031,9 +6031,23 @@ fn header<T: 'static>(
         .items_center()
         .gap(px(if mobile_page { 0.0 } else { theme.spacing.s3 }))
         .when(mobile_page, |bar| {
+            // The frame's ink centres near 23.5 pt
+            // over the divider at 53.5 pt, so the
+            // row centres 2 pt above the bar's own
+            // centre; its divider stands a faint
+            // step over the ground (near 22, 27, 31
+            // on 11, 16, 20), never the desktop
+            // border rung.
             bar.pr(px(theme.spacing.s4))
+                .pb(px(4.0))
                 .border_b_1()
-                .border_color(theme.colors.border.gpui())
+                .border_color(
+                    theme
+                        .colors
+                        .bg_panel
+                        .mix(theme.colors.text_primary, 0.045)
+                        .gpui(),
+                )
         })
         .when(mobile_root, |bar| {
             bar.child(crate::conversation::doodle_layer(
@@ -6083,8 +6097,22 @@ fn header<T: 'static>(
                 .when(mobile_page, |el| el.ml(px(title_gap)))
                 .overflow_hidden()
                 .truncate()
-                .text_size(px(theme.type_scale.heading))
-                .font_weight(FontWeight::SEMIBOLD)
+                // The frame's title ink stands near
+                // 38.5 pt wide and 15.5 pt tall for
+                // the four-letter page name: the
+                // dialog-title step at medium, over
+                // the desktop heading semibold whose
+                // ink stood 44 pt wide.
+                .text_size(px(if mobile_page {
+                    theme.type_scale.dialog_title
+                } else {
+                    theme.type_scale.heading
+                }))
+                .font_weight(if mobile_page {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::SEMIBOLD
+                })
                 .child(if mobile_root { String::new() } else { root_title(props) }),
         );
     if mobile_root {
@@ -14890,14 +14918,12 @@ mod tests {
         let (glyph, button_x, title_gap) = mobile_page_back_seat();
         let (min_x, _, max_x, _) =
             icons::ink_bounds(Icon::ArrowBack, false).expect("the back arrow ink bounds stand");
-        let ink_x = button_x + (MOBILE_PAGE_BACK_DISC - glyph) / 2.0 + glyph * min_x / icons::VIEW_BOX;
+        let ink_x =
+            button_x + (MOBILE_PAGE_BACK_DISC - glyph) / 2.0 + glyph * min_x / icons::VIEW_BOX;
         let ink_w = glyph * (max_x - min_x) / icons::VIEW_BOX;
         assert!((ink_x - 17.5).abs() < 0.01, "back ink x {ink_x}");
         assert!((ink_w - 16.5).abs() < 0.01, "back ink width {ink_w}");
-        assert!(
-            (button_x + MOBILE_PAGE_BACK_DISC + title_gap - 56.5).abs() < 0.01,
-            "title seat"
-        );
+        assert!((button_x + MOBILE_PAGE_BACK_DISC + title_gap - 56.5).abs() < 0.01, "title seat");
         assert_eq!(MOBILE_PAGE_HEADER_H, 53.5);
         assert_eq!(MOBILE_PAGE_BACK_DISC, 40.0);
         let desktop = Theme::for_scheme(Scheme::Dark);
