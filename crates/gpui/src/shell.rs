@@ -29648,6 +29648,28 @@ impl Shell {
                         },
                     ))
                     .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
+                    // The focus ring paints as the first child,
+                    // never as the disc border, the rail stop
+                    // construction: GPUI paints an element
+                    // border after its children, so a bordered
+                    // disc laid its ring over the avatar and
+                    // shifted the tooltip anchor in by the
+                    // border width while focused. As a child
+                    // the ring lands under the avatar and the
+                    // tooltip keeps its named seat, focused
+                    // or not.
+                    .when(self.focus_stop.as_deref() == Some("nav-profile"), |disc| {
+                        disc.child(
+                            div()
+                                .absolute()
+                                .top(px(0.0))
+                                .left(px(0.0))
+                                .size_full()
+                                .rounded_full()
+                                .border_2()
+                                .border_color(colors.focus_ring.gpui()),
+                        )
+                    })
                     .when(
                         self.rail_tooltip.visible_target(self.now_ms()) == Some("nav-profile"),
                         |disc| {
@@ -29657,9 +29679,6 @@ impl Shell {
                             ))
                         },
                     )
-                    .when(self.focus_stop.as_deref() == Some("nav-profile"), |disc| {
-                        disc.border_2().border_color(colors.focus_ring.gpui())
-                    })
                     .child(crate::avatar::element(
                         theme,
                         &self.view.settings.profile_name,
@@ -29852,8 +29871,30 @@ impl Shell {
                             .items_center()
                             .justify_center()
                             .when(active, |pill| pill.bg(colors.chip_active.gpui()))
+                            // The focus ring paints as the first
+                            // child, never as the pill border, the
+                            // rail stop construction: GPUI paints
+                            // an element border after its children,
+                            // so a bordered pill laid its ring over
+                            // the count badge where the digit
+                            // crosses the ring band while focus is
+                            // visible. As a child the ring lands
+                            // under the glyph, the badge and its
+                            // digit, and the badge and dot anchors
+                            // keep their named seats, ring or not,
+                            // instead of shifting in by the border
+                            // width.
                             .when(ring, |pill| {
-                                pill.border_2().border_color(colors.focus_ring.gpui())
+                                pill.child(
+                                    div()
+                                        .absolute()
+                                        .top(px(0.0))
+                                        .left(px(0.0))
+                                        .size_full()
+                                        .rounded_full()
+                                        .border_2()
+                                        .border_color(colors.focus_ring.gpui()),
+                                )
                             })
                             .child(icons::element(item.icon, 24.0, ink, active))
                             .when(matches!(marker, NavMarker::Count(_)), |pill| {
@@ -52845,13 +52886,29 @@ mod tests {
         );
         assert!(
             bar.contains(".when(ring, |pill| {")
-                && bar.contains("pill.border_2().border_color(colors.focus_ring.gpui())"),
-            "ring stroke only under the flag: {bar}"
+                && !bar.contains("pill.border_2()")
+                && bar.contains(".border_color(colors.focus_ring.gpui())"),
+            "ring stroke only under the flag, never the pill border: {bar}"
         );
         assert!(bar.contains("shell.focus_visible = false;"), "{bar}");
+        // The ring is the pill's first child overlay, under
+        // the glyph, the badge and its digit: GPUI paints an
+        // element border after its children, so the bordered
+        // pill laid the ring band over the digit where it
+        // crosses the pill edge while focus is visible. The
+        // borderless pill also keeps the badge and dot
+        // anchors at their named seats, ring or not.
+        let ring_at = bar
+            .find(".border_color(colors.focus_ring.gpui())")
+            .expect("focus ring paints");
         let glyph = bar.find("icons::element(item.icon").expect("tab glyph paints");
         let badge = bar.find("badge_disc(theme, count)").expect("tab badge paints");
-        assert!(glyph < badge, "badge paints over the pill fill");
+        assert!(ring_at < glyph && glyph < badge, "ring under glyph and badge: {bar}");
+        assert!(bar.contains(".size_full()"), "{bar}");
+        assert!(bar.contains(".top(px(-4.0))"), "{bar}");
+        assert!(bar.contains(".right(px(7.0))"), "{bar}");
+        assert!(bar.contains(".top(px(2.0))"), "{bar}");
+        assert!(bar.contains(".right(px(14.0))"), "{bar}");
     }
 
     #[test]
@@ -53086,6 +53143,28 @@ mod tests {
         let pill = button.find("badge_disc(theme, count)").expect("count pill paints");
         assert!(ring < pill, "ring under the pill: {button}");
         assert!(button.contains(".size_full()"), "{button}");
+        // The profile disc at the rail foot carries the same
+        // construction: the ring is its first child overlay
+        // under the avatar, never the disc border, so the
+        // ring band never paints over the avatar and the
+        // tooltip anchor keeps its named seat, focused or
+        // not, instead of shifting in by the border width.
+        let start = source.find("fn rail(").expect("rail paints");
+        let end = source[start..]
+            .find("fn nav_button")
+            .map(|offset| start + offset)
+            .expect("nav button follows the rail");
+        let rail = &source[start..end];
+        assert!(
+            !rail.contains("disc.border_2()"),
+            "no border on the profile disc itself: {rail}"
+        );
+        let ring = rail
+            .find(".border_color(colors.focus_ring.gpui())")
+            .expect("profile focus ring paints");
+        let avatar = rail.find("crate::avatar::element(").expect("avatar paints");
+        assert!(ring < avatar, "ring under the avatar: {rail}");
+        assert!(rail.contains(".size_full()"), "{rail}");
     }
 
     #[test]

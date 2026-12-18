@@ -38946,3 +38946,55 @@ same framing native capture in light and dark, a real
 GPU window, and Windows and macOS. The parity map
 shell item stands unchecked; this lane claims no 1:1
 surface.
+
+## Focus ring under the badge lane
+
+Audit over base `6698e6194` for the rail badge
+construction the previous lane fixed, a `border_2`
+parent seat whose badge or digit child crosses the
+ring band, where GPUI painting the element border
+after its children lays the ring over the digit and
+the border width shifts the badge anchor in while
+focused. Three seats still carried it. The phone
+bottom bar pill painted its focus-visible ring as
+the pill border under the count badge anchored at
+the pill edge, so the digit stood to fragment the
+same way once focus was visible, and the badge and
+dot anchors shifted in by the border width. The
+profile disc at the rail foot painted its ring as
+the disc border over the avatar, shifting the
+tooltip anchor in while focused. The business
+catalog cart seat painted its ring as the seat
+border under the count badge flush with its corner,
+the same digit crossing and anchor shift.
+
+All three now paint the ring as the first child
+overlay of the seat, a full size rounded ring under
+the glyph or avatar, the badge pill and its digit,
+and the seat itself carries no border, the rail
+stop construction. The anchors keep their named
+seats, focused or not: the bottom badge 4 pt above
+the 64 by 32 pill and 7 pt from its right edge, the
+dot at 2 and 14, the profile tooltip at its rail
+seat, and the cart badge flush with the 32 pt seat
+corner. Tests pin the borderless seats, the ring
+painting before the glyph and badge on each, and
+the anchors.
+
+The rest of the audit stands as it was, by
+construction. Unread pills inside bordered rows
+paint in flow behind the row padding, clear of the
+ring band. Full bleed tiles and discs whose content
+fills the seat keep their border, since a first
+child ring would hide under the content and their
+duration, GIF and plus marks stand inset past the
+band. Badges that are themselves the bordered seat
+keep their centred glyph or word clear of their own
+band. The scroll pill hairline is its standing seat
+outline, not a focus ring, and stands. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED:
+the three seats against a same framing native
+capture in light and dark with focus visible, a real
+GPU window, and Windows and macOS. The parity map
+shell item stands unchecked; this lane claims no 1:1
+surface.
