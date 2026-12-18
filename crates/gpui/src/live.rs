@@ -26766,11 +26766,23 @@ mod tests {
         let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
         // One dispatch per action leg, except the
         // legs that dispatch more or less than once:
-        // mark-read also sends its receipts and the
-        // list refresh asks three fetches, while the
-        // draft, the self chat and the call history
-        // retry file locally without one.
-        assert_eq!(sent.len(), 103, "one dispatch per action leg: {sent:?}");
+        // mark-read also sends its receipts, the list
+        // refresh asks three fetches and opening the
+        // channel history arms its live counters
+        // beside the fetch, while the draft, the self
+        // chat and the call history retry file
+        // locally without one.
+        assert_eq!(sent.len(), 104, "one dispatch per action leg: {sent:?}");
+        assert_eq!(
+            sent.iter()
+                .filter(|command| matches!(
+                    command,
+                    WireCommand::WatchChannel { jid } if jid == CHANNEL
+                ))
+                .count(),
+            1,
+            "the channel history leg arms the counters once: {sent:?}"
+        );
         assert!(
             sent.iter().any(|command| matches!(
                 command,
@@ -34451,6 +34463,12 @@ mod tests {
         });
         let channel_id = live.channels()[0].id;
         live.request_channel_history(channel_id).unwrap();
+        // Opening the channel arms its live counters
+        // before the history fetch, the egui open rule.
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::WatchChannel { ref jid }) if jid == CHANNEL
+        ));
         match cmd_rx.try_recv() {
             Ok(WireCommand::FetchChannelHistory { jid, channel_name, count, before }) => {
                 assert_eq!(jid, CHANNEL);
