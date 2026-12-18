@@ -40030,3 +40030,49 @@ the frozen frame, light scheme, a real GPU
 window, and Windows and macOS. The parity map
 archived item stands unchecked; this lane claims
 no 1:1 surface.
+
+## Business home capture lane (batch 105)
+
+The frozen business-home pair stood prepared
+without a capture: the core set painted the
+business tools home at the 440 pt panel only, so
+the phone-width construction had no shot. A
+dedicated capture driver now paints it dark in
+English at the mobile 9:16 framing (405x720,
+portrait ground, 810x1440 device pixels) and at
+the desktop panel (440x900, 880x1800), beside
+the core set without changing its count. The
+first true mobile capture showed the panel
+painting only because the window shrank the
+fixed 440 pt root: the shell handed the business
+panel the desktop theme instead of the painted
+panel measure settings and communities follow,
+and the root declared `WIDTH` whatever measure
+stood. The panel now declares the painted width
+(the native 440 pt at full width, the yielded
+measure below it, a stray measure resting at the
+native width), the shell hands it the list theme,
+and the shot props size off the same measure.
+Before and after captures on the worker box stand
+byte-identical (mobile sha256 dd1a875a, desktop
+3555e48d), so the seat change paints no
+regression; a unit test pins the width rule.
+
+The numeric diff against the frozen frame
+`06-wa-business-home` stands diagnostic only:
+that frame is the WhatsApp Business chat home
+(title, search pill, link banner, chat rows,
+Chats/Calls/Updates/Tools bar), while the
+capture is the business tools home the Tools tab
+opens, so the surfaces do not correspond below
+the header chrome, the profile pair's standing.
+Header-only mask (117 px kept of 1440): 9.43
+percent different, strict48 8.65 percent, MAE
+18.01, worst region the title column at 21.07
+percent, over the 2 percent threshold. The pair
+is capture-ready and stays UNVERIFIED; no
+parity item rises from it. Still UNVERIFIED: a
+frozen business tools frame to diff the tools
+anatomy against, light scheme, a real GPU
+window, and Windows and macOS. This lane claims
+no 1:1 surface.
