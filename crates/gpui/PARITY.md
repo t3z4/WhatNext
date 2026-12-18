@@ -41825,8 +41825,8 @@ first while the avatar seat was exact; the
 column lifts 2 pt below the native width. The
 unselected bottom-bar glyphs and labels painted
 the desktop secondary ink (median 176) against
-the phone's near-white glyphs (241) and 220 pt
-labels, over a divider at the desktop border
+the phone's near-white glyphs (241) and
+labels at 220, over a divider at the desktop border
 token #262828 against the frame hairline near
 #12171b; dark takes the measured inks, light
 keeps its tokens.
