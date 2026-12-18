@@ -42835,3 +42835,48 @@ because the composer poll builder and the message
 edit route into them. No parity item rises on this
 lane; live counters on a real channel stay
 UNVERIFIED until a followed channel moves while open.
+
+## Near items, search hover and skeleton seats (batch 128)
+
+The near items 10, 11, 12, 13, 15, 42, 60 and 67
+were re-audited at head 5da100f03 for evidence that
+needs no owner desktop, light frame or real
+community. The token audit over chat_list,
+communities, settings_deep and search found no
+off-ladder text size and no color literal outside
+the theme: the five settings_deep text literals
+(11 and 13.5 in the shortcuts dialog, 19 on the
+help brand, 13.5 on the segmented control, 13 on
+the slider value) and its 5 pt shortcut chip radius
+are egui ports read whole against the egui sources,
+not drift. The one real off-ladder seat was the
+communities loading skeleton, whose two bars wore
+hand radii of 6 and 5, exactly half their heights;
+they now wear rounded_full, the pill the calls
+skeleton took in batch 125, paint identical. One
+red test stood at the head in this scope,
+global_row_hover_follows_the_chat_list_derivation:
+on the desktop dark rung the panel-to-ink mix and
+the panel-to-search-grey mix round to the same
+color, so the inequality the test asserted was
+false there while the derivations part on the
+portrait ground, the panel rung moved to the mobile
+ground with the search grey standing. The test now
+asserts the parting on that ground; no paint moved.
+Targeted tests on the worker box pass 251 of 251
+across chat_list, communities, model, search,
+settings_deep and the bottom bar, the search hover
+test green among them. The seven mobile dark
+surfaces in English capture byte identical to the
+batch 121 final set, shell, communities, archived,
+settings, settings scrolled, chat settings and the
+profile editor, so the adopted anatomy gate numbers
+carry whole: home and communities and archived and
+settings and chat settings PASS, the profile editor
+still unpaired. No item rises: 10 still waits on
+real touch and GPU, 11 on desktop, light and live
+profile photos, 12 on desktop, light and live
+search, 13 on desktop and light, 15 and 67 on the
+live window archive and unarchive restart, 42 on a
+paired profile frame with desktop and light, and 60
+on a real community. Checked parity stays 6 of 110.

@@ -3217,10 +3217,10 @@ fn loading_rows(theme: Theme, count: usize) -> Div {
                     .flex_col()
                     .gap(px(theme.spacing.s2))
                     .child(
-                        div().h(px(12.0)).w(px(140.0)).rounded(px(6.0)).bg(colors.bg_tile.gpui()),
+                        div().h(px(12.0)).w(px(140.0)).rounded_full().bg(colors.bg_tile.gpui()),
                     )
                     .child(
-                        div().h(px(10.0)).w(px(90.0)).rounded(px(5.0)).bg(colors.bg_tile.gpui()),
+                        div().h(px(10.0)).w(px(90.0)).rounded_full().bg(colors.bg_tile.gpui()),
                     ),
             )
     }))
