@@ -5884,8 +5884,11 @@ mod tests {
         // catalog row added by the lane itself. 3434
         // at the batch 138 system chip i18n lane: the
         // chip label match names its four keys (+4),
-        // four catalog rows added.
-        assert_eq!(checked, 3434, "statically named lookup keys scanned");
+        // four catalog rows added, over a pin the
+        // lanes since batch 112 had left 30 sites
+        // stale; the first full enumeration since
+        // reads 3464.
+        assert_eq!(checked, 3464, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18086,6 +18089,7 @@ mod tests {
             ("info_dock.rs", "report.pdf", 3),
             ("live.rs", "archive.db", 4),
             ("live.rs", "emma.wilson", 2),
+            ("live.rs", "escape.jpg", 2),
             ("live.rs", "g.us", 1),
             ("live.rs", "jpg.tmp", 1),
             ("live.rs", "json.tmp", 5),
@@ -19131,7 +19135,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 781 GPUI-only keys have no file to lock
+        // keys; the 785 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -19155,6 +19159,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xfe87_532b_2fa7_7e56, "a table value changed; see the test note");
+        assert_eq!(hash, 0x7682_f6d1_dd9f_6ac5, "a table value changed; see the test note");
     }
 }
