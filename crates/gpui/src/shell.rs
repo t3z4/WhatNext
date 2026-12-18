@@ -3024,9 +3024,10 @@ enum BusinessDelete {
 }
 
 /// The message menu's follow-up choice dialog, the egui
-/// `MenuChoice` pair this shell carries: the delete
-/// forms alert and the pin duration sheet, each bound to
-/// the chat the menu opened in so a pick after a chat
+/// `MenuChoice` set this shell carries: the delete
+/// forms alert, the pin and mute duration sheets and
+/// the list message's selection sheet, each bound to
+/// the chat it opened in so a pick after a chat
 /// switch dispatches nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MsgChoice {
@@ -3046,6 +3047,39 @@ enum MsgChoice {
     MuteDuration {
         chat_id: ChatId,
     },
+    /// Pick one row of this list message: the bottom
+    /// selection sheet names the message's sections
+    /// and rows (read back from the message at paint
+    /// time), and picking a row answers the message
+    /// with it, the egui `MenuChoice::ListPick`.
+    /// Opened from the bubble's opener row, not from
+    /// the context menu; the chat binds the same way
+    /// as the other choices.
+    ListPick {
+        chat_id: ChatId,
+        message_id: MessageId,
+    },
+}
+
+/// The list selection sheet's width: the window
+/// less its 16 pt side margins, capped at the egui
+/// sheet's 520, never negative on a stray measure.
+fn list_sheet_width(window_width: f32) -> f32 {
+    if !window_width.is_finite() {
+        return 0.0;
+    }
+    (window_width - 32.0).clamp(0.0, 520.0)
+}
+
+/// The list selection sheet's scroll cap: 60
+/// percent of the window height, at least 160,
+/// never past the window less 96, the egui sheet
+/// scroll area whole.
+fn list_sheet_scroll_max_height(window_height: f32) -> f32 {
+    if !window_height.is_finite() {
+        return 0.0;
+    }
+    (window_height * 0.6).max(160.0).min((window_height - 96.0).max(0.0))
 }
 
 /// One choice-dialog row: label, danger ink, glyph.
@@ -4000,7 +4034,8 @@ pub struct Shell {
     reaction_picker: Option<MessageId>,
     /// Keyboard highlight over the picker grid cells.
     picker_highlight: Option<usize>,
-    /// The delete-forms / pin-duration choice dialog.
+    /// The choice dialog: delete forms, pin or mute
+    /// duration, or a list message's selection sheet.
     msg_choice: Option<MsgChoice>,
     /// The Message info panel standing over one of my
     /// own messages, bound to its chat so a chat switch
@@ -4025,7 +4060,8 @@ pub struct Shell {
     locate_timer: Option<Task<()>>,
     locate_timer_for: Option<(ChatId, MessageId, Instant, bool)>,
     /// Keyboard highlight over the choice dialog rows,
-    /// cancel last.
+    /// cancel last where a cancel row stands; the list
+    /// sheet walks its pickable rows alone.
     choice_highlight: Option<usize>,
     /// Per-message playback rates chosen on the speed
     /// pill, the egui rate map.
@@ -5823,7 +5859,7 @@ impl Shell {
                     if self.reaction_picker == Some(message_id) {
                         self.reaction_picker = None;
                     }
-                    if matches!(self.msg_choice, Some(MsgChoice::DeleteForms { message_id: id, .. } | MsgChoice::PinDuration { message_id: id, .. }) if id == message_id)
+                    if matches!(self.msg_choice, Some(MsgChoice::DeleteForms { message_id: id, .. } | MsgChoice::PinDuration { message_id: id, .. } | MsgChoice::ListPick { message_id: id, .. }) if id == message_id)
                     {
                         self.msg_choice = None;
                     }
@@ -5849,7 +5885,7 @@ impl Shell {
                         self.reaction_picker = None;
                         self.picker_highlight = None;
                     }
-                    if matches!(self.msg_choice, Some(MsgChoice::DeleteForms { message_id: id, .. } | MsgChoice::PinDuration { message_id: id, .. }) if id == message_id)
+                    if matches!(self.msg_choice, Some(MsgChoice::DeleteForms { message_id: id, .. } | MsgChoice::PinDuration { message_id: id, .. } | MsgChoice::ListPick { message_id: id, .. }) if id == message_id)
                     {
                         self.msg_choice = None;
                         self.choice_highlight = None;
@@ -12482,6 +12518,7 @@ impl Shell {
                 | ConversationAction::DownloadMedia(_)
                 | ConversationAction::PollVote(..)
                 | ConversationAction::InteractiveChoice(..)
+                | ConversationAction::OpenListSheet(_)
                 | ConversationAction::TogglePollVotes(_)
                 | ConversationAction::ContactMessage(_)
                 | ConversationAction::ContactAdd(_)
@@ -12553,46 +12590,63 @@ impl Shell {
                     self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             },
+            ConversationAction::OpenListSheet(id) => self.open_list_sheet(id, cx),
             ConversationAction::InteractiveChoice(id, choice) => {
-                // An action button does its action, the
-                // egui click whole: a URL button opens
-                // web schemes only (a sender's tel: or
-                // other scheme never reaches a handler
-                // through this arm), a call button hands
-                // its number over, a copy button copies
-                // its code. A plain choice answers
-                // through the port.
-                let action = self.open_message(id).and_then(|message| match message.interactive {
-                    Some(crate::model::InteractiveMessage::Buttons { buttons, .. }) => {
-                        buttons.into_iter().nth(choice).and_then(|button| button.action)
-                    }
-                    _ => None,
-                });
-                match action {
-                    Some(crate::model::ButtonAction::Url(url)) => {
-                        let web = url.split_once(':').is_some_and(|(scheme, _)| {
-                            matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
-                        });
-                        if web {
-                            platform::open_external_target(&url);
+                // A list choice never answers from the
+                // bubble: the opener opens the selection
+                // sheet and only a pick inside it
+                // dispatches, the native construction. A
+                // stale choice raised for a list message
+                // lands on the same sheet, never on the
+                // wire.
+                if self.open_message(id).is_some_and(|message| {
+                    matches!(
+                        message.interactive,
+                        Some(crate::model::InteractiveMessage::List { .. })
+                    )
+                }) {
+                    self.open_list_sheet(id, cx);
+                } else {
+                    // An action button does its action, the
+                    // egui click whole: a URL button opens
+                    // web schemes only (a sender's tel: or
+                    // other scheme never reaches a handler
+                    // through this arm), a call button hands
+                    // its number over, a copy button copies
+                    // its code. A plain choice answers
+                    // through the port.
+                    let action = self.open_message(id).and_then(|message| match message.interactive {
+                        Some(crate::model::InteractiveMessage::Buttons { buttons, .. }) => {
+                            buttons.into_iter().nth(choice).and_then(|button| button.action)
                         }
-                    }
-                    Some(crate::model::ButtonAction::Call(number)) => {
-                        platform::open_external_target(&format!("tel:{number}"));
-                    }
-                    Some(crate::model::ButtonAction::CopyCode(code)) => {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(code));
-                    }
-                    None => match self.backend.answer_interactive(id, choice) {
-                        Ok(_) => {
-                            self.drain_backend_events();
-                            self.refresh_rows(RowsRefresh::Remeasure);
-                            cx.notify();
+                        _ => None,
+                    });
+                    match action {
+                        Some(crate::model::ButtonAction::Url(url)) => {
+                            let web = url.split_once(':').is_some_and(|(scheme, _)| {
+                                matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+                            });
+                            if web {
+                                platform::open_external_target(&url);
+                            }
                         }
-                        Err(error) => {
-                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
+                        Some(crate::model::ButtonAction::Call(number)) => {
+                            platform::open_external_target(&format!("tel:{number}"));
                         }
-                    },
+                        Some(crate::model::ButtonAction::CopyCode(code)) => {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(code));
+                        }
+                        None => match self.backend.answer_interactive(id, choice) {
+                            Ok(_) => {
+                                self.drain_backend_events();
+                                self.refresh_rows(RowsRefresh::Remeasure);
+                                cx.notify();
+                            }
+                            Err(error) => {
+                                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
+                            }
+                        },
+                    }
                 }
             }
             ConversationAction::ContactMessage(id) => self.contact_card_message(id, cx),
@@ -27907,7 +27961,9 @@ impl Shell {
             return;
         }
 
-        // The choice dialog walks its rows (cancel last)
+        // The choice dialog walks its rows (cancel last
+        // where one stands; the list sheet walks its
+        // pickable rows alone, it carries no cancel row)
         // on Up, Down and Tab; Enter picks the washed row.
         let msg_choice =
             if top_layer == Some(EscapeLayer::MsgChoice) { self.msg_choice } else { None };
@@ -27918,6 +27974,20 @@ impl Shell {
                         usize::from(everyone) + usize::from(for_me) + 1
                     }
                     MsgChoice::PinDuration { .. } | MsgChoice::MuteDuration { .. } => 4,
+                    MsgChoice::ListPick { chat_id, message_id } => self
+                        .list_sheet_message(chat_id, message_id)
+                        .and_then(|message| match message.interactive {
+                            Some(crate::model::InteractiveMessage::List { sections, .. }) => {
+                                Some(
+                                    sections
+                                        .iter()
+                                        .map(|section| section.rows.len())
+                                        .sum::<usize>(),
+                                )
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or(0),
                 };
                 match nav {
                     NavKey::Down | NavKey::Tab | NavKey::Right => {
@@ -32443,6 +32513,65 @@ impl Shell {
         Some(deferred(root).with_priority(2).into_any_element())
     }
 
+    /// The list message a selection sheet stands
+    /// over, read back from its bound chat: a
+    /// received, undeleted list message, or nothing.
+    /// The paint, the keyboard walk and the pick all
+    /// read through here, so a message revoked,
+    /// deleted or edited out of the list kind while
+    /// the sheet stands answers nothing.
+    fn list_sheet_message(
+        &self,
+        chat_id: ChatId,
+        message_id: MessageId,
+    ) -> Option<crate::model::Message> {
+        self.model()
+            .messages_for(chat_id)
+            .into_iter()
+            .find(|message| message.id == message_id)
+            .filter(|message| {
+                !message.deleted
+                    && !message.is_outgoing()
+                    && matches!(
+                        message.interactive,
+                        Some(crate::model::InteractiveMessage::List { .. })
+                    )
+            })
+            .cloned()
+    }
+
+    /// Open a list message's selection sheet, bound
+    /// to the open chat the way the menu's own
+    /// choices bind: a pick after a chat switch
+    /// dispatches nothing, the egui `OpenListSheet`
+    /// whole. Opening answers nothing by itself.
+    fn open_list_sheet(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        if self.overlay_opening_blocked() {
+            cx.notify();
+            return;
+        }
+        let Some(chat_id) = self.open_chat else {
+            cx.notify();
+            return;
+        };
+        if self.list_sheet_message(chat_id, id).is_none() {
+            cx.notify();
+            return;
+        }
+        self.msg_choice = Some(MsgChoice::ListPick { chat_id, message_id: id });
+        self.choice_highlight = None;
+        cx.notify();
+    }
+
+    /// Close the choice dialog without picking: the
+    /// sheet's close button, its backdrop and Escape
+    /// all land here, and none of them dispatches.
+    fn close_msg_choice(&mut self, cx: &mut Context<Self>) {
+        self.msg_choice = None;
+        self.choice_highlight = None;
+        cx.notify();
+    }
+
     /// Settle one choice-dialog pick. The dialog bound
     /// itself to a chat and message at open; a pick after
     /// the chat switched, the message left, or the
@@ -32597,18 +32726,65 @@ impl Shell {
                     ),
                 }
             }
+            MsgChoice::ListPick { chat_id, message_id } => {
+                // The sheet bound itself to the chat and
+                // message at open, and the pick
+                // revalidates both against the live
+                // message, the egui sheet rule: a pick
+                // after a chat switch, or over a message
+                // revoked or edited out of its rows,
+                // dispatches nothing. The flat index
+                // resolves to the row's wire id in the
+                // port, so the answer names the choice
+                // the sheet painted.
+                if self.open_chat != Some(chat_id) {
+                    cx.notify();
+                    return;
+                }
+                let Some(message) = self.list_sheet_message(chat_id, message_id) else {
+                    cx.notify();
+                    return;
+                };
+                let offered = message
+                    .interactive
+                    .as_ref()
+                    .and_then(|interactive| interactive.choice(index))
+                    .is_some_and(|(is_list, _, _, _, _)| is_list);
+                if !offered {
+                    cx.notify();
+                    return;
+                }
+                match self.backend.answer_interactive(message_id, index) {
+                    Ok(_) => {
+                        self.drain_backend_events();
+                        self.refresh_rows(RowsRefresh::Remeasure);
+                        cx.notify();
+                    }
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
+                }
+            }
         }
     }
 
-    /// The delete-forms / pin-duration choice dialog:
-    /// title over stacked plain rows and Cancel, the
-    /// egui sheet anatomy on the dialog scrim.
+    /// The choice dialog overlay: title over stacked
+    /// plain rows and Cancel, the egui sheet anatomy
+    /// on the dialog scrim. A list pick paints its
+    /// own bottom selection sheet instead, the native
+    /// construction, never the centred card.
     fn msg_choice_overlay(
         &mut self,
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let choice = self.msg_choice?;
+        if let MsgChoice::ListPick { chat_id, message_id } = choice {
+            return self.list_sheet_overlay(theme, chat_id, message_id, cx);
+        }
         let colors = theme.colors;
         let (title, rows): (&str, Vec<ChoiceRow>) = match choice {
             MsgChoice::DeleteForms { everyone, for_me, .. } => {
@@ -32638,6 +32814,10 @@ impl Shell {
                     })
                     .collect(),
             ),
+            // Unreachable: a list pick delegates to its
+            // bottom sheet above and never reaches the
+            // centred card.
+            MsgChoice::ListPick { .. } => ("", Vec::new()),
         };
         let cancel_index = rows.len();
         let highlighted = self.choice_highlight;
@@ -32728,6 +32908,188 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .bg(colors.modal_backdrop.gpui())
+                    .child(card),
+            )
+            .with_priority(3)
+            .into_any_element(),
+        )
+    }
+
+    /// The list message's selection sheet: a
+    /// bottom-anchored sheet of its own, the native
+    /// construction, instead of the centred choice
+    /// card, the egui `draw_list_sheet` whole. The
+    /// message title heads the sheet with a close
+    /// button, each section's rows stack under the
+    /// section's heading in a capped scroll, and one
+    /// tap answers. Dismissal is the close button,
+    /// the backdrop or Escape; there is no Cancel
+    /// row, and dismissal dispatches nothing. A
+    /// message that left the list kind while the
+    /// sheet stood closes it whole instead of
+    /// painting rows it no longer offers.
+    fn list_sheet_overlay(
+        &mut self,
+        theme: Theme,
+        chat_id: ChatId,
+        message_id: MessageId,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let Some(message) = self.list_sheet_message(chat_id, message_id) else {
+            self.msg_choice = None;
+            self.choice_highlight = None;
+            return None;
+        };
+        let title = message.display_text().to_owned();
+        let Some(crate::model::InteractiveMessage::List { sections, .. }) = message.interactive
+        else {
+            self.msg_choice = None;
+            self.choice_highlight = None;
+            return None;
+        };
+        let colors = theme.colors;
+        let highlighted = self.choice_highlight;
+        let mut sheet_rows: Vec<gpui::AnyElement> = Vec::new();
+        let mut index = 0_usize;
+        for section in sections {
+            if !section.title.is_empty() {
+                sheet_rows.push(
+                    div()
+                        .px(px(theme.spacing.s4))
+                        .pb(px(theme.spacing.s1))
+                        .text_size(px(theme.type_scale.caption))
+                        .line_height(px(theme.type_scale.leading_caption))
+                        .text_color(colors.text_faint.gpui())
+                        .child(section.title.clone())
+                        .into_any_element(),
+                );
+            }
+            for row in section.rows {
+                let pick = index;
+                index += 1;
+                let label = if row.description.is_empty() {
+                    row.title.clone()
+                } else {
+                    format!("{}, {}", row.title, row.description)
+                };
+                let hover = colors.context_menu_hover();
+                sheet_rows.push(
+                    a11y::button(label)
+                        .apply(div().id(("shell-list-sheet-row", pick)))
+                        .min_h(px(if row.description.is_empty() { 38.0 } else { 54.0 }))
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .px(px(theme.spacing.s4))
+                        .rounded(px(theme.radius.micro))
+                        .cursor_pointer()
+                        .when(highlighted == Some(pick), |row_el| {
+                            row_el.bg(colors.context_menu_hover().gpui())
+                        })
+                        .hover(move |style| style.bg(hover.gpui()))
+                        .child(
+                            div()
+                                .text_size(px(theme.type_scale.body2))
+                                .line_height(px(theme.type_scale.leading_body2))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(colors.text_primary.gpui())
+                                .child(row.title.clone()),
+                        )
+                        .when(!row.description.is_empty(), |row_el| {
+                            row_el.child(
+                                div()
+                                    .text_size(px(theme.type_scale.caption))
+                                    .line_height(px(theme.type_scale.leading_caption))
+                                    .text_color(colors.text_secondary.gpui())
+                                    .child(row.description.clone()),
+                            )
+                        })
+                        .on_click(cx.listener(move |shell, _event, _window, cx| {
+                            shell.on_msg_choice_pick(pick, cx);
+                        }))
+                        .into_any_element(),
+                );
+            }
+            sheet_rows.push(div().h(px(theme.spacing.s1)).into_any_element());
+        }
+        let card = a11y::dialog(title.clone())
+            .apply(div().id("shell-list-sheet-card"))
+            .w(px(list_sheet_width(self.platform.window.width)))
+            .p(px(theme.layout.popover_padding))
+            .flex()
+            .flex_col()
+            .bg(colors.popup.gpui())
+            .border_1()
+            .border_color(colors.hairline.gpui())
+            .rounded(px(theme.radius.sheet))
+            .shadow_lg()
+            .child(
+                div()
+                    .pb(px(theme.spacing.s2))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_size(px(theme.type_scale.dialog_body))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.text_primary.gpui())
+                            .child(title),
+                    )
+                    .child(
+                        a11y::button(self.label("common.cancel", "Cancel").to_owned())
+                            .apply(div().id("shell-list-sheet-close"))
+                            .size(px(28.0))
+                            .flex_none()
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(move |style| {
+                                style.bg(colors.context_menu_hover().gpui())
+                            })
+                            .child(icons::element_resting(
+                                Icon::X,
+                                icons::SIZE_ROW,
+                                colors.text_secondary,
+                            ))
+                            .on_click(cx.listener(|shell, _event, _window, cx| {
+                                shell.close_msg_choice(cx);
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .id("shell-list-sheet-scroll")
+                    .max_h(px(list_sheet_scroll_max_height(
+                        self.platform.window.height,
+                    )))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .children(sheet_rows),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|shell, _event, _window, cx| {
+                    shell.close_msg_choice(cx);
+                }),
+            );
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .flex()
+                    .items_end()
+                    .justify_center()
+                    .pb(px(theme.spacing.s4))
                     .bg(colors.modal_backdrop.gpui())
                     .child(card),
             )
@@ -54634,6 +54996,117 @@ mod tests {
         assert!(snapshot.submitted);
         assert_eq!(snapshot.pin_prompt, None);
         assert_eq!(snapshot.hybrid_qr, None);
+    }
+
+    #[test]
+    fn list_sheet_geometry_reads_the_egui_sheet() {
+        // Width: the window less 32, capped at 520,
+        // never negative, a stray measure rests at 0.
+        assert_eq!(list_sheet_width(1200.0), 520.0);
+        assert_eq!(list_sheet_width(400.0), 368.0);
+        assert_eq!(list_sheet_width(20.0), 0.0);
+        assert_eq!(list_sheet_width(f32::NAN), 0.0);
+        // Scroll cap: 60 percent of the height, at
+        // least 160, never past the window less 96.
+        assert!((list_sheet_scroll_max_height(1000.0) - 600.0).abs() < 0.01);
+        assert!((list_sheet_scroll_max_height(800.0) - 480.0).abs() < 0.01);
+        assert_eq!(list_sheet_scroll_max_height(200.0), 104.0);
+        assert_eq!(list_sheet_scroll_max_height(f32::NAN), 0.0);
+    }
+
+    /// Batch 130 list sheet: the demo list message's
+    /// opener opens the selection sheet and answers
+    /// nothing, cancel answers nothing, a pick inside
+    /// the sheet answers with that row, and a pick
+    /// after a chat switch or past the rows answers
+    /// nothing. Buttons still answer on the tap.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn list_opener_opens_the_sheet_and_only_a_pick_answers() {
+        with_headless_shell(|shell, cx| {
+            shell.destination = Destination::Chats;
+            shell.open_chat = Some(ChatId(2));
+            let standing = shell.model().messages_for(ChatId(2)).len();
+            // The opener opens the sheet bound to the
+            // chat and dispatches nothing.
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(17)),
+                cx,
+            );
+            assert_eq!(
+                shell.msg_choice,
+                Some(MsgChoice::ListPick { chat_id: ChatId(2), message_id: MessageId(17) })
+            );
+            assert_eq!(shell.model().messages_for(ChatId(2)).len(), standing);
+            // Cancel closes and dispatches nothing.
+            shell.close_msg_choice(cx);
+            assert_eq!(shell.msg_choice, None);
+            assert_eq!(shell.model().messages_for(ChatId(2)).len(), standing);
+            // A stale direct choice for the list lands
+            // on the sheet too, never on the wire.
+            shell.on_conversation_action(
+                ConversationAction::InteractiveChoice(MessageId(17), 0),
+                cx,
+            );
+            assert_eq!(
+                shell.msg_choice,
+                Some(MsgChoice::ListPick { chat_id: ChatId(2), message_id: MessageId(17) })
+            );
+            assert_eq!(shell.model().messages_for(ChatId(2)).len(), standing);
+            // The pick answers with the second row,
+            // quoted on the list message.
+            shell.on_msg_choice_pick(1, cx);
+            assert_eq!(shell.msg_choice, None);
+            {
+                let messages = shell.model().messages_for(ChatId(2));
+                let echo = messages.last().expect("the pick files its echo");
+                assert_eq!(echo.body, "Lake loop");
+                assert_eq!(echo.reply_to, Some(MessageId(17)));
+            }
+            // A pick after a chat switch dispatches
+            // nothing and closes the sheet.
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(17)),
+                cx,
+            );
+            assert!(shell.msg_choice.is_some());
+            shell.open_chat = Some(ChatId(1));
+            shell.on_msg_choice_pick(0, cx);
+            assert_eq!(shell.msg_choice, None);
+            assert_eq!(shell.model().messages_for(ChatId(2)).len(), standing + 1);
+            // A pick past the rows dispatches nothing.
+            shell.open_chat = Some(ChatId(2));
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(17)),
+                cx,
+            );
+            shell.on_msg_choice_pick(9, cx);
+            assert_eq!(shell.msg_choice, None);
+            assert_eq!(shell.model().messages_for(ChatId(2)).len(), standing + 1);
+            // A buttons message and a missing message
+            // open no sheet.
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(16)),
+                cx,
+            );
+            assert_eq!(shell.msg_choice, None);
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(999_999)),
+                cx,
+            );
+            assert_eq!(shell.msg_choice, None);
+            // Buttons still answer on the tap itself.
+            shell.on_conversation_action(
+                ConversationAction::InteractiveChoice(MessageId(16), 0),
+                cx,
+            );
+            {
+                let messages = shell.model().messages_for(ChatId(2));
+                let echo = messages.last().expect("the button files its echo");
+                assert_eq!(echo.body, "Book it");
+                assert_eq!(echo.reply_to, Some(MessageId(16)));
+            }
+        });
     }
 
     /// Batch 41 media lane: the gallery item delete

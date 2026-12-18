@@ -43148,3 +43148,42 @@ expiry sweep the egui shell runs still has no GPUI
 counterpart, so an unkept message past its expiry
 leaves through the archive rather than mid-session.
 No parity item rises; checked parity stays 6 of 110.
+## List selection sheet (batch 130)
+
+The list selection sheet remainder from the batch
+129 interactive lane closes. A received list
+message no longer paints its rows inline in the
+bubble and no tap on it answers directly: the
+bubble paints the single opener row under the
+title, description and footer, the list icon and
+the sender's button label centred in the accent,
+with the localized View list fallback when the
+wire carried no button text, and a static row on
+my own message. The opener raises the selection
+sheet, a bottom-anchored sheet of its own rather
+than the centred choice card, the egui sheet
+whole: the message title heads it with a close
+button, each section's rows stack under the
+section heading in a scroll capped at 60 percent
+of the window height, a row naming its title and
+description, the sheet the window less 32 wide
+and capped at 520, anchored 16 above the bottom
+edge. There is no Cancel row; the close button,
+the backdrop and Escape dismiss it and dispatch
+nothing, and the keyboard walk steps the
+pickable rows alone. Only a pick inside the sheet
+answers, through the same port as before, so the
+wire `SendInteractiveResponse` names the picked
+row's choice id and the quoted echo carries its
+label; the pick revalidates the chat and message
+it bound at open, so a pick after a chat switch,
+or over a message revoked, deleted or edited out
+of its rows, dispatches nothing. Buttons and
+carousel labels still answer on the tap, and the
+demo list message opens the sheet in English
+over its labelled sections. Stated remainders:
+the sheet paints without the egui exit animation,
+the carousel cards still stack instead of the
+egui two per row, and a live pick on the paired
+account stays UNVERIFIED. No parity item rises
+on this lane; checked parity stays 6 of 110.
