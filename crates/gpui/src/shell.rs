@@ -53287,7 +53287,7 @@ mod tests {
         let ring_at = bar
             .find(".border_color(colors.focus_ring.gpui())")
             .expect("focus ring paints");
-        let glyph = bar.find("icons::element(item.icon").expect("tab glyph paints");
+        let glyph = bar.find("item.icon,").expect("tab glyph paints");
         let badge = bar.find("bottom_badge_disc(theme, count)").expect("tab badge paints");
         assert!(ring_at < glyph && glyph < badge, "ring under glyph and badge: {bar}");
         assert!(bar.contains(".size_full()"), "{bar}");
