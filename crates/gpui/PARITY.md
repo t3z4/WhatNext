@@ -38789,3 +38789,42 @@ test, the badge against a same framing native capture
 in light and dark, a real GPU window, and Windows and
 macOS all stand unproven. The parity map shell item
 stands unchecked; this lane claims no 1:1 surface.
+
+## Community composite visible glyph lane
+
+Audit over base `7433e856a` against the `2a1bdbdf`
+desktop capture. The Weekend Hikers row painted its
+community square as a near-empty dark purple tile: the
+centered glyph stood at 0.46 of the side while the
+group circle measured 0.68 of the side inscribed at
+the bottom right, so the circle and its surface ring
+covered the glyph whole and only a sliver showed left
+of the ring. That pairing came from the egui
+composite, whose 0.68 circle pairs with a glyph offset
+up and left; the owner overrode the offset on 12 Dec
+2026 and the glyph stands exactly in the square's
+center, so the circle measure had to give instead of
+the center. The square also painted the group glyph,
+the same mark the circle carries, where the
+standalone community tile paints the communities trio.
+
+The composite now paints the communities glyph
+centered in the square at 0.64 of the side in the
+community seed's tint pair, and the group circle at
+0.54 of the side, still inscribed at the square's
+bottom right with its ring in the row's surface, so
+the square, circle and ring keep the native anatomy
+while the centered trio's center and heads clear the
+ring and read against the dark disc. Photo and
+loading states on either element are unchanged. A
+new test locks the readable geometry (glyph center
+outside the ring, glyph top clear of the ring's top
+edge by over a fifth of the side) at the list seat
+and off it, beside the standing center test. No new
+UI wording, so the i18n pins stand. Still UNVERIFIED:
+this lane ran no build, test, clippy, check or
+capture by instruction, so the new test, the row
+against a same framing native capture in light and
+dark, a real GPU window, and Windows and macOS all
+stand unproven. The parity map chat list item stands
+unchecked; this lane claims no 1:1 surface.
