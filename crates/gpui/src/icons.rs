@@ -1906,8 +1906,21 @@ fn element_painted(
                 None => ((box_w - painted) / 2.0, (box_h - painted) / 2.0),
             };
             for path in &paths {
-                if let Some(built) = build_path(*path, false, bounds.origin, offset, scale) {
-                    window.paint_path(built, color.gpui());
+                // Paint the fill twice: the tessellator's
+                // triangle edges antialias against each
+                // other, so a single pass leaves faceted
+                // seams and hollow interior ink at capture
+                // scale (the communities heads measured
+                // 564 bright pixels against the frozen
+                // frame's 795 in the same seat). The second
+                // pass saturates the seams toward the solid
+                // ink the frame paints; on a GPU window the
+                // opaque fill already stands solid and the
+                // repeat paints the same ink.
+                for _ in 0..2 {
+                    if let Some(built) = build_path(*path, false, bounds.origin, offset, scale) {
+                        window.paint_path(built, color.gpui());
+                    }
                 }
                 if path.stroke {
                     if let Some(built) = build_path(*path, true, bounds.origin, offset, scale) {
