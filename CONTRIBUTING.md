@@ -187,6 +187,7 @@ scripts/ci/gate.sh --with-check --skip-release
                                       # format, check, clippy, tests
 scripts/ci/feature-matrix.sh          # standalone feature combinations
 scripts/check-ci-parity.sh            # workflows and local scripts still agree
+scripts/check-gpui-promotion.sh       # GPUI promotion contract dry run
 ```
 
 The local gate legs are workspace-wide and `--locked`, so a

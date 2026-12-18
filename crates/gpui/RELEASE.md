@@ -106,19 +106,38 @@ one quietly. Nothing here is done.
   every name byte-identical or installed clients stop
   seeing updates, and the legacy aliases stay until
   their retirement is its own decision.
-- The rehearsal lane rehearses the egui release only.
-  `scripts/release-rehearsal.sh` builds `-p app`,
-  stages the canonical asset set, signs `SHA256SUMS`
-  with a throwaway key, verifies the 88 character /
-  64 byte signature shape and the installer
-  verification path, and runs tamper and wrong-key
-  negative controls. It accepts a named `--binary`,
-  but its packaging leg and asset staging still assume
-  the egui layout, so a GPUI rehearsal is not proven
-  by pointing it at `whatnext-gpui` today. The manual
-  `gpui-release.yml` workflow proves the three
-  platform builds and per-artifact checksums, nothing
-  about packaging, signing, or the updater.
+- The rehearsal lane rehearses the egui release by
+  default. `scripts/release-rehearsal.sh` builds
+  `-p app`, stages the canonical asset set, signs
+  `SHA256SUMS` with a throwaway key, verifies the 88
+  character / 64 byte signature shape and the
+  installer verification path, and runs tamper and
+  wrong-key negative controls. Naming the GPUI binary
+  (`--binary target/release/whatnext-gpui`) stages it
+  under the canonical `whatnext-*` host asset with the
+  staged source recorded in the report, which is the
+  promotion rehearsal path for the binary, signing,
+  and updater legs. Its packaging leg still assumes
+  the egui layout (`--package` refuses `--binary`),
+  so GPUI packaging is not proven by a rehearsal
+  today. The manual `gpui-release.yml` workflow
+  proves the three platform builds and per-artifact
+  checksums, nothing about packaging, signing, or
+  the updater.
+- `scripts/check-gpui-promotion.sh` is the measured
+  dry run of this inventory: binary names and default
+  members, every packaging surface naming `whatnext`
+  and never `whatnext-gpui`, updater asset names
+  against `release-assets.txt` including the legacy
+  aliases, both release lanes, and the rehearsal
+  contract. It builds and stages nothing, runs inside
+  the CI parity check, and reports one measured gap
+  as a warning: the updater resolves
+  `whatnext-linux-arm64`, which the canonical publish
+  list does not stage, so a Linux arm64 client finds
+  no such asset on a stable release today. Promotion
+  must either publish that asset or retire the lookup
+  in the same change set.
 
 ## Promotion checklist: replacing egui
 
