@@ -412,6 +412,15 @@ pub enum MessageKind {
     /// its fetch lands.
     Video,
     Voice,
+    /// An audio file (a song or a recording sent as a
+    /// file, the wire audio payload without the
+    /// voice-note flag): a file card with a duration,
+    /// never the voice-note bubble, the core `Audio`
+    /// kind whole. The format label rides `body`, a
+    /// known file name rides `document_name`, the
+    /// announced size rides `document_size_bytes` and
+    /// the length rides `voice_secs`.
+    Audio,
     Document,
     Location,
     /// A shared contact card; the standing rides
@@ -954,9 +963,10 @@ pub struct Message {
     /// The sender edited this message; the bubble meta
     /// carries the native edited mark beside the time.
     pub edited: bool,
-    /// Voice-note length in whole seconds; 0 when the
-    /// wire stated none. Only meaningful for
-    /// [`MessageKind::Voice`].
+    /// Voice-note or audio-file length in whole
+    /// seconds; 0 when the wire stated none. Only
+    /// meaningful for [`MessageKind::Voice`] and
+    /// [`MessageKind::Audio`].
     pub voice_secs: u32,
     /// Voice-note waveform preview bytes as the wire
     /// carried them (one level per bar), or the levels a
@@ -1149,6 +1159,14 @@ impl Message {
             | MessageKind::Carousel
             | MessageKind::Unsupported => Some(&self.body),
             MessageKind::Document => self.document_name.as_deref().filter(|name| !name.is_empty()),
+            // An audio file searches by its file name
+            // when one stands, else by the format label
+            // its body carries.
+            MessageKind::Audio => self
+                .document_name
+                .as_deref()
+                .filter(|name| !name.is_empty())
+                .or_else(|| (!self.body.is_empty()).then_some(self.body.as_str())),
             MessageKind::Voice
             | MessageKind::Location
             | MessageKind::Contact
@@ -1208,6 +1226,7 @@ impl Message {
                 MessageKind::Video if self.video_note => label("message.video_note").to_owned(),
                 MessageKind::Video => label("message.video").to_owned(),
                 MessageKind::Voice => label("voice.record_label").to_owned(),
+                MessageKind::Audio => label("message.audio_file").to_owned(),
                 MessageKind::Document => label("message.document").to_owned(),
                 MessageKind::Text
                 | MessageKind::Location
@@ -1240,6 +1259,20 @@ impl Message {
                 } else {
                     labelled(label("voice.record_label"), &painted)
                 }
+            }
+            MessageKind::Audio => {
+                let detail = if let Some(name) =
+                    self.document_name.as_deref().filter(|name| !name.is_empty())
+                {
+                    name.to_owned()
+                } else if !painted.is_empty() {
+                    painted.clone()
+                } else if self.voice_secs > 0 {
+                    voice_duration_label(self.voice_secs)
+                } else {
+                    String::new()
+                };
+                labelled(label("message.audio_file"), &detail)
             }
             MessageKind::Document => labelled(
                 label("message.document"),
@@ -6613,6 +6646,20 @@ mod tests {
         let model = DemoModel::demo();
         assert_eq!(model.chat_preview(ChatId(4)).as_deref(), Some("Voice message: 0:42"));
         assert_eq!(model.chat_preview(ChatId(99)), None);
+        // An audio file previews as a file, never as a
+        // voice message: its name when one stands, else
+        // its format label, else its length.
+        let mut audio = model.messages_for(ChatId(4)).pop().unwrap().clone();
+        audio.kind = MessageKind::Audio;
+        audio.body = "MP3".to_owned();
+        audio.document_name = Some("Blue in Green.mp3".to_owned());
+        audio.voice_secs = 327;
+        assert_eq!(audio.preview(), "Audio file: Blue in Green.mp3");
+        assert!(audio.matches_search("blue"));
+        audio.document_name = None;
+        assert_eq!(audio.preview(), "Audio file: MP3");
+        audio.body = String::new();
+        assert_eq!(audio.preview(), "Audio file: 5:27");
     }
 
     #[test]

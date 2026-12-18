@@ -195,7 +195,7 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
     let is_text = message.kind == MessageKind::Text;
     let is_media = matches!(
         message.kind,
-        MessageKind::Image | MessageKind::Video | MessageKind::Voice | MessageKind::Document
+        MessageKind::Image | MessageKind::Video | MessageKind::Voice | MessageKind::Audio | MessageKind::Document
     );
     let mut rows = Vec::new();
     if system_row(message) {

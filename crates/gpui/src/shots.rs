@@ -1613,6 +1613,7 @@ mod driver {
             MessageKind::Image => search::HitKind::Photo,
             MessageKind::Video => search::HitKind::Video,
             MessageKind::Voice => search::HitKind::Voice,
+        MessageKind::Audio => search::HitKind::Audio,
             MessageKind::Document => search::HitKind::Document,
             MessageKind::Location => search::HitKind::Location,
             MessageKind::Poll => search::HitKind::Poll,

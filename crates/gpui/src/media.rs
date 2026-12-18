@@ -260,6 +260,7 @@ impl MediaKind {
             }),
             MessageKind::Text
             | MessageKind::Voice
+            | MessageKind::Audio
             | MessageKind::Location
             | MessageKind::Contact
             | MessageKind::Unsupported
