@@ -39821,3 +39821,54 @@ capture in light and dark, a real GPU window,
 and Windows and macOS all stand unproven. The
 parity map chat list item stands unchecked;
 this lane claims no 1:1 surface.
+## Mobile communities capture and section lane (batch 103)
+
+Audit over base `0cf08f115` against the frozen
+Android communities frame. The batch 100 mobile
+construction never stood in a capture: the headless
+driver painted the communities overview only in the
+440 pt desktop panel, byte identical to the pre-fix
+shot, so the anatomy stayed 9/39 on a desktop
+construction. The driver now also captures the
+overview in the mobile portrait framing in both
+schemes (405x720, portrait ground, the 405 pt list
+measure the shell hands the panel), 312 shots in
+all. The first true mobile capture measured the
+header and New community chrome at 39/39 against
+the frame (structural 2/2, size 19/19, internal
+6/6, absolute 6/6, color 6/6, tolerance 2 pt and
+2 color units), and showed the section body still
+painting the desktop construction below that
+chrome: announcement and group rows indented 36 pt
+on a connector hairline with 49 pt avatars at a
+64 pt pitch and no divider, against the frame's
+flush rows under a full width divider.
+
+Below the native width each community now stands
+as the frame's section: the header tile 24 pt
+under the row above it, a full width divider 13 pt
+under the tile, the announcement and preview rows
+flush at an 86 pt pitch with a 44 pt avatar
+centred in the 52 pt tile column so their labels
+share the 83 pt header label seat, the announcement
+tile in the measured teal pair in dark for the
+native accent only, and See all as a 58 pt chevron
+row in the secondary ink on the same label seat.
+No connector indent paints in the portrait panel.
+At the native width the desktop header, connector,
+row pitch, avatar, See all link and panel width
+stand byte for byte. Tests pin the section
+measures, the divider and first avatar seats
+inside two points of the frame, the label seat,
+and both announcement tile pairs. No new UI
+wording, so the i18n pins stand. The recapture on
+the worker box stands as evidence: the dark mobile
+shot keeps the chrome at 39/39 and seats the first
+section header tile at 161 pt, the divider at
+226 pt and the announcement avatar at 248 pt,
+each inside a point of the frame; the light mobile
+shot paints the same construction with no light
+frame to measure against. Still UNVERIFIED: a real
+GPU window, and Windows and macOS. The parity map
+communities item stands unchecked; this lane
+claims no 1:1 surface.
