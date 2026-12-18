@@ -334,23 +334,33 @@ pub const ROW_MIN_H: f32 = 52.0;
 /// 17.5 pt so the switch right edge rests on
 /// the frame seat, 1.5 pt left of the seat the
 /// symmetric side pad gave it, and the icon
-/// groups below the font row and the archived
-/// divider stand 11.5 pt of group space over
-/// their first row, the frame's measured gap
-/// where a plain row pitch left both titles
-/// 12 pt high. The group divider itself stands
-/// 11 pt under the row above it, a half point
-/// rule: the capture stood the rule 2 pt high
-/// at a full point in the floating hairline
-/// ink, where the frame measures its top on
-/// the archived section seat below it.
+/// group below the archived divider stands
+/// 11.5 pt of group space over its first row,
+/// the frame's measured gap where a plain row
+/// pitch left the title 12 pt high. The icon
+/// group below the font row stands 13.5 pt:
+/// at 11.5 pt the default reactions, voice
+/// transcripts and sticker suggestions titles
+/// rested 1.5 to 2 pt high of the frame, the
+/// smiley and star badge tops 2 pt high and
+/// the sticker switch top 1 pt high, where
+/// the enter, media and keep rows above and
+/// below stood on their seats. The group
+/// divider itself stands 9 pt under the row
+/// above it, a half point rule: the taller
+/// icon group gap carries the archived
+/// divider back onto its frame seat at
+/// 557.5 pt, and the divider under keep chats
+/// archived lands on its frame seat at 694 pt
+/// where it stood 2 pt low.
 pub const MOBILE_CHAT_ROW_MIN_H: f32 = 65.0;
 pub const MOBILE_CHAT_ROW_PAD_Y: f32 = 17.0;
 pub const MOBILE_CHAT_TITLE_LH: f32 = 19.0;
 pub const MOBILE_CHAT_SUBTITLE_LH: f32 = 15.5;
 pub const MOBILE_CHAT_TRAILING_PAD: f32 = 17.5;
 pub const MOBILE_CHAT_GROUP_GAP: f32 = 11.5;
-pub const MOBILE_CHAT_DIVIDER_GAP: f32 = 11.0;
+pub const MOBILE_CHAT_ICON_GROUP_GAP: f32 = 13.5;
+pub const MOBILE_CHAT_DIVIDER_GAP: f32 = 9.0;
 pub const MOBILE_CHAT_DIVIDER_H: f32 = 0.5;
 /// Corner radius slider floor, step and ceiling (egui custom
 /// theme: 0.25 to 2.0 in 0.05 steps, 1.0 is native).
@@ -9816,7 +9826,7 @@ fn mobile_chats_body<T: 'static>(
             cx,
             on_action,
         ),
-        div().h(px(MOBILE_CHAT_GROUP_GAP)).into_any_element(),
+        div().h(px(MOBILE_CHAT_ICON_GROUP_GAP)).into_any_element(),
         mobile_chat_row(
             props,
             "settings-chats-default-reactions",
@@ -13593,7 +13603,8 @@ mod tests {
         );
         assert_eq!(MOBILE_CHAT_TRAILING_PAD, 17.5);
         assert_eq!(MOBILE_CHAT_GROUP_GAP, 11.5);
-        assert_eq!(MOBILE_CHAT_DIVIDER_GAP, 11.0);
+        assert_eq!(MOBILE_CHAT_ICON_GROUP_GAP, 13.5);
+        assert_eq!(MOBILE_CHAT_DIVIDER_GAP, 9.0);
         assert_eq!(MOBILE_CHAT_DIVIDER_H, 0.5);
         assert_eq!(
             mobile_divider_ink(Theme::dark()),
