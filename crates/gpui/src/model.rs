@@ -130,6 +130,17 @@ pub struct Chat {
     /// group preview line and the chat-list search
     /// matches it. `None` for an own or unnamed preview.
     pub preview_sender: Option<String>,
+    /// Delivery rung of the preview message when it is
+    /// this account's own, the egui core
+    /// `Chat.preview_delivery`: the row paints its ticks
+    /// from this when no cached last message stands
+    /// behind the chat (a roster-only row after a
+    /// restart, or a preview the adapter filed from a
+    /// send echo). `None` for an incoming preview or a
+    /// roster preview whose rung the wire never stated;
+    /// a cached last message, when one stands, paints
+    /// through its own status instead.
+    pub preview_delivery: Option<MessageStatus>,
     /// Someone is typing in this chat right now, from the
     /// live typing event. Its own fact, never folded into
     /// `subtitle`: the chat row and the conversation header
@@ -237,6 +248,7 @@ impl Chat {
             subtitle: subtitle.to_owned(),
             preview: String::new(),
             preview_sender: None,
+            preview_delivery: None,
             typing: false,
             about: None,
             username: None,

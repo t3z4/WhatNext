@@ -4311,6 +4311,7 @@ struct SnapshotRowKey {
     parent: Option<ParentData>,
     preview: String,
     preview_sender: Option<String>,
+    preview_delivery: Option<MessageStatus>,
     last: Option<LastMessageKey>,
     typing: bool,
     draft: Option<String>,
@@ -4374,6 +4375,7 @@ fn snapshot_row_key(
         parent: front.parent(chat).cloned(),
         preview: chat.preview.clone(),
         preview_sender: chat.preview_sender.clone(),
+        preview_delivery: chat.preview_delivery,
         last: front.last(chat.id).map(|message| LastMessageKey {
             sender: match &message.sender {
                 Sender::Me => None,
@@ -4509,6 +4511,7 @@ fn snapshot_cheap_matches(
             && cached.mentions == chat.mention_count
             && cached.pinned == chat.pinned
             && cached.muted == chat.muted
+            && cached.preview_delivery == chat.preview_delivery
             && cached.selected == (model.selected_chat() == Some(chat.id))
             && cached.selecting == selection.is_some()
             && cached.picked
@@ -4732,9 +4735,9 @@ impl RowData {
             // the backend stated paints instead of a
             // blank line, a group row prefixing its
             // stated sender whole, the egui
-            // `chat_preview_line` construction. No ticks
-            // stand beside it: the roster states no
-            // delivery rung.
+            // `chat_preview_line` construction. Ticks
+            // beside it read the filed preview rung
+            // below, never a rung the roster invented.
             None => match (&chat.preview_sender, chat.is_group()) {
                 (Some(sender), true) => format!("{sender}: {}", chat.preview),
                 _ => chat.preview.clone(),
@@ -4750,15 +4753,25 @@ impl RowData {
         // and the parked draft keep their breaks; only
         // the row's preview and draft lines flatten.
         let preview = flatten_preview(&preview);
-        let ticks =
-            last.filter(|message| message.is_outgoing()).map(|message| match message.status {
-                // The native clock while the send is pending.
-                MessageStatus::Sending => (Icon::Schedule, false),
-                MessageStatus::Sent => (Icon::Done, false),
-                MessageStatus::Delivered => (Icon::DoneAll, false),
-                MessageStatus::Read => (Icon::DoneAll, true),
-                MessageStatus::Failed => (Icon::Cancel, false),
-            });
+        // Ticks read the cached last message when one
+        // stands; a roster-only row (no cached message
+        // behind it yet) reads the preview delivery rung
+        // the adapter filed with the preview, so an own
+        // last message keeps its ticks across a restart
+        // seed and a cache that never paged the chat in.
+        let tick_status = match last {
+            Some(message) if message.is_outgoing() => Some(message.status),
+            Some(_) => None,
+            None => chat.preview_delivery,
+        };
+        let ticks = tick_status.map(|status| match status {
+            // The native clock while the send is pending.
+            MessageStatus::Sending => (Icon::Schedule, false),
+            MessageStatus::Sent => (Icon::Done, false),
+            MessageStatus::Delivered => (Icon::DoneAll, false),
+            MessageStatus::Read => (Icon::DoneAll, true),
+            MessageStatus::Failed => (Icon::Cancel, false),
+        });
         Self {
             id: chat.id,
             name: display_title(chat, &model.settings.profile_name, locale),
@@ -6935,7 +6948,8 @@ mod tests {
         // the cache paints the stated preview instead
         // of a blank line, a group prefixing its stated
         // sender whole, the egui `chat_preview_line`;
-        // no ticks stand beside a roster preview.
+        // no ticks stand beside a roster preview whose
+        // rung was never filed.
         let model = DemoModel::demo();
         let mut group = model.chat(ChatId(2)).unwrap().clone();
         group.id = ChatId(90);
@@ -6950,6 +6964,43 @@ mod tests {
         direct.preview_sender = Some("Sarah Miller".to_owned());
         let row = RowData::from_chat(&model, &direct, Locale::En, None, None, None);
         assert_eq!(row.preview, "Sure, I will send the notes", "direct rows name no sender");
+    }
+
+
+    #[test]
+    fn roster_row_state_paints_badge_pin_mute_draft_and_ticks() {
+        // One roster-only row carrying every row state
+        // at once: the filed preview rung paints the
+        // read ticks with no cached message behind the
+        // chat, and the badge, mention, pin, mute and
+        // draft legs stand beside it whole.
+        let mut model = DemoModel::demo();
+        let mut chat = model.chat(ChatId(3)).unwrap().clone();
+        chat.id = ChatId(92);
+        chat.preview = "on my way".to_owned();
+        chat.preview_sender = None;
+        chat.preview_delivery = Some(MessageStatus::Read);
+        chat.unread_count = 4;
+        chat.mention_count = 1;
+        chat.pinned = true;
+        chat.muted = true;
+        model.set_draft(ChatId(92), "half typed");
+        let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
+        assert_eq!(row.preview, "on my way");
+        assert_eq!(row.ticks, Some((Icon::DoneAll, true)), "the filed rung paints");
+        assert_eq!(row.unread, 4);
+        assert!(row.mentioned, "the mention circle leg stands");
+        assert!(row.pinned && row.muted, "pin and mute legs stand");
+        assert_eq!(row.draft.as_deref(), Some("half typed"));
+        // A sending rung paints the clock, a failed one
+        // the cancel mark, each from the filed rung
+        // alone.
+        chat.preview_delivery = Some(MessageStatus::Sending);
+        let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
+        assert_eq!(row.ticks, Some((Icon::Schedule, false)));
+        chat.preview_delivery = Some(MessageStatus::Failed);
+        let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
+        assert_eq!(row.ticks, Some((Icon::Cancel, false)));
     }
 
     #[test]

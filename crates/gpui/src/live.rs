@@ -335,6 +335,23 @@ pub type ArchiveChatDeleter = Arc<dyn Fn(&str) + Send + Sync>;
 /// `Store::rename_chat`.
 pub type ArchiveChatRenamer = Arc<dyn Fn(&str, &str, bool) + Send + Sync>;
 
+/// The favorite chat JIDs as the archive holds them,
+/// mirroring `Store::chat_favorites`: the favorite flag
+/// lives in its own archive column the roster row does
+/// not carry, so the seed overlays this set onto the
+/// seeded roster and the Favorites chip paints before
+/// the phone sync lands, the egui stored-favorites
+/// rule.
+pub type ArchiveFavorites =
+    Arc<dyn Fn() -> Result<Vec<String>, String> + Send + Sync>;
+
+/// One chat's favorite flag into the archive,
+/// mirroring `Store::set_chat_favorite`: a local toggle,
+/// a synced set and a failure restore all settle here,
+/// so a restart seeds the standing the mirror settled
+/// instead of waiting on the phone sync to restate it.
+pub type ArchiveFavoriteWriter = Arc<dyn Fn(&str, bool) + Send + Sync>;
+
 /// The archive reads and writes together, as one host
 /// attach.
 #[derive(Clone)]
@@ -354,6 +371,8 @@ pub struct ArchiveAccess {
     pub save_message_reactions: ArchiveMessageReactionWriter,
     pub delete_chat: ArchiveChatDeleter,
     pub rename_chat: ArchiveChatRenamer,
+    pub favorites: ArchiveFavorites,
+    pub save_favorite: ArchiveFavoriteWriter,
 }
 
 /// The account sets as the encrypted archive holds
@@ -624,6 +643,8 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
     let message_rekey_store = store.clone();
     let reaction_store = store.clone();
     let delete_store = store.clone();
+    let favorites_store = store.clone();
+    let favorite_store = store.clone();
     ArchiveAccess {
         search: store_search(store.clone()),
         day: Arc::new(move |start, end, limit| {
@@ -737,6 +758,19 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
             };
             if let Err(error) = renamed {
                 eprintln!("whatnext-gpui: archive chat rename failed: {error}");
+            }
+        }),
+        favorites: Arc::new(move || {
+            favorites_store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .chat_favorites()
+                .map_err(|error| error.to_string())
+        }),
+        save_favorite: Arc::new(move |chat_jid, favorite| {
+            let store = favorite_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Err(error) = store.set_chat_favorite(chat_jid, favorite) {
+                eprintln!("whatnext-gpui: archive favorite write failed: {error}");
             }
         }),
     }
@@ -3031,6 +3065,11 @@ pub struct LiveBackend {
     archive_delete_chat: Option<ArchiveChatDeleter>,
     /// Chat-title archive rename, attached with `search`.
     archive_rename_chat: Option<ArchiveChatRenamer>,
+    /// Favorite-flag archive write, attached with
+    /// `search`: local toggles, the synced set and
+    /// failure restores settle in the archive column
+    /// the roster seed overlays at the next launch.
+    archive_save_favorite: Option<ArchiveFavoriteWriter>,
     /// Roster rows queued for the next archive batch:
     /// one poll drains the pairing history burst whole,
     /// and the batch flushes as one commit at its end.
@@ -3229,6 +3268,7 @@ impl LiveBackend {
             archive_save_message_reactions: None,
             archive_delete_chat: None,
             archive_rename_chat: None,
+            archive_save_favorite: None,
             archive_pending_chats: Vec::new(),
             archive_pending_messages: Vec::new(),
             archive_batching: false,
@@ -3285,10 +3325,27 @@ impl LiveBackend {
         self.day_search = Some(access.day);
         self.starred_search = Some(access.starred);
         self.page_search = Some(access.page);
+        let mut seeded: Vec<String> = Vec::new();
         if let Some(roster) = self.archive_read((access.roster)()) {
             for chat in roster {
                 if !self.chats.contains_key(&chat.jid) {
+                    seeded.push(chat.jid.clone());
                     self.upsert_chat(chat);
+                }
+            }
+        }
+        // The favorite column overlays the seeded roster
+        // exactly, the egui stored-favorites rule: a
+        // seeded chat the archive does not flag stands
+        // unfavorited, and a chat the session already
+        // held keeps the standing its own sync settled.
+        // A failed favorites read records its reason and
+        // clears nothing.
+        if let Some(favorites) = self.archive_read((access.favorites)()) {
+            let favorites: HashSet<&str> = favorites.iter().map(String::as_str).collect();
+            for jid in &seeded {
+                if let Some(entry) = self.chats.get_mut(jid) {
+                    entry.chat.favorite = favorites.contains(jid.as_str());
                 }
             }
         }
@@ -3302,6 +3359,7 @@ impl LiveBackend {
         self.archive_save_message_reactions = Some(access.save_message_reactions);
         self.archive_delete_chat = Some(access.delete_chat);
         self.archive_rename_chat = Some(access.rename_chat);
+        self.archive_save_favorite = Some(access.save_favorite);
         self
     }
 
@@ -3895,6 +3953,25 @@ impl LiveBackend {
         }
     }
 
+    /// One chat's favorite flag through to the
+    /// archive column the roster seed overlays. The
+    /// resolved chat row queues and flushes first:
+    /// the favorite write updates a standing archive
+    /// row, so a chat whose row still stands in the
+    /// batch (or was never filed) would match no row
+    /// and the flag would vanish at restart, the egui
+    /// batch favorite rule.
+    fn archive_favorite(&mut self, chat_jid: &str, favorite: bool) {
+        if self.archive_save_favorite.is_none() {
+            return;
+        }
+        self.queue_resolved_chat_row(chat_jid);
+        self.flush_archive_writes();
+        if let Some(save_favorite) = &self.archive_save_favorite {
+            save_favorite(chat_jid, favorite);
+        }
+    }
+
     /// One message flag bit through to the archive:
     /// a star, pin, tombstone, view-once opening or
     /// voice playing the mirror settled, local or
@@ -4384,6 +4461,7 @@ impl LiveBackend {
                 subtitle: String::new(),
                 preview: String::new(),
                 preview_sender: None,
+                preview_delivery: None,
                 typing: false,
                 about: None,
                 username: None,
@@ -5487,6 +5565,7 @@ impl LiveBackend {
                 if let Some(entry) = self.chats.get_mut(&chat_jid) {
                     entry.chat.preview.clear();
                     entry.chat.preview_sender = None;
+                    entry.chat.preview_delivery = None;
                     // Behind the log-out latch the mirror
                     // cleanup stands but neither the row
                     // restamp nor the clear below
@@ -5632,6 +5711,7 @@ impl LiveBackend {
                 if let Some(save_delivery) = &self.archive_save_delivery {
                     save_delivery(&chat_jid, &message_id, DeliveryState::Sent);
                 }
+                self.settle_preview_delivery(&chat_jid, &message_id, MessageStatus::Sent);
                 if let Some(message) = self.messages.get_mut(&(chat_jid.clone(), message_id)) {
                     if matches!(message.status, MessageStatus::Sending | MessageStatus::Failed) {
                         message.status = MessageStatus::Sent;
@@ -5659,6 +5739,7 @@ impl LiveBackend {
                 if let Some(save_delivery) = &self.archive_save_delivery {
                     save_delivery(&chat_jid, &message_id, DeliveryState::Failed);
                 }
+                self.settle_preview_delivery(&chat_jid, &message_id, MessageStatus::Failed);
                 if let Some(message) = self.messages.get_mut(&(chat_jid, message_id)) {
                     message.status = MessageStatus::Failed;
                 }
@@ -6287,14 +6368,26 @@ impl LiveBackend {
                 // rollback snapshot, the egui rule.
                 let favorites: HashSet<&str> = chat_jids.iter().map(String::as_str).collect();
                 let jids: Vec<String> = self.chats.keys().cloned().collect();
+                let mut settled_favorites: Vec<(String, bool)> = Vec::new();
                 for jid in jids {
                     let synced = favorites.contains(jid.as_str());
                     let standing = queue_confirm(&mut self.pending_favorites, &jid, |intent| {
                         *intent == synced
                     });
                     if let Some(entry) = self.chats.get_mut(&jid) {
-                        entry.chat.favorite = standing.unwrap_or(synced);
+                        let settled = standing.unwrap_or(synced);
+                        if entry.chat.favorite != settled {
+                            entry.chat.favorite = settled;
+                            settled_favorites.push((jid, settled));
+                        }
                     }
+                }
+                // The synced standings settle in the
+                // archive column too, so the next launch
+                // seeds them before the phone restates
+                // the set.
+                for (jid, settled) in settled_favorites {
+                    self.archive_favorite(&jid, settled);
                 }
                 let channel_jids: Vec<String> = self.channels.keys().cloned().collect();
                 for jid in channel_jids {
@@ -6397,6 +6490,7 @@ impl LiveBackend {
                     ChatAction::Favorite | ChatAction::Unfavorite => {
                         if let Some(previous) = queue_fail(&mut self.pending_favorites, &chat_jid) {
                             self.update_chat(&chat_jid, |chat| chat.favorite = previous);
+                            self.archive_favorite(&chat_jid, previous);
                             if let Some(snapshot) = self.channel_snapshot(&chat_jid) {
                                 self.pending.push(PortEvent::ChannelUpdated(snapshot));
                             }
@@ -7107,10 +7201,22 @@ impl LiveBackend {
                 self.settle_community(CommunityActionKind::Create, Some(&jid), true, None);
             }
             WireEvent::CommunityGroupsLinked { community_jid, linked, failed } => {
+                // The learned parentage writes through
+                // like the ChatCommunity relink, or the
+                // restart seed resurrects the unlinked
+                // row the archive still holds and the
+                // community list loses its groups.
+                let mut relinked: Vec<String> = Vec::new();
                 for group_jid in &linked {
                     if let Some(entry) = self.chats.get_mut(group_jid) {
-                        entry.parent_jid = Some(community_jid.clone());
+                        if entry.parent_jid.as_deref() != Some(community_jid.as_str()) {
+                            entry.parent_jid = Some(community_jid.clone());
+                            relinked.push(group_jid.clone());
+                        }
                     }
+                }
+                for group_jid in &relinked {
+                    self.queue_resolved_chat_row(group_jid);
                 }
                 if let Some(snapshot) = self.community_snapshot(&community_jid) {
                     self.pending.push(PortEvent::CommunityUpdated(snapshot));
@@ -7131,10 +7237,17 @@ impl LiveBackend {
                 );
             }
             WireEvent::CommunityGroupsUnlinked { community_jid, unlinked, failed } => {
+                let mut unlinked_rows: Vec<String> = Vec::new();
                 for group_jid in &unlinked {
                     if let Some(entry) = self.chats.get_mut(group_jid) {
-                        entry.parent_jid = None;
+                        if entry.parent_jid.is_some() {
+                            entry.parent_jid = None;
+                            unlinked_rows.push(group_jid.clone());
+                        }
                     }
+                }
+                for group_jid in &unlinked_rows {
+                    self.queue_resolved_chat_row(group_jid);
                 }
                 if let Some(snapshot) = self.community_snapshot(&community_jid) {
                     self.pending.push(PortEvent::CommunityUpdated(snapshot));
@@ -7232,10 +7345,17 @@ impl LiveBackend {
                 // Subgroups survive as ordinary groups; the
                 // parent chat drops locally, the egui
                 // deactivation rule.
-                for entry in self.chats.values_mut() {
-                    if entry.parent_jid.as_deref() == Some(community_jid.as_str()) {
+                let mut orphaned: Vec<String> = Vec::new();
+                for (chat_jid, entry) in self.chats.iter_mut() {
+                    if entry.parent_jid.as_deref() == Some(community_jid.as_str())
+                        && chat_jid != &community_jid
+                    {
                         entry.parent_jid = None;
+                        orphaned.push(chat_jid.clone());
                     }
+                }
+                for chat_jid in &orphaned {
+                    self.queue_resolved_chat_row(chat_jid);
                 }
                 let community_id = self.community_id(&community_jid);
                 self.communities.remove(&community_jid);
@@ -7296,12 +7416,25 @@ impl LiveBackend {
                             .unwrap_or_else(|| chat_title_label(&subject, &jid));
                     }
                 }
+                // Parentage learned from the subgroup
+                // list writes through beside the mirror:
+                // a roster arrival reports no parentage,
+                // so without this the restart seed stands
+                // on a row that never learned its parent
+                // and the community paints no groups.
+                let mut relinked: Vec<String> = Vec::new();
                 for subgroup in &subgroups {
                     if let Some(entry) = self.chats.get_mut(&subgroup.jid) {
-                        if subgroup.jid != community_jid {
+                        if subgroup.jid != community_jid
+                            && entry.parent_jid.as_deref() != Some(community_jid.as_str())
+                        {
                             entry.parent_jid = Some(community_jid.clone());
+                            relinked.push(subgroup.jid.clone());
                         }
                     }
+                }
+                for group_jid in &relinked {
+                    self.queue_resolved_chat_row(group_jid);
                 }
                 self.community_subgroups.insert(community_jid.clone(), subgroups);
                 if let Some(snapshot) = self.community_snapshot(&community_jid) {
@@ -10341,6 +10474,23 @@ impl LiveBackend {
             let bare = trimmed.strip_prefix('~').map_or(trimmed, str::trim);
             (!bare.is_empty()).then(|| sender_display_name(Some(&sender), None, &live.jid))
         });
+        // The preview delivery rung stands only while
+        // the preview it belongs to stands: a stale
+        // upsert keeps both whole, and a roster preview
+        // identical to the filed own preview keeps its
+        // rung, but a new roster preview states no rung
+        // and clears it rather than painting the old
+        // message's ticks beside new words.
+        let preview_delivery = match previous {
+            Some(entry)
+                if stale
+                    || (entry.chat.preview == preview
+                        && entry.chat.preview_sender == preview_sender) =>
+            {
+                entry.chat.preview_delivery
+            }
+            _ => None,
+        };
         // A message-arrival upsert titles its chat
         // with the placeholder the wire left it (the
         // backend digit-id last resort for a group or
@@ -10374,6 +10524,7 @@ impl LiveBackend {
                 subtitle: String::new(),
                 preview,
                 preview_sender,
+                preview_delivery,
                 typing,
                 about,
                 username,
@@ -10546,6 +10697,7 @@ impl LiveBackend {
                     subtitle: String::new(),
                     preview: String::new(),
                     preview_sender: None,
+                    preview_delivery: None,
                     typing: false,
                     about: None,
                     username: None,
@@ -11205,6 +11357,8 @@ impl LiveBackend {
             if activity >= entry.chat.last_activity {
                 entry.chat.preview = filed_preview;
                 entry.chat.preview_sender = filed_sender;
+                entry.chat.preview_delivery =
+                    live.from_me.then(|| delivery_status(live.delivery, true));
             }
             if activity > entry.chat.last_activity {
                 entry.chat.last_activity = activity;
@@ -11810,6 +11964,48 @@ impl LiveBackend {
         });
     }
 
+    /// Settles the row preview's delivery rung when
+    /// the settling message is the preview message:
+    /// the cached message's own preview text and stamp
+    /// must match the row's standing preview, so a
+    /// receipt for an older own message never paints
+    /// its rung beside a newer preview. Rungs only
+    /// advance, except a failure settles a sending
+    /// preview to Failed, the row tick rule.
+    fn settle_preview_delivery(
+        &mut self,
+        chat_jid: &str,
+        message_id: &str,
+        status: MessageStatus,
+    ) {
+        let Some(message) = self.messages.get(&(chat_jid.to_owned(), message_id.to_owned()))
+        else {
+            return;
+        };
+        if !message.is_outgoing() {
+            return;
+        }
+        let preview = message.preview();
+        let sent_at = message.sent_at;
+        let Some(entry) = self.chats.get_mut(chat_jid) else {
+            return;
+        };
+        if entry.chat.preview != preview || sent_at < entry.chat.last_activity {
+            return;
+        }
+        let standing = entry.chat.preview_delivery;
+        let settles = match (standing, status) {
+            (Some(MessageStatus::Sending), MessageStatus::Failed) => true,
+            (Some(current), _) => status_rank(status) > status_rank(current),
+            (None, _) => false,
+        };
+        if settles {
+            entry.chat.preview_delivery = Some(status);
+            let snapshot = entry.chat.clone();
+            self.pending.push(PortEvent::ChatUpserted(snapshot));
+        }
+    }
+
     fn apply_receipt(
         &mut self,
         chat_jid: &str,
@@ -11907,6 +12103,9 @@ impl LiveBackend {
                     settled_flags.push((message_id.clone(), ARCHIVE_FLAG_VIEW_ONCE_OPENED));
                 }
             }
+        }
+        for message_id in message_ids {
+            self.settle_preview_delivery(chat_jid, message_id, status);
         }
         for (message_id, bit) in settled_flags {
             self.archive_message_flag(chat_jid, &message_id, bit, true);
@@ -12645,13 +12844,11 @@ impl LiveBackend {
     fn community_snapshot(&self, jid: &str) -> Option<Community> {
         let mut community = self.communities.get(jid)?.clone();
         let mut joined: Vec<ChatId> = Vec::new();
-        let mut unread = 0_u32;
-        let mut activity = community.last_activity;
+        let mut joined_jids: Vec<String> = Vec::new();
         for (chat_jid, entry) in &self.chats {
             if entry.parent_jid.as_deref() == Some(jid) && chat_jid != jid {
                 joined.push(entry.chat.id);
-                unread = unread.saturating_add(entry.chat.unread_count);
-                activity = activity.max(entry.chat.last_activity);
+                joined_jids.push(chat_jid.clone());
             }
         }
         let mut other: Vec<CommunityOtherGroup> = Vec::new();
@@ -12664,6 +12861,7 @@ impl LiveBackend {
                     Some(entry) => {
                         if !joined.contains(&entry.chat.id) {
                             joined.push(entry.chat.id);
+                            joined_jids.push(subgroup.jid.clone());
                         }
                     }
                     None => other.push(CommunityOtherGroup {
@@ -12672,6 +12870,20 @@ impl LiveBackend {
                         member_count: subgroup.participant_count,
                     }),
                 }
+            }
+        }
+        // Unread and activity read every joined group
+        // once, parent-tagged or named by the subgroup
+        // answer alike: a subgroup whose roster row
+        // never carried its parentage still counts
+        // toward the community badge and its place in
+        // the list, the same groups the home paints.
+        let mut unread = 0_u32;
+        let mut activity = community.last_activity;
+        for chat_jid in &joined_jids {
+            if let Some(entry) = self.chats.get(chat_jid) {
+                unread = unread.saturating_add(entry.chat.unread_count);
+                activity = activity.max(entry.chat.last_activity);
             }
         }
         joined.sort_by(|a, b| {
@@ -13600,6 +13812,7 @@ impl LiveBackend {
         if let Some(entry) = self.chats.get_mut(jid) {
             entry.chat.preview.clear();
             entry.chat.preview_sender = None;
+            entry.chat.preview_delivery = None;
         }
     }
 
@@ -13748,6 +13961,7 @@ impl LiveBackend {
             entry.chat.archived = false;
             entry.chat.preview = preview;
             entry.chat.preview_sender = None;
+            entry.chat.preview_delivery = Some(MessageStatus::Sending);
             entry.timestamp = entry.timestamp.max(now);
         }
         // The roster row settles in the archive with
@@ -14176,6 +14390,7 @@ impl BackendPort for LiveBackend {
             entry.chat.favorite = favorite;
         }
         self.push_chat_upsert(&jid);
+        self.archive_favorite(&jid, favorite);
         Ok(())
     }
 
@@ -14853,6 +15068,7 @@ impl BackendPort for LiveBackend {
             entry.chat.archived = false;
             entry.chat.preview = body.to_owned();
             entry.chat.preview_sender = None;
+            entry.chat.preview_delivery = Some(MessageStatus::Sending);
             entry.timestamp = entry.timestamp.max(now);
         }
         // The roster row settles in the archive with the
@@ -18259,11 +18475,22 @@ impl BackendPort for LiveBackend {
         // No single wire command marks a community read; its
         // unread is the subgroups', so each unread subgroup is
         // marked read on the wire.
+        // Joined subgroups are the parent-tagged rows
+        // plus the subgroup answer's standing rows, the
+        // snapshot's own derivation: a group the answer
+        // named counts toward the badge, so marking
+        // the community read must clear it too.
+        let listed: HashSet<&str> = self
+            .community_subgroups
+            .get(&jid)
+            .map(|subgroups| subgroups.iter().map(|subgroup| subgroup.jid.as_str()).collect())
+            .unwrap_or_default();
         let unread_subgroups: Vec<String> = self
             .chats
             .iter()
             .filter(|(chat_jid, entry)| {
-                entry.parent_jid.as_deref() == Some(jid.as_str())
+                (entry.parent_jid.as_deref() == Some(jid.as_str())
+                    || listed.contains(chat_jid.as_str()))
                     && *chat_jid != &jid
                     && entry.chat.unread_count > 0
             })
@@ -20041,6 +20268,7 @@ impl BackendPort for LiveBackend {
                     subtitle: String::new(),
                     preview: String::new(),
                     preview_sender: None,
+                    preview_delivery: None,
                     typing: false,
                     about: None,
                     username: None,
@@ -20185,6 +20413,8 @@ mod tests {
             save_message_reactions: Arc::new(|_chat_jid, _message_id, _reactions, _mine| {}),
             delete_chat: Arc::new(|_chat_jid| {}),
             rename_chat: Arc::new(|_chat_jid, _title, _authoritative| {}),
+            favorites: Arc::new(|| Ok(Vec::new())),
+            save_favorite: Arc::new(|_chat_jid, _favorite| {}),
         }
     }
 
@@ -37907,6 +38137,254 @@ mod tests {
         assert_eq!(chat.unread_count, 0, "the guard admits the exact-stamp row's unread");
         assert_eq!(chat.preview, "recent words", "the preview stands");
         assert_eq!(chat.last_activity, minutes(STAMP), "the chat keeps its place");
+    }
+
+
+    #[cfg(feature = "archive")]
+    #[test]
+    fn archive_and_favorite_standings_survive_a_real_store_restart() {
+        // The restart chain whole at the adapter and
+        // store level: the seed overlays the archived
+        // flag and the favorite column, a local
+        // unarchive and unfavorite write through, the
+        // next launch seeds the settled standings, a
+        // synced favorite set settles in the archive,
+        // and a failed toggle restores both the mirror
+        // and the column.
+        const STAMP: i64 = 1_700_000_345;
+        let store = Arc::new(Mutex::new(store::Store::open_in_memory().unwrap()));
+        let mut seed = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, STAMP);
+        seed.archived = true;
+        seed.pinned = true;
+        seed.muted = true;
+        store.lock().unwrap().upsert_chat(&seed).unwrap();
+        store.lock().unwrap().set_chat_favorite(DM, true).unwrap();
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        let mut live = live.with_archive(store_archive(store.clone()));
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
+        let chat = live.chat(chat_id).unwrap();
+        assert!(chat.archived && chat.pinned && chat.muted, "the seed keeps row state");
+        assert!(chat.favorite, "the favorite column overlays the seed");
+        live.set_archived(chat_id, false).unwrap();
+        live.set_favorite(chat_id, false).unwrap();
+        drop(live);
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        let mut live = live.with_archive(store_archive(store.clone()));
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
+        let chat = live.chat(chat_id).unwrap();
+        assert!(!chat.archived, "the unarchive stands after restart");
+        assert!(!chat.favorite, "the unfavorite stands after restart");
+        live.apply_wire_event(WireEvent::FavoritesSync { chat_jids: vec![DM.to_owned()] });
+        assert!(live.chat(chat_id).unwrap().favorite, "the synced set paints");
+        drop(live);
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        let mut live = live.with_archive(store_archive(store.clone()));
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
+        assert!(live.chat(chat_id).unwrap().favorite, "the synced favorite seeds");
+        live.set_favorite(chat_id, false).unwrap();
+        live.apply_wire_event(WireEvent::ChatActionFailed {
+            chat_jid: DM.to_owned(),
+            action: ChatAction::Unfavorite,
+            message: "refused".to_owned(),
+        });
+        assert!(live.chat(chat_id).unwrap().favorite, "the failure restore paints");
+        assert_eq!(
+            store.lock().unwrap().chat_favorites().unwrap(),
+            vec![DM.to_owned()],
+            "the failure restore settles the archive column"
+        );
+    }
+
+    #[test]
+    fn community_subgroups_members_and_unread_map_from_live_data() {
+        // A subgroup whose roster row never carried its
+        // parentage joins through the subgroup answer:
+        // the snapshot paints it as a joined group with
+        // its unread and activity, the unjoined answer
+        // rows stand as other groups with their counts,
+        // linked participants fill the member list, the
+        // announcement reads the parent preview, and
+        // the learned parentage writes through to the
+        // archive row the restart seed stands on.
+        let saved_chats: Arc<Mutex<Vec<LiveChat>>> = Arc::new(Mutex::new(Vec::new()));
+        let chat_sink = saved_chats.clone();
+        let access = ArchiveAccess {
+            save_chat: Arc::new(move |chats| {
+                chat_sink.lock().unwrap().extend(chats.iter().cloned());
+            }),
+            ..archive_access()
+        };
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        let mut live = live.with_archive(access);
+        live.apply_wire_event(WireEvent::ParticipatingCommunities {
+            communities: vec![CommunityOverview {
+                jid: COMMUNITY.to_owned(),
+                name: Some("Computer Science 26".to_owned()),
+                description: None,
+                participant_count: None,
+            }],
+        });
+        let mut parent =
+            live_chat(COMMUNITY, "Computer Science 26", LiveChatKind::Group, 1_700_000_400);
+        parent.preview = "Lab session moved".to_owned();
+        parent.is_parent = true;
+        live.apply_wire_event(WireEvent::ChatUpsert(parent));
+        let mut subgroup = live_chat(GROUP, "General", LiveChatKind::Group, 1_700_000_600);
+        subgroup.preview = "Bring the notes".to_owned();
+        subgroup.unread = 3;
+        subgroup.unread_reported = true;
+        live.apply_wire_event(WireEvent::ChatUpsert(subgroup));
+        let before = live.community_snapshot(COMMUNITY).unwrap();
+        assert!(before.groups.is_empty(), "no parentage, no joined groups yet");
+        assert_eq!(before.unread_count, 0);
+        live.apply_wire_event(WireEvent::CommunitySubgroups {
+            community_jid: COMMUNITY.to_owned(),
+            subgroups: vec![
+                CommunitySubgroupInfo {
+                    jid: GROUP.to_owned(),
+                    subject: "General".to_owned(),
+                    participant_count: Some(24),
+                    is_default_sub_group: false,
+                    is_general_chat: true,
+                    is_hidden_group: false,
+                },
+                CommunitySubgroupInfo {
+                    jid: "120207333333333333@g.us".to_owned(),
+                    subject: "Study Group".to_owned(),
+                    participant_count: Some(9),
+                    is_default_sub_group: false,
+                    is_general_chat: false,
+                    is_hidden_group: false,
+                },
+            ],
+        });
+        live.apply_wire_event(WireEvent::CommunityLinkedParticipants {
+            community_jid: COMMUNITY.to_owned(),
+            members: vec![
+                (DM.to_owned(), "Sarah Miller".to_owned(), true, None),
+                (
+                    "10000000002@s.whatsapp.net".to_owned(),
+                    "Dani Jones".to_owned(),
+                    false,
+                    None,
+                ),
+            ],
+        });
+        let snapshot = live.community_snapshot(COMMUNITY).unwrap();
+        let group_id = live.chat_id_for_jid(GROUP).unwrap();
+        assert_eq!(snapshot.groups, vec![group_id], "the subgroup joins whole");
+        assert_eq!(snapshot.other_groups.len(), 1, "the unjoined group stands apart");
+        assert_eq!(snapshot.other_groups[0].name, "Study Group");
+        assert_eq!(snapshot.other_groups[0].member_count, Some(9));
+        assert_eq!(snapshot.unread_count, 3, "the joined subgroup badge counts");
+        assert_eq!(
+            snapshot.last_activity,
+            minutes(1_700_000_600),
+            "the joined subgroup activity places the community"
+        );
+        assert_eq!(snapshot.members.len(), 2, "linked participants fill the members");
+        assert_eq!(snapshot.member_count, 2, "the member list stands in for the count");
+        assert_eq!(snapshot.announcement, "Lab session moved");
+        assert!(snapshot.announcement_chat.is_some());
+        let rows = saved_chats.lock().unwrap();
+        assert!(
+            rows.iter().any(|row| row.jid == GROUP
+                && row.parent_jid.as_deref() == Some(COMMUNITY)),
+            "the learned parentage writes through: {rows:?}"
+        );
+    }
+
+    #[test]
+    fn preview_delivery_follows_the_preview_message() {
+        // The row tick rung files with the preview: an
+        // own filed message carries its rung, an
+        // incoming preview clears it, a sending preview
+        // settles through the confirmation and the
+        // receipt, and a roster preview with new words
+        // clears a rung that belonged to older words.
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        let chat_id = live.chat_id_for_jid(DM).unwrap();
+        let mut own = LiveMessage::text(
+            "own1",
+            DM,
+            None,
+            "on my way",
+            1_700_000_360,
+            true,
+        );
+        own.delivery = Some(DeliveryState::Read);
+        live.apply_wire_event(WireEvent::MessageUpsert(own));
+        let chat = live.chat(chat_id).unwrap();
+        assert_eq!(chat.preview, "on my way");
+        assert_eq!(chat.preview_delivery, Some(MessageStatus::Read));
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "in1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "see you there",
+            1_700_000_420,
+            false,
+        )));
+        let chat = live.chat(chat_id).unwrap();
+        assert_eq!(chat.preview, "see you there");
+        assert_eq!(chat.preview_delivery, None, "an incoming preview wears no ticks");
+        let mut sending = LiveMessage::text(
+            "own2",
+            DM,
+            None,
+            "almost there",
+            1_700_000_480,
+            true,
+        );
+        sending.delivery = Some(DeliveryState::Sending);
+        live.apply_wire_event(WireEvent::MessageUpsert(sending));
+        assert_eq!(
+            live.chat(chat_id).unwrap().preview_delivery,
+            Some(MessageStatus::Sending)
+        );
+        live.apply_wire_event(WireEvent::MessageSent {
+            chat_jid: DM.to_owned(),
+            message_id: "own2".to_owned(),
+            echo_id: None,
+            link_preview: None,
+        });
+        assert_eq!(
+            live.chat(chat_id).unwrap().preview_delivery,
+            Some(MessageStatus::Sent),
+            "the confirmation settles the preview rung"
+        );
+        live.apply_wire_event(WireEvent::Receipt {
+            chat_jid: DM.to_owned(),
+            message_ids: vec!["own2".to_owned()],
+            kind: ReceiptKind::Read,
+            at: 1_700_000_540,
+            actor: Some(DM.to_owned()),
+        });
+        assert_eq!(
+            live.chat(chat_id).unwrap().preview_delivery,
+            Some(MessageStatus::Read),
+            "the receipt settles the preview rung"
+        );
+        let mut roster = live_chat(DM, "Sarah Miller", LiveChatKind::Dm, 1_700_000_600);
+        roster.preview = "newer words".to_owned();
+        live.apply_wire_event(WireEvent::ChatUpsert(roster));
+        let chat = live.chat(chat_id).unwrap();
+        assert_eq!(chat.preview, "newer words");
+        assert_eq!(
+            chat.preview_delivery, None,
+            "a new roster preview states no rung"
+        );
     }
 
     #[test]

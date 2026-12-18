@@ -42297,3 +42297,68 @@ over no invented methods, history or balance. No
 parity item rises on the payments half; the directory
 half is wiring behind the standing Find channels
 surface, and its live answer stays UNVERIFIED.
+## Near items wiring (batch 123)
+
+Items 11 to 15, 42, 60 and 67 stand nearest the
+checked line on the batch 119 evidence map, and this
+lane wired the parts of them that code alone can
+close, without raising any check. The archive chain
+behind items 15 and 67 already seeded the roster
+from archive.db and wrote flag changes through; the
+gaps beside it were the favorite column, community
+parentage and the row tick rung. Favorites now seed
+from the archive column onto the seeded roster and
+write through on a local toggle, on the synced set
+and on a failure restore, the egui stored-favorites
+rule, so the Favorites chip and the row state paint
+before the phone restates the set. Community
+parentage learned from the subgroup answer and from
+link, unlink and deactivate reports writes its
+resolved chat row through like the ChatCommunity
+relink already did, so a restart seed keeps the
+groups under their community instead of resurrecting
+the unlinked row. A joined subgroup named only by
+the subgroup answer now counts toward the community
+unread badge and activity and clears under
+mark-community-read, the same groups the home
+paints; linked participants fill the member list
+and the announcement reads the parent preview, as
+before. The chat row tick rung now files with the
+preview itself: an own filed message, a send echo,
+the send confirmation and the receipt settle the
+preview delivery standing, an incoming or new roster
+preview clears it, and a roster-only row paints its
+ticks from that filed rung when no cached last
+message stands behind it, beside the badge, mention,
+pin, mute and draft legs the row already carried.
+
+Proof on the worker box at this head, archive
+feature: the four new tests pass (archive and
+favorite standings across a real store restart,
+community subgroups, members and unread from live
+shaped data, preview delivery following the preview
+message, and one roster row carrying badge, pin,
+mute, draft and ticks together), and the live and
+chat-list module suites read 310 passed with the
+same 5 failures the clean base carries (the mobile
+row anatomy, standing chip label and standing count
+tests, and two real-store restart tests refusing
+before connect), proven pre-existing on the base
+head on the same box. That is adapter and store
+proof, not
+live proof. Still UNVERIFIED, and the reason no item
+rises: a live GPUI window archiving from the row
+menu, restarting, and finding the row still in
+Archived, then unarchiving and restarting again
+(items 15 and 67, with the archived rows below the
+0 to 190 pt anatomy scope, desktop and light beside
+it); a real community with announcement, groups and
+members under the 0 to 420 pt scope, desktop and
+light (item 60, the account still joins none); the
+profile editor against a frozen owner frame and a
+live profile save read back (item 42, root anatomy
+passing, profile unpaired); per-state native diffs
+for badge, pin, mute, tick, draft and reaction rows
+(item 14); and the desktop, light, touch and GPU
+readings behind items 11 to 13. No new UI wording,
+so the i18n pins stand.
