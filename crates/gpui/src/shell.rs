@@ -22539,8 +22539,7 @@ impl Shell {
         };
         match self.backend.send_media(chat_id, &media) {
             Ok(_) => {
-                self.sticker_recents.retain(|recent| *recent != id);
-                self.sticker_recents.insert(0, id);
+                media::push_media_recent(&mut self.sticker_recents, id);
                 self.refresh_sticker_marks();
                 self.close_emoji_panel_to_composer();
                 self.drain_backend_events();
@@ -23115,8 +23114,7 @@ impl Shell {
         };
         match self.backend.send_media(chat_id, &media) {
             Ok(_) => {
-                self.gif_recents.retain(|recent| *recent != id);
-                self.gif_recents.insert(0, id);
+                media::push_media_recent(&mut self.gif_recents, id);
                 for gif in &mut self.gif_items {
                     gif.recent = self.gif_recents.contains(&gif.id);
                 }

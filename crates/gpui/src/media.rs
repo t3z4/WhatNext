@@ -5969,6 +5969,27 @@ pub fn push_emoji_recent(recents: &mut Vec<String>, emoji: &str) {
     recents.truncate(EMOJI_RECENT_CAP);
 }
 
+/// How many sticker and GIF recents stand kept, the
+/// egui picker's `SYNCED_RECENTS_CAP`: the recents
+/// section is a strip above the local packs, not a
+/// second archive browser, and the mark refresh scans
+/// the book once per sticker and per GIF, so the book
+/// stands bounded however long the session sends.
+pub const MEDIA_RECENT_CAP: usize = 40;
+
+/// Pushes `id` to the front of the sticker or GIF
+/// recents, deduped and capped at
+/// [`MEDIA_RECENT_CAP`], the same book discipline
+/// [`push_emoji_recent`] keeps for glyphs: a send
+/// already standing moves to the front whole, and
+/// the oldest recent past the cap leaves the book
+/// and loses its recent mark at the next refresh.
+pub fn push_media_recent(recents: &mut Vec<u64>, id: u64) {
+    recents.retain(|entry| *entry != id);
+    recents.insert(0, id);
+    recents.truncate(MEDIA_RECENT_CAP);
+}
+
 /// Loads the recent-emoji list from the feature-state
 /// directory (empty on first run, on a missing file and
 /// on a file that does not parse, the egui
@@ -13421,6 +13442,22 @@ mod tests {
         std::fs::write(dir.join(EMOJI_RECENTS_FILE), oversize).expect("oversize fixture");
         assert!(load_emoji_recents(&dir).is_empty(), "oversize file loads empty");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn media_recents_book_orders_dedupes_and_caps() {
+        let mut recents: Vec<u64> = Vec::new();
+        push_media_recent(&mut recents, 7);
+        push_media_recent(&mut recents, 9);
+        push_media_recent(&mut recents, 7);
+        assert_eq!(recents, vec![7, 9], "a standing recent moves to the front");
+        for id in 100..100 + MEDIA_RECENT_CAP as u64 + 5 {
+            push_media_recent(&mut recents, id);
+        }
+        assert_eq!(recents.len(), MEDIA_RECENT_CAP, "the book stands capped");
+        assert_eq!(recents.first(), Some(&(100 + MEDIA_RECENT_CAP as u64 + 4)));
+        assert!(!recents.contains(&7), "the oldest recent leaves past the cap");
+        assert!(!recents.contains(&9), "the next oldest leaves with it");
     }
 
     #[test]

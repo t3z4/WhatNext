@@ -38101,3 +38101,38 @@ evicting inserts, to cheapen the scan only
 an evicting fresh insert pays. Still
 UNVERIFIED: no build, test, clippy, check
 or capture ran.
+
+## Media recents cap lane
+
+The sticker and GIF recents books stand capped at
+forty entries, the egui picker's
+`SYNCED_RECENTS_CAP` strip bound, behind one shared
+`push_media_recent` book discipline beside the emoji
+recents book: a send already standing moves to the
+front whole, a fresh send stands at the front, and
+the oldest recent past the cap leaves the book and
+loses its recent mark at the next mark refresh.
+Before this lane both books grew without bound for
+the whole session, and every sticker mark refresh
+and GIF mark pass scanned the whole standing book
+once per sticker and per GIF. The picker order,
+favorites, copy, layout and stops stand as they
+stood; only a recent older than the forty newest
+sends stops painting as recent, the same strip the
+egui picker shows.
+
+Tests lock the standing recent moving to the front
+whole, the book standing at the cap behind five
+sends past it, the newest send standing first, and
+the two oldest recents leaving the book past the
+cap. No i18n file is touched and the i18n pins
+stand at 3214 and 8173 with the dotted key
+literals in the diff standing at net zero.
+
+Bounds left standing whole: the mark refresh still
+scans the capped book once per sticker and per
+GIF, the recents order still paints by pack order
+behind the recent mark rather than by send order,
+and the books still stand in memory alone for the
+session. Still UNVERIFIED: no build, test, clippy,
+check or capture ran in this lane.
