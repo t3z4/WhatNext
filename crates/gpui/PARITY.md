@@ -38340,3 +38340,68 @@ framing native capture in light and dark, a real GPU
 window, and Windows and macOS all stand unproven. The
 parity map chat list item stands unchecked; this lane
 claims no 1:1 surface.
+
+## Mobile header, search and chip anatomy lane
+
+Audit over base `c587163f3` against the frozen Android
+chat list frame (921 by 2048, dark, Indonesian locale),
+the worst region of the 25.38 percent home mobile diff.
+Measured on that frame: ground #0B1014 whole, brand
+title bold near 24 with its left edge near 16, camera
+and kebab glyphs near 24 in the primary ink with the
+kebab at the right edge, search pill 118 px tall on
+#24272C with placeholder and glyph near #94979C, chips
+76 px tall with the selected fill #1A3429 and pale
+label near #AAC6AF and unselected labels near #92979B
+on the ground inside a #24272C ring. The ground already
+stood correct in portrait from the mobile ground lane,
+and the derived portrait search rung #24282C stands
+one unit from the measured pill, so neither moved.
+What stood wrong was the desktop anatomy painted at
+phone width: a semibold 22 title, the green 40 pt
+new-chat disc as the largest header shape, a 40 pt
+search pill with the bright secondary placeholder, and
+28 pt chips with the saturated accent selected label,
+the whole stack far tighter than the frame.
+
+Below the native 440 pt panel width, the same rule the
+chip strip chevron seat already follows, the header
+now paints a 48 pt row with a bold 24 title and plain
+40 pt seats at 24 pt glyphs in the primary ink, new
+chat left of the kebab at the right edge and no green
+disc; the search pill stands 48 pt with a 20 pt side
+seat, a 24 pt glyph and body-size text, its dark
+placeholder on the faint rung; the chips stand 32 pt
+on a 14 pt side seat under a 16 pt gap, dark
+unselected labels on the faint rung and the selected
+label in the measured pale ink, with the portrait
+ground carrying the measured #1A3429 selected fill
+for the chip and the bottom bar pill alike. A custom
+accent keeps its own selected ink and derived fill.
+The portrait focus registry tabs the header seats in
+their new painted order. At the native width every
+desktop measure and token stands byte for byte.
+
+Honest bounds: the frozen frame is WhatsApp Android,
+not WhatsApp Web narrow, and the two differ here. The
+Android header seats a camera beside the kebab and
+puts new chat on a floating button; this shell paints
+neither door, so the plain new-chat seat stands beside
+the kebab rather than dressing a camera glyph over a
+new-chat action, and the camera plus floating button
+stand as their own future anatomy. The title still
+reads WhatNext, the product name, at the measured
+weight and size. No light phone frame stands, so the
+light mobile geometry follows the dark measures while
+its inks keep the light table. A yielded desktop
+window below 440 pt takes the mobile geometry while
+its focus order keeps the desktop seat order, since
+the registry reads the layout mode, not the panel
+width. No new UI wording, so the i18n pins stand.
+Still UNVERIFIED: this lane ran no build, test,
+clippy, check or capture by instruction, so the new
+tests, the mobile stack against a same framing native
+capture in light and dark, a real GPU window, and
+Windows and macOS all stand unproven. The parity map
+chat list item stands unchecked; this lane claims no
+1:1 surface.

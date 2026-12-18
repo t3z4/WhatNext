@@ -38736,8 +38736,9 @@ fn focus_entries(
         // The chat-list controls tab before the row list
         // in painted order: the header (back in the
         // Archived destination, else the kebab and the
-        // new-chat disc), the selection bar, the search
-        // pill and its clear disc, then the filter chips,
+        // new-chat seat in their painted order), the
+        // selection bar, the search pill and its clear
+        // disc, then the filter chips,
         // the standing label chip, the lists chevron, the
         // Archived entry and the empty-state link, so
         // searching, filtering and every header door run
@@ -38757,22 +38758,32 @@ fn focus_entries(
                         -24,
                     ));
                 } else {
-                    entries.push(literal_stop(
-                        standing,
-                        &mut scan,
-                        chat_list::FOCUS_KEBAB,
-                        i18n::t("conversation.more_options", locale),
-                        FocusGroup::ChatList,
-                        -23,
-                    ));
-                    entries.push(literal_stop(
-                        standing,
-                        &mut scan,
-                        chat_list::FOCUS_NEW_CHAT,
-                        i18n::t("chats.new_chat", locale),
-                        FocusGroup::ChatList,
-                        -22,
-                    ));
+                    // Painted order: the desktop header
+                    // seats the kebab left of the green
+                    // new-chat disc, the portrait header
+                    // seats plain new chat left of the
+                    // kebab at the right edge.
+                    let header_stops = if mode == LayoutMode::Portrait {
+                        [
+                            (chat_list::FOCUS_NEW_CHAT, "chats.new_chat"),
+                            (chat_list::FOCUS_KEBAB, "conversation.more_options"),
+                        ]
+                    } else {
+                        [
+                            (chat_list::FOCUS_KEBAB, "conversation.more_options"),
+                            (chat_list::FOCUS_NEW_CHAT, "chats.new_chat"),
+                        ]
+                    };
+                    for (index, (stop, label_key)) in header_stops.into_iter().enumerate() {
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
+                            stop,
+                            i18n::t(label_key, locale),
+                            FocusGroup::ChatList,
+                            -23 + index as i32,
+                        ));
+                    }
                 }
                 if let Some(count) = controls.selection_count {
                     // The scan stands at the bar here,

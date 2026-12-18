@@ -3,14 +3,18 @@
 //! Anatomy ported from the settled egui shell
 //! (`crates/app/src/chatlist/` plus the shared list-row, chip,
 //! search-pill and entry-row widgets in ui-kit), not invented:
-//! panel inset 16, semibold 22 title with the 32 pt kebab and
-//! the green 40 pt new-chat disc at the right edge, 40 pt
-//! search pill, one 28 pt
-//! filter-chip row (All, Unread, Favorites, Groups, counted
-//! labels) scrolling sideways in a narrow panel, the lists
-//! chevron fixed at its right end at the native panel width
-//! and riding the strip's own end below it, the mobile
-//! construction, with a right edge fade and a trailing pad
+//! panel inset 16; at the native panel width a semibold 22
+//! title with the 32 pt kebab and the green 40 pt new-chat
+//! disc at the right edge, a 40 pt search pill and one
+//! 28 pt filter-chip row (All, Unread, Favorites, Groups,
+//! counted labels); below that width the mobile
+//! construction measured against the frozen Android chat
+//! list frame: bold 24 title, plain 40 pt header seats
+//! with the kebab at the right edge and no green disc, a
+//! 48 pt search pill and one 32 pt chip row scrolling
+//! sideways, the lists chevron fixed at its right end at
+//! the native panel width and riding the strip's own end
+//! below it, with a right edge fade and a trailing pad
 //! at least the fade's width below the native width so no
 //! chip rests hard cut at the panel edge, the 44 pt Archived
 //! entry row on the plain list only, then the rows. Filter
@@ -115,6 +119,28 @@ pub const CHIP_H: f32 = 28.0;
 /// so the padding the layout adds beside the 1 pt ring
 /// is this less the ring.
 const CHIP_PAD_X: f32 = 12.0;
+/// Mobile header row height below the native panel
+/// width: the frozen Android frame's title row stands
+/// taller than the desktop 40 pt disc row, and the
+/// plain header seats centre in it.
+const MOBILE_HEADER_H: f32 = 48.0;
+/// Mobile search pill height: measured 118 px on the
+/// 921 px wide frozen frame, the 48 pt phone search
+/// bar at this panel's measure, over the desktop
+/// 40 pt pill.
+const MOBILE_SEARCH_H: f32 = 48.0;
+/// Mobile filter chip height: measured 76 px on the
+/// frozen frame, 32 pt at this measure, over the
+/// desktop 28 pt chip.
+const MOBILE_CHIP_H: f32 = 32.0;
+/// Mobile chip side padding inside its ring: the
+/// frozen frame's selected chip seats its label
+/// 14 pt from the ring, over the desktop 12 pt.
+const MOBILE_CHIP_PAD_X: f32 = 14.0;
+/// Mobile header glyph size: the frozen frame's
+/// camera and kebab glyphs stand near 24 pt, over
+/// the desktop menu step.
+const MOBILE_HEADER_GLYPH: f32 = 24.0;
 /// Lists chevron disc diameter: the egui dropdown
 /// button's 28 pt disc at the chip row's right end.
 const CHEVRON_DISC: f32 = 28.0;
@@ -139,6 +165,38 @@ const CHIP_STRIP_END_PAD: f32 = 24.0;
 /// phone or a yielded window and the chip row takes
 /// the mobile construction.
 const NATIVE_PANEL_W: f32 = 440.0;
+/// Whether the panel paints the mobile construction:
+/// below the native panel width the panel is the
+/// portrait phone or a yielded window, the same rule
+/// the chip strip's chevron seat already follows.
+fn mobile_panel(theme: Theme) -> bool {
+    theme.layout.chat_list < NATIVE_PANEL_W
+}
+/// The chip height and side seat for the panel's
+/// construction, one seam for the counted chips, the
+/// label chip, the strip fade and the trailing pad.
+fn chip_measures(theme: Theme) -> (f32, f32) {
+    if mobile_panel(theme) {
+        (MOBILE_CHIP_H, MOBILE_CHIP_PAD_X)
+    } else {
+        (CHIP_H, CHIP_PAD_X)
+    }
+}
+/// The selected chip's ink: the desktop accent, and
+/// in the mobile dark construction the frozen
+/// frame's pale green label ink (measured near
+/// #AAC6AF) over the accent, which reads far too
+/// saturated at phone measure. A custom accent
+/// stands: only the native dark accent takes the
+/// measured ink. Light keeps the accent, no light
+/// phone frame stands to measure against.
+fn chip_selected_ink(theme: Theme) -> Color {
+    if mobile_panel(theme) && theme.is_dark() && theme.colors.accent.hex == 0x21_c063 {
+        Color::opaque(0xaa_c6af)
+    } else {
+        theme.colors.accent
+    }
+}
 /// Unread badge height and minimum width (ui-kit `BADGE_HEIGHT`).
 pub const BADGE_H: f32 = 20.0;
 /// Muted bell glyph size: the egui row draws `BellOff` at
@@ -1654,7 +1712,8 @@ fn header<T: 'static>(
     cx: &mut Context<T>,
     on_action: ChatListHandler<T>,
 ) -> Div {
-    let (title_size, title_weight) = header_title(theme, archived);
+    let mobile = mobile_panel(theme);
+    let (title_size, title_weight) = header_title(theme, archived, mobile);
     let title = div()
         .min_w(px(0.0))
         .overflow_hidden()
@@ -1693,6 +1752,54 @@ fn header<T: 'static>(
                 ChatListAction::SelectFilter(ChatFilter::All),
             ))
             .child(title);
+    }
+    if mobile {
+        // The mobile header whole, measured against
+        // the frozen Android frame: the bold title,
+        // then plain header seats in the primary ink
+        // with the kebab at the right edge, and no
+        // green disc. The frame's right seats are a
+        // camera and the kebab, with new chat on the
+        // floating button below; this shell paints no
+        // floating button and no camera door, so the
+        // new-chat seat stands plain beside the kebab
+        // instead of dressing a camera glyph over a
+        // new-chat action. That gap stands recorded
+        // in PARITY.md, not painted over.
+        return div()
+            .h(px(MOBILE_HEADER_H))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s2))
+            .child(div().flex_1().min_w(px(0.0)).child(title))
+            .child(icon_disc(
+                theme,
+                FOCUS_NEW_CHAT,
+                Icon::ChatPlus,
+                HEADER_DISC,
+                MOBILE_HEADER_GLYPH,
+                i18n::t("chats.new_chat", locale).to_owned(),
+                theme.colors.text_primary,
+                None,
+                focused_stop == Some(FOCUS_NEW_CHAT),
+                cx,
+                on_action,
+                ChatListAction::NewChat,
+            ))
+            .child(icon_disc(
+                theme,
+                FOCUS_KEBAB,
+                Icon::MoreVert,
+                HEADER_DISC,
+                MOBILE_HEADER_GLYPH,
+                i18n::t("conversation.more_options", locale).to_owned(),
+                theme.colors.text_primary,
+                None,
+                focused_stop == Some(FOCUS_KEBAB),
+                cx,
+                on_action,
+                ChatListAction::OpenMenu,
+            ));
     }
     div()
         .h(px(HEADER_DISC))
@@ -1737,9 +1844,14 @@ fn header<T: 'static>(
 /// (`FILTERED_TITLE_SIZE`, medium) beside the plain
 /// panel title's heading semibold. One seam, so the
 /// painted title and its test read the same rule.
-fn header_title(theme: Theme, archived: bool) -> (f32, FontWeight) {
+fn header_title(theme: Theme, archived: bool, mobile: bool) -> (f32, FontWeight) {
     if archived {
         (theme.type_scale.dialog_body, FontWeight::MEDIUM)
+    } else if mobile {
+        // The frozen Android frame's brand title
+        // stands bold at the headline step, over the
+        // desktop panel's semibold heading.
+        (theme.type_scale.headline1, FontWeight::BOLD)
     } else {
         (theme.type_scale.heading, FontWeight::SEMIBOLD)
     }
@@ -1831,19 +1943,31 @@ fn search_pill<T: 'static>(
     on_action: ChatListHandler<T>,
 ) -> Div {
     let colors = theme.colors;
+    let mobile = mobile_panel(theme);
     let searching = !query.is_empty();
     let focused = focused_stop == Some(FOCUS_SEARCH);
     let hint = i18n::t("chats.search_hint", locale);
     let text = if searching { query.to_owned() } else { hint.to_owned() };
-    let ink = if searching { colors.text_primary } else { colors.text_secondary };
+    // The mobile dark placeholder rests on the faint
+    // rung: the frozen frame measures it near #94979C
+    // beside its glyph, far under the desktop
+    // secondary ink. Light keeps the secondary ink,
+    // no light phone frame stands to measure against.
+    let ink = if searching {
+        colors.text_primary
+    } else if mobile && theme.is_dark() {
+        colors.text_faint
+    } else {
+        colors.text_secondary
+    };
     let pill = a11y::search_input(i18n::t("profile.search", locale), query, hint)
         .with_accessibility_id(FOCUS_SEARCH)
         .apply(
             div()
                 .id(FOCUS_SEARCH)
-                .h(px(theme.layout.search_pill))
+                .h(px(if mobile { MOBILE_SEARCH_H } else { theme.layout.search_pill }))
                 .rounded_full()
-                .px(px(theme.spacing.s4))
+                .px(px(if mobile { theme.spacing.s5 } else { theme.spacing.s4 }))
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s3))
@@ -1857,7 +1981,7 @@ fn search_pill<T: 'static>(
                 .cursor_pointer()
                 .child(icons::element_resting(
                     Icon::Search,
-                    icons::SIZE_MENU,
+                    if mobile { MOBILE_HEADER_GLYPH } else { icons::SIZE_MENU },
                     search_glyph_ink(theme, focused),
                 ))
                 .child(
@@ -1867,7 +1991,11 @@ fn search_pill<T: 'static>(
                         .overflow_hidden()
                         .truncate()
                         .whitespace_nowrap()
-                        .text_size(px(theme.type_scale.dialog_body))
+                        .text_size(px(if mobile {
+                            theme.type_scale.body
+                        } else {
+                            theme.type_scale.dialog_body
+                        }))
                         .text_color(ink.gpui())
                         .child(text),
                 )
@@ -1924,7 +2052,12 @@ fn search_pill<T: 'static>(
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, ChatListAction::FocusSearch, cx);
         }));
-    div().pt(px(theme.spacing.s2)).child(pill)
+    // The mobile pill seats further under the title
+    // row than the desktop pill under its header, the
+    // frozen frame's airier stack.
+    div()
+        .pt(px(if mobile { theme.spacing.s3 } else { theme.spacing.s2 }))
+        .child(pill)
 }
 
 /// The four native chips with their counted labels. Archived is
@@ -2638,6 +2771,8 @@ fn filter_chips<T: 'static>(
     // width the chips fit beside the fixed chevron
     // exactly as the settled shell paints them.
     let chevron_in_strip = theme.layout.chat_list < NATIVE_PANEL_W;
+    let mobile = chevron_in_strip;
+    let (chip_h, chip_pad_x) = chip_measures(theme);
     // The strip viewport: the panel measure less its
     // side pads and right border, and beside the fixed
     // chevron the row gap and the chevron disc too.
@@ -2658,12 +2793,20 @@ fn filter_chips<T: 'static>(
             let label = strip_labels[index].clone();
             let stop = chip_focus_stop(filter).expect("a chip filter stands a stop");
             let focused = focused_stop == Some(stop);
+            // The mobile dark unselected label rests
+            // on the faint rung, measured near #92979B
+            // on the frozen frame, and the selected
+            // label takes the pale measured ink; the
+            // desktop row keeps its secondary and
+            // accent inks whole.
             let (fill, ink, hover) = if selected {
                 (
                     colors.chip_active,
-                    colors.accent,
+                    chip_selected_ink(theme),
                     colors.chip_active.mix(colors.text_primary, 0.06),
                 )
+            } else if mobile && theme.is_dark() {
+                (colors.bg_panel, colors.text_faint, colors.bg_panel_alt)
             } else {
                 (colors.bg_panel, colors.text_secondary, colors.bg_panel_alt)
             };
@@ -2672,9 +2815,9 @@ fn filter_chips<T: 'static>(
                 .role(Role::Button)
                 .aria_label(label.clone())
                 .aria_toggled(if selected { Toggled::True } else { Toggled::False })
-                .h(px(CHIP_H))
+                .h(px(chip_h))
                 .flex_none()
-                .px(px(CHIP_PAD_X - 1.0))
+                .px(px(chip_pad_x - 1.0))
                 .rounded_full()
                 .flex()
                 .items_center()
@@ -2711,9 +2854,9 @@ fn filter_chips<T: 'static>(
                 .role(Role::Button)
                 .aria_label(name.clone())
                 .aria_toggled(Toggled::True)
-                .h(px(CHIP_H))
+                .h(px(chip_h))
                 .flex_none()
-                .px(px(CHIP_PAD_X - 1.0))
+                .px(px(chip_pad_x - 1.0))
                 .rounded_full()
                 .flex()
                 .items_center()
@@ -2729,7 +2872,7 @@ fn filter_chips<T: 'static>(
                 )
                 .text_size(px(theme.type_scale.body2))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.accent.gpui())
+                .text_color(chip_selected_ink(theme).gpui())
                 .cursor_pointer()
                 .hover(|style| {
                     style.bg(colors.chip_active.mix(colors.text_primary, 0.06).gpui())
@@ -2789,7 +2932,7 @@ fn filter_chips<T: 'static>(
         .top(px(0.0))
         .right(px(0.0))
         .w(px(CHIP_STRIP_FADE_W))
-        .h(px(CHIP_H))
+        .h(px(chip_h))
         .flex()
         .children(CHIP_STRIP_FADE_ALPHAS.map(|alpha| {
             div()
@@ -2802,7 +2945,10 @@ fn filter_chips<T: 'static>(
         // panel foot is the portrait bottom bar: the row
         // list below absorbs the shrink, never the chips.
         .flex_none()
-        .pt(px(theme.spacing.s1_5))
+        // The mobile chip row seats further under the
+        // search pill than the desktop row, the frozen
+        // frame's airier stack.
+        .pt(px(if mobile { theme.spacing.s4 } else { theme.spacing.s1_5 }))
         .flex()
         .items_center()
         .gap(px(theme.spacing.s2))
@@ -2843,7 +2989,7 @@ fn filter_chips<T: 'static>(
                                 .id("chat-list-filter-chips-end")
                                 .flex_none()
                                 .w(px(CHIP_STRIP_END_PAD))
-                                .h(px(CHIP_H)),
+                                .h(px(chip_h)),
                         ),
                 )
                 .children(chevron_in_strip.then_some(fade)),
@@ -5220,8 +5366,10 @@ mod tests {
         // disc, in either scheme. The plain header
         // keeps the brand measures it always painted.
         for theme in [Theme::dark(), Theme::light()] {
-            assert_eq!(header_title(theme, true), (15.0, FontWeight::MEDIUM));
-            assert_eq!(header_title(theme, false), (22.0, FontWeight::SEMIBOLD));
+            assert_eq!(header_title(theme, true, false), (15.0, FontWeight::MEDIUM));
+            assert_eq!(header_title(theme, true, true), (15.0, FontWeight::MEDIUM));
+            assert_eq!(header_title(theme, false, false), (22.0, FontWeight::SEMIBOLD));
+            assert_eq!(header_title(theme, false, true), (24.0, FontWeight::BOLD));
         }
         assert_eq!(BACK_DISC, 28.0);
         assert_eq!(HEADER_DISC, 40.0);
@@ -5260,6 +5408,48 @@ mod tests {
             assert_eq!(search_glyph_ink(theme, true), theme.colors.accent);
             assert_eq!(search_glyph_ink(theme, false), theme.colors.text_faint);
         }
+    }
+
+    #[test]
+    fn mobile_header_search_and_chips_keep_the_measured_anatomy() {
+        // Below the native panel width the stack takes
+        // the frozen Android frame's measures: a 48 pt
+        // header row and search pill, 32 pt chips on a
+        // 14 pt side seat, 24 pt header glyphs, and in
+        // dark the pale selected chip ink. At the
+        // native width every desktop measure stands.
+        assert_eq!(MOBILE_HEADER_H, 48.0);
+        assert_eq!(MOBILE_SEARCH_H, 48.0);
+        assert_eq!(MOBILE_HEADER_GLYPH, 24.0);
+        for theme in [Theme::dark(), Theme::light()] {
+            assert!(!mobile_panel(theme), "the native width is no mobile panel");
+            assert_eq!(chip_measures(theme), (CHIP_H, CHIP_PAD_X));
+            assert_eq!(chip_selected_ink(theme), theme.colors.accent);
+            let mut mobile = theme;
+            mobile.layout.chat_list = 405.0;
+            assert!(mobile_panel(mobile));
+            assert_eq!(chip_measures(mobile), (MOBILE_CHIP_H, MOBILE_CHIP_PAD_X));
+            assert_eq!((MOBILE_CHIP_H, MOBILE_CHIP_PAD_X), (32.0, 14.0));
+        }
+        let mut dark = Theme::dark();
+        dark.layout.chat_list = 405.0;
+        assert_eq!(chip_selected_ink(dark).hex, 0xaa_c6af);
+        // A custom accent keeps its own selected ink.
+        dark.colors.accent = Color::opaque(0x53_bdeb);
+        assert_eq!(chip_selected_ink(dark), dark.colors.accent);
+        // The portrait ground carries the measured
+        // selected chip fill in dark, idempotently,
+        // and never overwrites a custom derived fill.
+        let portrait = Theme::dark().portrait_ground();
+        assert_eq!(portrait.colors.chip_active.hex, 0x1a_3429);
+        assert_eq!(portrait.portrait_ground().colors, portrait.colors);
+        let mut custom = Theme::dark();
+        custom.colors.chip_active = Color::opaque(0x24_2626);
+        assert_eq!(custom.portrait_ground().colors.chip_active.hex, 0x24_2626);
+        assert_eq!(
+            Theme::light().portrait_ground().colors.chip_active,
+            Theme::light().colors.chip_active
+        );
     }
 
     #[test]
@@ -7764,7 +7954,7 @@ mod tests {
         // the row outgrows the portrait strip.
         assert_eq!(CHIP_PAD_X, 12.0, "the native chip side seat");
         assert_eq!(
-            strip.matches(".px(px(CHIP_PAD_X - 1.0))").count(),
+            strip.matches(".px(px(chip_pad_x - 1.0))").count(),
             2,
             "both chip forms keep the ring inside the seat"
         );
@@ -7817,7 +8007,7 @@ mod tests {
         // The outer row's own chain, not any inner chip's
         // flex_none: the row seat pairs flex_none with its
         // top pad and the strip child, in that order.
-        let row_seat = ".flex_none()\n        .pt(px(theme.spacing.s1_5))";
+        let row_seat = ".flex_none()\n        // The mobile chip row seats further under the\n        // search pill than the desktop row, the frozen\n        // frame's airier stack.\n        .pt(px(if mobile { theme.spacing.s4 } else { theme.spacing.s1_5 }))";
         let seat_at = chips.find(row_seat).expect("the chip row never compresses");
         let strip_at =
             chips.find(".id(\"chat-list-filter-chips\")").expect("the chip strip stands");
