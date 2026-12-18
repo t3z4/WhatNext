@@ -47,6 +47,14 @@
 #                 packaging script and stage the RPM, .deb,
 #                 and AppImage.
 #   --binary P    stage this binary instead of building one.
+#                 Naming the GPUI rehearsal binary
+#                 (target/release/whatnext-gpui) stages it
+#                 under the canonical whatnext-* host asset,
+#                 which is the promotion rehearsal path; the
+#                 egui binary-name guard is skipped for it
+#                 and the report records the staged source.
+#                 The packaging leg still assumes the egui
+#                 layout, so --package refuses --binary.
 #   --skip-build  stage target/release/whatnext as it stands.
 #   --out DIR     output directory (default rehearsal-out/,
 #                 which is gitignored).
@@ -86,14 +94,31 @@ version="$(grep -m1 '^version = ' Cargo.toml | sed 's/.*\"\(.*\)\".*/\1/')"
 
 echo "release rehearsal: version $version, host $os/$arch, asset $host_asset"
 echo "output directory: $out"
-for tool in cargo openssl python3 sha256sum base64; do
+tools="openssl python3 sha256sum base64"
+if [ -z "$binary" ] && [ "$skip_build" -eq 0 ]; then
+    tools="cargo $tools"
+fi
+for tool in $tools; do
     command -v "$tool" >/dev/null 2>&1 || { echo "missing prerequisite: $tool" >&2; exit 2; }
 done
-scripts/ci/verify-binary-name.sh
+case "$(basename "${binary:-whatnext}")" in
+    whatnext-gpui|whatnext-gpui.exe)
+        echo "staging the GPUI rehearsal binary; the egui binary-name guard does not apply"
+        ;;
+    *)
+        scripts/ci/verify-binary-name.sh
+        ;;
+esac
 
 if [ "$dry_run" -eq 1 ]; then
     echo "dry run: prerequisites ok. Plan:"
-    echo "  1. build the release binary (cargo build --release -p app)"
+    if [ -n "$binary" ]; then
+        echo "  1. stage the named binary ($binary) as $host_asset; nothing is built"
+    elif [ "$skip_build" -eq 1 ]; then
+        echo "  1. stage target/release/whatnext as it stands (--skip-build)"
+    else
+        echo "  1. build the release binary (cargo build --release -p app)"
+    fi
     if [ "$do_package" -eq 1 ]; then
         echo "  2. package it (scripts/ci/package-linux.sh)"
     else
@@ -263,6 +288,7 @@ echo "negative controls pass: tampered sums and a wrong-key signature are both r
     echo "- Host: $os/$arch"
     echo "- Workspace version: $version"
     echo "- Host asset: $host_asset"
+    echo "- Staged binary source: $binary"
     echo "- Packaged (RPM, .deb, and AppImage staged): $do_package"
     echo "- Throwaway pubkey (hex, raw 32 bytes): $derived"
     echo "- Pinned release pubkey differs from the throwaway key: yes (checked)"

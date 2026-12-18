@@ -53,7 +53,10 @@ Checks, all derived from the files themselves:
   5. Rehearsal safety. scripts/release-rehearsal.sh contains no
      command that could publish, dispatch, or overwrite anything
      (checked on non-comment lines), and never references the
-     real signing secret.
+     real signing secret. The GPUI promotion contract dry run
+     (scripts/check-gpui-promotion.py) passes on this tree, so
+     binary names, packaging surfaces, updater asset names, and
+     the two release lanes cannot drift before promotion.
   6. Docs. CONTRIBUTING.md section 4 names the shared scripts.
 
 Known intentional gaps are printed as warnings, not failures:
@@ -69,6 +72,7 @@ Exit code 0 means parity holds (warnings allowed).
 """
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -446,6 +450,13 @@ for line in rehearsal.splitlines():
                  f"command line: {bad!r}")
 if "genpkey -algorithm ED25519" not in rehearsal:
     fail("release-rehearsal.sh: throwaway key generation not found")
+promotion = subprocess.run(
+    [sys.executable, str(ROOT / "scripts/check-gpui-promotion.py"),
+     "--root", str(ROOT)],
+    capture_output=True, text=True)
+if promotion.returncode != 0:
+    fail("check-gpui-promotion.py failed on this tree:\n"
+         + promotion.stdout + promotion.stderr)
 
 # --- 6. docs --------------------------------------------------------
 
