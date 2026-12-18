@@ -59,7 +59,9 @@ the failed-start panel with the reason: this build carries
 no real WhatsApp session, and no fake session or demo data
 stands in for a linked account. With the feature, the real
 session spawns on a separate `gpui` account slot with its
-encrypted archive attached for search, and `whatsapp` turns
+encrypted archive attached (search, the roster and favorite
+seed a restart stands on, and the chat and message
+write-through that keeps it current), and `whatsapp` turns
 the `archive` feature on with it. The shell starts on the
 connect screen and moves to the chat list once linked. The
 connect screen paints the pairing QR matrix from the live
@@ -154,10 +156,12 @@ The live adapter (`src/live.rs`) implements the backend port
 over the real `backend` contract (core and backend are path
 dependencies, backend with default features off so the protocol
 stack stays out of the default build). The archive reads
-(global search, jump to date, and the starred rows) bind to
-the real store behind the opt-in `archive` feature; without
-it they cover the session cache and the search pages label
-that narrower scope:
+(global search, jump to date, the starred rows, and the
+roster and favorite seed) and writes (chat rows, messages,
+delivery rungs, and favorite flags) bind to the real store
+behind the opt-in `archive` feature; without it the reads
+cover the session cache and the search pages label that
+narrower scope:
 
 ```sh
 cargo test -p gpui-app --features archive
