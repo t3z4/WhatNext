@@ -4992,26 +4992,31 @@ fn channel_header<T: 'static>(
 }
 
 /// The label inside one reaction pill: the emoji and
-/// its count. The bare heart some clients send
-/// (U+2764) paints in its emoji-presentation form
-/// (U+2764 U+FE0F), the conversation tally rule,
-/// because the bare form asks the text face for a
-/// glyph it may not carry and paints tofu in the pill.
-fn reaction_pill_label(emoji: &str, count: u32) -> String {
+/// its count, with the byte range of the emoji in the
+/// label. The bare heart some clients send (U+2764)
+/// paints in its emoji-presentation form (U+2764
+/// U+FE0F), the conversation tally rule, because the
+/// bare form asks the text face for a glyph it may not
+/// carry and paints tofu in the pill. The range lets
+/// the pill shape the emoji against the color emoji
+/// family itself and leave the count on the text face,
+/// the conversation chip pattern.
+fn reaction_pill_label(emoji: &str, count: u32) -> (String, std::ops::Range<usize>) {
     let glyph = if emoji == "\u{2764}" { "\u{2764}\u{fe0f}" } else { emoji };
-    format!("{glyph} {count}")
+    (format!("{glyph} {count}"), 0..glyph.len())
 }
 
 /// One reaction pill under a post: the emoji and its
 /// count, pressed while this account's reaction stands.
 /// A tap opens the picker; picking the standing reaction
 /// clears it in the caller. The label paints as a
-/// styled text run, the conversation pill pattern, and
-/// the pill carries the emoji font fallbacks on its
-/// own text style, the shell root pattern: a plain
-/// string child under a surface that never inherited
-/// the root fallbacks shapes the emoji against the
-/// text face alone and paints tofu.
+/// styled text run with the emoji range shaped against
+/// the color emoji family, the conversation pill
+/// pattern, and the pill carries the emoji font
+/// fallbacks on its own text style, the shell root
+/// pattern: a plain string child under a surface that
+/// never inherited the root fallbacks shapes the emoji
+/// against the text face alone and paints tofu.
 fn reaction_pill<T: 'static>(
     theme: Theme,
     post: &Post,
@@ -5023,7 +5028,7 @@ fn reaction_pill<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let mine = post.my_reaction.as_deref() == Some(emoji);
-    let label = reaction_pill_label(emoji, count);
+    let (label, emoji_range) = reaction_pill_label(emoji, count);
     let focused = register_focus_stop(
         &format!("channels-reaction-{}-{index}", post.id),
         &label,
@@ -5046,7 +5051,10 @@ fn reaction_pill<T: 'static>(
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .when(focused, |pill| pill.border_2().border_color(colors.focus_ring.gpui()))
-        .child(StyledText::new(label));
+        .child(StyledText::new(label).with_font_family_overrides(vec![(
+            emoji_range,
+            gpui::SharedString::from(crate::emoji_font::emoji_family()),
+        )]));
     pill.text_style().font_fallbacks = Some(crate::emoji_font::font_fallbacks());
     let pill = pill.id(format!("channels-reaction-{}-{index}", post.id)).on_click(cx.listener(
         move |this, _event, _window, cx| {
@@ -7920,17 +7928,25 @@ mod tests {
         // and any other emoji keeps its count beside it,
         // so the pill never shapes a bare text glyph
         // against the text face.
-        assert_eq!(reaction_pill_label("\u{2764}", 2), "\u{2764}\u{fe0f} 2");
-        assert_eq!(reaction_pill_label("\u{2764}\u{fe0f}", 1), "\u{2764}\u{fe0f} 1");
-        assert_eq!(reaction_pill_label("\u{1f44d}", 3), "\u{1f44d} 3");
+        assert_eq!(reaction_pill_label("\u{2764}", 2), ("\u{2764}\u{fe0f} 2".to_owned(), 0..6));
+        assert_eq!(
+            reaction_pill_label("\u{2764}\u{fe0f}", 1),
+            ("\u{2764}\u{fe0f} 1".to_owned(), 0..6)
+        );
+        // The emoji range covers the glyph alone, never
+        // the count, so only the glyph shapes against
+        // the color emoji family.
+        assert_eq!(reaction_pill_label("\u{1f44d}", 3), ("\u{1f44d} 3".to_owned(), 0..4));
     }
 
     #[test]
     fn reaction_pill_paints_a_styled_run_with_emoji_fallbacks() {
-        // The pill label is a styled text run and the
-        // pill carries the emoji font fallbacks on its
-        // own text style, the conversation pill pattern,
-        // never a plain string child.
+        // The pill label is a styled text run with the
+        // emoji range shaped against the color emoji
+        // family, and the pill carries the emoji font
+        // fallbacks on its own text style, the
+        // conversation pill pattern, never a plain
+        // string child.
         let source = include_str!(concat!("channels", ".rs"));
         let pill = source
             .split("fn reaction_pill<")
@@ -7938,8 +7954,12 @@ mod tests {
             .and_then(|rest| rest.split("fn poll_block").next())
             .expect("the reaction pill stands in this file");
         assert!(
-            pill.contains(".child(StyledText::new(label))"),
+            pill.contains(".child(StyledText::new(label).with_font_family_overrides("),
             "the label paints as a styled text run"
+        );
+        assert!(
+            pill.contains("crate::emoji_font::emoji_family()"),
+            "the emoji range shapes against the color emoji family"
         );
         assert!(
             pill.contains(

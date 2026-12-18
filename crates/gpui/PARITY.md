@@ -38136,3 +38136,47 @@ behind the recent mark rather than by send order,
 and the books still stand in memory alone for the
 session. Still UNVERIFIED: no build, test, clippy,
 check or capture ran in this lane.
+
+## Reaction chip tofu lane
+
+The desktop capture at ec789284 painted the reaction
+chip over the photo bubble as a monochrome heart, its
+count, and a tofu box where the thumbs up stands.
+Two roots stood behind it. The chip shaped its whole
+label against the text face with the color emoji
+families only in the fallback list, and a fallback is
+never asked for a cluster the text face already
+carries: the heart shaped monochrome from the text
+face, and the thumbs up, which the text face lacks,
+painted tofu whenever the color face had never been
+registered with the text system. The headless capture
+driver was exactly that case: it registered the shell
+bindings before opening its hidden window but never
+the device emoji font, where the real window registers
+both in main before the window opens.
+
+The chip now paints the native way, a small emoji
+beside its count: each emoji range in the tally
+shapes against the color emoji family itself through
+the rich text font family override pattern, the
+counts stay on the text face, and the fallback list
+stays on the pill as the safety net under a family
+the device does not carry. The channels reaction
+pill takes the same range override. The capture
+driver registers the device emoji font before its
+window opens, the main window startup order whole,
+so a capture and a window shape against the same
+face and the device family the registration found is
+the family the chip names.
+
+Tests lock the emoji ranges over the folded heart
+and the standing thumbs up with the counts outside
+them, the channels pill label range, and the emoji
+run family standing as the head of the fallback
+order. No i18n file is touched. Still UNVERIFIED:
+no build, test, clippy, check or capture ran in this
+lane, so the chip painting in color stands to be
+proven by the next capture on a box carrying a color
+emoji font; a box with no color emoji font at all
+still paints what its text face carries, the standing
+device font bound.

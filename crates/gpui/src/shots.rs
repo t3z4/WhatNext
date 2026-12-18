@@ -4109,7 +4109,19 @@ mod driver {
                 stats: Arc::clone(&factory_stats),
             }) as Box<dyn gpui::PlatformHeadlessRenderer>)
         });
-        cx.update(shell::register);
+        // The main window's startup order, whole: the
+        // device color emoji font registers before any
+        // window lays out text, then the shell bindings.
+        // Without the emoji half the capture shaped
+        // against a text system that never held the
+        // color face and never remembered its family, so
+        // the reaction chip painted a monochrome heart
+        // beside a tofu box while the real window, which
+        // registers in main, painted the emoji.
+        cx.update(|cx| {
+            crate::emoji_font::register(cx);
+            shell::register(cx);
+        });
         let scene_started = std::time::Instant::now();
         let window = cx.open_window(size(px(width), px(height)), build_root)?;
         // Let the first frame paint, then a second frame so
