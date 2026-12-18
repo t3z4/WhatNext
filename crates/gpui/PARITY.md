@@ -39226,3 +39226,44 @@ capture in light and dark, a real GPU window, and
 Windows and macOS all stand unproven. The parity map
 chat list item stands unchecked; this lane claims no
 1:1 surface.
+
+## Mobile home floating button shape lane
+
+Audit over base `33dd55b0a` against the capture of
+that head and the Android button, the mobile home
+floating button only. The green button stood, but
+its silhouette carried a round bump at the top
+centre and its mark read as a small boxed compose
+outline. The bump was the shared large preset
+shadow: its halo rises past the flat top edge,
+thickest over the middle of that edge and thinner
+at the corners, so the top read raised in the
+middle. The focus ring was checked and stands as a
+border inside the square, past no edge, and no
+badge seat rides the button; the counts stay on
+the rows and the navigation bar. The small mark
+was the resting WDS new-chat outline at the 24 pt
+header glyph step.
+
+The button now paints the clean rounded square
+alone: 56 pt on the 13 pt corner, seated 16 pt
+from the right and bottom panel edges, clipped to
+its own shape, with no preset shadow under it. The
+fill stands as measured, #5CBD6C in dark through
+the unread rule, the accent token in light and
+under a custom accent. The mark is the filled WDS
+chat-plus bubble on a 28 pt box, centred on its
+ink, in the on-accent ink, near-black in dark, so
+the large dark bubble the Android button carries
+stands in place of the boxed outline. The stop,
+label, action, hover step and inside focus ring
+stand as they stood, and the desktop header disc
+at the native width is untouched. No new UI
+wording, so the i18n pins stand. Still UNVERIFIED:
+this lane ran no build, test, clippy, check or
+capture by instruction, so the clean silhouette
+and the filled mark against a same framing native
+capture in light and dark, a real GPU window, and
+Windows and macOS all stand unproven. The parity
+map chat list item stands unchecked; this lane
+claims no 1:1 surface.

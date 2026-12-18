@@ -188,10 +188,13 @@ const MOBILE_FAB_RADIUS: f32 = 13.0;
 /// ends above the bottom navigation bar, so the seat
 /// floats the button over that bar.
 const MOBILE_FAB_INSET: f32 = 16.0;
-/// Mobile floating button glyph size: the frame's
-/// black chat-plus mark stands near 51 px wide inside
-/// the green shape, the 24 pt header glyph step.
-const MOBILE_FAB_GLYPH: f32 = 24.0;
+/// Mobile floating button glyph size: the filled WDS
+/// chat-plus mark on a 28 pt box, so its ink stands
+/// near 25 pt wide inside the 56 pt green shape, the
+/// large dark bubble the Android button carries. The
+/// resting outline asset at the 24 pt header step read
+/// as a small boxed compose mark in the capture.
+const MOBILE_FAB_GLYPH: f32 = 28.0;
 /// Lists chevron disc diameter: the egui dropdown
 /// button's 28 pt disc at the chip row's right end.
 const CHEVRON_DISC: f32 = 28.0;
@@ -1872,19 +1875,27 @@ fn mobile_fab_stands(theme: Theme, archived: bool, selecting: bool) -> bool {
 }
 
 /// The mobile new-chat floating button whole, measured
-/// against the frozen Android frame: a green 56 pt
-/// rounded square seated 16 pt from the right and
-/// bottom panel edges over the rows, the black
-/// chat-plus compose mark centred in it, lifted on
-/// the shared large shadow. In portrait the panel
-/// ends above the bottom navigation bar, so the
-/// bottom seat floats the button over that bar. The
-/// fill is the frame's measured mobile green in dark
+/// against the frozen Android frame: a clean green
+/// 56 pt rounded square seated 16 pt from the right
+/// and bottom panel edges over the rows, the filled
+/// WDS chat-plus bubble centred on its ink in it. No
+/// preset shadow stands under it: the large shadow's
+/// halo rose past the flat top edge in the capture
+/// and read as a round bump at the top centre, and
+/// the Android shape's silhouette is the rounded
+/// square alone. No badge seat rides the button
+/// either; the counts stay on the rows and the
+/// navigation bar. In portrait the panel ends above
+/// the bottom navigation bar, so the bottom seat
+/// floats the button over that bar. The fill is the
+/// frame's measured mobile green #5CBD6C in dark
 /// through [`unread_green`], the accent token in
 /// light and under a custom accent; the mark and the
-/// focus ring take the on-accent ink, the green disc
-/// rule, so neither paints green on green. The stop,
-/// label and action are the desktop disc's own.
+/// focus ring take the on-accent ink, near-black in
+/// dark, the green disc rule, so neither paints green
+/// on green. The ring is a border inside the square,
+/// never a seat past its edge. The stop, label and
+/// action are the desktop disc's own.
 fn new_chat_fab<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -1903,8 +1914,8 @@ fn new_chat_fab<T: 'static>(
                 .bottom(px(MOBILE_FAB_INSET))
                 .size(px(MOBILE_FAB_SIZE))
                 .rounded(px(MOBILE_FAB_RADIUS))
+                .overflow_hidden()
                 .bg(fill.gpui())
-                .shadow_lg()
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1913,10 +1924,11 @@ fn new_chat_fab<T: 'static>(
                     fab.border_2().border_color(theme.colors.on_accent.gpui())
                 })
                 .hover(move |style| style.bg(fill.hover_step().gpui()))
-                .child(icons::element_resting(
+                .child(icons::element_centered_ink(
                     Icon::ChatPlus,
                     MOBILE_FAB_GLYPH,
                     theme.colors.on_accent,
+                    true,
                 )),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -5740,10 +5752,11 @@ mod tests {
     #[test]
     fn mobile_new_chat_fab_keeps_the_measured_anatomy() {
         // The frozen Android frame's floating button
-        // whole: a green 56 pt rounded square seated
-        // 16 pt from the right and bottom panel edges,
-        // the chat-plus mark at the 24 pt glyph step,
-        // never the desktop header's 40 pt disc. It
+        // whole: a clean green 56 pt rounded square
+        // seated 16 pt from the right and bottom panel
+        // edges, the filled chat-plus bubble on a 28 pt
+        // box over the 24 pt header glyph step, never
+        // the desktop header's 40 pt disc. It
         // stands on the mobile home list alone: the
         // native width keeps its header disc, Archived
         // keeps its back row, and Select chats keeps
@@ -5751,7 +5764,7 @@ mod tests {
         assert_eq!(MOBILE_FAB_SIZE, 56.0);
         assert_eq!(MOBILE_FAB_RADIUS, 13.0);
         assert_eq!(MOBILE_FAB_INSET, 16.0);
-        assert_eq!(MOBILE_FAB_GLYPH, MOBILE_HEADER_GLYPH);
+        assert_eq!(MOBILE_FAB_GLYPH, 28.0);
         for theme in [Theme::dark(), Theme::light()] {
             assert!(!mobile_fab_stands(theme, false, false), "no button at the native width");
             let mut mobile = theme;
