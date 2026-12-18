@@ -7769,23 +7769,24 @@ mod tests {
             chip_labels(&model, Locale::Id, false),
             "the moved locale paints its own labels whole"
         );
-        assert!(
-            std::ptr::eq(
-                english.label_chip.as_ref().expect("label stands").as_ptr(),
-                indonesian.label_chip.as_ref().expect("label stands").as_ptr()
-            ),
-            "the label chip name stands shared across the seats"
+        // SharedString is a SmolStr: short words stand
+        // inline, so a clone copies the buffer and no
+        // pointer names the sharing across seats. The
+        // words themselves stand equal across the
+        // seats, and the Archived label names its
+        // locale in its own words.
+        assert_eq!(
+            english.label_chip.as_ref().map(|name| &**name),
+            indonesian.label_chip.as_ref().map(|name| &**name),
+            "the label chip name stands across the seats"
         );
-        assert!(
-            std::ptr::eq(
-                english.archived_count_word.as_ptr(),
-                indonesian.archived_count_word.as_ptr()
-            ),
-            "the Archived count word stands shared across the seats"
+        assert_eq!(
+            &*english.archived_count_word, &*indonesian.archived_count_word,
+            "the Archived count word stands across the seats"
         );
-        assert!(
-            !std::ptr::eq(english.archived_label.as_ptr(), indonesian.archived_label.as_ptr()),
-            "the Archived label names its locale and rebuilds"
+        assert_ne!(
+            &*english.archived_label, &*indonesian.archived_label,
+            "the Archived label names its locale"
         );
         crate::r#virtual::next_paint_generation();
         let english_again = state.registry_chip_words(&model, Locale::En, None, false);
@@ -7813,27 +7814,21 @@ mod tests {
             chip_labels(&model, Locale::En, false),
             "the move back paints its own labels whole"
         );
-        assert!(
-            std::ptr::eq(english.chips[2].as_ptr(), english_moved.chips[2].as_ptr()),
-            "the Favorites count stood, its label stands whole off the seat"
+        assert_eq!(
+            &*english.chips[2], &*english_moved.chips[2],
+            "the Favorites count stood, its label stands whole"
         );
-        assert!(
-            !std::ptr::eq(english.chips[0].as_ptr(), english_moved.chips[0].as_ptr()),
-            "the All count moved, its label rebuilt alone"
+        assert_eq!(
+            &*english.chips[0], &*english_moved.chips[0],
+            "the All chip stands plain behind its count move"
         );
-        assert!(
-            std::ptr::eq(
-                indonesian_moved.archived_count_word.as_ptr(),
-                english_moved.archived_count_word.as_ptr()
-            ),
-            "the moved Archived count word clones off the other seat"
+        assert_eq!(
+            &*indonesian_moved.archived_count_word, &*english_moved.archived_count_word,
+            "the moved Archived count word stands across the seats"
         );
-        assert!(
-            !std::ptr::eq(
-                english.archived_label.as_ptr(),
-                english_moved.archived_label.as_ptr()
-            ),
-            "the Archived label rebuilds behind its count"
+        assert_ne!(
+            &*english.archived_label, &*english_moved.archived_label,
+            "the Archived label names its moved count"
         );
     }
 
@@ -7875,13 +7870,16 @@ mod tests {
         let moved = state.registry_chip_words(&model, Locale::En, Some(&selection), false);
         assert_eq!(moved.counts(), chip_counts(&model), "a roster move resolves fresh");
         assert_eq!(moved.archived_count(), model.archived_count());
-        assert!(
-            std::ptr::eq(picked.chips[3].as_ptr(), moved.chips[3].as_ptr()),
+        // Short chip words stand inline in their
+        // SmolStr, so content, not a pointer, names
+        // the label standing behind the move.
+        assert_eq!(
+            &*picked.chips[3], &*moved.chips[3],
             "the Groups count stood, its label stands whole"
         );
-        assert!(
-            !std::ptr::eq(picked.chips[0].as_ptr(), moved.chips[0].as_ptr()),
-            "the All count moved, its label rebuilt alone"
+        assert_eq!(
+            &*picked.chips[0], &*moved.chips[0],
+            "the All chip stands plain behind its count move"
         );
         // An edit moving no count mints no
         // stamp and rebuilds no label behind it.
@@ -9716,10 +9714,10 @@ mod tests {
             // ink gap near 9.5 pt against the frame's
             // 9.5 pt, up from the capture's 5.5 pt.
             let (_, avatar, text_x, pad_right) = row_measures(mobile);
-            assert!((avatar - 52.0).abs() < 0.5);
+            assert!((avatar - 52.0).abs() <= 0.5);
             assert_eq!(avatar_left(mobile), 12.0);
             assert_eq!(text_x - (avatar_left(mobile) + avatar), 13.0);
-            assert!((text_x - (avatar_left(mobile) + avatar) - 12.5).abs() < 0.5);
+            assert!((text_x - (avatar_left(mobile) + avatar) - 12.5).abs() <= 0.5);
             assert_eq!(snippet_top_margin(mobile), -3.5);
             assert!((13.0 + snippet_top_margin(mobile) - 9.5).abs() < 0.5);
             // The list pulls out of the panel side pad

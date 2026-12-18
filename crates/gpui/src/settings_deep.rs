@@ -16336,13 +16336,22 @@ mod tests {
         let root_end = root_start + src[root_start..].find("fn search_field").expect("search");
         let root = &src[root_start..root_end];
         assert!(!root.contains(concat!("section_", "label")), "no root section label");
+        // The retired doors stay off the desktop root
+        // rows whole. The mobile root rows carry
+        // Account and Storage and data in the frozen
+        // Android order, so the ban reads the desktop
+        // table alone, never the whole file.
+        let desktop_start = src.find("const ROOT_ROWS").expect("desktop root rows");
+        let desktop_end =
+            desktop_start + src[desktop_start..].find("const MOBILE_ROOT_ROWS").expect("mobile rows");
+        let desktop = &src[desktop_start..desktop_end];
         for gone in [
             concat!("settings-root-", "account"),
             concat!("settings-root-", "storage"),
             concat!("settings-root-", "custom-theme"),
             concat!("settings-root-", "app-lock"),
         ] {
-            assert!(!src.contains(gone), "{gone} stays off the root panel");
+            assert!(!desktop.contains(gone), "{gone} stays off the desktop root panel");
         }
         // Privacy closes on the link previews group and
         // the app lock pointer, no Account door behind

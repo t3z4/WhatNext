@@ -42363,6 +42363,66 @@ for badge, pin, mute, tick, draft and reaction rows
 readings behind items 11 to 13. No new UI wording,
 so the i18n pins stand.
 
+## Near items evidence and red tests (batch 124)
+
+Items 10, 11, 12, 13, 15, 42, 60 and 67 stand nearest
+the checked line, and this lane took the evidence that
+needs no owner frame and no live account, at gpui head
+27ae6c422 on the worker box. The seven mobile dark
+surfaces capture byte-identical to the batch 121 final
+frames (shell, communities, archived, settings root,
+settings scrolled, chat settings and profile editor,
+810x1440, English, demo data), so the adopted anatomy
+gate readings carry to this head unchanged: home full
+scope anatomy 1.62, worst band 3.93, seat 22 of 23, mask
+48.95; communities 0.46, band 3.72, seat 20 of 21, mask
+37.72; archived 0.55, seat 5 of 5, mask 49.95; settings
+root 1.64, seat 7 of 7; settings scrolled 0.99, seat 9
+of 9; chat settings 0.80, seat 10 of 10. All pass the
+gate (anatomy at most 2, band at most 4, seat at least
+90 percent, mask at most 50). Light mobile home and
+communities and desktop light and dark shell captures
+stand on the box as paint proof only: no frozen native
+light or desktop frame pairs against them, so they
+raise no item. The profile editor stays unpaired.
+
+The targeted suites found four red tests on this head
+and all four stand fixed as test defects, paint
+unchanged. The mobile row anatomy test asserted the
+51.5 pt avatar and the 13 pt gap each strictly inside
+half a point of the rounded frame measures 52 and
+12.5, which arithmetic refuses; the asserts now read
+at most half a point, the measured 51.45 pt standing
+behind them. Two chip-words tests named label sharing
+by pointer across seats and rebuilds, but SharedString
+is a SmolStr and short chip words stand inline, so a
+clone copies the buffer and no pointer can name the
+sharing; those asserts now read the words themselves,
+the whole-seat refcount asserts standing as they were.
+The settings root test banned the Account and Storage
+root ids from the whole file, which the mobile root
+rows carry in the frozen Android order; the ban now
+reads the desktop root table alone. Proof on the box:
+chat-list, communities, model and the settings root
+test pass 157 of 157 together, where chat-list alone
+read 62 passed and 3 failed before. Three other
+settings tests stay red on this head and untouched by
+this lane (storage stray shares, spell personal order,
+status audience Edit stop), proven present before the
+change on the same box.
+
+No item rises and the count stands 6 of 110. What each
+near item still lacks is exactly what no box run can
+supply: item 10 a real touch and GPU window reading;
+items 11 to 13 desktop and light native diffs and live
+profile photos; items 15 and 67 a live GPUI window
+archiving, restarting and unarchiving with the archived
+rows below the 0 to 190 pt scope; item 42 a frozen
+profile editor frame and a live profile save read back;
+item 60 a real community with announcement, groups and
+members, the account still joining none. No new UI
+wording, so the i18n pins stand.
+
 ## Outside-corpus surface audit and promotion prep (batch 124)
 
 The surfaces with no frozen native frame (conversation,
