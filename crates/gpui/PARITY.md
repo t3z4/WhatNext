@@ -39769,3 +39769,55 @@ capture in light and dark, a real GPU window,
 and Windows and macOS all stand unproven. The
 parity map chat list item stands unchecked;
 this lane claims no 1:1 surface.
+
+## Mobile chat row anatomy lane (batch 103)
+
+Audit over base `0cf08f115` against the 0cf08f11
+mobile capture and the frozen Android chat list
+frame, both read at pt = px / 2 after the frame
+scales to the capture width with the declared
+status bar crop, the chat row measures only. The
+batch 102 pitch landed: plain rows pitch 82 pt
+against the frame's 82 pt, the avatar stands
+51.5 pt on a 13 pt left seat against 52 pt on
+12.5 pt, and the time and badge close 17 pt
+short of the right edge against 17.5 pt. Three
+defects stood. The name and preview ink rested
+at 80.5 pt against the frame's 77.5 pt with the
+avatar closing at 64.5 pt against 65 pt. The
+title-to-preview ink gap stood 5.5 pt against
+the frame's 9.5 pt, the batch 102 pull
+overshooting. The open chat painted the desktop
+selected wash across the full row where the
+frame rests every row on the plain ground.
+
+Below the native panel width the text column now
+stands at 76.5 pt, so the ink lands on the
+frame's 77.5 pt seat past the row border with a
+13 pt gap past the avatar against the measured
+12.5 pt, the snippet pull eases to 3.5 pt so
+the ink gap lands near 9.5 pt with the centred
+column reseating the title 2 pt up and the pin
+and badge riding the preview line, and the
+selected and hover washes no longer paint, the
+picked wash in Select chats riding the plain
+ground and the spoken selected state standing
+whole. The pitch, avatar, right seat, header,
+search pill, chips, Archived entry and floating
+button keep their measured seats whole. At the
+native width the 72 pt row, the centred avatar,
+the zero snippet margin and the selected and
+hover washes stand byte for byte, in both
+schemes. Tests pin the nominal measures each
+inside half a point of the anatomy, the text
+seat and gap, the preview pull, the absolute
+edge seats, the mobile wash suppression and the
+desktop measures standing apart. No new UI
+wording, so the i18n pins stand. Still
+UNVERIFIED: this lane ran no build, test,
+clippy, check or capture by instruction, so the
+new pins, the row against a same framing native
+capture in light and dark, a real GPU window,
+and Windows and macOS all stand unproven. The
+parity map chat list item stands unchecked;
+this lane claims no 1:1 surface.
