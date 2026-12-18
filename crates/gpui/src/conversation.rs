@@ -1719,7 +1719,7 @@ pub fn shown_voice_ids(
         .rev()
         .flat_map(|row| row.message_rows())
         .filter(|row| {
-            row.message.kind == MessageKind::Voice
+            matches!(row.message.kind, MessageKind::Voice | MessageKind::Audio)
                 && !row.message.view_once
                 && !held(row.message.id)
         })
@@ -1803,6 +1803,12 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                     }
                     MessageKind::Video => Some(i18n::t("message.video", locale).to_owned()),
                     MessageKind::Voice => Some(i18n::t("voice.record_label", locale).to_owned()),
+                    MessageKind::Audio => Some(match &quoted.document_name {
+                        Some(name) if !name.is_empty() => {
+                            format!("{}: {name}", i18n::t("message.audio_file", locale))
+                        }
+                        _ => i18n::t("message.audio_file", locale).to_owned(),
+                    }),
                     MessageKind::Location => Some(i18n::t("attach.location", locale).to_owned()),
                     MessageKind::Document => Some(match &quoted.document_name {
                         Some(name) if !name.is_empty() => {
@@ -4594,6 +4600,7 @@ fn message_body<T: 'static>(
             video_body(theme, row, locale, weak, on_action, gif_frame, room.search_term)
         }
         MessageKind::Voice => voice_body(theme, row, locale, weak, on_action),
+        MessageKind::Audio => audio_body(theme, row, locale, weak, on_action),
         MessageKind::Document => {
             document_body(theme, row, locale, weak, on_action, room.search_term)
         }
@@ -5397,6 +5404,121 @@ fn voice_body<T: 'static>(
                         }),
                 ),
         )
+}
+
+/// An audio file's sub-line, the egui
+/// `audio_sub_line`: the duration and the honest size,
+/// each stated only when the wire stated it.
+fn audio_sub_line(message: &Message, locale: Locale) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if message.voice_secs > 0 {
+        parts.push(voice_duration_label(message.voice_secs));
+    }
+    if message.document_size_bytes > 0 {
+        parts.push(human_size(message.document_size_bytes));
+    }
+    if parts.is_empty() {
+        i18n::t("message.audio_file", locale).to_owned()
+    } else {
+        parts.join(" \u{00b7} ")
+    }
+}
+
+/// The audio file card, the egui audio card whole: the
+/// document card's grammar with a speaker disc and the
+/// duration and size under the file name or format
+/// label, inside the same one inner card, never the
+/// voice-note waveform bubble. The disc is the play
+/// gesture the voice bubble already served this file
+/// through, so hearing it never regresses behind the
+/// card; a received file keeps its download chip.
+fn audio_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let message = &row.message;
+    let name = message
+        .document_name
+        .clone()
+        .filter(|name| !name.trim().is_empty())
+        .or_else(|| (!message.body.trim().is_empty()).then(|| message.body.clone()))
+        .unwrap_or_else(|| i18n::t("message.audio_file", locale).to_owned());
+    let id = message.id;
+    let weak_play = weak.clone();
+    let disc = a11y::button(if row.voice_playing {
+        i18n::t("voice.pause_message", locale)
+    } else {
+        i18n::t("voice.play_message", locale)
+    })
+    .apply(
+        div()
+            .id(("audio-play", id.0 as usize))
+            .size(px(38.0))
+            .flex_none()
+            .rounded(px(theme.radius.small))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .bg(colors.bg_search.gpui())
+            .child(icons::element_resting(
+                if row.voice_playing {
+                    Icon::Pause
+                } else if row.voice_session {
+                    Icon::VolumeUp
+                } else {
+                    Icon::Play
+                },
+                icons::SIZE_MENU,
+                if row.voice_fetching { colors.text_faint } else { colors.accent },
+            )),
+    )
+    .on_click(move |_event, _window, app| {
+        let _ = weak_play.update(app, |this, cx| {
+            cx.stop_propagation();
+            on_action(this, ConversationAction::VoicePlay(id), cx);
+        });
+    });
+    let tile = div()
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .px(px(8.0))
+        .py(px(6.0))
+        .child(disc)
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .text_color(colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .child(audio_sub_line(message, locale)),
+                ),
+        )
+        .when(!message.is_outgoing() && !message.view_once, |tile| {
+            tile.child(download_chip(theme, row, locale, weak, on_action))
+        });
+    div()
+        .w(px(MEDIA_W))
+        .rounded(px(theme.radius.small))
+        .overflow_hidden()
+        .bg(inner_fill(theme, message.is_outgoing()).gpui())
+        .child(tile)
 }
 
 fn document_body<T: 'static>(
@@ -7771,6 +7893,17 @@ mod tests {
         assert!(document_sub_line(&document, Locale::En).ends_with("Opened"));
         assert_eq!(human_size(512), "512 B");
         assert_eq!(human_size(3 * 1024 * 1024 * 1024), "3.0 GB");
+    }
+
+    #[test]
+    fn audio_sub_line_states_duration_and_size_only_when_stated() {
+        let mut audio = Message::outgoing(1, 1, "MP3", 0);
+        audio.kind = MessageKind::Audio;
+        assert_eq!(audio_sub_line(&audio, Locale::En), "Audio file");
+        audio.voice_secs = 214;
+        assert_eq!(audio_sub_line(&audio, Locale::En), "3:34");
+        audio.document_size_bytes = 5_242_880;
+        assert_eq!(audio_sub_line(&audio, Locale::En), "3:34 \u{00b7} 5.0 MB");
     }
 
     #[test]

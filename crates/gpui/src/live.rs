@@ -12619,9 +12619,18 @@ impl LiveBackend {
                 sticker_ref: if live.view_once { None } else { live.sticker_ref.clone() },
                 sticker_fetch,
                 sticker_lottie: live.sticker_lottie,
+                // Fetchable audio: a voice note or an
+                // audio file, both served by FetchVoice
+                // from the same archived reference. The
+                // played receipt stays voice-only at the
+                // shell, so widening the fetch never
+                // receipts a file.
                 is_voice: matches!(
                     live.kind,
-                    LiveMessageKind::Media { media: MediaKind::Voice, .. }
+                    LiveMessageKind::Media {
+                        media: MediaKind::Voice | MediaKind::Audio,
+                        ..
+                    }
                 ),
                 voice_ref: if live.view_once { None } else { live.voice_ref.clone() },
                 is_video: matches!(
@@ -14920,7 +14929,13 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
             let kind = match media {
                 MediaKind::Photo | MediaKind::Sticker => MessageKind::Image,
                 MediaKind::Video => MessageKind::Video,
-                MediaKind::Voice | MediaKind::Audio => MessageKind::Voice,
+                MediaKind::Voice => MessageKind::Voice,
+                // An audio file is not a voice note: the
+                // ptt flag is the whole difference on the
+                // wire, and filing it as Voice painted a
+                // waveform bubble with a voice preview
+                // over a song or recording sent as a file.
+                MediaKind::Audio => MessageKind::Audio,
                 MediaKind::Document => MessageKind::Document,
             };
             // The caption alone is the body, the egui
@@ -17567,7 +17582,7 @@ impl BackendPort for LiveBackend {
                 (MediaKind::Document, false, MessageKind::Document, media.caption.trim().to_owned())
             }
             OutgoingMediaKind::Audio => {
-                (MediaKind::Audio, false, MessageKind::Document, media.caption.trim().to_owned())
+                (MediaKind::Audio, false, MessageKind::Audio, media.caption.trim().to_owned())
             }
             // A recorded note: the voice kind with the
             // Opus mime the shell states, no caption and
@@ -19501,7 +19516,7 @@ impl BackendPort for LiveBackend {
                             // as a plain photo.
                             MessageKind::Video => ChannelPostKind::Video,
                             MessageKind::Voice => ChannelPostKind::Voice,
-                            MessageKind::Document => ChannelPostKind::Document,
+                            MessageKind::Audio | MessageKind::Document => ChannelPostKind::Document,
                             MessageKind::Location
                             | MessageKind::Contact
                             | MessageKind::Unsupported
@@ -19520,7 +19535,7 @@ impl BackendPort for LiveBackend {
                     media_bytes: message.media_bytes.clone(),
                     duration_secs: match message.kind {
                         MessageKind::Video => message.video_secs,
-                        MessageKind::Voice => message.voice_secs,
+                        MessageKind::Voice | MessageKind::Audio => message.voice_secs,
                         _ => 0,
                     },
                     document_name: message.document_name.clone(),
@@ -42279,6 +42294,37 @@ mod tests {
             message.preview(),
             "This message could not be decrypted. It may arrive again when your phone reconnects.",
             "the placeholder sentence is the whole preview"
+        );
+    }
+
+    #[test]
+    fn an_audio_file_files_as_its_own_kind_not_a_voice_note() {
+        // The ptt flag is the whole difference on the
+        // wire: a song sent as a file filed as Voice
+        // painted a waveform bubble and a voice preview
+        // over it, and its format label and size stood
+        // nowhere. It files as Audio with the label in
+        // the body, the length and size beside it, and
+        // the fetchable-audio mark the prefetch reads.
+        let (mut live, _cmd_rx, chat_id) = seeded();
+        let mut song = media_message("song1", MediaKind::Audio, 1_700_000_400);
+        song.kind = LiveMessageKind::Media {
+            media: MediaKind::Audio,
+            caption: "MP3".to_owned(),
+            seconds: 214,
+            size_bytes: 5_242_880,
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(song));
+        let message = live.messages(chat_id).unwrap().pop().unwrap();
+        assert_eq!(message.kind, MessageKind::Audio);
+        assert_eq!(message.body, "MP3");
+        assert_eq!(message.voice_secs, 214);
+        assert_eq!(message.document_size_bytes, 5_242_880);
+        assert_eq!(message.preview(), "Audio file: MP3");
+        assert!(message.matches_search("mp3"));
+        assert!(
+            live.message_meta[&(DM.to_owned(), "song1".to_owned())].is_voice,
+            "the audio fetch serves the file as it serves a note"
         );
     }
 

@@ -26742,7 +26742,16 @@ impl Shell {
                 }
                 self.voice_player = Some((id, player));
                 self.voice_wanted = Some(id);
-                let _ = self.backend.mark_voice_played(id);
+                // The played receipt is a voice note's
+                // alone: hearing an audio file receipts
+                // nothing, the egui audio card rule.
+                if self
+                    .model()
+                    .message(id)
+                    .is_some_and(|message| message.kind == crate::model::MessageKind::Voice)
+                {
+                    let _ = self.backend.mark_voice_played(id);
+                }
                 self.drain_backend_events();
                 self.start_voice_timer(cx);
                 self.refresh_rows(RowsRefresh::Remeasure);
@@ -37974,6 +37983,7 @@ fn hit_kind(message: &crate::model::Message) -> search::HitKind {
         MessageKind::Image => search::HitKind::Photo,
         MessageKind::Video => search::HitKind::Video,
         MessageKind::Voice => search::HitKind::Voice,
+        MessageKind::Audio => search::HitKind::Audio,
         MessageKind::Document => search::HitKind::Document,
         MessageKind::Location => search::HitKind::Location,
         MessageKind::Poll => search::HitKind::Poll,

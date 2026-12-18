@@ -2621,8 +2621,7 @@ pub trait BackendPort {
     /// files the `Sending` echo under that id; the demo
     /// backend files the kind the model carries (photo,
     /// video, GIF and sticker as image, document and
-    /// audio file as document, the model having no video,
-    /// sticker or audio-file kind yet) with the caption
+    /// audio file as their own kinds) with the caption
     /// or file name as its body. An empty payload
     /// refuses. The default refuses.
     fn send_media(&mut self, _chat_id: ChatId, _media: &OutgoingMedia) -> BackendResult<MessageId> {
@@ -5930,8 +5929,11 @@ impl BackendPort for DemoBackend {
             // The caption is the body and the file name
             // rides `document_name` below, the received
             // message's split.
-            OutgoingMediaKind::Document | OutgoingMediaKind::Audio => {
+            OutgoingMediaKind::Document => {
                 (crate::model::MessageKind::Document, media.caption.trim().to_owned())
+            }
+            OutgoingMediaKind::Audio => {
+                (crate::model::MessageKind::Audio, media.caption.trim().to_owned())
             }
         };
         // The sent pixels paint the demo bubble at once,
@@ -5957,6 +5959,9 @@ impl BackendPort for DemoBackend {
                 message.document_name =
                     media.file_name.clone().filter(|name| !name.trim().is_empty());
                 message.document_size_bytes = media.data.len() as u64;
+                if media.kind == OutgoingMediaKind::Audio {
+                    message.voice_secs = media.seconds;
+                }
             }
         }
         if is_video && !media.view_once {

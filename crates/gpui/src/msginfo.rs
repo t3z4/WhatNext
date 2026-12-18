@@ -300,6 +300,13 @@ pub fn visible_text(message: &Message) -> &str {
         // itself, and a document with no name standing
         // contributes nothing.
         MessageKind::Document => message.document_name.as_deref().unwrap_or(""),
+        // An audio file copies its name, else the
+        // format label its body carries.
+        MessageKind::Audio => message
+            .document_name
+            .as_deref()
+            .filter(|name| !name.is_empty())
+            .unwrap_or(&message.body),
         MessageKind::Voice
         | MessageKind::Location
         | MessageKind::Contact
