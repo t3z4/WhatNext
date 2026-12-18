@@ -29928,22 +29928,12 @@ impl Shell {
                     }
                     NavMarker::None => node,
                 };
-                // Batch 120 full-scope anatomy, bottom
-                // aligned against the frozen frame: the
-                // unselected tab glyphs paint near white
-                // on the phone (median ink 241 against
-                // the secondary token's 176) and the
-                // labels read 220, where the desktop
-                // secondary ink left both a full register
-                // dim. Dark takes the measured inks;
-                // light keeps its tokens, no light phone
-                // frame stands to measure against.
                 let ink = if active {
                     colors.nav_selected_glyph
-                } else if ring || theme.is_dark() {
+                } else if ring {
                     colors.text_primary
                 } else {
-                    colors.text_secondary
+                    colors.nav_inactive_ink
                 };
                 node.apply(div().id(item.id))
                     .flex_1()
@@ -30012,7 +30002,7 @@ impl Shell {
                                         .right(px(12.0))
                                         .size(px(12.5))
                                         .rounded_full()
-                                        .bg(colors.accent.gpui()),
+                                        .bg(colors.nav_badge_bg.gpui()),
                                 )
                             }),
                     )
@@ -30026,10 +30016,8 @@ impl Shell {
                             .text_color(
                                 if active || ring {
                                     colors.text_primary
-                                } else if theme.is_dark() {
-                                    Color::opaque(0xdc_e0e3)
                                 } else {
-                                    colors.text_secondary
+                                    colors.nav_inactive_ink
                                 }
                                 .gpui(),
                             )
@@ -30047,20 +30035,7 @@ impl Shell {
             .flex()
             .flex_col()
             .bg(colors.bg_nav_bar.gpui())
-            // The phone divider is a hairline barely
-            // over the ground (frame core near
-            // #12171b), not the desktop border token
-            // at #262828, which stood as a bright rule
-            // over the bar in batch 120 full-scope
-            // anatomy. Light keeps its border token.
-            .child(div().w_full().h(px(1.0)).bg(
-                if theme.is_dark() {
-                    Color::opaque(0x12_171b)
-                } else {
-                    colors.border
-                }
-                .gpui(),
-            ))
+            .child(div().w_full().h(px(1.0)).bg(colors.nav_divider.gpui()))
             .child(div().h(px(BOTTOM_BAR_H - 1.0)).flex().items_center().children(items))
     }
 
@@ -39538,7 +39513,7 @@ fn bottom_badge_disc(theme: Theme, count: u32) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .bg(theme.colors.badge_bg.gpui())
+        .bg(theme.colors.nav_badge_bg.gpui())
         .text_color(theme.colors.badge_text.gpui())
         .text_size(px(11.0))
         .line_height(px(13.0))
@@ -53291,6 +53266,14 @@ mod tests {
         let bar = &source[start..end];
         assert!(bar.contains("pill.bg(colors.chip_active.gpui())"), "{bar}");
         assert!(bar.contains("colors.nav_selected_glyph"), "{bar}");
+        // The unselected ink, the divider hairline and the
+        // badge and dot fill are the mobile bottom bar
+        // tokens measured on the frozen frame, never the
+        // desktop secondary, border and badge rungs.
+        assert!(bar.contains("colors.nav_inactive_ink"), "{bar}");
+        assert!(bar.contains("colors.nav_divider.gpui()"), "{bar}");
+        assert!(bar.contains("colors.nav_badge_bg.gpui()"), "{bar}");
+        assert!(!bar.contains("colors.text_secondary"), "{bar}");
         assert!(
             bar.contains("bottom_tab_focus_ring(focused, focus_visible)"),
             "{bar}"

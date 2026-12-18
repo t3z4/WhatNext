@@ -250,6 +250,20 @@ pub struct Colors {
     pub bg_mobile_ground: Color,
     /// Selected tab glyph on the phone bottom bar.
     pub nav_selected_glyph: Color,
+    /// Unselected tab glyph and label on the phone bottom
+    /// bar. Dark is the near-white ink measured on the
+    /// frozen mobile frame, not the desktop secondary
+    /// text rung; light keeps the secondary rung.
+    pub nav_inactive_ink: Color,
+    /// Hairline over the phone bottom bar. Dark is the
+    /// faint divider measured on the frozen mobile frame,
+    /// not the desktop border rung; light keeps it.
+    pub nav_divider: Color,
+    /// Count badge and dot fill on the phone bottom bar.
+    /// Dark is the lighter green measured on the frozen
+    /// mobile frame, not the desktop badge rung; light
+    /// keeps the badge rung.
+    pub nav_badge_bg: Color,
     /// Chat area ground.
     pub bg_chat: Color,
     /// Primary text.
@@ -742,6 +756,9 @@ impl Theme {
                 bg_nav_bar: Color::opaque(0x0b_1014),
                 bg_mobile_ground: Color::opaque(0x0b_1014),
                 nav_selected_glyph: Color::opaque(0xd9_fdd3),
+                nav_inactive_ink: Color::opaque(0xf0_f3f6),
+                nav_divider: Color::opaque(0x12_151b),
+                nav_badge_bg: Color::opaque(0x5e_bc6e),
                 bg_chat: Color::opaque(0x16_1717),
                 text_primary: Color::opaque(0xed_eded),
                 text_secondary: Color::opaque(0xb0_b0b0),
@@ -796,6 +813,9 @@ impl Theme {
                 bg_nav_bar: Color::opaque(0xffffff),
                 bg_mobile_ground: Color::opaque(0xffffff),
                 nav_selected_glyph: Color::opaque(0x05_7e66),
+                nav_inactive_ink: Color::opaque(0x66_6666),
+                nav_divider: Color::opaque(0xe6_e6e6),
+                nav_badge_bg: Color::opaque(0x25_d366),
                 bg_chat: Color::opaque(0xf5_f1eb),
                 text_primary: Color::opaque(0x0a_0a0a),
                 text_secondary: Color::opaque(0x66_6666),
@@ -1372,6 +1392,18 @@ mod tests {
         assert_eq!(Theme::dark().colors.accent.hex, 0x21_c063);
         assert_eq!(Theme::dark().colors.bg_panel.hex, 0x16_1717);
         assert_eq!(Theme::dark().colors.bg_mobile_ground.hex, 0x0b_1014);
+        // The phone bottom bar tokens stand on the frozen
+        // mobile frame measure: near-white unselected ink,
+        // the faint divider and the lighter badge green,
+        // each apart from its desktop rung.
+        let dark = Theme::dark().colors;
+        assert_eq!(dark.nav_inactive_ink.hex, 0xf0_f3f6);
+        assert_eq!(dark.nav_divider.hex, 0x12_151b);
+        assert_eq!(dark.nav_badge_bg.hex, 0x5e_bc6e);
+        let light = Theme::light().colors;
+        assert_eq!(light.nav_inactive_ink.hex, light.text_secondary.hex);
+        assert_eq!(light.nav_divider.hex, light.border.hex);
+        assert_eq!(light.nav_badge_bg.hex, light.badge_bg.hex);
         assert_eq!(Theme::dark().colors.bubble_out.hex, 0x14_4d37);
         assert_eq!(Theme::light().colors.accent.hex, 0x16_814a);
         assert_eq!(Theme::light().colors.badge_bg.hex, 0x25_d366);

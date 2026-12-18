@@ -41828,8 +41828,8 @@ the desktop secondary ink (median 176) against
 the phone's near-white glyphs (241) and
 labels at 220, over a divider at the desktop border
 token #262828 against the frame hairline near
-#12171b; dark takes the measured inks, light
-keeps its tokens.
+#12171b; the mobile nav tokens lane carries that
+fix, this lane the list foot and the row text.
 
 Recapture on the worker box (810x1440, dark,
 English, bottom-bar tests 5 of 5, settings-mobile
@@ -41848,3 +41848,43 @@ mask. No parity item rises. No new UI wording,
 so the i18n pins stand. Still UNVERIFIED: light
 scheme, a real GPU window, and Windows and
 macOS.
+## Bottom navigation anatomy pair lane (batch 120)
+
+The phone bottom bar now stands as an official anatomy
+sub-pair on both tab instances the frozen frames carry,
+bottom-aligned against the frame bottom at scope 630 to
+720 pt, with the labels and badge numerals masked and
+seat zones on the divider, the active pill, the four
+glyphs and the chats badge dot. The first reading failed
+the adopted anatomy gate on both instances: home anatomy
+2.61 percent with the worst band at 12.20 and communities
+2.68 with 12.36, seat 11 of 11 and mask 26.97 on both.
+The worst band was the divider row, and the ink medians
+named the construction defects behind it: the bar painted
+the desktop rungs, secondary text ink for the unselected
+glyphs and labels against the near-white mobile ink, the
+desktop border for the divider against the faint mobile
+hairline, and the desktop badge green for the count disc
+and dot against the lighter mobile green. The bar now
+paints three mobile nav tokens measured on the frozen
+frame, unselected ink, divider and badge fill, with the
+light scheme keeping its secondary, border and badge
+rungs where no light frame measures otherwise.
+
+The recapture on the worker box (810x1440, dark, English,
+the bottom bar tests passing 5 of 5, the core capture
+stopped after the needed surfaces) reads home anatomy
+0.75 percent with the worst band at 2.09 and communities
+0.89 with 2.20, seat 11 of 11 and mask 26.97 on both,
+so both instances pass the adopted anatomy gate beside
+the six surfaces already passing. Inside the declared
+scopes nothing moves: home anatomy stays 1.32 percent
+and communities 0.03. These are sub-pairs of the home
+and communities frames, not new corpus surfaces, and no
+parity item rises: the mobile 9:16 item still lacks
+touch and GPU proof, the communities icon item keeps its
+earlier basis, and the communities list item still lacks
+live group data and the desktop and light readings. No
+new UI wording, so the i18n pins stand. Still
+UNVERIFIED: the light bottom bar against a native frame,
+a real GPU window, and Windows and macOS.
