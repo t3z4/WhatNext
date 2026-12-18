@@ -85,7 +85,7 @@ install -m 0644 packaging/icons/whatnext-plate-512.png \
 install -m 0644 packaging/icons/whatnext-plate-512.png "$appdir/whatNext.png"
 ln -s whatNext.png "$appdir/.DirIcon"
 for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
-    install -m 0644 "crates/app/assets/dicts/$f" \
+    install -m 0644 "crates/spell/assets/dicts/$f" \
         "$appdir/usr/share/licenses/whatnext/dicts/$f"
 done
 cat > "$appdir/AppRun" <<'EOF'

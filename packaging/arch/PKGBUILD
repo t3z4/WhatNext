@@ -49,10 +49,10 @@ package() {
     "$pkgdir/usr/share/icons/hicolor/512x512/apps/whatNext.png"
   install -Dm644 LICENSE \
     "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 crates/app/assets/dicts/NOTICE.md \
+  install -Dm644 crates/spell/assets/dicts/NOTICE.md \
     "$pkgdir/usr/share/licenses/$pkgname/dicts/NOTICE.md"
-  install -Dm644 crates/app/assets/dicts/README-en_US.txt \
+  install -Dm644 crates/spell/assets/dicts/README-en_US.txt \
     "$pkgdir/usr/share/licenses/$pkgname/dicts/README-en_US.txt"
-  install -Dm644 crates/app/assets/dicts/LICENSE-id_ID \
+  install -Dm644 crates/spell/assets/dicts/LICENSE-id_ID \
     "$pkgdir/usr/share/licenses/$pkgname/dicts/LICENSE-id_ID"
 }

@@ -37,7 +37,7 @@ if ($Stage -eq "Package") {
     # inside the installer, not as loose files in dist.
     New-Item -ItemType Directory -Force setup/dict-licenses | Out-Null
     foreach ($f in "NOTICE.md", "README-en_US.txt", "LICENSE-id_ID") {
-        Copy-Item "crates/app/assets/dicts/$f" "setup/dict-licenses/$f"
+        Copy-Item "crates/spell/assets/dicts/$f" "setup/dict-licenses/$f"
     }
     Copy-Item packaging/windows/whatnext.ico setup/whatnext.ico
     Copy-Item packaging/windows/whatnext.iss setup/whatnext.iss
