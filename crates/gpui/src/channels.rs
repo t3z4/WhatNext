@@ -2465,7 +2465,7 @@ fn collecting_focused_name() -> u64 {
         };
         stops
             .iter()
-            .find(|stop| stop.id == focused)
+            .find(|stop| &*stop.id == focused)
             .map_or(0, |stop| {
                 crate::r#virtual::key_hash(&(
                     &*stop.id,
@@ -3005,7 +3005,7 @@ fn name_line(
     entry: &ChannelEntry,
     size: f32,
     weight: FontWeight,
-) -> (Vec<AnyElement>, Option<usize>) {
+) -> Div {
     // A stray name size rests finite instead of
     // painting the row text without bound.
     let size = if size.is_finite() { size.clamp(0.0, 1_024.0) } else { 0.0 };
@@ -4104,7 +4104,7 @@ fn followed_body<T: 'static>(
             let focused = collecting_focused_stop();
             let focused_row = focused
                 .as_deref()
-                .and_then(|id| stops.iter().find(|(stop, _)| stop.id == id).map(|(_, row)| *row));
+                .and_then(|id| stops.iter().find(|(stop, _)| &*stop.id == id).map(|(_, row)| *row));
             state.followed_scroll.reveal_focused_named(
                 focused_row,
                 total,
@@ -4401,7 +4401,7 @@ fn directory_body<T: 'static>(
     props: &ChannelsProps<'_>,
     cx: &mut Context<T>,
     on_action: ChannelsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let locale = props.locale;
     let state = props.state;
@@ -8064,7 +8064,7 @@ mod tests {
         });
         assert_eq!(builds.get(), 4);
         assert_eq!(deduped.len(), moved.len());
-        assert_eq!(deduped[0].label, "Chrome first");
+        assert_eq!(&*deduped[0].label, "Chrome first");
         let _ = harvest(Locale::Id, &snapshot);
         assert_eq!(builds.get(), 6);
     }
@@ -8161,7 +8161,7 @@ mod batch12_guest_notice_tests {
         assert_eq!(children.1, ([true, false], true));
         let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["channels-standing-first", "channels-standing-second"]);
-        assert_eq!(stops[0].label, "First");
+        assert_eq!(&*stops[0].label, "First");
     }
 
 
@@ -8195,7 +8195,7 @@ mod batch12_guest_notice_tests {
         assert_eq!(focused, Some(1));
         let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["channels-piece-first", "channels-piece-second"]);
-        assert_eq!(stops[1].label, "Second");
+        assert_eq!(&*stops[1].label, "Second");
     }
 
     #[test]
@@ -8216,10 +8216,10 @@ mod batch12_guest_notice_tests {
         assert_eq!(rings, [false, true, false, false]);
         let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(ids, ["channels-first", "channels-second", "channels-blank"]);
-        assert_eq!(stops[0].label, "First");
+        assert_eq!(&*stops[0].label, "First");
         // A blank label falls back to the id, so the
         // registry never rejects the stop unnamed.
-        assert_eq!(stops[2].label, "channels-blank");
+        assert_eq!(&*stops[2].label, "channels-blank");
     }
 
     #[test]
