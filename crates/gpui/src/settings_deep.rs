@@ -194,13 +194,17 @@ pub const MOBILE_ROOT_TITLE_ML: f32 = 15.7;
 /// landing construction above.
 pub const MOBILE_PAGE_HEADER_H: f32 = 53.5;
 /// Mobile drilled-page back arrow ink seat and
-/// width: the frame's arrow ink stands 16.5 pt
-/// wide from x 17.5 pt to x 34 pt, and the title
-/// ink starts at x 56.5 pt, the seat standing
-/// half a point left so the painted ink lands
-/// on it.
-pub const MOBILE_PAGE_BACK_INK_X: f32 = 17.5;
-pub const MOBILE_PAGE_BACK_INK_W: f32 = 16.5;
+/// width: the frame's arrow ink stands 18 pt
+/// wide from x 17 pt to x 35 pt and 17.5 pt
+/// tall from y 15.5 pt, the root header arrow's
+/// own ink width, where the drilled seat
+/// painted it 16.5 pt wide from x 17.5 pt and
+/// a point short at the tip and the tail. The
+/// title ink starts at x 56.5 pt, the seat
+/// standing half a point left so the painted
+/// ink lands on it.
+pub const MOBILE_PAGE_BACK_INK_X: f32 = 17.0;
+pub const MOBILE_PAGE_BACK_INK_W: f32 = 18.0;
 pub const MOBILE_PAGE_TITLE_X: f32 = 55.5;
 /// Mobile drilled-page back hit disc: the standing
 /// 40 pt header disc, seated so its glyph ink
@@ -319,18 +323,26 @@ fn mobile_chat_row_glyph(icon: Icon) -> f32 {
     mobile_ink_glyph(icon, ink_w)
 }
 
-/// Mobile default reactions heart seat: the frame
-/// stands an outline heart at the row's right
-/// edge, ink 17 pt wide from x 366 pt to x 383 pt
-/// and 17 pt tall from y 348.5 pt, where the
-/// capture painted a filled star. The glyph box
-/// that paints that ink width rests 3 pt short of
-/// the trailing pad seat and 1.5 pt above the
-/// title line, so the heart ink lands on the
+/// Mobile default reactions badge seat: the frame
+/// stands a filled diamond badge with a star cut
+/// out of it at the row's right edge, ink 17.5 pt
+/// wide from x 366 pt to x 383.5 pt and 17.5 pt
+/// tall from y 348.5 pt, the star ink near 7 pt
+/// centred a point over the badge centre, where
+/// the capture painted an outline heart of half
+/// the frame ink. The filled diamond glyph at an
+/// 18 pt ink width with the filled star over its
+/// centre in the panel ground stands the badge:
+/// both real registry outlines, no traced path,
+/// the subscription diamond's construction
+/// inverted. The glyph box rests 1.9 pt short of
+/// the trailing pad seat and 2.1 pt above the
+/// title line, so the badge ink lands on the
 /// frame seat beside the title ink.
-pub const MOBILE_CHAT_HEART_INK_W: f32 = 17.0;
-pub const MOBILE_CHAT_HEART_MR: f32 = 3.0;
-pub const MOBILE_CHAT_HEART_MT: f32 = -1.5;
+pub const MOBILE_CHAT_BADGE_INK_W: f32 = 18.0;
+pub const MOBILE_CHAT_BADGE_STAR_INK_W: f32 = 7.0;
+pub const MOBILE_CHAT_BADGE_MR: f32 = 1.9;
+pub const MOBILE_CHAT_BADGE_MT: f32 = -2.1;
 
 /// Mobile switch thumb seat: the frame stands the
 /// 26 pt thumb inside a 4.5 pt inset at either
@@ -9949,7 +9961,7 @@ fn mobile_chats_body<T: 'static>(
             Some(Icon::Smile.into()),
             label(ChatDoorKind::DefaultReactions.title_key(), ChatDoorKind::DefaultReactions.title(), locale),
             "",
-            Trailing::HeartBadge,
+            Trailing::PremiumBadge,
             door(ChatDoorKind::DefaultReactions),
             cx,
             on_action,
@@ -12649,7 +12661,7 @@ fn row_a11y(title: &str, subtitle: &str, trailing: &Trailing) -> a11y::A11y {
         }
         Trailing::Chevron
         | Trailing::MobileSwitchDoor(_)
-        | Trailing::HeartBadge
+        | Trailing::PremiumBadge
         | Trailing::None
         | Trailing::Button(_)
         | Trailing::SecondaryButton(_)
@@ -12733,9 +12745,10 @@ enum Trailing {
     /// accessible node stays a button, never a
     /// switch that settles nothing.
     MobileSwitchDoor(bool),
-    /// The outline heart the default reactions row
-    /// carries at its right edge.
-    HeartBadge,
+    /// The filled diamond badge with the star cut
+    /// out of it the default reactions row carries
+    /// at its right edge.
+    PremiumBadge,
     /// No trailing control, the font size and
     /// voice transcripts rows.
     None,
@@ -12964,17 +12977,35 @@ fn row_inner<T: 'static>(
         Trailing::MobileSwitch(on) | Trailing::MobileSwitchDoor(on) => {
             el.child(mobile_switch(theme, on))
         }
-        Trailing::HeartBadge => el.child(
-            div()
-                .flex_none()
-                .mt(px(MOBILE_CHAT_HEART_MT))
-                .mr(px(MOBILE_CHAT_HEART_MR))
-                .child(icons::element_resting(
-                    Icon::Heart,
-                    mobile_ink_glyph(Icon::Heart, MOBILE_CHAT_HEART_INK_W),
-                    theme.colors.text_secondary,
-                )),
-        ),
+        Trailing::PremiumBadge => {
+            let glyph = mobile_ink_glyph(Icon::Diamond, MOBILE_CHAT_BADGE_INK_W);
+            let star = mobile_ink_glyph(Icon::Star, MOBILE_CHAT_BADGE_STAR_INK_W);
+            el.child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(px(glyph))
+                    .h(px(glyph))
+                    .mt(px(MOBILE_CHAT_BADGE_MT))
+                    .mr(px(MOBILE_CHAT_BADGE_MR))
+                    .child(icons::element_selected(
+                        Icon::Diamond,
+                        glyph,
+                        theme.colors.text_secondary,
+                    ))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px((glyph - star) / 2.0))
+                            .top(px((glyph - star) / 2.0 - 0.9))
+                            .child(icons::element_selected(
+                                Icon::Star,
+                                star,
+                                theme.colors.bg_panel,
+                            )),
+                    ),
+            )
+        }
         Trailing::None => el,
         Trailing::Radio(selected) => el.child(radio(theme, selected)),
         Trailing::Button(label) => el.child(row_button(theme, label, false)),
@@ -13742,17 +13773,23 @@ mod tests {
         assert_eq!(MOBILE_CHAT_DIVIDER_H, 0.5);
         // The default reactions marks paint at the
         // frame ink widths: the smiley 21.5 pt in
-        // its seat and the outline heart 17 pt at
-        // the trailing seat, each glyph times its
+        // its seat and the filled diamond badge
+        // 18 pt with its 7 pt star cut out at the
+        // trailing seat, each glyph times its
         // asset ink fraction landing on the width,
         // and the unmeasured chat marks keep the
         // standing glyph edge.
         for (icon, glyph, ink_w) in [
             (Icon::Smile, mobile_chat_row_glyph(Icon::Smile), 21.5),
             (
-                Icon::Heart,
-                mobile_ink_glyph(Icon::Heart, MOBILE_CHAT_HEART_INK_W),
-                MOBILE_CHAT_HEART_INK_W,
+                Icon::Diamond,
+                mobile_ink_glyph(Icon::Diamond, MOBILE_CHAT_BADGE_INK_W),
+                MOBILE_CHAT_BADGE_INK_W,
+            ),
+            (
+                Icon::Star,
+                mobile_ink_glyph(Icon::Star, MOBILE_CHAT_BADGE_STAR_INK_W),
+                MOBILE_CHAT_BADGE_STAR_INK_W,
             ),
         ] {
             let (min_x, _, max_x, _) = icons::ink_bounds(icon, false).expect("chat ink");
@@ -13760,8 +13797,8 @@ mod tests {
             assert!((painted - ink_w).abs() < 0.01, "{icon:?} ink {painted}");
         }
         assert_eq!(mobile_chat_row_glyph(Icon::Update), MOBILE_ICON_SIZE);
-        assert_eq!(MOBILE_CHAT_HEART_MR, 3.0);
-        assert_eq!(MOBILE_CHAT_HEART_MT, -1.5);
+        assert_eq!(MOBILE_CHAT_BADGE_MR, 1.9);
+        assert_eq!(MOBILE_CHAT_BADGE_MT, -2.1);
         // The switch thumb stands the same inset
         // at either end: the on pad is the inset
         // whole and the off pad plus its outline
@@ -16545,7 +16582,7 @@ mod tests {
     fn mobile_page_header_stands_at_the_measured_toolbar() {
         // The frozen Android chat settings frame at
         // the 405 pt measure: the back arrow ink
-        // 16.5 pt wide at x 17.5 pt, the title ink
+        // 18 pt wide at x 17 pt, the title ink
         // at x 56.5 pt and the divider under the
         // back row at y 53.5 pt, where the desktop
         // panel header stood 64 pt with the title
@@ -16558,8 +16595,8 @@ mod tests {
         let ink_x =
             button_x + (MOBILE_PAGE_BACK_DISC - glyph) / 2.0 + glyph * min_x / icons::VIEW_BOX;
         let ink_w = glyph * (max_x - min_x) / icons::VIEW_BOX;
-        assert!((ink_x - 17.5).abs() < 0.01, "back ink x {ink_x}");
-        assert!((ink_w - 16.5).abs() < 0.01, "back ink width {ink_w}");
+        assert!((ink_x - 17.0).abs() < 0.01, "back ink x {ink_x}");
+        assert!((ink_w - 18.0).abs() < 0.01, "back ink width {ink_w}");
         assert!((button_x + MOBILE_PAGE_BACK_DISC + title_gap - 55.5).abs() < 0.01, "title seat");
         assert_eq!(MOBILE_PAGE_HEADER_H, 53.5);
         assert_eq!(MOBILE_PAGE_BACK_DISC, 40.0);
