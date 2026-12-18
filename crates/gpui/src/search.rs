@@ -5427,7 +5427,17 @@ mod tests {
             global_row_hover(dark),
             dark.colors.bg_panel.mix(dark.colors.text_primary, 0.06)
         );
-        assert_ne!(global_row_hover(dark), row_hover(dark));
+        // On the desktop rung the two mixes round to
+        // the same color; the portrait ground is where
+        // they part, the panel rung moved to the mobile
+        // ground while the search grey stands.
+        let mut portrait = dark;
+        portrait.colors.bg_panel = portrait.colors.bg_mobile_ground;
+        assert_eq!(
+            global_row_hover(portrait),
+            portrait.colors.bg_panel.mix(portrait.colors.text_primary, 0.06)
+        );
+        assert_ne!(global_row_hover(portrait), row_hover(portrait));
         let light = Theme::light();
         assert_eq!(global_row_hover(light), row_hover(light));
     }
