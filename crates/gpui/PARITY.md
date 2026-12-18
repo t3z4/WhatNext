@@ -39912,3 +39912,48 @@ macOS stand unproven, and the profile capture pairs
 against a settings landing frame, not its own
 surface. The parity map settings item stands
 unchecked; this lane claims no 1:1 surface.
+
+## Mobile archived anatomy lane (batch 104)
+
+Audit over base `c8d4e6ef7` against the frozen
+Android archived frame. The Archived page still
+painted the desktop chrome at phone width: the
+shell handed the search panel the 440 pt theme
+instead of the painted panel measure settings and
+communities follow, so no mobile gate could stand,
+and the settings mobile capture driver painted
+the desktop theme in the 405 pt window besides.
+The page kept its search pill, the long explainer
+line and the desktop back seat, on the desktop
+panel rung in a yielded window.
+
+Below the native width the Archived page now
+paints the phone construction: the mobile ground
+through the portrait derivation (the measured
+11, 16, 20, never the desktop 22, 23, 23), the
+back arrow ink 17.5 pt wide at x 17 pt, the title
+ink at x 57 pt, the green Select text at the
+right seat, no search pill, and the centred two
+line banner between the dividers at y 53.5 pt and
+y 109 pt carrying "These chats stay archived when
+new messages are received. Tap to change." for
+the standing keep-archived value, its tap opening
+the chats settings page. A query typed at desktop
+width never narrows the phone list. At the native
+width the desktop header, pill, explainer, ground
+and query stand byte for byte. Tests pin the back
+seat, the divider and banner seats, the mobile
+ground and the query gate. The recapture on the
+worker box stands as evidence: before, in the
+true mobile framing, the title ink rested at
+x 45 pt over the search pill fill; after, the
+ground reads 11, 16, 20, the back ink stands at
+x 16.5 to 34.5 pt, the title ink at x 57 pt, the
+green Select ink at x 348.5 to 386.5 pt, the
+banner ink at y 69.5 to 96.5 pt between dividers
+near y 53 pt and y 108.5 pt, and no pill paints.
+Still UNVERIFIED: a fresh numeric diff against
+the frozen frame, light scheme, a real GPU
+window, and Windows and macOS. The parity map
+archived item stands unchecked; this lane claims
+no 1:1 surface.

@@ -4425,7 +4425,7 @@ mod driver {
                 &format!("{slug}-dark-mobile"),
                 405.0,
                 720.0,
-                move |_, cx| cx.new(|cx| ShotView::new(kind, Scheme::Dark, cx)),
+                move |_, cx| cx.new(|cx| ShotView::mobile(kind, Scheme::Dark, cx)),
             )?);
         }
         Ok(reports)

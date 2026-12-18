@@ -19100,6 +19100,13 @@ impl Shell {
                 }
                 cx.notify();
             }
+            SearchAction::OpenArchivedSettings => {
+                // The mobile Archived banner's tap: the
+                // chats settings door, which stands the
+                // settings state on the Chats page and
+                // remembers this panel for Back.
+                self.go(Destination::Surface(Surface::Theme), cx);
+            }
             // The calendar settles inside the module;
             // this arm only keeps the match whole.
             SearchAction::OpenDateFilter => cx.notify(),
@@ -30368,7 +30375,12 @@ impl Shell {
             Destination::Surface(Surface::Channels) => self.channels_element(theme, width, cx),
             Destination::Surface(Surface::Communities) => self.communities_element(list_theme, cx),
             Destination::Surface(Surface::Calls) => self.calls_element(theme, width, cx),
-            Destination::Surface(Surface::Search) => self.search_element(theme, cx),
+            // The search panel follows the painted panel
+            // width like settings and communities, so
+            // below the native width its Archived page
+            // paints the mobile construction instead of
+            // resting on the 440 pt desktop measure.
+            Destination::Surface(Surface::Search) => self.search_element(list_theme, cx),
             Destination::NewChat => self.new_chat_element(theme, cx),
             // The remaining surfaces paint where their deep
             // route stands: theme and about are deep

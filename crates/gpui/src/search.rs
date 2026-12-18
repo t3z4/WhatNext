@@ -28,8 +28,13 @@
 //! Starred, labels, blocked and archived are destinations,
 //! not chips: a back chevron and title header, their own
 //! search pill where the native page searches itself, then
-//! rows. Wording resolves through [`Strings`]: every field
-//! names a catalog key and looks it up in the central
+//! rows. Below the native panel width the Archived page
+//! paints the phone construction instead: the mobile
+//! ground, the measured back row with the green Select
+//! text, no search pill, and the centred keep-archived
+//! banner between its dividers, its tap opening the
+//! chats settings page. Wording resolves through
+//! [`Strings`]: every field names a catalog key and looks it up in the central
 //! `i18n` catalog, so no copy here can drift from the
 //! catalogs. Label colors resolve through
 //! `business::label_color`, the one palette table, and a label
@@ -106,6 +111,71 @@ pub const ROW_H: f32 = 72.0;
 pub const CHIP_H: f32 = 28.0;
 /// Header action disc diameter (back, new label, kebab).
 pub const HEADER_DISC: f32 = 40.0;
+/// Mobile Archived header height: the frozen Android
+/// frame's divider under the back row stands at
+/// 53.5 pt, where the desktop header stands at the
+/// theme header measure over its search pill.
+const MOBILE_ARCHIVED_HEADER_H: f32 = 53.5;
+/// Mobile Archived back arrow ink seat and width: the
+/// frame's arrow ink stands 17.5 pt wide from x 17 pt
+/// to x 34.5 pt, and the title ink starts at x 57 pt.
+const MOBILE_ARCHIVED_BACK_INK_X: f32 = 17.0;
+const MOBILE_ARCHIVED_BACK_INK_W: f32 = 17.5;
+const MOBILE_ARCHIVED_TITLE_X: f32 = 57.0;
+/// Mobile Archived banner height between its two
+/// dividers: the header divider at y 53.5 pt and the
+/// banner divider at y 109 pt, the centred two line
+/// copy standing from y 68 pt to y 97.5 pt inside it.
+const MOBILE_ARCHIVED_BANNER_H: f32 = 55.5;
+const MOBILE_ARCHIVED_BANNER_TOP: f32 = 14.5;
+const MOBILE_ARCHIVED_BANNER_LINE_H: f32 = 14.75;
+const MOBILE_ARCHIVED_BANNER_TEXT: f32 = 13.0;
+const MOBILE_ARCHIVED_BANNER_PAD_X: f32 = 24.0;
+
+/// Whether the panel paints the mobile construction
+/// at the theme's list measure: below the native
+/// panel width the panel is the portrait phone or a
+/// yielded window, the chat list's own rule, so the
+/// panels change construction at one width.
+fn mobile_panel(theme: Theme) -> bool {
+    crate::chat_list::mobile_panel_width(theme.layout.chat_list)
+}
+
+/// The mobile Archived back seat whole: the glyph box
+/// that paints the arrow ink at its measured width,
+/// the button's left seat that rests that ink at its
+/// measured x inside the 40 pt hit target, and the
+/// title gap past the button that rests the title ink
+/// at its measured x. One seam for the header painter
+/// and its test, read off the asset's own ink bounds.
+fn mobile_archived_back_seat() -> (f32, f32, f32) {
+    let (min_x, _, max_x, _) =
+        icons::ink_bounds(Icon::ArrowBack, false).expect("the back arrow ink bounds stand");
+    let glyph = MOBILE_ARCHIVED_BACK_INK_W * icons::VIEW_BOX / (max_x - min_x);
+    let ink_left = glyph * min_x / icons::VIEW_BOX;
+    let button_x = MOBILE_ARCHIVED_BACK_INK_X - ink_left - (HEADER_DISC - glyph) / 2.0;
+    let title_gap = MOBILE_ARCHIVED_TITLE_X - button_x - HEADER_DISC;
+    (glyph, button_x, title_gap)
+}
+
+/// The theme the Archived page paints with: below the
+/// native width the page stands on the mobile ground
+/// (`bg_mobile_ground`, the measured Android dark
+/// 11, 16, 20) through the portrait derivation, never
+/// the desktop panel rung (22, 23, 23); at the native
+/// width the desktop theme stands byte for byte.
+fn archived_theme(theme: Theme) -> Theme {
+    if mobile_panel(theme) { theme.portrait_ground() } else { theme }
+}
+
+/// The query the Archived rows answer to: the mobile
+/// page paints no search pill, so a query typed at
+/// desktop width never narrows the phone list from
+/// behind a field that is not standing there.
+fn archived_query<'a>(theme: Theme, query: &'a str) -> &'a str {
+    if mobile_panel(theme) { "" } else { query }
+}
+
 /// Unread badge height and minimum width (ui-kit
 /// `BADGE_HEIGHT`).
 pub const BADGE_H: f32 = 20.0;
@@ -1516,6 +1586,10 @@ pub enum SearchAction {
     ToggleArchivedSelected(ChatId),
     /// Ask to unarchive every ticked chat (confirmation).
     AskUnarchiveSelected,
+    /// The mobile Archived banner's tap: the chats
+    /// settings page, where the keep-archived choice
+    /// lives on this client.
+    OpenArchivedSettings,
     /// The failed load's retry.
     Retry,
     /// Confirm the standing dialog; the caller runs the step
@@ -1717,6 +1791,7 @@ impl SearchState {
                     Some(Confirm::UnarchiveSelected { count: self.archived_selected.len() });
                 true
             }
+            SearchAction::OpenArchivedSettings => false,
             SearchAction::Retry => false,
             SearchAction::Confirm => {
                 // The dialog closes here. Clearing recents is
@@ -2273,6 +2348,98 @@ fn no_match_state<T: 'static>(
 // ----------------------------------------------------------------
 // Header and rows
 // ----------------------------------------------------------------
+
+/// The mobile Archived header whole, measured
+/// against the frozen Android frame: the back arrow
+/// ink 17.5 pt wide at x 17 pt in the primary ink,
+/// the title ink at x 57 pt, and the trailing seat
+/// carrying the green Select text (the done disc
+/// while selecting) where the desktop chrome rested
+/// its kebab, over the divider at y 53.5 pt. No
+/// search pill stands under it on the phone page.
+fn mobile_archived_header<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    trailing: Vec<AnyElement>,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let (glyph, button_x, title_gap) = mobile_archived_back_seat();
+    div()
+        .h(px(MOBILE_ARCHIVED_HEADER_H))
+        .flex_none()
+        .flex()
+        .items_center()
+        .border_b_1()
+        .border_color(colors.border.gpui())
+        .child(
+            pressable(
+                theme,
+                "search-back",
+                a11y::button(i18n::t("common.back", locale).to_owned()),
+                SearchAction::Back,
+                cx,
+                on_action,
+            )
+            .ml(px(button_x))
+            .size(px(HEADER_DISC))
+            .flex_none()
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icons::element_resting(Icon::ArrowBack, glyph, colors.text_primary)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .ml(px(title_gap))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
+                .text_size(px(theme.type_scale.heading))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.text_primary.gpui())
+                .child(i18n::t("nav.archived", locale).to_owned()),
+        )
+        .child(div().flex_none().pr(px(theme.spacing.s1)).flex().children(trailing))
+}
+
+/// The mobile Archived banner: the keep-archived line
+/// centred over two lines between the header divider
+/// and its own divider at y 109 pt, the whole banner
+/// the tap the copy names, opening the chats settings
+/// page where the choice lives on this client.
+fn mobile_archived_banner<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    keep_chats_archived: bool,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Stateful<Div> {
+    let copy = i18n::archived_banner(keep_chats_archived, locale).to_owned();
+    pressable(
+        theme,
+        "search-archived-banner",
+        a11y::button(copy.clone()),
+        SearchAction::OpenArchivedSettings,
+        cx,
+        on_action,
+    )
+    .h(px(MOBILE_ARCHIVED_BANNER_H))
+    .flex_none()
+    .pt(px(MOBILE_ARCHIVED_BANNER_TOP))
+    .px(px(MOBILE_ARCHIVED_BANNER_PAD_X))
+    .border_b_1()
+    .border_color(theme.colors.border.gpui())
+    .text_center()
+    .text_size(px(MOBILE_ARCHIVED_BANNER_TEXT))
+    .line_height(px(MOBILE_ARCHIVED_BANNER_LINE_H))
+    .text_color(theme.colors.text_secondary.gpui())
+    .child(copy)
+}
 
 /// Destination header: back chevron, semibold title, and the
 /// page's trailing discs. Global search wears the same
@@ -3739,22 +3906,36 @@ fn archived_body<T: 'static>(
         LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
-    let visible = state.visible_archived(props);
+    let query = archived_query(theme, &state.archived_query).to_owned();
+    let visible: Vec<&ArchivedItem> = props
+        .archived
+        .iter()
+        .filter(|item| matches_fields(&[Some(&item.name), Some(&item.preview)], &query))
+        .collect();
     let content = archived_content(props.archived.len(), visible.len());
     let size = visible.len();
     let snapshot: Rc<[ArchivedItem]> = visible.into_iter().cloned().collect::<Vec<_>>().into();
-    let (query, selecting, selected) =
-        (state.archived_query.clone(), state.archived_selecting, state.archived_selected.clone());
+    let (selecting, selected) = (state.archived_selecting, state.archived_selected.clone());
     let mut body = div().flex_1().min_h(px(0.0)).flex().flex_col();
-    body = body.child(
-        div()
-            .flex_none()
-            .px(px(theme.spacing.s4))
-            .pb(px(theme.spacing.s3))
-            .text_size(px(theme.type_scale.body2))
-            .text_color(colors.text_secondary.gpui())
-            .child(i18n::archived_explainer(props.keep_chats_archived, locale).to_owned()),
-    );
+    if mobile_panel(theme) {
+        body = body.child(mobile_archived_banner(
+            theme,
+            locale,
+            props.keep_chats_archived,
+            cx,
+            on_action,
+        ));
+    } else {
+        body = body.child(
+            div()
+                .flex_none()
+                .px(px(theme.spacing.s4))
+                .pb(px(theme.spacing.s3))
+                .text_size(px(theme.type_scale.body2))
+                .text_color(colors.text_secondary.gpui())
+                .child(i18n::archived_explainer(props.keep_chats_archived, locale).to_owned()),
+        );
+    }
     body = body.child(match content {
         ArchivedContent::Empty => {
             empty_state(theme, Icon::Archive, strings.archived_empty, None, None, cx, on_action)
@@ -4465,6 +4646,83 @@ fn date_picker_overlay<T: 'static>(
         .child(card)
 }
 
+/// The Archived page whole over the standing panel:
+/// the trailing Select text (the done disc while
+/// selecting, nothing over an empty archive), then
+/// the phone construction below the native width or
+/// the desktop header, pill and explainer at it.
+#[allow(clippy::too_many_arguments)]
+fn archived_panel<T: 'static>(
+    panel: Div,
+    theme: Theme,
+    locale: Locale,
+    strings: &Strings,
+    state: &SearchState,
+    props: &SearchProps,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let trailing: Vec<AnyElement> = if state.archived_selecting {
+        vec![icon_button(
+            theme,
+            "search-archived-done",
+            Icon::Check,
+            i18n::t("common.done", locale).to_owned(),
+            colors.accent,
+            true,
+            SearchAction::EndArchivedSelection,
+            cx,
+            on_action,
+        )
+        .into_any_element()]
+    } else if props.archived.is_empty() {
+        Vec::new()
+    } else {
+        vec![pressable(
+            theme,
+            "search-archived-select",
+            a11y::button(strings.select.to_owned()),
+            SearchAction::StartArchivedSelection,
+            cx,
+            on_action,
+        )
+        .px(px(theme.spacing.s3))
+        .py(px(theme.spacing.s2))
+        .rounded(px(theme.radius.button_medium))
+        .text_size(px(theme.type_scale.body2))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(colors.accent.gpui())
+        .child(strings.select.to_owned())
+        .into_any_element()]
+    };
+    if mobile_panel(theme) {
+        panel
+            .child(mobile_archived_header(theme, locale, trailing, cx, on_action))
+            .child(archived_body(theme, locale, strings, state, props, cx, on_action))
+    } else {
+        panel
+            .child(header(
+                theme,
+                locale,
+                i18n::t("nav.archived", locale).to_owned(),
+                None,
+                trailing,
+                cx,
+                on_action,
+            ))
+            .child(page_pill(
+                theme,
+                locale,
+                state,
+                i18n::t("profile.search", locale),
+                cx,
+                on_action,
+            ))
+            .child(archived_body(theme, locale, strings, state, props, cx, on_action))
+    }
+}
+
 pub fn render<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -4474,6 +4732,11 @@ pub fn render<T: 'static>(
     on_action: SearchHandler<T>,
 ) -> Div {
     let strings = Strings::for_locale(locale);
+    // The Archived page below the native width stands
+    // on the mobile ground and paints the phone
+    // construction; every other page, and Archived at
+    // the native width, keeps the caller's theme whole.
+    let theme = if state.page == SearchPage::Archived { archived_theme(theme) } else { theme };
     let colors = theme.colors;
     let mut panel = div()
         .relative()
@@ -4610,58 +4873,7 @@ pub fn render<T: 'static>(
             ))
             .child(blocked_body(theme, locale, &strings, state, props, cx, on_action)),
         SearchPage::Archived => {
-            let trailing: Vec<AnyElement> = if state.archived_selecting {
-                vec![icon_button(
-                    theme,
-                    "search-archived-done",
-                    Icon::Check,
-                    i18n::t("common.done", locale).to_owned(),
-                    colors.accent,
-                    true,
-                    SearchAction::EndArchivedSelection,
-                    cx,
-                    on_action,
-                )
-                .into_any_element()]
-            } else if props.archived.is_empty() {
-                Vec::new()
-            } else {
-                vec![pressable(
-                    theme,
-                    "search-archived-select",
-                    a11y::button(strings.select.to_owned()),
-                    SearchAction::StartArchivedSelection,
-                    cx,
-                    on_action,
-                )
-                .px(px(theme.spacing.s3))
-                .py(px(theme.spacing.s2))
-                .rounded(px(theme.radius.button_medium))
-                .text_size(px(theme.type_scale.body2))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.accent.gpui())
-                .child(strings.select.to_owned())
-                .into_any_element()]
-            };
-            panel
-                .child(header(
-                    theme,
-                    locale,
-                    i18n::t("nav.archived", locale).to_owned(),
-                    None,
-                    trailing,
-                    cx,
-                    on_action,
-                ))
-                .child(page_pill(
-                    theme,
-                    locale,
-                    state,
-                    i18n::t("profile.search", locale),
-                    cx,
-                    on_action,
-                ))
-                .child(archived_body(theme, locale, &strings, state, props, cx, on_action))
+            archived_panel(panel, theme, locale, &strings, state, props, cx, on_action)
         }
     };
     if state.date_picker_open {
@@ -5285,6 +5497,53 @@ mod tests {
         // the seeded default, so the explainer never claims
         // chats move back over an unobserved choice.
         assert!(SearchProps::default().keep_chats_archived);
+    }
+
+    #[test]
+    fn mobile_archived_seats_at_the_measured_anatomy() {
+        // The frozen Android frame at the 405 pt panel:
+        // the back arrow ink 17.5 pt wide at x 17 pt, the
+        // title ink at x 57 pt, the header divider at
+        // y 53.5 pt and the banner divider at y 109 pt
+        // with the centred copy from y 68 pt to y 97.5 pt.
+        let (glyph, button_x, title_gap) = mobile_archived_back_seat();
+        let (min_x, _, max_x, _) =
+            icons::ink_bounds(Icon::ArrowBack, false).expect("the back arrow ink bounds stand");
+        let ink_x = button_x + (HEADER_DISC - glyph) / 2.0 + glyph * min_x / icons::VIEW_BOX;
+        let ink_w = glyph * (max_x - min_x) / icons::VIEW_BOX;
+        assert!((ink_x - 17.0).abs() < 0.01, "back ink x {ink_x}");
+        assert!((ink_w - 17.5).abs() < 0.01, "back ink width {ink_w}");
+        assert!((button_x + HEADER_DISC + title_gap - 57.0).abs() < 0.01, "title seat");
+        assert_eq!(MOBILE_ARCHIVED_HEADER_H, 53.5);
+        assert_eq!(MOBILE_ARCHIVED_HEADER_H + MOBILE_ARCHIVED_BANNER_H, 109.0);
+        assert_eq!(MOBILE_ARCHIVED_HEADER_H + MOBILE_ARCHIVED_BANNER_TOP, 68.0);
+        assert!(
+            (MOBILE_ARCHIVED_HEADER_H
+                + MOBILE_ARCHIVED_BANNER_TOP
+                + 2.0 * MOBILE_ARCHIVED_BANNER_LINE_H
+                - 97.5)
+                .abs()
+                < 0.01,
+            "banner copy foot"
+        );
+        // Below the native width the page stands on the
+        // mobile ground and answers to no query; at the
+        // native width the desktop theme and query stand
+        // byte for byte.
+        let mut mobile = Theme::dark();
+        mobile.layout.chat_list = 405.0;
+        assert!(mobile_panel(mobile));
+        assert_eq!(archived_theme(mobile).colors.bg_panel.hex, 0x0b_1014);
+        assert_eq!(archived_query(mobile, "noa"), "");
+        let desktop = Theme::dark();
+        assert!(!mobile_panel(desktop));
+        assert_eq!(archived_theme(desktop).colors, desktop.colors);
+        assert_eq!(archived_query(desktop, "noa"), "noa");
+        // The banner tap is the caller's step, never a
+        // state move this module settles itself.
+        let mut state = SearchState::new();
+        state.page = SearchPage::Archived;
+        assert!(!state.apply(&SearchAction::OpenArchivedSettings));
     }
 
     #[test]
