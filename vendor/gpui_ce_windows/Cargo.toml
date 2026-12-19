@@ -1,0 +1,150 @@
+# Vendored copy of gpui_ce_windows 0.1.0 from crates.io,
+# Apache-2.0 (see LICENSE-APACHE), wired in through the
+# [patch.crates-io] table in the workspace root Cargo.toml.
+# The only change from the published crate is in
+# src/directx_devices.rs: device creation retries without
+# the DirectX SDK debug layers when they are missing or
+# mismatched (0x887A002D), enumerates adapters with
+# EnumAdapters1 so the Microsoft Basic Render software
+# adapter is in the fallback list, tries the WARP adapter
+# explicitly after the enumerated adapters, and reports a
+# plain error instead of panicking when no adapter works.
+# Everything else, including this manifest's dependency
+# versions, matches the published crate. Drop this copy
+# when the pinned gpui-ce line carries the same fallback
+# upstream.
+[package]
+name = "gpui_ce_windows"
+version = "0.1.0"
+edition = "2024"
+description = "A community fork of Zed's GPU-accelerated UI framework"
+license = "Apache-2.0"
+publish = false
+build = "build.rs"
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[lib]
+name = "gpui_ce_windows"
+path = "src/gpui_windows.rs"
+
+[features]
+default = ["gpui/default"]
+screen-capture = ["gpui/screen-capture", "scap"]
+test-support = ["gpui/test-support"]
+wgpu = ["dep:gpui_wgpu"]
+
+[dependencies]
+gpui = { version = "0.2.2", package = "gpui-ce" }
+gpui_wgpu = { version = "0.1.0", package = "gpui_ce_wgpu", optional = true, features = ["font-kit"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+accesskit = { version = "0.24.0", features = ["enumn"] }
+accesskit_windows = "0.33.1"
+anyhow = "1.0.86"
+collections = { version = "0.2.2", package = "gpui_ce_collections" }
+dunce = "1.0"
+etagere = "0.2"
+futures = "0.3.32"
+gpui_util = { version = "0.2.6", package = "gpui_ce_util" }
+image = "0.25.1"
+itertools = "0.14.0"
+log = { version = "0.4.16", features = ["kv_unstable_serde", "serde"] }
+parking_lot = "0.12.1"
+rand = "0.9.4"
+raw-window-handle = "0.6"
+scap = { version = "0.0.8-zed", package = "zed-scap", optional = true, default-features = false }
+smallvec = { version = "1.6", features = ["union", "const_new"] }
+uuid = { version = "1.1.2", features = ["v4", "v5", "v7", "serde"] }
+windows = { version = "0.62.2", features = [
+    "Foundation_Numerics",
+    "Globalization_DateTimeFormatting",
+    "Storage_Search",
+    "Storage_Streams",
+    "System_Threading",
+    "UI_ViewManagement",
+    "Wdk_System_SystemServices",
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D_Fxc",
+    "Win32_Graphics_DirectComposition",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_DirectManipulation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_Graphics_Hlsl",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Credentials",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_DataExchange",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Performance",
+    "Win32_System_Pipes",
+    "Win32_System_RestartManager",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_System_WinRT",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_Ime",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_Pointer",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Media",
+    "Data",
+    "Data_Xml",
+    "Data_Xml_Dom",
+    "Win32_Storage_Packaging",
+    "Win32_Storage_Packaging_Appx",
+    "Win32_System_JobObjects",
+    "UI_Notifications",
+] }
+windows-core = "0.62.2"
+windows-numerics = "0.3.1"
+windows-registry = "0.6.1"
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+windows-registry = "0.6.1"
+
+[lints.clippy]
+dbg_macro = "deny"
+declare_interior_mutable_const = "deny"
+disallowed_methods = "deny"
+large_enum_variant = "allow"
+let_underscore_future = "allow"
+nonminimal_bool = "allow"
+redundant_clone = "deny"
+single_range_in_vec_init = "allow"
+todo = "deny"
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+[lints.clippy.style]
+level = "allow"
+priority = -1
+
+[lints.rust.unexpected_cfgs]
+level = "allow"
+priority = 0

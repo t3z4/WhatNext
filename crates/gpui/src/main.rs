@@ -44,7 +44,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use gpui::{prelude::*, App, QuitMode};
+use gpui::{prelude::*, App, Application, QuitMode};
 use gpui_app::{
     backend::BackendPort, desktop, diagnostics::LaunchDiagnostics, emoji_font, live::LiveBackend,
     platform, r#virtual, shell, storage::StorageRoots, text_font,
@@ -665,6 +665,83 @@ fn install_panic_hook() {
     });
 }
 
+/// The user-facing reason for a platform that would not
+/// start, from the panic payload the platform constructor
+/// raised. The DirectX SDK layers failure names itself:
+/// 0x887A002D is DXGI_ERROR_SDK_COMPONENT_MISSING, the
+/// missing or mismatched SDK component error a debug-layer
+/// device request returns on a machine without matching
+/// Graphics Tools. The vendored gpui_ce_windows patch
+/// retries device creation without the debug layers on
+/// that error and falls back to the software adapter (see
+/// the [patch.crates-io] note in the root Cargo.toml), so
+/// reaching it now means the graphics stack itself refused
+/// every adapter, hardware and software alike. The message
+/// says what to try next instead of repeating the raw
+/// payload, which the panic hook already wrote to the
+/// crash report.
+fn startup_failure_message(payload: &str) -> String {
+    let lower = payload.to_lowercase();
+    if lower.contains("0x887a002d") || lower.contains("sdk component") || lower.contains("directx")
+    {
+        return "WhatNext could not create a graphics device, so no window \
+                opened. Update or reinstall the display driver, restart \
+                Windows, and try again. A crash report with the technical \
+                detail was saved."
+            .to_owned();
+    }
+    "WhatNext could not start its window platform, so no window opened. \
+     Restart the app, and check the crash report that was saved if it \
+     keeps happening."
+        .to_owned()
+}
+
+/// Shows a startup failure where the user can see it. A
+/// release Windows build is a GUI-subsystem binary, so the
+/// panic hook's stderr line and the crash report file are
+/// invisible at launch; without this the app simply never
+/// appears. The OS notification is the one visible surface
+/// available before any window exists, through the same
+/// notify-rust stack the shell posts message popups with.
+/// Best-effort: a refused notification still leaves the
+/// stderr line and the crash report.
+fn show_startup_failure(message: &str) {
+    eprintln!("WhatNext: {message}");
+    let _ = notify_rust::Notification::new()
+        .appname("WhatNext")
+        .summary("WhatNext could not start")
+        .body(message)
+        .show();
+}
+
+/// Builds the GPUI application, containing a platform
+/// construction failure instead of dying silently.
+/// `gpui_platform::application()` creates the platform
+/// eagerly, and on Windows that creates the DirectX
+/// devices: the platform constructor panics when every
+/// adapter refuses a device. Containing that one panic
+/// turns a silent no-window exit into a visible message
+/// and a plain nonzero exit. Panics after construction,
+/// inside the run loop, keep their existing path.
+fn create_application() -> Application {
+    match std::panic::catch_unwind(|| {
+        gpui_platform::application().with_quit_mode(QuitMode::LastWindowClosed)
+    }) {
+        Ok(app) => app,
+        Err(payload) => {
+            let payload = if let Some(s) = payload.downcast_ref::<&str>() {
+                (*s).to_owned()
+            } else if let Some(s) = payload.downcast_ref::<String>() {
+                s.clone()
+            } else {
+                String::new()
+            };
+            show_startup_failure(&startup_failure_message(&payload));
+            std::process::exit(1);
+        }
+    }
+}
+
 fn main() {
     install_panic_hook();
     init_logging();
@@ -728,7 +805,7 @@ fn main() {
         // bundle plus register_url_scheme respectively).
         desktop::sync_protocol_handler();
     }
-    let app = gpui_platform::application().with_quit_mode(QuitMode::LastWindowClosed);
+    let app = create_application();
     // The macOS delivery: gpui-ce's delegate hands the
     // URLs here, cold launch and running app alike, and
     // the shell poll drains the queue through the same
@@ -815,7 +892,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::demo_requested_from;
+    use super::{demo_requested_from, startup_failure_message};
 
     #[test]
     fn demo_is_exact_opt_in_only() {
@@ -836,5 +913,30 @@ mod tests {
         // refuses honestly without the whatsapp feature
         // (batch 148, item 108).
         assert!(!demo_requested_from(args(&["app", "--fake-backend"])));
+    }
+
+    #[test]
+    fn sdk_layers_failure_names_the_graphics_device() {
+        // The payload shape the Windows platform constructor
+        // raises when device creation fails on every adapter:
+        // the SDK component error must map to the graphics
+        // guidance, never to the generic platform line, and
+        // the raw payload must not leak into the message.
+        let payload = "failed to initialize Windows platform: Creating \
+                       DirectX devices: Getting DXGI adapter: The \
+                       application requested an operation that depends \
+                       on an SDK component that is missing or \
+                       mismatched. (0x887A002D)";
+        let message = startup_failure_message(payload);
+        assert!(message.contains("graphics device"), "{message}");
+        assert!(message.contains("display driver"), "{message}");
+        assert!(!message.contains("0x887A002D"), "{message}");
+    }
+
+    #[test]
+    fn other_platform_failure_stays_generic() {
+        let message = startup_failure_message("failed to initialize platform");
+        assert!(message.contains("window platform"), "{message}");
+        assert!(!message.contains("graphics device"), "{message}");
     }
 }
