@@ -14747,7 +14747,7 @@ mod tests {
         // drift from the Cargo version on a bump.
         let help = body_of("fn help_body", "fn advanced_body");
         assert_eq!(help.matches(concat!("props.", "version")).count(), 2, "index and About read the prop");
-        let shell = include_str!("shell.rs");
+        let shell = include_str!(concat!("shell", ".rs"));
         assert!(
             shell.contains(concat!("props.version = Some(env!(\"CARGO_PKG_", "VERSION\"))")),
             "the shell feeds the crate version"
