@@ -5043,6 +5043,40 @@ mod driver {
         Ok(reports)
     }
 
+
+    /// Batch 149 composer proof: the seeded draft stands
+    /// three lines tall in the mobile pill and five lines
+    /// tall on desktop, English dark, painted through the
+    /// real shell so the grown pill and the send seat read
+    /// as the conversation paints them.
+    pub fn capture_lane149_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (slug, width, height, draft) in [
+            (
+                "composer-multiline-dark-mobile",
+                405.0,
+                720.0,
+                "Weekend plans are set\nBring the camera along\nSee you at seven",
+            ),
+            (
+                "composer-multiline-dark-desktop",
+                1440.0,
+                900.0,
+                "Weekend plans are set\nBring the camera along\nThe trail starts early\nPack water and snacks\nSee you at seven",
+            ),
+        ] {
+            reports.push(capture_one(out_dir, slug, width, height, move |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.seed_draft_for_shot(crate::model::ChatId(1), draft, cx);
+                    shell
+                })
+            })?);
+        }
+        Ok(reports)
+    }
+
     /// CPU headless frame proxy for the mobile home
     /// surface: one shell window at the 405x720
     /// framing, warmed up, then repainted and
@@ -5280,7 +5314,7 @@ mod driver {
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
 pub use driver::{
     capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
-    capture_doors145_shots, capture_lane147_shots, capture_lane148_shots,
+    capture_doors145_shots, capture_lane147_shots, capture_lane148_shots, capture_lane149_shots,
     capture_mobile_frame_proxy,
     capture_near143_shots, capture_rowstate147_shots,
     capture_near146_shots, capture_notif145_shots, capture_settings_mobile_shots,
@@ -5294,7 +5328,7 @@ use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 mod capture_tests {
     use super::{
         capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
-        capture_doors145_shots, capture_lane147_shots, capture_lane148_shots,
+        capture_doors145_shots, capture_lane147_shots, capture_lane148_shots, capture_lane149_shots,
         capture_mobile_frame_proxy,
         capture_near143_shots, capture_rowstate147_shots,
         capture_near146_shots, capture_notif145_shots, capture_settings_mobile_shots,
@@ -5732,6 +5766,35 @@ mod capture_tests {
             ("shell-emoji-dark-medium", 2200, 1800),
             ("shell-emoji-dark-desktop", 2880, 1800),
             ("shell-emoji-dark-wide", 3840, 1800),
+        ];
+        for (report, (name, width, height)) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (width, height),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_lane149_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_lane149_shots(&out_dir).expect("lane149 capture");
+        assert_eq!(reports.len(), 2);
+        let want = [
+            ("composer-multiline-dark-mobile", 810, 1440),
+            ("composer-multiline-dark-desktop", 2880, 1800),
         ];
         for (report, (name, width, height)) in reports.iter().zip(want) {
             println!("{}", report.summary());

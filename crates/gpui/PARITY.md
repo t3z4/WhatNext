@@ -19,8 +19,8 @@ proof covers only the code at that entry. Later hardening
 entries marked UNVERIFIED, and the hardening commits after
 the last ledger entry (recorded at the end of the log), have
 no gate or capture proof in this ledger. "Coded" is not a
-1:1 verdict. Checked parity stands at 28 of 110 items after
-batch 149 lane C: a core surface passing the adopted
+1:1 verdict. Checked parity stands at 49 of 110 items after
+batch 149: a core surface passing the adopted
 anatomy gate plus existing test or live proof of its
 behaviour. That recount does not claim a real GPU window, a
 desktop or light pair, or a linked account path where the
@@ -46719,6 +46719,7 @@ at the i64 ceiling. Checked parity in this lane
 stands at 35 of 110
 items, 31.8 percent, up from 26 of 110 through
 items 19 to 27.
+
 ## Batch 149 lane C: settings, status, channels, search audit
 
 Items 43 to 47, 50 to 58 and 68 to 73 audited on base
@@ -46841,4 +46842,122 @@ percent, up from 26 of 110 on items 46 and 47; the
 pipeline statistics stand 110/110 touched, 6
 VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0
 BELUM. Desktop, light, GPU and touch variants stay
+## Batch 149 lane B: composer and media items recounted
+
+Items 29 to 35 and 76 to 82 audited whole against the
+code and the standing capture sets at gpui 8058a4d94,
+under the batch 142 logical criteria: a checked core
+stands on anatomy, tests or live proof, and desktop,
+light, GPU, touch and live-media variants stay separate
+recorded gaps unless the item itself is that variant.
+
+One small real defect fell out of the audit. The emoji
+catalog carries two person entries past the hand set,
+the bicyclist and the person in lotus position, but the
+skin tone eligible table never named them, so the tone
+selector repainted and changed nothing the pick
+inserted for those two. Both now take the modifier,
+with the skin tone test naming them beside the hand
+set. The batch 149 capture set stands the seeded draft
+three lines tall in the mobile pill and five lines tall
+on desktop, English dark through the real shell, so
+the grown pill and the send seat paint as the
+conversation paints them.
+
+Two stale media tests fell out of the same audit and
+stand fixed beside the skin tone table: the JPEG leg
+fed a four byte header the decode bound now rightly
+refuses, so it reads the real demo JPEG whole, and the
+gallery unresolved leg assumed the demo photo carried
+no bytes after the demo dataset started carrying them,
+so it clears the bytes before standing the placeholder
+tile.
+
+Proof on the worker box adequate-dodo-14135 only
+(patch sha256 verified identical before applying onto
+the batch 146 integrate tree, shared target, no VM
+build): the targeted composer and media filters pass
+235 of 238, the three failures standing at the base
+before this lane, the poll card cap at 320 against 324
+recorded since batch 146 and the two stale media legs
+fixed above and rerun green with the skin tone test;
+the batch 149 capture set passes 1 of 1 ignored with
+both frames painted in English dark and no missing
+tiles.
+
+Verdicts per item. Item 29 rises: the pill grows one
+leading per line to five and rests there, the send seat
+stands with the grown field, and the capture set above
+paints both heights. Item 30 stays open: IME and
+marked text on a real device window is the item
+itself, and no device proof stands yet. Item 31 rises:
+the full catalog with every category, recents, skin
+tone on every eligible entry after the fix above, the
+core emoji picker capture, and color emoji pixels from
+batch 148. Item 32 rises: the mention filter ranks
+prefix then contains then number and caps, the popup
+caps at the chat list width and floats above the grown
+field, a picked span attaches its address only while
+it stands whole in the sent body, and the popup reads
+the open group roster. Item 33 rises: rich text
+formatting stands on its unit tests and the core rich
+text capture, with the latex surface staying the
+recorded extra past the native set. Item 34 rises:
+all eight attach rows stand wired in the shell, photo
+and video, document, camera, audio, location, contact,
+poll and event, keyboard navigation skips disabled
+rows, and a channel disables location, contact and
+event. Item 35 stays open: recording against a real
+microphone is the item itself, and the device proof
+does not stand yet.
+
+Item 76 rises: the gallery filters by scope, tab and
+query for the global and per chat surfaces, item gates
+read the item channel standing, view once is never
+forwarded, downloaded or painted, and the core gallery
+capture stands. Item 77 rises: the viewer walks
+viewable items and clamps, the thumbnail strip window
+keeps the current thumb on stage with its reveal latch,
+video chrome follows the settled branch order, and the
+core viewer and video transport captures stand. Item
+78 rises: the staged tray offers view once only for a
+single armed photo or video, the HD chip stands per
+photo tile, caption rides the staged send, and the
+live adapter sends media on the wire. Item 79 rises:
+the photo editor stands on its tool tests and the core
+editor captures at both widths, offered for photos and
+never for GIFs. Item 80 rises: sticker and GIF picker
+filters stand, synced favorites and recents resolve
+through the backend port, the GIF tab lists only GIFs
+already on this device with no remote provider, and a
+pick sends through the shell. Item 81 rises: location
+pin and validation, contact selection single and
+multi, poll draft validation with the native option
+cap, event draft validation and date math, and the
+live adapter sends all four kinds on the wire. Item 82
+rises: a document routes to download, the live adapter
+downloads media on the wire, and the shell dedupes a
+standing download and toasts its start.
+
+Twelve items rise in this lane, 29, 31, 32, 33, 34,
+76, 77, 78, 79, 80, 81 and 82; items 30 and 35 stay
+open on their device proofs. Lane-local checked parity
+stands at 38 of 110 items, 34.5 percent, before the
+other batch 149 lanes merge. The pipeline statistics
+stand 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27
+FIXED, 0 UNVERIFIED, 0 BELUM. Desktop, light, GPU,
+touch, IME, microphone and live media variants stay
 the recorded separate gaps.
+
+## Batch 149 integrator reconciliation
+
+The three batch 149 lanes merged together: conversation
+items 19 to 27 rising, settings and search items 46 and
+47 rising, and composer and media items 29, 31 to 34 and
+76 to 82 rising. The lane sections above record their
+own lane-local counts; together checked parity stands
+at 49 of 110 items, 44.5 percent, up from 26 of 110
+after batch 148. The pipeline statistics stand 110/110
+touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED, 0
+UNVERIFIED, 0 BELUM. Desktop, light, GPU and touch
+variants stay the recorded separate gaps.

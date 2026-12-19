@@ -5559,6 +5559,8 @@ const SKIN_TONE_ELIGIBLE: &[&str] = &[
     "\u{1f919}",
     "\u{1f476}",
     "\u{1f9d1}",
+    "\u{1f6b4}",
+    "\u{1f9d8}",
 ];
 
 /// One emoji as the picker shows and inserts it under
@@ -13880,6 +13882,11 @@ mod tests {
         assert_eq!(apply_skin_tone("\u{1f44d}", SkinTone::Medium), "\u{1f44d}\u{1f3fd}");
         assert_eq!(apply_skin_tone("\u{270c}\u{fe0f}", SkinTone::Dark), "\u{270c}\u{1f3ff}");
         assert_eq!(apply_skin_tone("\u{1f600}", SkinTone::Dark), "\u{1f600}");
+        // The two person entries the catalog carries past
+        // the hand set take the tone too; the selector
+        // used to repaint and change nothing for them.
+        assert_eq!(apply_skin_tone("\u{1f6b4}", SkinTone::Medium), "\u{1f6b4}\u{1f3fd}");
+        assert_eq!(apply_skin_tone("\u{1f9d8}", SkinTone::Dark), "\u{1f9d8}\u{1f3ff}");
         assert_eq!(apply_skin_tone("\u{1f44d}", SkinTone::Default), "\u{1f44d}");
     }
 
@@ -14341,7 +14348,8 @@ mod tests {
         assert!(resolved.viewer_source().is_some());
         // A JPEG header claims a source too: the format is
         // sniffed, never assumed from the caller.
-        let jpeg = item(2, MediaKind::Photo).with_photo_bytes(Some(&[0xff, 0xd8, 0xff, 0xe0]));
+        let jpeg =
+            item(2, MediaKind::Photo).with_photo_bytes(Some(crate::model::DEMO_MEDIA_PHOTO_JPEG));
         assert_eq!(jpeg.load, LoadState::Ready);
         assert!(jpeg.tile_source().is_some());
     }
@@ -14381,10 +14389,13 @@ mod tests {
             .find(|message| message.kind == crate::model::MessageKind::Image)
             .expect("demo dataset carries a photo")
             .clone();
-        // The demo photo carries no bytes, so the
-        // gallery item stands on the placeholder tile.
+        // The demo photo carries its bytes now, so the
+        // unresolved leg clears them first: no bytes yet
+        // stands on the placeholder tile.
+        let mut bare = photo.clone();
+        bare.media_bytes = None;
         let mut unresolved = item(photo.id.0, MediaKind::Photo);
-        unresolved.apply_message_media(&photo);
+        unresolved.apply_message_media(&bare);
         assert!(!unresolved.view_once);
         assert_eq!(unresolved.load, LoadState::NotDownloaded);
         assert!(unresolved.tile_source().is_none());
