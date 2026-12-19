@@ -5575,14 +5575,22 @@ impl DemoModel {
     /// the wire `CreateChannel`: this account owns it, the
     /// row lands at the head of the list muted like the
     /// egui demo create files it, and no post stands behind
-    /// it yet. `None` for a blank name.
+    /// it yet. The roster chat files beside it, the live
+    /// create's `fresh_channel_chat` rule, so the channel
+    /// view's composer door opens a real conversation the
+    /// owner posts from instead of answering unavailable
+    /// forever. `None` for a blank name.
     pub fn create_channel(&mut self, name: &str, description: &str) -> Option<ChannelId> {
         let name = name.trim();
         if name.is_empty() {
             return None;
         }
         let id = ChannelId(self.channels.iter().map(|channel| channel.id.0).max().unwrap_or(0) + 1);
+        let chat_id = self.next_chat_id();
         let at = self.tick();
+        let mut roster = Chat::new(chat_id.0, name, ChatKind::Channel, "", at);
+        roster.muted = true;
+        self.push_chat(roster);
         self.channels_mut().insert(
             0,
             Channel {
@@ -5600,7 +5608,7 @@ impl DemoModel {
                 blocked: false,
                 archived: false,
                 invite_code: None,
-                chat_id: None,
+                chat_id: Some(chat_id),
                 created_at: at,
                 last_post: String::new(),
                 last_activity: at,
