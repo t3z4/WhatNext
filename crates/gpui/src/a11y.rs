@@ -1993,7 +1993,7 @@ impl FocusRegistry {
         });
         if let Some(settlement) = self.settlement.get_mut().as_mut() {
             let FocusSettlement { walk, walk_all, .. } = settlement;
-            let mut remap_walk = |seats: &mut Vec<usize>| {
+            let remap_walk = |seats: &mut Vec<usize>| {
                 seats.retain_mut(|seat| {
                     let behind = dropped.partition_point(|&drop| drop < *seat);
                     if dropped.get(behind) == Some(&*seat) {

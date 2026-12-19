@@ -252,6 +252,7 @@ fn system_locale_from(language: Option<&str>, values: [Option<&str>; 4]) -> Opti
 /// and empty lines stand ignored, a value may stand
 /// single or double quoted, and a repeated key's last
 /// assignment wins, as it does when the file is sourced.
+#[cfg(any(target_os = "linux", test))]
 fn locale_from_conf(text: &str) -> Option<Locale> {
     let mut values: [Option<&str>; 4] = [None; 4];
     for line in text.lines() {

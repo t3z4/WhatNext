@@ -2321,6 +2321,7 @@ const RAIL_LOWER: &[NavItem] = &[
 /// 320 pt panel. The painted pill inside stands
 /// at its measured 68 by 34 pt; the tap target
 /// is the tab, never the pill alone.
+#[cfg(test)]
 fn bottom_tab_tap_target(panel_width: f32) -> (f32, f32) {
     (panel_width / bottom_items().len() as f32, BOTTOM_BAR_H - 1.0)
 }
@@ -24367,7 +24368,7 @@ impl Shell {
             let _ = self.backend.request_synced_stickers(refresh);
         }
         let tiles = self.backend.synced_stickers();
-        let mut build = |tiles: &[crate::backend::SyncedSticker],
+        let build = |tiles: &[crate::backend::SyncedSticker],
                          thumbs: &mut HashMap<String, Option<ImageSource>>|
          -> Vec<media::SyncedStickerItem> {
             tiles
@@ -25323,7 +25324,7 @@ impl Shell {
         let _ = std::fs::create_dir_all(&dir);
         static CAMERA_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let counter = CAMERA_COUNTER
-            .fetch_update(
+            .try_update(
                 std::sync::atomic::Ordering::Relaxed,
                 std::sync::atomic::Ordering::Relaxed,
                 |value| Some(value.saturating_add(1)),

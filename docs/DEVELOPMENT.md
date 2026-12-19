@@ -150,9 +150,11 @@ building it.
   results on the previous stable (`rustup toolchain install
   <version>`) before assuming the tree regressed.
 - Declared MSRV floors: the workspace floor is 1.85 (workspace
-  `Cargo.toml`), and `crates/app` raises its floor to 1.89 (for
-  `File::try_lock`). In practice the locked dependencies require a
-  newer rustc than either floor, and cargo enforces that itself.
+  `Cargo.toml`), `crates/gpui` raises its floor to 1.95 (for
+  the atomic `try_update`), and `crates/app` raises its floor
+  to 1.89 (for `File::try_lock`). In practice the locked
+  dependencies require a newer rustc than any floor, and cargo
+  enforces that itself.
   Use current stable for development, and do not rely on language
   or standard library features newer than the floor of the crate
   you are editing.

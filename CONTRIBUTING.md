@@ -83,7 +83,7 @@ Arch, the fast iteration loop, and the toolchain notes) is
 
 Rust: stable via rustup. The workspace MSRV is 1.85 (declared in the
 workspace `Cargo.toml`), but the shipped `gpui-app` crate's
-floor is 1.89 (`crates/gpui/Cargo.toml`): on Rust 1.85 to 1.88
+floor is 1.95 (`crates/gpui/Cargo.toml`): on Rust 1.85 to 1.94
 the library crates build and the app does not. Development
 happens on the current stable.
 System packages per OS:
@@ -377,7 +377,8 @@ style; the subsections after them are the enforcement details.
   stable the same way); docs/DEVELOPMENT.md explains why it is not
   pinned. The floor is MSRV 1.85, declared in the workspace
   `Cargo.toml` and inherited by every crate except
-  `gpui-app` and the retired `app`, whose floor is 1.89;
+  `gpui-app`, whose floor is 1.95, and the retired `app`,
+  whose floor is 1.89;
   do not rely
   on language or std features newer than the floor of the crate
   you are editing.

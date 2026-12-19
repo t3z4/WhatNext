@@ -4140,6 +4140,7 @@ fn parent_data(name: &str, announcement: Option<&Chat>) -> ParentData {
 /// group chat standing in a named community's joined
 /// subgroups. The announcement chat never carries its own
 /// community as a parent line.
+#[cfg(test)]
 fn parent_of(model: &DemoModel, chat: &Chat) -> Option<ParentData> {
     if !chat.is_group() {
         return None;
@@ -4240,6 +4241,7 @@ impl<'a> SnapshotFront<'a> {
     /// The front for one row alone, through the
     /// per-row reads, so a single-row build pays no
     /// whole-roster index.
+    #[cfg(test)]
     fn single(model: &'a DemoModel, chat: &Chat) -> Self {
         let mut front = Self {
             last: HashMap::new(),
@@ -4425,6 +4427,7 @@ fn snapshot_row_key(
     }
 }
 
+#[cfg(test)]
 fn snapshot_key(
     model: &DemoModel,
     locale: Locale,
@@ -4616,6 +4619,7 @@ fn snapshot_content_matches(
 
 /// The whole snapshot key match, cheap legs first
 /// and the front index built only behind them.
+#[cfg(test)]
 fn snapshot_matches(
     key: &SnapshotKey,
     model: &DemoModel,
@@ -4702,6 +4706,7 @@ fn flatten_preview(text: &str) -> String {
 }
 
 impl RowData {
+    #[cfg(test)]
     fn from_chat(
         model: &DemoModel,
         chat: &Chat,
@@ -5960,6 +5965,7 @@ enum EmptyKind {
     Archived,
 }
 
+#[cfg(test)]
 fn empty_kind(model: &DemoModel) -> EmptyKind {
     empty_kind_with_label(
         model,
