@@ -21,6 +21,14 @@ pub(super) async fn try_handle_core(
             // there is nothing extra to request.
         }
         BackendCommand::ConnectPairCode { phone } => {
+            // Record the attempt before the request goes
+            // out: a refresh can be asked for while this
+            // handler is still awaiting, and the funnel
+            // re-requests for this number (see PairCodeFlow).
+            ctx.pair_code
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .begin(phone.clone());
             let options = PairCodeOptions { phone_number: phone, ..Default::default() };
             if let Err(e) = ctx.client.pair_with_code(options).await {
                 ctx.events.emit(BackendEvent::Error {

@@ -104,6 +104,63 @@ pub(super) const HISTORY_PAGE_SIZE: i32 = 50;
 /// reports the page; the watchdog removes it when the phone never answers.
 type PendingHistory = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>;
 
+/// How many pairing-code refreshes one pairing attempt may
+/// answer by re-requesting a code on its own. The library
+/// retires the outstanding code and asks the consumer to
+/// request a fresh one (`Event::PairingCodeRefresh`); a
+/// consumer that does nothing leaves a dead code on screen
+/// forever. The bound keeps an abandoned pairing screen
+/// from re-requesting codes for the life of the session:
+/// past it, the refresh surfaces as a visible error and
+/// the user requests a new code explicitly, which resets
+/// the count.
+const PAIR_CODE_REFRESH_LIMIT: u32 = 5;
+
+/// The pairing-code flow this session has outstanding: the
+/// phone number the last `ConnectPairCode` named (the
+/// refresh re-request needs it and the library event does
+/// not carry it) and how many refreshes this attempt has
+/// already answered. Cleared when the session connects or
+/// logs out, so a stale number never re-requests a code
+/// for a linked account.
+#[derive(Default)]
+pub(super) struct PairCodeFlow {
+    phone: Option<String>,
+    refreshes: u32,
+}
+
+pub(super) type PairCodeState = std::sync::Arc<std::sync::Mutex<PairCodeFlow>>;
+
+impl PairCodeFlow {
+    /// Records a fresh pairing attempt for `phone`: the
+    /// number a later refresh re-requests for, with the
+    /// refresh budget restored.
+    pub(super) fn begin(&mut self, phone: String) {
+        self.phone = Some(phone);
+        self.refreshes = 0;
+    }
+
+    /// The number to re-request a code for, when this
+    /// refresh may be answered automatically. `None` when
+    /// no attempt is outstanding or the budget is spent:
+    /// the caller surfaces that instead of dropping it.
+    fn refresh_target(&mut self) -> Option<String> {
+        let phone = self.phone.clone()?;
+        if self.refreshes >= PAIR_CODE_REFRESH_LIMIT {
+            return None;
+        }
+        self.refreshes += 1;
+        Some(phone)
+    }
+
+    /// Forgets the outstanding attempt (connected, or
+    /// logged out): no refresh after this re-requests.
+    fn clear(&mut self) {
+        self.phone = None;
+        self.refreshes = 0;
+    }
+}
+
 /// How awaiting one command handler ended.
 enum HandlerEnd<O> {
     /// The handler ran to completion.
@@ -230,6 +287,8 @@ pub(super) struct SessionCtx<'a> {
     pub(super) own_profile_fetch: super::util::LatestTask,
     /// Set when the session ends in a logout.
     pub(super) logged_out: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The outstanding pairing-code flow (see PairCodeFlow).
+    pub(super) pair_code: PairCodeState,
     /// The ringing incoming call, if any.
     #[cfg(feature = "calls")]
     pub(super) call_incoming: super::calls::CallIncoming,
@@ -478,6 +537,24 @@ pub(super) async fn run_async(
     // event funnel and the per-chat send drains share it.
     let own_sends = OwnSends::new();
     let own_sends_events = own_sends.clone();
+    // The outstanding pairing-code flow (see PairCodeFlow):
+    // written by the ConnectPairCode handler, read by the
+    // event funnel's refresh arm, cleared on connect and
+    // on logout.
+    let pair_code: PairCodeState =
+        std::sync::Arc::new(std::sync::Mutex::new(PairCodeFlow::default()));
+    let pair_code_conn = pair_code.clone();
+    let pair_code_out = pair_code.clone();
+    let pair_code_events = pair_code.clone();
+    let pair_code_commands = pair_code.clone();
+    // The status-privacy read-back spawned by the event
+    // funnel when another device changes the audience,
+    // same slot discipline as the privacy fetch: a burst
+    // of app-state mutations (a full sync) lands only the
+    // newest read-back.
+    let status_privacy_fetch: LatestTask = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let status_privacy_fetch_events = status_privacy_fetch.clone();
+    let own_profile_fetch_events = own_profile_fetch.clone();
 
     let bot = match Bot::builder()
         .with_backend(store)
@@ -515,7 +592,14 @@ pub(super) async fn run_async(
             let profile_slot = own_profile_fetch_conn.clone();
             let restriction_checks = restriction_checks_conn.clone();
             let bot_personas = bot_personas_conn.clone();
+            let pair_code = pair_code_conn.clone();
             async move {
+                // Linked: no pairing-code refresh after this
+                // may re-request a code for the account.
+                pair_code
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clear();
                 sink.emit(BackendEvent::Connected { account: "WhatsApp account".to_owned() });
                 restriction_checks.connect_check(client.clone(), sink.clone());
                 // The privacy fetch is a network round trip and this
@@ -645,7 +729,12 @@ pub(super) async fn run_async(
         .on_logged_out(move |_info| {
             let sink = sink_out.clone();
             let logged_out = logged_out_flag.clone();
+            let pair_code = pair_code_out.clone();
             async move {
+                pair_code
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clear();
                 logged_out.store(true, std::sync::atomic::Ordering::SeqCst);
                 sink.emit(BackendEvent::LoggedOut);
             }
@@ -966,6 +1055,9 @@ pub(super) async fn run_async(
             let restriction_checks = restriction_checks_events.clone();
             let own_sends = own_sends_events.clone();
             let link_previews_enabled = link_previews_events.clone();
+            let pair_code = pair_code_events.clone();
+            let status_privacy_fetch = status_privacy_fetch_events.clone();
+            let own_profile_fetch = own_profile_fetch_events.clone();
             #[cfg(feature = "calls")]
             let incoming_slot = call_incoming_events.clone();
             async move {
@@ -1009,6 +1101,84 @@ pub(super) async fn run_async(
                         &link_previews_enabled,
                         update.previews_disabled,
                     );
+                }
+                // The library retired the outstanding pairing
+                // code and asks the consumer to request a
+                // fresh one for the same number: answering
+                // here is what keeps the code on screen
+                // alive, since the retired code can never
+                // complete. The re-request runs as its own
+                // task (this funnel is the ordered delivery
+                // worker) and its answer arrives as the
+                // usual PairCode; a refusal arrives as the
+                // library's PairingCodeError, so the task
+                // only logs. Past the refresh budget, or
+                // with no attempt outstanding, the refresh
+                // surfaces as a visible error instead of
+                // leaving a dead code presented as live.
+                if let Event::PairingCodeRefresh(_) = &*event {
+                    let target = pair_code
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .refresh_target();
+                    match target {
+                        Some(phone) => {
+                            let client = client.clone();
+                            tokio::spawn(async move {
+                                let options = whatsapp_rust::pair_code::PairCodeOptions {
+                                    phone_number: phone,
+                                    ..Default::default()
+                                };
+                                if let Err(e) = client.pair_with_code(options).await {
+                                    tracing::warn!(
+                                        "pairing code refresh re-request failed: {e}"
+                                    );
+                                }
+                            });
+                        }
+                        None => sink.emit(BackendEvent::Error {
+                            message: "The pairing code expired. Request a new code and \
+                                      try again."
+                                .to_owned(),
+                        }),
+                    }
+                }
+                // Another device changed the status audience:
+                // the library retains the new record, but the
+                // app's PrivacyState copy only moves when a
+                // read-back lands, so without this the
+                // audience editor kept showing (and a post
+                // kept naming) the old audience until the
+                // next reconnect. The read-back rides the
+                // newest-job slot, so a full-sync burst
+                // lands one answer, not one per mutation.
+                if let Event::StatusPrivacyUpdate(_) = &*event {
+                    let client = client.clone();
+                    let sink = sink.clone();
+                    let identities = identities.clone();
+                    spawn_latest(&status_privacy_fetch, async move {
+                        super::privacy::emit_privacy_state_with_status(
+                            &client,
+                            &sink,
+                            &identities,
+                        )
+                        .await;
+                    });
+                }
+                // The account's own display name changed:
+                // translate_event teaches the identity book,
+                // and the account surfaces re-read the own
+                // profile here, the same read-back a connect
+                // and a profile save run, so the settings
+                // header stops showing the old name until
+                // the next reconnect.
+                if let Event::SelfPushNameUpdated(_) = &*event {
+                    let client = client.clone();
+                    let sink = sink.clone();
+                    spawn_latest(&own_profile_fetch, async move {
+                        let profile = super::profile::fetch_own_profile(&client).await;
+                        sink.emit(BackendEvent::OwnProfile(profile));
+                    });
                 }
                 let (unresolved, marks, learned_mappings) = {
                     let mut book =
@@ -1298,6 +1468,7 @@ pub(super) async fn run_async(
             save_tx: save_tx.clone(),
             own_profile_fetch: own_profile_fetch.clone(),
             logged_out: logged_out_for_ctx.clone(),
+            pair_code: pair_code_commands.clone(),
             #[cfg(feature = "calls")]
             call_incoming: call_incoming.clone(),
             #[cfg(feature = "calls")]
@@ -1335,6 +1506,8 @@ pub(super) async fn run_async(
     abort_latest(&blocklist_fetch);
     // Same for an own-profile fetch.
     abort_latest(&own_profile_fetch);
+    // Same for a status-privacy read-back.
+    abort_latest(&status_privacy_fetch);
 
     match run_outcome {
         Some(outcome) => {
