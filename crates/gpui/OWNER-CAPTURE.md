@@ -2,7 +2,7 @@
 
 One sitting, owner device only. These native frames unlock the
 anatomy gate for surfaces that have no frozen reference pair yet.
-Checked parity stands at 17/110 after the batch 147 lanes;
+Checked parity stands at 19/110 after the batch 148 panel and emoji lane;
 these frames close variant and unpaired surface gaps, and a
 capture alone never checks an item.
 

@@ -5130,6 +5130,53 @@ impl Shell {
         cx.notify();
     }
 
+    /// Stand one message carrying emoji in its text and
+    /// a reaction tally under it from outside the shell:
+    /// the parity shot of color emoji in message text
+    /// beside the reaction pill, painted through the
+    /// real shell so the bubble stands exactly as the
+    /// conversation paints it. The heart stands bare,
+    /// without its emoji selector: the codepoint the
+    /// text face already carries, and the one the root
+    /// fallback list alone painted monochrome.
+    pub fn seed_emoji_text_for_shot(&mut self, cx: &mut Context<Self>) {
+        // The demo reply bubble stands whole in the
+        // first conversation frame, under the reacted
+        // message whose pill paints at its top; its body
+        // takes the emoji text so the bubble and the
+        // pill paint in the one frame, where an appended
+        // message would stand below the fold the capture
+        // paints and the reacted bubble itself stands
+        // cut by the pinned bar.
+        let reply = self
+            .view
+            .messages_for(ChatId(1))
+            .iter()
+            .find(|message| message.body.contains("dessert"))
+            .map(|message| message.id);
+        if let Some(id) = reply {
+            // The body edit rides the backend port, the
+            // way the composer writes it, and the snapshot
+            // rebuild it queues settles here, so the tally
+            // seeded on the view afterwards stands in the
+            // frame instead of being rebuilt away under it.
+            let _ = self.backend.edit_message(
+                id,
+                "Love it \u{2764} \u{1f44d} \u{1f602} see you at seven",
+            );
+            self.drain_backend_events();
+            self.refresh_view();
+            if let Some(message) = self.view.message_mut(id) {
+                message.reactions = vec![
+                    ("\u{2764}\u{fe0f}".to_owned(), 2),
+                    ("\u{1f44d}".to_owned(), 1),
+                ];
+                message.my_reaction = Some("\u{2764}\u{fe0f}".to_owned());
+            }
+        }
+        cx.notify();
+    }
+
     /// Stand every chat row state in one home frame
     /// from outside the shell: the pinned rows and the
     /// unread and mention badges the demo roster
@@ -38739,15 +38786,17 @@ fn frame_cap_wait(cap: u32, elapsed: Duration) -> Duration {
     Duration::from_secs_f64(1.0 / f64::from(cap)).saturating_sub(elapsed)
 }
 
-/// The two-pane list panel width the shell paints: the native
-/// fixed 440 pt, never the platform share growth past it (a
-/// 1920 pt window keeps a 440 pt list, like the native client;
-/// the panel is not draggable and does not stretch). Below the
-/// width that holds 440 beside the conversation floor the
-/// platform yielding rule still applies, so a narrow two-pane
-/// window keeps a usable conversation instead of clipping it.
+/// The two-pane list panel width the shell paints: the
+/// platform rule itself, the native fixed 440 pt at every
+/// desktop and medium width (a 1920 pt window keeps a
+/// 440 pt list, like the native client; the panel is not
+/// draggable and does not stretch), yielding only in the
+/// narrow band that cannot hold 440 beside the
+/// conversation floor. The shell paints the platform
+/// width whole, with no second cap of its own, so the
+/// painted panel and the rule cannot drift apart.
 fn two_pane_panel_width(window_width: f32) -> f32 {
-    platform::list_panel_width(window_width).min(platform::LIST_PANEL_WIDTH)
+    platform::list_panel_width(window_width)
 }
 
 /// The theme portrait surfaces paint with. Only the true
@@ -38838,9 +38887,8 @@ fn chat_list_mobile_panel(mode: LayoutMode, window_width: f32) -> bool {
 }
 
 /// The conversation zone beside the painted panel. Computed
-/// from the painted widths, not the platform share rule, so
-/// drawer placement measures the zone that is actually on
-/// screen at wide windows.
+/// from the painted widths, so drawer placement measures
+/// the zone that is actually on screen at wide windows.
 fn conversation_zone_width(window_width: f32, mode: LayoutMode) -> f32 {
     let width = match mode {
         LayoutMode::TwoPane => {

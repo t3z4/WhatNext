@@ -245,6 +245,108 @@ pub fn emoji_styled_text(label: String, emoji_ranges: Vec<std::ops::Range<usize>
         .with_font_family_overrides(overrides)
 }
 
+/// Whether one char can head an emoji presentation run:
+/// the pictograph planes, the miscellaneous symbols and
+/// dingbats WhatsApp paints in color (the bare heart
+/// among them), and the scattered text symbols with an
+/// emoji presentation form. Deliberately not every
+/// symbol: a copyright sign or a plain digit only joins
+/// a run through its emoji sequence below, and a base
+/// followed by the text presentation selector U+FE0E
+/// stays text, exactly as the sender asked.
+fn is_emoji_base(ch: char) -> bool {
+    matches!(ch,
+        '\u{203c}' | '\u{2049}' | '\u{2122}' | '\u{2139}'
+        | '\u{2194}'..='\u{2199}' | '\u{21a9}' | '\u{21aa}'
+        | '\u{231a}' | '\u{231b}' | '\u{2328}' | '\u{23cf}'
+        | '\u{23e9}'..='\u{23f3}' | '\u{23f8}'..='\u{23fa}'
+        | '\u{24c2}' | '\u{25aa}' | '\u{25ab}' | '\u{25b6}'
+        | '\u{25c0}' | '\u{25fb}'..='\u{25fe}'
+        | '\u{2600}'..='\u{27bf}'
+        | '\u{2934}' | '\u{2935}'
+        | '\u{2b05}'..='\u{2b07}' | '\u{2b1b}' | '\u{2b1c}'
+        | '\u{2b50}' | '\u{2b55}' | '\u{3030}' | '\u{303d}'
+        | '\u{3297}' | '\u{3299}'
+        | '\u{1f000}'..='\u{1faff}')
+}
+
+/// The byte ranges of `text` that shape against the
+/// color emoji family: one range per emoji cluster, so
+/// a ZWJ sequence, a flag pair, a keycap, a skin tone
+/// and a variation selector never split from their
+/// base. Message text needs this beside the reaction
+/// pill's known ranges: the root fallback list alone
+/// never asks the color face for a codepoint the text
+/// face already carries, so a heart typed into a
+/// message painted monochrome while the same heart as
+/// a reaction painted red. Adjacent clusters merge
+/// into one range; nothing here rewrites the text.
+#[must_use]
+pub fn emoji_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let at = |index: usize| chars.get(index).map(|&(_, ch)| ch);
+    let mut ranges: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut index = 0usize;
+    while index < chars.len() {
+        let (start, ch) = chars[index];
+        // A keycap is a digit, hash or star the combining
+        // enclosing keycap claims, with or without the
+        // emoji selector between them; the bare digit
+        // alone stays text.
+        let keycap = matches!(ch, '0'..='9' | '#' | '*')
+            && (at(index + 1) == Some('\u{20e3}')
+                || (at(index + 1) == Some('\u{fe0f}') && at(index + 2) == Some('\u{20e3}')));
+        // The copyright and registered signs take an
+        // emoji form only when the selector asks for it.
+        let signed = matches!(ch, '\u{00a9}' | '\u{00ae}') && at(index + 1) == Some('\u{fe0f}');
+        if !keycap && !signed && !is_emoji_base(ch) {
+            index += 1;
+            continue;
+        }
+        // The text presentation selector is the sender
+        // asking for the monochrome form; honour it.
+        if at(index + 1) == Some('\u{fe0e}') {
+            index += 2;
+            continue;
+        }
+        let mut end = start + ch.len_utf8();
+        index += 1;
+        // A flag is two regional indicators as one glyph.
+        if ('\u{1f1e6}'..='\u{1f1ff}').contains(&ch) {
+            if let Some(next) = at(index).filter(|next| ('\u{1f1e6}'..='\u{1f1ff}').contains(next))
+            {
+                end = chars[index].0 + next.len_utf8();
+                index += 1;
+            }
+        }
+        // Cluster tail: selectors, skin tones, tag
+        // characters, the keycap mark, and ZWJ-joined
+        // bases with tails of their own.
+        loop {
+            match at(index) {
+                Some(
+                    tail @ ('\u{fe0f}' | '\u{20e3}' | '\u{1f3fb}'..='\u{1f3ff}'
+                    | '\u{e0020}'..='\u{e007f}'),
+                ) => {
+                    end = chars[index].0 + tail.len_utf8();
+                    index += 1;
+                }
+                Some('\u{200d}') if at(index + 1).is_some_and(is_emoji_base) => {
+                    let joined = at(index + 1).unwrap_or_default();
+                    end = chars[index + 1].0 + joined.len_utf8();
+                    index += 2;
+                }
+                _ => break,
+            }
+        }
+        match ranges.last_mut() {
+            Some(last) if last.end == start => last.end = end,
+            _ => ranges.push(start..end),
+        }
+    }
+    ranges
+}
+
 /// What [`register`] found and did, for the caller's log
 /// and for tests of the wiring. Every variant is a normal
 /// startup outcome; none of them stops the app.
@@ -1119,7 +1221,8 @@ pub fn register(cx: &App) -> EmojiFontStatus {
 #[cfg(test)]
 mod tests {
     use super::{
-        already_available, checked_range, ensure_m_mapped, fallback_families, fc_match_action,
+        already_available, checked_range, emoji_ranges, ensure_m_mapped, fallback_families,
+        fc_match_action,
         font_fallbacks, format12_glyph, has_color_glyph_tables, is_color_emoji_family,
         linux_candidate_paths, looks_like_font, macos_candidate_paths, newly_registered_family,
         parse_fc_match, parse_fc_match_family, primary_family_from, table_checksum,
@@ -1235,6 +1338,42 @@ mod tests {
         // device does not carry.
         assert_eq!(primary_family_from(Some("Twemoji")), "Twemoji");
         assert_eq!(primary_family_from(Some("Twemoji")), fallback_families(Some("Twemoji"))[0]);
+    }
+
+    #[test]
+    fn emoji_ranges_claim_text_clusters_whole() {
+        // The typed heart, with and without its selector,
+        // the thumbs up and the joy face each stand as
+        // one range inside the words around them, the
+        // same clusters the reaction pill names.
+        let text = "Love it \u{2764}\u{fe0f} and \u{2764} plus \u{1f44d} \u{1f602} done";
+        let found: Vec<&str> = emoji_ranges(text).iter().map(|range| &text[range.clone()]).collect();
+        assert_eq!(
+            found,
+            vec!["\u{2764}\u{fe0f}", "\u{2764}", "\u{1f44d}", "\u{1f602}"]
+        );
+        // Adjacent emoji merge; a ZWJ sequence, a flag
+        // pair, a keycap and a skin tone never split.
+        let clusters = "\u{1f469}\u{1f3fb}\u{200d}\u{2764}\u{fe0f}\u{200d}\u{1f468}\u{1f3ff} \
+                        \u{1f1ee}\u{1f1e9} 1\u{fe0f}\u{20e3} \u{1f44d}\u{1f3fd}";
+        let found: Vec<&str> =
+            emoji_ranges(clusters).iter().map(|range| &clusters[range.clone()]).collect();
+        assert_eq!(found.len(), 4, "{found:?}");
+        assert_eq!(found[1], "\u{1f1ee}\u{1f1e9}");
+        assert_eq!(found[2], "1\u{fe0f}\u{20e3}");
+    }
+
+    #[test]
+    fn emoji_ranges_leave_plain_text_alone() {
+        assert!(emoji_ranges("See you at seven, room 101").is_empty());
+        assert!(emoji_ranges("").is_empty());
+        // The bare copyright sign stays text; the
+        // selector form is the emoji.
+        assert!(emoji_ranges("\u{00a9} 2026").is_empty());
+        assert_eq!(emoji_ranges("\u{00a9}\u{fe0f}").len(), 1);
+        // The text presentation selector asks for the
+        // monochrome form and is honoured.
+        assert!(emoji_ranges("\u{2764}\u{fe0e}").is_empty());
     }
 
     #[test]
