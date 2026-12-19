@@ -6045,8 +6045,12 @@ mod tests {
         // 144 appearance lane: the native Appearance page
         // names its three row keys and its title keys,
         // three catalog rows added, and the enumeration
-        // reads 3495.
-        assert_eq!(checked, 3495, "statically named lookup keys scanned");
+        // reads 3495. 3546 at the batch 145 integrator:
+        // the wired settings doors, the account rows and
+        // the mobile notifications rows name their
+        // standing keys (+51), no catalog row added or
+        // removed, and the enumeration reads 3546.
+        assert_eq!(checked, 3546, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18291,6 +18295,9 @@ mod tests {
             ("rich_text.rs", "example.xxx", 1),
             ("rich_text.rs", "example.zz", 1),
             ("rich_text.rs", "report.pdf", 1),
+            ("settings_deep.rs", "props.broadcast_lists", 1),
+            ("settings_deep.rs", "props.custom_lists", 1),
+            ("settings_deep.rs", "settings_deep.rs", 1),
             ("shell.rs", "a.png", 51),
             ("shell.rs", "archive.db", 1),
             ("shell.rs", "b.gif", 2),
@@ -18708,8 +18715,16 @@ mod tests {
         // 144 appearance lane: the three new catalog rows
         // stand in both tables (+6) and the Appearance
         // page and its tests name their keys (+7), and
-        // the combined scan reads 8728.
-        assert_eq!(checked, 8728, "key-shaped literal sites scanned");
+        // the combined scan reads 8728. 8773 at the
+        // batch 145 integrator: the wired settings doors,
+        // the account rows and the mobile notifications
+        // rows name their standing keys, and the doors
+        // test names its source file and the two props
+        // fields it reads, three non-catalog sites in
+        // the allowance above (+45 net), no catalog row
+        // added or removed, and the combined scan reads
+        // 8773.
+        assert_eq!(checked, 8773, "key-shaped literal sites scanned");
     }
 
     #[test]
