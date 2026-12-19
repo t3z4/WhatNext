@@ -10,6 +10,237 @@ use crate::{BackendCommand, BackendEvent, EventSink};
 
 use super::util::{cache_proto, send_failure, ProtoCache};
 
+/// How many of this session's own chat sends the nack
+/// registry below remembers. A server ack arrives seconds
+/// after its stanza, so the window only has to outlive the
+/// ack's round trip, not the session; the cap keeps a long
+/// session's registry bounded like every other session
+/// cache here.
+const OWN_SENDS_CAP: usize = 1024;
+
+/// One registered own send and its settlement state. The
+/// three flags are the exactly-once failure discipline
+/// between the two paths that can settle a nacked send:
+/// the send arm itself (when the nack landed first) and
+/// the event funnel (when the send already reported
+/// `MessageSent`). Whichever path claims the failure
+/// first sets `failure_emitted` under the registry lock,
+/// and the other path then stays silent, so the app hears
+/// one `MessageSendFailed` per nacked send, never zero
+/// and never two.
+#[derive(Clone)]
+struct OwnSend {
+    chat_jid: String,
+    nacked: bool,
+    settled: bool,
+    failure_emitted: bool,
+}
+
+#[derive(Default)]
+struct OwnSendsInner {
+    sends: std::collections::HashMap<String, OwnSend>,
+    order: VecDeque<String>,
+}
+
+/// The session's registry of its own chat sends, by
+/// protocol ID. A chat send's library call resolving `Ok`
+/// only proves the stanza was written: the server can
+/// still refuse it, and that refusal arrives later as a
+/// `ServerAck` carrying an error code (the restriction
+/// nack is the documented case; a malformed-stanza nack
+/// is the same shape). Without this registry that refusal
+/// reached nobody: the send had already reported
+/// `MessageSent`, no delivered receipt would ever follow,
+/// and the message sat at one tick forever while the
+/// sender believed it went out. Registering every queued
+/// send under its protocol ID before its stanza goes out
+/// lets the event funnel name the exact chat and message
+/// a nack refuses, and only those: an ack for a stanza
+/// this registry does not hold (a reaction, a receipt, a
+/// received message's ID colliding by chance) settles
+/// nothing here.
+#[derive(Clone, Default)]
+pub(super) struct OwnSends {
+    inner: Arc<std::sync::Mutex<OwnSendsInner>>,
+}
+
+impl OwnSends {
+    pub(super) fn new() -> Self {
+        Self::default()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, OwnSendsInner> {
+        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Records one own send before its stanza goes out. A
+    /// retry reuses the failed send's protocol ID, so an
+    /// entry whose failure already emitted is replaced by
+    /// a fresh one for the new attempt; an entry still in
+    /// flight is kept, because the first attempt's ack is
+    /// the one that will name this ID.
+    pub(super) fn register(&self, chat_jid: &str, message_id: &str) {
+        let mut inner = self.lock();
+        match inner.sends.get(message_id) {
+            Some(existing) if !existing.failure_emitted => return,
+            Some(_) => {
+                inner.sends.insert(
+                    message_id.to_owned(),
+                    OwnSend {
+                        chat_jid: chat_jid.to_owned(),
+                        nacked: false,
+                        settled: false,
+                        failure_emitted: false,
+                    },
+                );
+            }
+            None => {
+                inner.sends.insert(
+                    message_id.to_owned(),
+                    OwnSend {
+                        chat_jid: chat_jid.to_owned(),
+                        nacked: false,
+                        settled: false,
+                        failure_emitted: false,
+                    },
+                );
+                inner.order.push_back(message_id.to_owned());
+                while inner.order.len() > OWN_SENDS_CAP {
+                    if let Some(oldest) = inner.order.pop_front() {
+                        inner.sends.remove(&oldest);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Records a server nack for `message_id`. Returns the
+    /// chat whose send the caller must now fail, when the
+    /// send already settled as sent and its failure has
+    /// not emitted yet. A nack that lands before the send
+    /// arm settles returns `None` here and is claimed by
+    /// [`OwnSends::settle_sent`] instead; a nack for an
+    /// unregistered ID, or a second nack for one already
+    /// failed, settles nothing.
+    pub(super) fn nack(&self, message_id: &str) -> Option<String> {
+        let mut inner = self.lock();
+        let send = inner.sends.get_mut(message_id)?;
+        if send.failure_emitted {
+            return None;
+        }
+        send.nacked = true;
+        if send.settled {
+            send.failure_emitted = true;
+            Some(send.chat_jid.clone())
+        } else {
+            None
+        }
+    }
+
+    /// Settles one own send whose library call returned
+    /// `Ok`. Returns `true` when a nack for it already
+    /// landed, in which case the caller emits the failure
+    /// instead of `MessageSent`: reporting sent after the
+    /// server refused the stanza would resurrect an echo
+    /// the nack already failed. The failure claim is
+    /// taken here, so the event funnel cannot emit it a
+    /// second time.
+    pub(super) fn settle_sent(&self, message_id: &str) -> bool {
+        let mut inner = self.lock();
+        match inner.sends.get_mut(message_id) {
+            Some(send) => {
+                send.settled = true;
+                if send.nacked && !send.failure_emitted {
+                    send.failure_emitted = true;
+                    true
+                } else {
+                    false
+                }
+            }
+            None => false,
+        }
+    }
+}
+
+/// The failure event one library event carries when it is
+/// the server refusing one of this session's own chat
+/// sends: a `ServerAck` with an error code whose stanza
+/// class is `message` (or unstated, the same acceptance
+/// the restriction check applies) naming a registered
+/// send that already settled. Every other ack (a plain
+/// acknowledgement, another stanza class, an unregistered
+/// ID) settles nothing and returns `None`. The kind is
+/// `Rejected` at the write stage: the stanza reached the
+/// server and the server refused it, which is the one
+/// fact the ack proves.
+pub(super) fn server_nack_failure(
+    event: &whatsapp_rust::wacore::types::events::Event,
+    own_sends: &OwnSends,
+) -> Option<BackendEvent> {
+    use whatsapp_rust::wacore::types::events::Event;
+    let Event::ServerAck(ack) = event else {
+        return None;
+    };
+    if ack.error.is_none() || !matches!(ack.class.as_deref(), Some("message") | None) {
+        return None;
+    }
+    let chat_jid = own_sends.nack(&ack.id)?;
+    tracing::warn!(
+        "the server refused a sent message stanza (ack error {:?}); failing the send",
+        ack.error
+    );
+    Some(BackendEvent::MessageSendFailed {
+        chat_jid,
+        message_id: ack.id.clone(),
+        failure: crate::SendFailure {
+            kind: crate::SendFailureKind::Rejected,
+            stage: crate::SendFailureStage::Write,
+        },
+    })
+}
+
+/// Emits one own send's success settlement, or its failure
+/// when a server nack for it already landed (see
+/// [`OwnSends::settle_sent`]). `failure_id` names the
+/// failure event: the protocol ID for a queued send,
+/// whose echo is filed under it, and the caller-minted
+/// echo ID for a comment, whose protocol ID the library
+/// assigned and the echo does not know yet.
+pub(super) fn emit_send_settlement(
+    events: &EventSink,
+    own_sends: &OwnSends,
+    chat_jid: &str,
+    message_id: &str,
+    failure_id: &str,
+    echo_id: Option<String>,
+    link_preview: Option<crate::LivePreview>,
+) {
+    // The protocol ID the stanza actually carried joins
+    // the registry before settlement: it is the registered
+    // ID for a queued send, and a fresh one when the
+    // library minted it (a comment, or a caller ID the
+    // library refused and replaced), which is the ID a
+    // later nack will name either way.
+    own_sends.register(chat_jid, message_id);
+    if own_sends.settle_sent(message_id) {
+        events.emit(BackendEvent::MessageSendFailed {
+            chat_jid: chat_jid.to_owned(),
+            message_id: failure_id.to_owned(),
+            failure: crate::SendFailure {
+                kind: crate::SendFailureKind::Rejected,
+                stage: crate::SendFailureStage::Write,
+            },
+        });
+    } else {
+        events.emit(BackendEvent::MessageSent {
+            chat_jid: chat_jid.to_owned(),
+            message_id: message_id.to_owned(),
+            echo_id,
+            link_preview,
+        });
+    }
+}
+
 /// Whether a JID addresses a broadcast list: any `@broadcast`
 /// address except the status broadcast, which is not a list.
 /// Creating and viewing broadcast lists are unsupported on
@@ -171,12 +402,50 @@ pub(super) async fn run_send_isolated(
     tokio::spawn(fut).await
 }
 
+/// Sends one prepared non-media message inside the
+/// session's send budget (see `SEND_MESSAGE_TIMEOUT`):
+/// the library call resolving is the only settlement a
+/// queued send gets, so an unbounded await on a silent
+/// socket would wedge the chat's queue behind it. A
+/// budget expiry is a timeout failure at no named stage,
+/// the media arm's rule: which step was running is not
+/// knowable here. A typed library error classifies
+/// through `send_failure` as before.
+async fn send_bounded(
+    client: &whatsapp_rust::Client,
+    jid: Jid,
+    message: wa::Message,
+    send_id: &str,
+    is_group: bool,
+) -> Result<SendResult, crate::SendFailure> {
+    match tokio::time::timeout(
+        super::session::SEND_MESSAGE_TIMEOUT,
+        send_with_id(client, jid, message, Some(send_id)),
+    )
+    .await
+    {
+        Ok(Ok(sent)) => Ok(sent),
+        Ok(Err(e)) => Err(send_failure(&e, is_group)),
+        Err(_) => {
+            tracing::warn!(
+                "a chat send was abandoned after {} seconds at the backend budget",
+                super::session::SEND_MESSAGE_TIMEOUT.as_secs()
+            );
+            Err(crate::SendFailure {
+                kind: crate::SendFailureKind::Timeout,
+                stage: crate::SendFailureStage::Other,
+            })
+        }
+    }
+}
+
 pub(super) async fn execute_chat_send_guarded(
     client: &Arc<whatsapp_rust::Client>,
     events: &EventSink,
     link_previews_enabled: bool,
     bot_personas: super::bots::BotPersonas,
     proto_cache: ProtoCache,
+    own_sends: OwnSends,
     cmd: BackendCommand,
 ) {
     let identity = queued_send_identity(&cmd);
@@ -189,6 +458,7 @@ pub(super) async fn execute_chat_send_guarded(
             link_previews_enabled,
             &bot_personas,
             &proto_cache,
+            &own_sends,
             cmd,
         )
         .await;
@@ -241,11 +511,13 @@ pub(super) async fn execute_chat_send(
     link_previews_enabled: bool,
     bot_personas: &super::bots::BotPersonas,
     proto_cache: &ProtoCache,
+    own_sends: &OwnSends,
     cmd: BackendCommand,
 ) {
     match cmd {
         BackendCommand::SendText { chat_jid, send_id, body, mentions, quoted, ephemeral_secs } => {
             let send_id = send_id.unwrap_or_else(crate::mint_message_id);
+            own_sends.register(&chat_jid, &send_id);
             // A send to the classic Meta AI chat goes out to
             // the offered bot chat instead (see
             // `bots::bot_retarget`): the legacy address is not
@@ -320,7 +592,7 @@ pub(super) async fn execute_chat_send(
                     if let Some(persona_id) = super::bots::persona_for(bot_personas, target_jid) {
                         stamp_bot_persona(&mut message, &persona_id);
                     }
-                    match send_with_id(client, jid, message, Some(&send_id)).await {
+                    match send_bounded(client, jid, message, &send_id, is_group).await {
                         Ok(sent) => {
                             // An own send joins the session
                             // proto cache under the chat the
@@ -332,17 +604,20 @@ pub(super) async fn execute_chat_send(
                                 sent.message_id.as_ref(),
                                 sent.message.clone(),
                             );
-                            events.emit(BackendEvent::MessageSent {
-                                chat_jid: chat_jid.clone(),
-                                message_id: sent.message_id.to_string(),
-                                echo_id: None,
-                                link_preview: sent_preview,
-                            });
+                            emit_send_settlement(
+                                events,
+                                own_sends,
+                                &chat_jid,
+                                sent.message_id.as_ref(),
+                                &send_id,
+                                None,
+                                sent_preview,
+                            );
                         }
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
                             message_id: send_id.clone(),
-                            failure: send_failure(&e, is_group),
+                            failure: e,
                         }),
                     }
                 }
@@ -373,6 +648,7 @@ pub(super) async fn execute_chat_send(
             ephemeral_secs,
         } => {
             let send_id = send_id.unwrap_or_else(crate::mint_message_id);
+            own_sends.register(&chat_jid, &send_id);
             if data.is_empty() {
                 events.emit(empty_media_failure(&chat_jid, &send_id));
             } else {
@@ -407,12 +683,15 @@ pub(super) async fn execute_chat_send(
                                     sent.message_id.as_ref(),
                                     sent.message.clone(),
                                 );
-                                events.emit(BackendEvent::MessageSent {
-                                    chat_jid: chat_jid.clone(),
-                                    message_id: sent.message_id.to_string(),
-                                    echo_id: None,
-                                    link_preview: None,
-                                });
+                                emit_send_settlement(
+                                    events,
+                                    own_sends,
+                                    &chat_jid,
+                                    sent.message_id.as_ref(),
+                                    &send_id,
+                                    None,
+                                    None,
+                                );
                             }
                             Ok(Err(failure)) => {
                                 events.emit(BackendEvent::MessageSendFailed {
@@ -465,13 +744,14 @@ pub(super) async fn execute_chat_send(
             ephemeral_secs,
         } => {
             let send_id = send_id.unwrap_or_else(crate::mint_message_id);
+            own_sends.register(&chat_jid, &send_id);
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
                     spawn_cache_warm(client, &jid);
                     let is_group = chat_jid.ends_with("@g.us");
                     let mut message = outgoing_location_message(&name, latitude, longitude);
                     stamp_ephemeral(&mut message, ephemeral_secs);
-                    match send_with_id(client, jid, message, Some(&send_id)).await {
+                    match send_bounded(client, jid, message, &send_id, is_group).await {
                         Ok(sent) => {
                             cache_proto(
                                 proto_cache,
@@ -479,17 +759,20 @@ pub(super) async fn execute_chat_send(
                                 sent.message_id.as_ref(),
                                 sent.message.clone(),
                             );
-                            events.emit(BackendEvent::MessageSent {
-                                chat_jid: chat_jid.clone(),
-                                message_id: sent.message_id.to_string(),
-                                echo_id: None,
-                                link_preview: None,
-                            });
+                            emit_send_settlement(
+                                events,
+                                own_sends,
+                                &chat_jid,
+                                sent.message_id.as_ref(),
+                                &send_id,
+                                None,
+                                None,
+                            );
                         }
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
                             message_id: send_id.clone(),
-                            failure: send_failure(&e, is_group),
+                            failure: e,
                         }),
                     }
                 }
@@ -508,13 +791,14 @@ pub(super) async fn execute_chat_send(
         }
         BackendCommand::SendContact { chat_jid, send_id, name, phone, ephemeral_secs } => {
             let send_id = send_id.unwrap_or_else(crate::mint_message_id);
+            own_sends.register(&chat_jid, &send_id);
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
                     spawn_cache_warm(client, &jid);
                     let is_group = chat_jid.ends_with("@g.us");
                     let mut message = outgoing_contact_message(&name, &phone);
                     stamp_ephemeral(&mut message, ephemeral_secs);
-                    match send_with_id(client, jid, message, Some(&send_id)).await {
+                    match send_bounded(client, jid, message, &send_id, is_group).await {
                         Ok(sent) => {
                             cache_proto(
                                 proto_cache,
@@ -522,17 +806,20 @@ pub(super) async fn execute_chat_send(
                                 sent.message_id.as_ref(),
                                 sent.message.clone(),
                             );
-                            events.emit(BackendEvent::MessageSent {
-                                chat_jid: chat_jid.clone(),
-                                message_id: sent.message_id.to_string(),
-                                echo_id: None,
-                                link_preview: None,
-                            });
+                            emit_send_settlement(
+                                events,
+                                own_sends,
+                                &chat_jid,
+                                sent.message_id.as_ref(),
+                                &send_id,
+                                None,
+                                None,
+                            );
                         }
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
                             message_id: send_id.clone(),
-                            failure: send_failure(&e, is_group),
+                            failure: e,
                         }),
                     }
                 }
@@ -562,6 +849,7 @@ pub(super) async fn execute_chat_send(
             choice_text,
         } => {
             let send_id = send_id.unwrap_or_else(crate::mint_message_id);
+            own_sends.register(&chat_jid, &send_id);
             match chat_jid.parse::<Jid>() {
                 Ok(jid) => {
                     spawn_cache_warm(client, &jid);
@@ -576,7 +864,7 @@ pub(super) async fn execute_chat_send(
                         &choice_id,
                         &choice_text,
                     );
-                    match send_with_id(client, jid, message, Some(&send_id)).await {
+                    match send_bounded(client, jid, message, &send_id, is_group).await {
                         Ok(sent) => {
                             cache_proto(
                                 proto_cache,
@@ -584,17 +872,20 @@ pub(super) async fn execute_chat_send(
                                 sent.message_id.as_ref(),
                                 sent.message.clone(),
                             );
-                            events.emit(BackendEvent::MessageSent {
-                                chat_jid: chat_jid.clone(),
-                                message_id: sent.message_id.to_string(),
-                                echo_id: None,
-                                link_preview: None,
-                            });
+                            emit_send_settlement(
+                                events,
+                                own_sends,
+                                &chat_jid,
+                                sent.message_id.as_ref(),
+                                &send_id,
+                                None,
+                                None,
+                            );
                         }
                         Err(e) => events.emit(BackendEvent::MessageSendFailed {
                             chat_jid: chat_jid.clone(),
                             message_id: send_id.clone(),
-                            failure: send_failure(&e, is_group),
+                            failure: e,
                         }),
                     }
                 }
@@ -627,7 +918,10 @@ pub(super) async fn execute_chat_send(
                 parent_from_me,
                 body,
             };
-            super::comments::execute_send_comment(client, events, proto_cache, send).await;
+            super::comments::execute_send_comment(
+                client, events, proto_cache, own_sends, send,
+            )
+            .await;
         }
         // The dispatch loop routes only the six send kinds here;
         // anything else is a routing bug, and dropping it loudly
@@ -705,3 +999,85 @@ use super::send::{
     send_with_id, spawn_cache_warm, stamp_bot_persona, stamp_ephemeral, with_link_preview,
     OutgoingMedia,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::{server_nack_failure, OwnSends};
+    use crate::BackendEvent;
+    use whatsapp_rust::wacore::types::events::{Event, ServerAck};
+
+    fn ack(id: &str, class: Option<&str>, error: Option<&str>) -> Event {
+        Event::ServerAck(
+            ServerAck::builder()
+                .id(id.to_owned())
+                .maybe_class(class.map(ToOwned::to_owned))
+                .maybe_error(error.map(ToOwned::to_owned))
+                .build(),
+        )
+    }
+
+    /// The ordinary nack order: the send settles as sent,
+    /// then the server refuses the stanza. The failure
+    /// names the registered chat and message exactly
+    /// once; a second ack for the same ID settles nothing.
+    #[test]
+    fn a_nack_after_settlement_fails_the_send_once() {
+        let own = OwnSends::new();
+        own.register("628111@s.whatsapp.net", "m1");
+        assert!(!own.settle_sent("m1"));
+        let failure = server_nack_failure(&ack("m1", Some("message"), Some("479")), &own)
+            .expect("the nack fails the settled send");
+        assert!(matches!(
+            failure,
+            BackendEvent::MessageSendFailed { ref chat_jid, ref message_id, .. }
+                if chat_jid == "628111@s.whatsapp.net" && message_id == "m1"
+        ));
+        assert!(server_nack_failure(&ack("m1", Some("message"), Some("479")), &own).is_none());
+    }
+
+    /// The racing nack order: the refusal lands before the
+    /// send arm settles. The event funnel emits nothing
+    /// yet, and settlement claims the failure instead of
+    /// reporting sent, so the app still hears exactly one
+    /// failure and never a resurrection.
+    #[test]
+    fn a_nack_before_settlement_is_claimed_by_the_send_arm() {
+        let own = OwnSends::new();
+        own.register("628111@s.whatsapp.net", "m1");
+        assert!(server_nack_failure(&ack("m1", None, Some("463")), &own).is_none());
+        assert!(own.settle_sent("m1"), "settlement reports the standing nack");
+        assert!(server_nack_failure(&ack("m1", Some("message"), Some("463")), &own).is_none());
+    }
+
+    /// Acks that are not this session's refused chat sends
+    /// settle nothing: a plain acknowledgement, another
+    /// stanza class, and an ID the registry never held
+    /// (a reaction's, or a received message's).
+    #[test]
+    fn other_acks_settle_nothing() {
+        let own = OwnSends::new();
+        own.register("628111@s.whatsapp.net", "m1");
+        assert!(!own.settle_sent("m1"));
+        assert!(server_nack_failure(&ack("m1", Some("message"), None), &own).is_none());
+        assert!(server_nack_failure(&ack("m1", Some("receipt"), Some("479")), &own).is_none());
+        assert!(server_nack_failure(&ack("other", Some("message"), Some("479")), &own).is_none());
+        // The registered send is untouched by all three:
+        // its own nack still fails it.
+        assert!(server_nack_failure(&ack("m1", Some("message"), Some("479")), &own).is_some());
+    }
+
+    /// A retry reuses the failed send's protocol ID: the
+    /// fresh registration replaces the failed entry, so
+    /// the retry settles as sent and only its own nack
+    /// can fail it.
+    #[test]
+    fn a_retry_reregisters_the_same_id_fresh() {
+        let own = OwnSends::new();
+        own.register("628111@s.whatsapp.net", "m1");
+        assert!(!own.settle_sent("m1"));
+        assert!(server_nack_failure(&ack("m1", Some("message"), Some("479")), &own).is_some());
+        own.register("628111@s.whatsapp.net", "m1");
+        assert!(!own.settle_sent("m1"), "the retry is not born nacked");
+        assert!(server_nack_failure(&ack("m1", Some("message"), Some("479")), &own).is_some());
+    }
+}

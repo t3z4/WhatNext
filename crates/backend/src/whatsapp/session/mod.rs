@@ -24,7 +24,7 @@ use super::heal_titles::{emit_mapping_learned, heal_unresolved_titles, on_mappin
 use super::history_page::history_page_outcome;
 use super::send_queue::{
     chat_send_target, execute_chat_send_guarded, fail_queued_sends, fail_stranded_sends,
-    is_broadcast_list, queued_send_identity, ChatSendQueues,
+    is_broadcast_list, queued_send_identity, server_nack_failure, ChatSendQueues, OwnSends,
 };
 use crate::{BackendCommand, BackendConfig, BackendEvent, EventSink};
 
@@ -66,6 +66,19 @@ pub(super) const VIEW_ONCE_UNAVAILABLE: &str =
 /// anything the app sends, and a send that hits it reports failure instead of wedging every later
 /// command.
 pub(super) const SEND_MEDIA_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Total budget for one non-media chat send (text, location,
+/// contact, interactive response, comment) on its chat's send
+/// queue. The send's preparatory queries ride the library's
+/// 75-second IQ timeout, but the stanza write itself has no
+/// bound the backend can see: a connected but silent socket
+/// could otherwise hold the chat's queue, and every later
+/// send to that chat behind it, for as long as the OS keeps
+/// the connection. Two minutes sits beyond a healthy send's
+/// preparatory round trips; a send that hits it reports a
+/// timeout failure and the queue moves on, the same bargain
+/// the media budget above makes at its longer bound.
+pub(super) const SEND_MESSAGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
 /// Budget for the graceful shutdown flush. The flush writes the device snapshot,
 /// buffered receipts and message secrets over the network; on a dead connection it
@@ -459,6 +472,12 @@ pub(super) async fn run_async(
     // while the dispatch loop writes it.
     let link_previews_enabled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let link_previews_events = link_previews_enabled.clone();
+    // The registry of this session's own chat sends, so a
+    // server nack for one of them fails that exact send
+    // instead of vanishing (see `send_queue::OwnSends`). The
+    // event funnel and the per-chat send drains share it.
+    let own_sends = OwnSends::new();
+    let own_sends_events = own_sends.clone();
 
     let bot = match Bot::builder()
         .with_backend(store)
@@ -945,6 +964,7 @@ pub(super) async fn run_async(
             let identities = identities_events.clone();
             let favorites = favorites_events.clone();
             let restriction_checks = restriction_checks_events.clone();
+            let own_sends = own_sends_events.clone();
             let link_previews_enabled = link_previews_events.clone();
             #[cfg(feature = "calls")]
             let incoming_slot = call_incoming_events.clone();
@@ -1000,6 +1020,17 @@ pub(super) async fn run_async(
                 // the send resolved Ok and only this ack names
                 // it, so the restriction state is read back here.
                 restriction_checks.recheck_on_nack(&event, client.clone(), sink.clone());
+                // A server nack for one of this session's own
+                // chat sends fails that send by name: its
+                // library call already resolved Ok and reported
+                // MessageSent, so without this the refusal
+                // reached nobody and the message sat at one
+                // tick forever. The restriction recheck above
+                // is the same ack read for the account state;
+                // this is the send's own settlement.
+                if let Some(failure) = server_nack_failure(&event, &own_sends) {
+                    sink.emit(failure);
+                }
                 // Mappings this event taught the book (a contact
                 // update's JID pair) are acted on at once: the
                 // library cache feed and the re-heal.
@@ -1181,6 +1212,7 @@ pub(super) async fn run_async(
                 let previews = link_previews_enabled.clone();
                 let personas = bot_personas.clone();
                 let proto_cache = proto_cache.clone();
+                let own_sends = own_sends.clone();
                 tokio::spawn(async move {
                     loop {
                         // Session liveness is checked before
@@ -1238,6 +1270,7 @@ pub(super) async fn run_async(
                             previews.load(std::sync::atomic::Ordering::Relaxed),
                             personas.clone(),
                             proto_cache.clone(),
+                            own_sends.clone(),
                             next,
                         )
                         .await;

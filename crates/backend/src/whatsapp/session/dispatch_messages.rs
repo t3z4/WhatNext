@@ -10,6 +10,23 @@ use super::super::util::{
     cap_poll_secrets, error_words, lock_cache, proto_is_view_once, unix_now,
 };
 
+/// Parses a command's optional sender address. An absent
+/// sender stays absent (a direct chat's receipt needs no
+/// participant), but a present sender that does not parse
+/// is an error the caller speaks: dropping it silently
+/// would send the receipt or reaction without its group
+/// participant, so the server refuses it or files it
+/// against the wrong sender while the app believes the
+/// read state landed.
+fn parse_sender(sender_jid: Option<String>) -> Result<Option<Jid>, String> {
+    sender_jid
+        .map(|s| {
+            s.parse::<Jid>()
+                .map_err(|e| format!("Invalid sender address: {}", error_words(&e)))
+        })
+        .transpose()
+}
+
 /// The one event an edit dispatch settles with. The library
 /// gives no success echo of an own edit on this path, so the
 /// backend emits [`BackendEvent::MessageEdited`] itself when
@@ -547,9 +564,8 @@ pub(super) async fn try_handle_messages(
                     message,
                 });
             };
-            match chat_jid.parse::<Jid>() {
-                Ok(jid) => {
-                    let sender = sender_jid.and_then(|s| s.parse::<Jid>().ok());
+            match (chat_jid.parse::<Jid>(), parse_sender(sender_jid)) {
+                (Ok(jid), Ok(sender)) => {
                     let id = MessageId::new(message_id.as_str());
                     let target = id.and_then(|id| {
                         whatsapp_rust::MessageRef::new(&jid, id, sender.as_ref(), from_me)
@@ -578,13 +594,13 @@ pub(super) async fn try_handle_messages(
                         Err(e) => fail(format!("Reaction target invalid: {}", error_words(&e))),
                     }
                 }
-                Err(e) => fail(format!("Invalid chat address: {}", error_words(&e))),
+                (Err(e), _) => fail(format!("Invalid chat address: {}", error_words(&e))),
+                (_, Err(e)) => fail(e),
             }
         }
         BackendCommand::MarkAsRead { chat_jid, sender_jid, message_ids } => {
-            match chat_jid.parse::<Jid>() {
-                Ok(jid) => {
-                    let sender = sender_jid.and_then(|s| s.parse::<Jid>().ok());
+            match (chat_jid.parse::<Jid>(), parse_sender(sender_jid)) {
+                (Ok(jid), Ok(sender)) => {
                     let ids: Vec<&str> = message_ids.iter().map(String::as_str).collect();
                     // A refused receipt is spoken, never
                     // swallowed: the app has already painted
@@ -597,15 +613,15 @@ pub(super) async fn try_handle_messages(
                         });
                     }
                 }
-                Err(e) => ctx.events.emit(BackendEvent::Error {
+                (Err(e), _) => ctx.events.emit(BackendEvent::Error {
                     message: format!("Invalid chat address: {}", error_words(&e)),
                 }),
+                (_, Err(e)) => ctx.events.emit(BackendEvent::Error { message: e }),
             }
         }
         BackendCommand::MarkAsPlayed { chat_jid, sender_jid, message_ids } => {
-            match chat_jid.parse::<Jid>() {
-                Ok(jid) => {
-                    let sender = sender_jid.and_then(|s| s.parse::<Jid>().ok());
+            match (chat_jid.parse::<Jid>(), parse_sender(sender_jid)) {
+                (Ok(jid), Ok(sender)) => {
                     let ids: Vec<&str> = message_ids.iter().map(String::as_str).collect();
                     // The library applies the played-self
                     // downgrade itself for direct chats
@@ -617,9 +633,10 @@ pub(super) async fn try_handle_messages(
                         });
                     }
                 }
-                Err(e) => ctx.events.emit(BackendEvent::Error {
+                (Err(e), _) => ctx.events.emit(BackendEvent::Error {
                     message: format!("Invalid chat address: {}", error_words(&e)),
                 }),
+                (_, Err(e)) => ctx.events.emit(BackendEvent::Error { message: e }),
             }
         }
         BackendCommand::SetTyping { chat_jid, typing } => match chat_jid.parse::<Jid>() {
@@ -1088,9 +1105,8 @@ pub(super) async fn try_handle_messages(
             let fail = |message: String| {
                 ctx.events.emit(BackendEvent::SpamReportFailed { message });
             };
-            match chat_jid.parse::<Jid>() {
-                Ok(jid) => {
-                    let sender = sender_jid.and_then(|s| s.parse::<Jid>().ok());
+            match (chat_jid.parse::<Jid>(), parse_sender(sender_jid)) {
+                (Ok(jid), Ok(sender)) => {
                     let mut request = whatsapp_rust::SpamReportRequest {
                         message_id: message_id.clone(),
                         message_timestamp: u64::try_from(message_timestamp).unwrap_or(0),
@@ -1110,7 +1126,8 @@ pub(super) async fn try_handle_messages(
                         Err(e) => fail(format!("Reporting failed: {}", error_words(&e))),
                     }
                 }
-                Err(e) => fail(format!("Invalid chat address: {}", error_words(&e))),
+                (Err(e), _) => fail(format!("Invalid chat address: {}", error_words(&e))),
+                (_, Err(e)) => fail(e),
             }
         }
         BackendCommand::BlockContact { chat_jid, block } => {

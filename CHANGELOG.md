@@ -4,6 +4,23 @@ All notable changes to WhatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- A message the server refuses after accepting the stanza
+  for writing (a server nack) now fails visibly as a failed
+  send instead of sitting at one tick forever: every queued
+  chat send is registered under its protocol ID and the
+  nack settles that exact send, once. Non-media chat sends
+  also ride a two-minute budget like media's ten, so a
+  silent connection cannot wedge a chat's send queue, a
+  comment send to an invalid address answers with the typed
+  send failure instead of a generic error that stranded its
+  echo, and a read/played receipt or reaction naming an
+  unparseable sender is refused out loud instead of being
+  sent without its group participant
+
 ## [0.3.2] - 2026-12-19
 
 ### Fixed

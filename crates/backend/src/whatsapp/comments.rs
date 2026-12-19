@@ -11,6 +11,7 @@ use whatsapp_rust::prelude::*;
 use crate::{BackendEvent, EventSink};
 
 use super::send::spawn_cache_warm;
+use super::send_queue::{emit_send_settlement, OwnSends};
 use super::util::{cache_proto, send_failure, ProtoCache};
 
 /// Sends one text comment on a community announcement group
@@ -110,6 +111,7 @@ pub(super) async fn execute_send_comment(
     client: &Arc<whatsapp_rust::Client>,
     events: &EventSink,
     proto_cache: &ProtoCache,
+    own_sends: &OwnSends,
     send: CommentSend,
 ) {
     let CommentSend { chat_jid, send_id, parent_id, parent_sender_jid, parent_from_me, body } =
@@ -139,27 +141,59 @@ pub(super) async fn execute_send_comment(
         match chat_jid.parse::<Jid>() {
             Ok(jid) => {
                 spawn_cache_warm(client, &jid);
-                let sender = parent_sender_jid.and_then(|s| s.parse::<Jid>().ok());
+                // An unparseable parent sender is a refused
+                // send, not a senderless one: dropping it
+                // silently would address the comment at the
+                // wrong participant or fail opaquely inside
+                // the library.
+                let sender = match parent_sender_jid.as_deref().map(str::parse::<Jid>).transpose()
+                {
+                    Ok(sender) => sender,
+                    Err(e) => {
+                        tracing::warn!("a comment's parent sender address is invalid: {e}");
+                        fail(crate::SendFailure {
+                            kind: crate::SendFailureKind::Rejected,
+                            stage: crate::SendFailureStage::Other,
+                        });
+                        return;
+                    }
+                };
                 let parent = MessageId::new(parent_id.as_str()).and_then(|id| {
                     whatsapp_rust::MessageRef::new(&jid, id, sender.as_ref(), parent_from_me)
                 });
                 match parent {
-                    Ok(parent) => match send_comment_text(client, &parent, &body).await {
-                        Ok(sent) => {
+                    // The same send budget the other chat
+                    // sends ride (see SEND_MESSAGE_TIMEOUT):
+                    // a silent socket must not wedge this
+                    // chat's queue behind a comment.
+                    Ok(parent) => match tokio::time::timeout(
+                        super::session::SEND_MESSAGE_TIMEOUT,
+                        send_comment_text(client, &parent, &body),
+                    )
+                    .await
+                    {
+                        Err(_) => fail(crate::SendFailure {
+                            kind: crate::SendFailureKind::Timeout,
+                            stage: crate::SendFailureStage::Other,
+                        }),
+                        Ok(Ok(sent)) => {
                             cache_proto(
                                 proto_cache,
                                 &chat_jid,
                                 sent.message_id.as_ref(),
                                 sent.message.clone(),
                             );
-                            events.emit(BackendEvent::MessageSent {
-                                chat_jid: chat_jid.clone(),
-                                message_id: sent.message_id.to_string(),
-                                echo_id: Some(send_id.clone()),
-                                link_preview: None,
-                            });
+                            emit_send_settlement(
+                                events,
+                                own_sends,
+                                &chat_jid,
+                                sent.message_id.as_ref(),
+                                &send_id,
+                                Some(send_id.clone()),
+                                None,
+                            );
                         }
-                        Err(e) => fail(send_failure(&e, true)),
+                        Ok(Err(e)) => fail(send_failure(&e, true)),
                     },
                     Err(e) => {
                         tracing::warn!("a comment's parent reference is invalid: {e}");
@@ -171,7 +205,15 @@ pub(super) async fn execute_send_comment(
                 }
             }
             Err(e) => {
-                events.emit(BackendEvent::Error { message: format!("Invalid chat address: {e}") });
+                // The typed send failure, like every other
+                // chat send's invalid address: the generic
+                // Error event names no echo, so the comment's
+                // echo would strand as Sending forever.
+                tracing::warn!("invalid chat address for the comment send: {e}");
+                fail(crate::SendFailure {
+                    kind: crate::SendFailureKind::Rejected,
+                    stage: crate::SendFailureStage::Other,
+                });
             }
         }
     }
