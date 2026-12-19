@@ -23,6 +23,14 @@ interface is rebuilt surface by surface to match WhatsApp
 native, so chats, status, calls,
 settings, and menus feel like the app you already know.
 
+This project is in very active development. Work is ongoing
+every day, with frequent updates: the current focus is UI
+slicing against the native WhatsApp reference and fixing
+the fallout from the egui to GPUI migration, and the next
+update is already on its way. Expect rough edges while
+that work lands, and check the releases page for the
+newest build.
+
 ## WhatNext has migrated from egui to GPUI
 
 Version 0.3.1 is the current release, a Windows hotfix on
