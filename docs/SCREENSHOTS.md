@@ -1,9 +1,31 @@
 # Screenshots: the QC rig
 
-Before/after screenshot pairs are a one-command, reproducible artifact
-of this repo, produced by `scripts/shots.sh` (driver:
+> Scope note (0.3.0): the shipped interface is GPUI
+> (`crates/gpui`); the egui shell in `crates/app` is retired.
+> The rig described below is the egui-era capture rig: it
+> builds the retired shell (its driver still names the old
+> `whatnext` binary target, which the egui crate no longer
+> provides under that name), so it is a reference record, not
+> proof for a GPUI surface. GPUI before/after pairs come from
+> the headless shots in `crates/gpui/src/shots.rs`, run as
+> documented in `crates/gpui/README.md`:
+>
+> ```sh
+> WHATNEXT_SHOTS_DIR=evidence/gpui \
+>   cargo test -p gpui-app \
+>   --features headless-shots capture_core_surface_shots \
+>   -- --ignored --nocapture
+> ```
+>
+> Those captures rasterize on the CPU through the public
+> headless renderer seam; they prove layout, colors and
+> geometry, not GPU compositing, which still needs a real
+> GPU window. Demo data in them is English and labelled.
+
+Before/after screenshot pairs were a one-command, reproducible
+artifact of this repo, produced by `scripts/shots.sh` (driver:
 `scripts/shots.py`, scenario catalog: `scripts/shots.toml`). The rig
-documents the capture method used for release screenshots
+documents the capture method used for egui release screenshots
 by hand: build the app, run it headless under Xvfb with a scripted
 backend and a fresh data home, size the window, wait a fixed settle
 time, capture the screen to a PNG.

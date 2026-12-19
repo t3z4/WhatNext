@@ -1,7 +1,12 @@
 # GPUI final audit protocol
 
 Preparation document, written at batch 154 against `gpui`
-head `ccd769859`. Checked parity stands at 94/110. The
+head `ccd769859`. Checked parity stands at 94/110 at that
+batch; `PARITY.md` carries the current count. Since 0.3.0
+the GPUI app ships and the egui shell is retired, with parity
+still open (`RELEASE.md` names the limits), so the closing
+steps below that assumed a pre-release promotion stand as
+the protocol record, not as the current release state. The
 sixteen open items are 18, 30, 35, 43, 58, 65, 83, 86,
 90, 91, 92, 96, 97, 101, 109 and 110. This file is the
 protocol for the final audit and the map from each open
