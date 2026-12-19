@@ -2673,7 +2673,10 @@ fn staged_caption_sample(bytes: &[u8]) -> (u64, u64) {
 
 /// The caption value in the shared form, shared
 /// whole while the caption stands in its bounded
-/// row: the paint clones it for the
+/// row, a caption inside the shared string inline
+/// bound riding in each clone's own buffer with
+/// no allocation to share: the paint clones it
+/// for the
 /// accessibility value and the painted child
 /// instead of copying the caller string into
 /// either per paint, and a caption standing
@@ -14932,15 +14935,20 @@ mod tests {
         // whole behind the other, and a caption of a
         // length no standing seat names builds whole
         // and shares behind its own length mask.
-        let amber = staged_caption_value("Seat direct amber x");
-        let ivory = staged_caption_value("Seat direct ivory x");
+        // The pair stands past the shared string
+        // inline bound, where a clone copies the
+        // bytes into its own buffer and pointer
+        // identity names no shared allocation.
+        let amber = staged_caption_value("Seat direct amber standing x");
+        let ivory = staged_caption_value("Seat direct ivory standing x");
+        assert_eq!(amber.len(), ivory.len());
         assert!(std::ptr::eq(
             amber.as_ptr(),
-            staged_caption_value("Seat direct amber x").as_ptr()
+            staged_caption_value("Seat direct amber standing x").as_ptr()
         ));
         assert!(std::ptr::eq(
             ivory.as_ptr(),
-            staged_caption_value("Seat direct ivory x").as_ptr()
+            staged_caption_value("Seat direct ivory standing x").as_ptr()
         ));
         let apart =
             staged_caption_value("Seat direct length mask caption standing apart from the row");
@@ -15130,25 +15138,34 @@ mod tests {
         ));
         // A caption hit stands most recent whole
         // the same way, the caption behind it
-        // leaving first past the row's bound.
+        // leaving first past the row's eight seats.
+        // Eight fresh captions seat the whole row
+        // whatever stood there before them, and
+        // each stands past the shared string inline
+        // bound so pointer identity names the
+        // shared allocation.
         let captions: Vec<SharedString> = [
-            "caption alpha standing",
-            "caption bravo standing",
-            "caption charlie standing",
-            "caption delta standing",
+            "caption alpha standing direct",
+            "caption bravo standing direct",
+            "caption charlie standing direct",
+            "caption delta standing direct",
+            "caption echo standing direct",
+            "caption foxtrot standing direct",
+            "caption golf standing direct",
+            "caption hotel standing direct",
         ]
         .into_iter()
         .map(staged_caption_value)
         .collect();
-        let _ = staged_caption_value("caption alpha standing");
-        let _ = staged_caption_value("caption echo standing");
+        let _ = staged_caption_value("caption alpha standing direct");
+        let _ = staged_caption_value("caption india standing direct");
         assert!(std::ptr::eq(
             captions[0].as_ptr(),
-            staged_caption_value("caption alpha standing").as_ptr()
+            staged_caption_value("caption alpha standing direct").as_ptr()
         ));
         assert!(!std::ptr::eq(
             captions[1].as_ptr(),
-            staged_caption_value("caption bravo standing").as_ptr()
+            staged_caption_value("caption bravo standing direct").as_ptr()
         ));
     }
 
@@ -15730,7 +15747,7 @@ mod tests {
     /// a caption hit stand most recent whole and
     /// survive the fill past the bound that evicts
     /// the entry behind each, the caption answering
-    /// on length first over its four seats and no
+    /// on length first over its eight seats and no
     /// stamp scan on any eviction, and the probe
     /// keeps the first stop under one
     /// id on a short tray and registers no blank id.
@@ -15769,17 +15786,23 @@ mod tests {
         ));
         // A caption hit stands most recent whole,
         // same-length captions answering apart.
+        // Eight fresh captions seat the whole row
+        // whatever stood there before them.
         let captions: Vec<SharedString> = [
             "caption kilo standing direct",
             "caption lima standing direct",
             "caption mike standing direct",
             "caption november standing x",
+            "caption oscar standing direct",
+            "caption papa standing direct",
+            "caption quebec standing direct",
+            "caption romeo standing direct",
         ]
         .into_iter()
         .map(staged_caption_value)
         .collect();
         let _ = staged_caption_value("caption kilo standing direct");
-        let _ = staged_caption_value("caption oscar standing direct");
+        let _ = staged_caption_value("caption sierra standing direct");
         assert!(std::ptr::eq(
             captions[0].as_ptr(),
             staged_caption_value("caption kilo standing direct").as_ptr()
@@ -16517,8 +16540,10 @@ mod tests {
         // and tail samples stand apart on the
         // middle byte between them, each sharing
         // whole behind the other, and a caption
-        // inside its samples whole shares the same
-        // way beside a same-length neighbour.
+        // inside its samples whole answers beside
+        // a same-length neighbour, its bytes riding
+        // inline in the shared string so content,
+        // not pointer identity, names the answer.
         let amber = staged_caption_value("caption sample amber standing");
         let ember = staged_caption_value("caption sample ember standing");
         assert_eq!(amber.len(), ember.len());
@@ -16532,14 +16557,10 @@ mod tests {
         ));
         let short = staged_caption_value("caption amber");
         let neighbour = staged_caption_value("caption ember");
-        assert!(std::ptr::eq(
-            short.as_ptr(),
-            staged_caption_value("caption amber").as_ptr()
-        ));
-        assert!(std::ptr::eq(
-            neighbour.as_ptr(),
-            staged_caption_value("caption ember").as_ptr()
-        ));
+        assert_eq!(&*short, "caption amber");
+        assert_eq!(&*staged_caption_value("caption amber"), "caption amber");
+        assert_eq!(&*neighbour, "caption ember");
+        assert_eq!(&*staged_caption_value("caption ember"), "caption ember");
         assert_eq!(
             staged_caption_sample(b"caption amber"),
             staged_caption_sample(b"caption amber")

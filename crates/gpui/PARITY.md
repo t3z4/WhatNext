@@ -45237,3 +45237,36 @@ still read the roster entry alone, so they ask
 only once the first messages land the row. No
 parity item rises on this lane; checked parity
 stands at 14 of 110 after the batch 142 recount above.
+
+## Staged caption cache tests (batch 143)
+
+The four media staged-cache pointer-identity
+tests left failing at the batch 142 integration
+were test defects, not cache defects. The caption
+row seats eight captions, but two eviction legs
+still seated four and expected the second caption
+gone after one newer insert, so the standing
+caption answered with the same allocation the leg
+expected evicted. The other legs named captions
+inside the shared string inline bound, where a
+clone copies the bytes into its own buffer and
+pointer identity names no shared allocation, so a
+cache hit could never answer pointer-equal. The
+legs now seat the whole eight-caption row before
+the hit and the insert past the bound, name
+captions past the inline bound where pointer
+identity is the claim, and answer the short
+caption leg on content. The caption value doc
+names the inline case beside the shared
+allocation. Demo content stays English and no
+catalog row moves, so the i18n pins stand.
+
+Proof on the worker box at this lane's head
+(patch sha256 verified identical before applying,
+the changed file hash matching the lane tree):
+the staged filter passes 31 of 31, the four
+formerly failing media tests among them, where
+the same filter at the batch 142 head passed 27
+and failed those four. No parity item rises on
+this lane; checked parity stands at 14 of 110
+after the batch 142 recount above.
