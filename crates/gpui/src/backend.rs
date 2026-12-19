@@ -4988,6 +4988,16 @@ pub struct DemoBackend {
     /// stream's one standing post carries no reaction
     /// field of its own.
     channel_reactions: BTreeMap<String, String>,
+    /// The conversation message standing as each owned
+    /// channel's one demo stream post, by channel. The
+    /// stream itself is the channel row's `last_post`
+    /// words; this identity is what lets a conversation
+    /// edit or delete move that post only when it edits
+    /// or deletes the post itself, never an older one.
+    /// A channel-side poll clears it: that post stands
+    /// in the stream with no conversation message behind
+    /// it.
+    channel_stream_posts: BTreeMap<ChannelId, MessageId>,
     /// Demo local sticker favorites; the synced set
     /// stands empty in demo, no account syncs behind it.
     local_sticker_favorites: Vec<u64>,
@@ -5023,6 +5033,7 @@ impl Default for DemoBackend {
             privacy: BTreeMap::new(),
             groups: BTreeMap::new(),
             channel_reactions: BTreeMap::new(),
+            channel_stream_posts: BTreeMap::new(),
             local_sticker_favorites: Vec::new(),
             receipts: BTreeMap::new(),
             saved_contacts: BTreeMap::new(),
@@ -5202,6 +5213,7 @@ impl DemoBackend {
             privacy,
             groups,
             channel_reactions: BTreeMap::new(),
+            channel_stream_posts: BTreeMap::new(),
             local_sticker_favorites: Vec::new(),
             receipts,
             saved_contacts: BTreeMap::new(),
@@ -5263,20 +5275,112 @@ impl DemoBackend {
         }
     }
 
+    /// The words one conversation message stands as in
+    /// a channel stream: its own body or caption when
+    /// it carries one, else its preview label, so a
+    /// caption-less photo, sticker, document or voice
+    /// post still stands in the stream instead of
+    /// blanking it. A view-once post stands by its
+    /// sealed preview label alone; its caption never
+    /// rides the channel row.
+    fn channel_stream_body(message: &crate::model::Message) -> String {
+        if message.view_once || message.body.trim().is_empty() {
+            message.preview()
+        } else {
+            message.body.trim().to_owned()
+        }
+    }
+
     /// A post the owner sent from the channel roster
     /// chat's composer lands in the channel stream too:
     /// the demo stream is the one standing post, so the
-    /// sent words take that place and the channel row
-    /// repaints, the live snapshot's preview merge in
-    /// demo form. A chat no channel links moves nothing.
-    fn note_channel_post(&mut self, chat_id: ChatId, body: &str) {
+    /// sent message takes that place and the channel
+    /// row repaints, the live snapshot's preview merge
+    /// in demo form. A chat no channel links moves
+    /// nothing.
+    fn note_channel_post(&mut self, chat_id: ChatId, message_id: MessageId) {
+        let Some(body) = self.model.message(message_id).map(Self::channel_stream_body) else {
+            return;
+        };
         let last_activity = self.model.chat(chat_id).map(|chat| chat.last_activity);
         let Some(channel) =
             self.model.channels_mut().iter_mut().find(|channel| channel.chat_id == Some(chat_id))
         else {
             return;
         };
-        channel.last_post = body.trim().to_owned();
+        channel.last_post = body;
+        if let Some(at) = last_activity {
+            channel.last_activity = at;
+        }
+        let channel_id = channel.id;
+        let snapshot = channel.clone();
+        self.channel_stream_posts.insert(channel_id, message_id);
+        self.events.push(BackendEvent::ChannelUpdated(snapshot));
+    }
+
+    /// A conversation edit moves the stream only when
+    /// the edited message is the post standing in it;
+    /// editing an older post leaves the standing post
+    /// whole, the way the live preview merge reads the
+    /// roster's last message alone.
+    fn note_channel_post_edit(&mut self, chat_id: ChatId, message_id: MessageId) {
+        let Some(channel_id) = self
+            .model
+            .channels()
+            .iter()
+            .find(|channel| channel.chat_id == Some(chat_id))
+            .map(|channel| channel.id)
+        else {
+            return;
+        };
+        if self.channel_stream_posts.get(&channel_id) != Some(&message_id) {
+            return;
+        }
+        self.note_channel_post(chat_id, message_id);
+    }
+
+    /// Deleting the message standing in the stream
+    /// moves the stream back to the owner's previous
+    /// post still standing in the roster chat, or
+    /// clears it when none remains, the live preview
+    /// recompute in demo form. Deleting any other
+    /// message moves nothing.
+    fn note_channel_post_delete(&mut self, chat_id: ChatId, message_id: MessageId) {
+        let Some(channel_id) = self
+            .model
+            .channels()
+            .iter()
+            .find(|channel| channel.chat_id == Some(chat_id))
+            .map(|channel| channel.id)
+        else {
+            return;
+        };
+        if self.channel_stream_posts.get(&channel_id) != Some(&message_id) {
+            return;
+        }
+        let fallback = self
+            .model
+            .messages_for(chat_id)
+            .into_iter()
+            .rev()
+            .find(|message| message.sender == Sender::Me && !message.deleted)
+            .map(|message| (message.id, Self::channel_stream_body(message)));
+        let last_activity = self.model.chat(chat_id).map(|chat| chat.last_activity);
+        let Some(channel) =
+            self.model.channels_mut().iter_mut().find(|channel| channel.id == channel_id)
+        else {
+            return;
+        };
+        match fallback {
+            Some((fallback_id, body)) => {
+                channel.last_post = body;
+                self.channel_stream_posts.insert(channel_id, fallback_id);
+            }
+            None => {
+                channel.last_post.clear();
+                self.channel_stream_posts.remove(&channel_id);
+            }
+        }
         if let Some(at) = last_activity {
             channel.last_activity = at;
         }
@@ -5667,7 +5771,7 @@ impl BackendPort for DemoBackend {
         }
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
-        self.note_channel_post(chat_id, body);
+        self.note_channel_post(chat_id, id);
         Ok(id)
     }
 
@@ -5747,6 +5851,7 @@ impl BackendPort for DemoBackend {
         self.model.delete_message(id);
         self.events.push(BackendEvent::MessageDeleted { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post_delete(chat_id, id);
         Ok(())
     }
 
@@ -5759,6 +5864,7 @@ impl BackendPort for DemoBackend {
         self.model.delete_for_everyone(id);
         self.events.push(BackendEvent::MessageRevoked { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post_delete(chat_id, id);
         Ok(())
     }
 
@@ -5805,7 +5911,7 @@ impl BackendPort for DemoBackend {
         self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
-        self.note_channel_post(chat_id, question);
+        self.note_channel_post(chat_id, id);
         Ok(())
     }
 
@@ -5824,6 +5930,7 @@ impl BackendPort for DemoBackend {
         self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post(chat_id, id);
         Ok(())
     }
 
@@ -5918,6 +6025,7 @@ impl BackendPort for DemoBackend {
         }
         self.events.push(BackendEvent::MessageChanged { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post_edit(chat_id, id);
         Ok(())
     }
 
@@ -5939,6 +6047,7 @@ impl BackendPort for DemoBackend {
             self.stamp_send_expiry(chat_id, id);
             self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
             self.push_chat_upsert(chat_id);
+            self.note_channel_post(chat_id, id);
             return Ok(id);
         }
         let (kind, body) = match media.kind {
@@ -6003,6 +6112,7 @@ impl BackendPort for DemoBackend {
         self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post(chat_id, id);
         Ok(id)
     }
 
@@ -6028,6 +6138,7 @@ impl BackendPort for DemoBackend {
         self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post(chat_id, id);
         Ok(id)
     }
 
@@ -6046,6 +6157,7 @@ impl BackendPort for DemoBackend {
         self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post(chat_id, id);
         Ok(id)
     }
 
@@ -6062,6 +6174,7 @@ impl BackendPort for DemoBackend {
         self.stamp_send_expiry(to, copy);
         self.events.push(BackendEvent::MessageSent { chat_id: to, message_id: copy });
         self.push_chat_upsert(to);
+        self.note_channel_post(to, copy);
         Ok(())
     }
 
@@ -6135,6 +6248,7 @@ impl BackendPort for DemoBackend {
         self.model.edit_message(id, new_body.trim());
         self.events.push(BackendEvent::MessageEdited { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post_edit(chat_id, id);
         Ok(())
     }
 
@@ -6607,6 +6721,7 @@ impl BackendPort for DemoBackend {
         self.stamp_send_expiry(to, copy);
         self.events.push(BackendEvent::MessageSent { chat_id: to, message_id: copy });
         self.push_chat_upsert(to);
+        self.note_channel_post(to, copy);
         Ok(())
     }
 
@@ -6810,9 +6925,20 @@ impl BackendPort for DemoBackend {
     }
 
     fn delete_channel_post(&mut self, id: ChannelId, post_id: &str) -> BackendResult<()> {
-        self.require_channel(id)?;
+        let roster = self.require_channel(id)?.chat_id;
         if !self.model.delete_channel_post(id, post_id) {
             return Err(BackendError::Invalid("channels.post_unavailable"));
+        }
+        // The stream post and the roster message are
+        // one post: deleting it from the channel view
+        // removes the conversation message too, never a
+        // ghost the next conversation edit resurrects
+        // into the stream.
+        if let Some(message_id) = self.channel_stream_posts.remove(&id) {
+            self.model.delete_message(message_id);
+            if let Some(roster) = roster {
+                self.push_chat_upsert(roster);
+            }
         }
         self.push_channel_update(id);
         Ok(())
@@ -6867,6 +6993,7 @@ impl BackendPort for DemoBackend {
         if name.is_some_and(|name| name.trim().is_empty()) {
             return Err(BackendError::Invalid("backend.channel_name_required"));
         }
+        let roster = channel.chat_id;
         if let Some(channel) = self.model.channels_mut().iter_mut().find(|channel| channel.id == id)
         {
             if let Some(name) = name {
@@ -6874,6 +7001,15 @@ impl BackendPort for DemoBackend {
             }
             if let Some(description) = description {
                 channel.description = description.trim().to_owned();
+            }
+        }
+        // A rename renames the roster chat with the
+        // channel, the one title both rows carry live;
+        // the roster upsert lands before the channel
+        // update, the create order.
+        if let (Some(name), Some(roster)) = (name, roster) {
+            if self.model.rename_chat(roster, name) {
+                self.push_chat_upsert(roster);
             }
         }
         self.push_channel_update(id);
@@ -6923,6 +7059,7 @@ impl BackendPort for DemoBackend {
         {
             channel.last_post = question.trim().to_owned();
         }
+        self.channel_stream_posts.remove(&id);
         self.push_channel_update(id);
         self.settle_channel(Some(id), ChannelActionKind::CreatePoll, true, None);
         Ok(())
@@ -6936,8 +7073,19 @@ impl BackendPort for DemoBackend {
         if text.trim().is_empty() {
             return Err(BackendError::Invalid("backend.channel_update_empty"));
         }
+        let roster = channel.chat_id;
         if !self.model.edit_channel_post(id, post_id, text.trim()) {
             return Err(BackendError::Invalid("channels.post_unavailable"));
+        }
+        // The stream post and the roster message are
+        // one post: a channel-side edit rewrites the
+        // conversation message with it, so the two
+        // views never carry different words for it.
+        if let Some(message_id) = self.channel_stream_posts.get(&id).copied() {
+            self.model.edit_message(message_id, text.trim());
+            if let Some(roster) = roster {
+                self.push_chat_upsert(roster);
+            }
         }
         self.push_channel_update(id);
         self.settle_channel(Some(id), ChannelActionKind::EditPost, true, None);
@@ -9038,6 +9186,95 @@ mod tests {
         assert_eq!(
             backend.delete_channel_post(ChannelId(99), "99-post"),
             Err(BackendError::UnknownChannel(ChannelId(99)))
+        );
+    }
+
+    #[test]
+    fn owned_channel_stream_follows_media_edit_delete_and_rename() {
+        let mut backend = DemoBackend::demo();
+        backend.create_channel("Morning Class", "Class info").unwrap();
+        let created = backend.channels()[0].clone();
+        let roster = created.chat_id.expect("the roster chat files at create");
+        let stream = |backend: &DemoBackend| {
+            backend
+                .channel_posts(created.id)
+                .first()
+                .map(|post| post.body.clone())
+        };
+
+        // A caption-less media post stands in the stream
+        // by its preview label, and a captioned one by
+        // its caption, never blanking the stream.
+        let text = backend.send_message(roster, "First update", None, &[]).unwrap();
+        assert_eq!(stream(&backend).as_deref(), Some("First update"));
+        let photo = OutgoingMedia {
+            kind: OutgoingMediaKind::Photo,
+            data: vec![1, 2, 3],
+            mime: "image/png".to_owned(),
+            caption: String::new(),
+            file_name: None,
+            seconds: 0,
+            view_once: false,
+            waveform: None,
+        };
+        let bare = backend.send_media(roster, &photo).unwrap();
+        assert_eq!(stream(&backend).as_deref(), Some("Photo"));
+        let captioned = backend
+            .send_media(
+                roster,
+                &OutgoingMedia { caption: "Sunset".to_owned(), ..photo.clone() },
+            )
+            .unwrap();
+        assert_eq!(stream(&backend).as_deref(), Some("Sunset"));
+
+        // Editing the standing post moves the stream;
+        // editing an older post leaves it whole.
+        backend.edit_message(captioned, "Sunset over campus").unwrap();
+        assert_eq!(stream(&backend).as_deref(), Some("Sunset over campus"));
+        backend.edit_message(text, "First update, revised").unwrap();
+        assert_eq!(
+            stream(&backend).as_deref(),
+            Some("Sunset over campus"),
+            "an older post's edit never moves the standing post"
+        );
+
+        // A rename renames the roster chat with the
+        // channel, the one title both rows carry.
+        backend
+            .update_channel_info(created.id, Some("Morning Class Renamed"), None)
+            .unwrap();
+        assert_eq!(backend.channels()[0].name, "Morning Class Renamed");
+        assert_eq!(backend.chat(roster).unwrap().name, "Morning Class Renamed");
+
+        // Deleting the standing post falls back to the
+        // previous post still standing, with its edited
+        // words; deleting the last one clears the stream.
+        backend.delete_message(captioned).unwrap();
+        assert_eq!(stream(&backend).as_deref(), Some("Photo"));
+        backend.delete_message_for_everyone(bare).unwrap();
+        assert_eq!(stream(&backend).as_deref(), Some("First update, revised"));
+        backend.delete_message(text).unwrap();
+        assert_eq!(stream(&backend), None);
+        assert!(backend.channel_posts(created.id).is_empty());
+
+        // The channel-side edit and delete write the
+        // same post the conversation carries, never a
+        // second copy that drifts from it.
+        let again = backend.send_message(roster, "Again", None, &[]).unwrap();
+        let post_id = backend.channel_posts(created.id)[0].id.clone();
+        backend.edit_channel_post(created.id, &post_id, "Again, edited").unwrap();
+        let carried = backend
+            .messages(roster)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.id == again)
+            .expect("the roster message stands");
+        assert_eq!(carried.body, "Again, edited");
+        backend.delete_channel_post(created.id, &post_id).unwrap();
+        assert_eq!(stream(&backend), None);
+        assert!(
+            backend.messages(roster).unwrap().iter().all(|message| message.id != again),
+            "the channel-side delete removes the roster message"
         );
     }
 
