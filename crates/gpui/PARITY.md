@@ -48399,3 +48399,75 @@ REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop
 light, GPU, touch, the paired frozen account,
 report and business frames, and the missing
 contracts above stay the recorded separate gaps.
+
+Accessibility and IME lane, items 101 and 30, on branch
+fix/a11y-ime from gpui 7e6a1ac53. No build, test or
+capture proof covers this entry: the lane ran code
+audit only and every change below stands UNVERIFIED
+until a build and the device runs named at the end.
+
+What the audit proved from the code and fixed. In the
+composer, an empty marked text (the platform deleting
+the last composing character, or the grapheme cap
+leaving it no room) left an empty marked range
+standing: composing stayed true, an empty marked
+range went back to the platform, and the spell check
+and the composing label held over text that no longer
+composes. Empty marked text now ends the composition
+and records the deletion as the one undo step. A
+platform selection moved outside the marked range
+left the marked range standing behind a caret
+elsewhere, so the next marked replacement would land
+over text no longer being composed in; it now commits
+first, while a selection inside the marked range, the
+candidate clause, keeps composing. The candidate
+window bounds reported one character of width whatever
+the marked range held; the width now spans the range
+on its first line at the same rough char measure the
+origin uses, capped at the field. In the accessibility
+facade, blank description, shortcut and accessibility
+id attached and stamped as empty values; the setters
+drop them and apply stamps no blank name, description,
+shortcut or placeholder, the empty input value alone
+standing as state. Validate caught toggled, selected,
+expanded, numeric and level on the wrong role but not
+orientation, placeholder, value, modal, live or active
+descendant, nor blank supplementary text, nor a hidden
+node carrying a name or state apply drops silently;
+each now fails the audit, with constructor shapes
+beside them passing. Unit tests cover each case and
+stand unrun with the rest of this entry.
+
+What still needs a real device, item 101 first. No
+screen reader has run over this shell: announcement
+order, name and state reading, and live region
+behaviour stand unheard on NVDA, VoiceOver and Orca.
+Keyboard focus is the custom registry and its painted
+ring; only three elements in the crate take a tab
+index (two media seats and the rich text link), so
+whether assistive technology focus follows the ring
+onto registry stops, and whether a screen reader
+activation reaches a button that is not element
+focusable, is unproven and may need focusable
+elements behind the registry rather than registry
+state alone. Disabled, modal and live state still
+cannot stamp: the pinned gpui-ce 0.2 exports no
+builder for them, so a disabled control and a modal
+dialog announce without that state until the pin
+moves. Item 30 next. The composer composition path is
+coded end to end, marked underline, UTF-16 ranges and
+candidate bounds included, but no real IME has driven
+it: candidate placement against the approximate char
+measure (shaped lines are not cached), composition on
+Windows, macOS and Linux input methods, and the
+empty marked and selection commit rules above all
+need a device run with a composing input method. The
+painted text fields outside the composer (search,
+settings, business, status, channels and the rest of
+the shell text targets) take key characters only and
+have no EntityInputHandler, so they have no marked
+text at all: composing input there is a known gap
+this lane records rather than closes, since wiring a
+second input handler into the shell needs its own
+design and device proof. Checked parity stands at 94
+of 110 items, unchanged by this lane.

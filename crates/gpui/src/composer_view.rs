@@ -2055,6 +2055,32 @@ fn point_line_column(
     (line.min(line_count - 1), column)
 }
 
+/// Width of the marked range on its first line at
+/// `char_width` a character, at least one character
+/// wide so an empty range still anchors the candidate
+/// window, and never wider than the field. Offsets
+/// rest clamped to the text and a reversed range
+/// reads as its span; a degenerate measure rests at
+/// one character instead of a non-finite width.
+fn marked_range_width(
+    text: &str,
+    start_byte: usize,
+    end_byte: usize,
+    char_width: f32,
+    field_width: f32,
+) -> f32 {
+    let char_width = if char_width.is_finite() && char_width > 0.0 { char_width } else { 1.0 };
+    let start = snap_boundary_down(text, start_byte.min(end_byte));
+    let end = snap_boundary_down(text, start_byte.max(end_byte)).max(start);
+    let first_line = text[start..end].split('\n').next().unwrap_or("");
+    let width = (first_line.chars().count().max(1) as f32 * char_width).max(char_width);
+    if field_width.is_finite() && field_width > char_width {
+        width.min(field_width)
+    } else {
+        width
+    }
+}
+
 impl EntityInputHandler for ComposerView {
     fn text_for_range(
         &mut self,
@@ -2164,11 +2190,25 @@ impl EntityInputHandler for ComposerView {
         // of that many UTF-16 units is what approximate_point
         // needs. Recompute directly from the text.
         let start_byte = utf16_offset_to_byte(self.state.text(), byte_range.start);
+        let end_byte = utf16_offset_to_byte(self.state.text(), byte_range.end);
         let origin = self.approximate_point(start_byte, element_bounds);
+        // The candidate window anchors to the whole
+        // marked range, not one character of it: the
+        // width spans the range on its first line at
+        // the same rough char measure the origin uses,
+        // capped at the field so a long composition
+        // never reports a window wider than its field.
+        let width = marked_range_width(
+            self.state.text(),
+            start_byte,
+            end_byte,
+            theme.type_scale.body * 0.5,
+            f32::from(element_bounds.size.width),
+        );
         Some(Bounds {
             origin,
             size: gpui::Size {
-                width: px(theme.type_scale.body * 0.5),
+                width: px(width),
                 height: px(theme.type_scale.leading_body),
             },
         })
@@ -2984,6 +3024,19 @@ mod tests {
         assert_eq!(primary_action(&ComposerState::new()), PrimaryAction::Mic);
         assert_eq!(primary_action(&ComposerState::from_text("   ")), PrimaryAction::Mic);
         assert_eq!(primary_action(&ComposerState::from_text("hi")), PrimaryAction::Send);
+    }
+
+    #[test]
+    fn marked_range_width_spans_the_composition() {
+        // One character is the floor, the whole first
+        // line is the span, and the field caps it.
+        assert_eq!(marked_range_width("ab", 2, 2, 7.0, 400.0), 7.0);
+        assert_eq!(marked_range_width("abxy", 2, 4, 7.0, 400.0), 14.0);
+        assert_eq!(marked_range_width("abxy", 4, 2, 7.0, 400.0), 14.0);
+        assert_eq!(marked_range_width("abx\ny", 2, 5, 7.0, 400.0), 7.0);
+        assert_eq!(marked_range_width("abxy", 2, 4, 7.0, 10.0), 10.0);
+        assert_eq!(marked_range_width("abxy", 2, 99, 7.0, 400.0), 14.0);
+        assert_eq!(marked_range_width("abxy", 2, 4, f32::NAN, 400.0), 2.0);
     }
 
     #[test]

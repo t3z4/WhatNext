@@ -284,24 +284,36 @@ impl A11y {
         Self { container: true, ..Self::default() }
     }
 
-    /// Attach supplementary description text.
+    /// Attach supplementary description text. A blank
+    /// description attaches nothing: stamping it would
+    /// announce empty supplementary text after the
+    /// name, the same double reading the placeholder
+    /// rule refuses, and a caller holding an optional
+    /// hint should not have to branch on its emptiness
+    /// to keep the node clean.
     #[must_use]
     pub fn with_description(mut self, description: impl Into<String>) -> Self {
-        self.description = Some(description.into());
+        let description = description.into();
+        self.description = (!description.trim().is_empty()).then_some(description);
         self
     }
 
-    /// Attach the stable author identifier.
+    /// Attach the stable author identifier. A blank id
+    /// attaches nothing: it identifies no node and
+    /// every blank id would collide with the next.
     #[must_use]
     pub fn with_accessibility_id(mut self, id: impl Into<String>) -> Self {
-        self.accessibility_id = Some(id.into());
+        let id = id.into();
+        self.accessibility_id = (!id.trim().is_empty()).then_some(id);
         self
     }
 
-    /// Attach the announced keyboard shortcut.
+    /// Attach the announced keyboard shortcut. A blank
+    /// shortcut attaches nothing.
     #[must_use]
     pub fn with_keyshortcuts(mut self, shortcuts: impl Into<String>) -> Self {
-        self.keyshortcuts = Some(shortcuts.into());
+        let shortcuts = shortcuts.into();
+        self.keyshortcuts = (!shortcuts.trim().is_empty()).then_some(shortcuts);
         self
     }
 
@@ -357,14 +369,24 @@ impl A11y {
         if let Some(role) = self.role {
             element = element.role(role);
         }
-        if let Some(label) = &self.label {
-            element = element.aria_label(label.clone());
+        // Blank name, description and shortcut stamp
+        // nothing: an empty aria value announces
+        // emptiness where the painted child or the
+        // role alone would have spoken. The text
+        // value below is the exception, an empty
+        // input value is the state itself.
+        if let Some(label) = self.label.as_deref().filter(|label| !label.trim().is_empty()) {
+            element = element.aria_label(label.to_owned());
         }
-        if let Some(description) = &self.description {
-            element = element.aria_description(description.clone());
+        if let Some(description) =
+            self.description.as_deref().filter(|text| !text.trim().is_empty())
+        {
+            element = element.aria_description(description.to_owned());
         }
-        if let Some(shortcuts) = &self.keyshortcuts {
-            element = element.aria_keyshortcuts(shortcuts.clone());
+        if let Some(shortcuts) =
+            self.keyshortcuts.as_deref().filter(|text| !text.trim().is_empty())
+        {
+            element = element.aria_keyshortcuts(shortcuts.to_owned());
         }
         if self.active_descendant {
             element = element.aria_active_descendant();
@@ -381,8 +403,10 @@ impl A11y {
         if let Some(value) = &self.value {
             element = element.aria_value(value.clone());
         }
-        if let Some(placeholder) = &self.placeholder {
-            element = element.aria_placeholder(placeholder.clone());
+        if let Some(placeholder) =
+            self.placeholder.as_deref().filter(|text| !text.trim().is_empty())
+        {
+            element = element.aria_placeholder(placeholder.to_owned());
         }
         if let Some(numeric) = self.numeric {
             element = element
@@ -472,6 +496,14 @@ impl A11y {
             return issues;
         }
         if self.hidden {
+            // Bare is the whole exception, as with the
+            // container: `apply` stamps nothing on a
+            // hidden node, so any role, name or state it
+            // carries is dropped silently instead of
+            // announced, and the audit says so.
+            if *self != Self::decorative() {
+                issues.push(A11yIssue::HiddenCarriesState);
+            }
             if self.is_focusable_role() {
                 issues.push(A11yIssue::HiddenFocusable);
             }
@@ -584,6 +616,96 @@ impl A11y {
         if self.live_atomic == Some(true) && self.live.is_none() {
             issues.push(A11yIssue::LiveAtomicWithoutLive);
         }
+        // Blank supplementary text announces emptiness;
+        // the `with_` setters drop it, a hand-built
+        // node carrying it fails here.
+        if self.description.as_deref().is_some_and(|text| text.trim().is_empty()) {
+            issues.push(A11yIssue::EmptyDescription);
+        }
+        if self.keyshortcuts.as_deref().is_some_and(|text| text.trim().is_empty()) {
+            issues.push(A11yIssue::EmptyKeyshortcuts);
+        }
+        if self.accessibility_id.as_deref().is_some_and(|text| text.trim().is_empty()) {
+            issues.push(A11yIssue::EmptyAccessibilityId);
+        }
+        // State on a role that cannot carry it is
+        // stamped by `apply` and then announced
+        // nowhere, or worse, read as a different
+        // control than the one painted. The
+        // constructors pin each state to its roles;
+        // these arms catch the hand-built pairing.
+        if self.orientation.is_some()
+            && !matches!(
+                self.role,
+                Some(
+                    Role::Slider
+                        | Role::SpinButton
+                        | Role::TabList
+                        | Role::Menu
+                        | Role::Toolbar
+                        | Role::ListBox
+                        | Role::List
+                        | Role::Group
+                )
+            )
+        {
+            issues.push(A11yIssue::OrientationOnWrongRole);
+        }
+        if self.placeholder.is_some()
+            && !matches!(
+                self.role,
+                Some(
+                    Role::TextInput
+                        | Role::MultilineTextInput
+                        | Role::SearchInput
+                        | Role::EditableComboBox
+                )
+            )
+        {
+            issues.push(A11yIssue::PlaceholderOnWrongRole);
+        }
+        if self.value.is_some()
+            && !matches!(
+                self.role,
+                Some(
+                    Role::TextInput
+                        | Role::MultilineTextInput
+                        | Role::SearchInput
+                        | Role::ComboBox
+                        | Role::EditableComboBox
+                        | Role::Slider
+                        | Role::SpinButton
+                        | Role::ProgressIndicator
+                )
+            )
+        {
+            issues.push(A11yIssue::ValueOnWrongRole);
+        }
+        if self.modal.is_some()
+            && !matches!(self.role, Some(Role::Dialog | Role::AlertDialog))
+        {
+            issues.push(A11yIssue::ModalOnWrongRole);
+        }
+        if self.live.is_some() && !matches!(self.role, Some(Role::Status | Role::Alert)) {
+            issues.push(A11yIssue::LiveOnWrongRole);
+        }
+        if self.active_descendant
+            && !matches!(
+                self.role,
+                Some(
+                    Role::ListBoxOption
+                        | Role::MenuItem
+                        | Role::MenuItemCheckBox
+                        | Role::MenuItemRadio
+                        | Role::Tab
+                        | Role::ListItem
+                        | Role::TreeItem
+                        | Role::Row
+                )
+            )
+        {
+            issues.push(A11yIssue::ActiveDescendantOnWrongRole);
+        }
         issues
     }
 }
@@ -632,6 +754,27 @@ pub enum A11yIssue {
     LevelOnWrongRole,
     /// Atomic live region without a live region.
     LiveAtomicWithoutLive,
+    /// Hidden node carrying a role, a name, or state
+    /// `apply` would drop silently.
+    HiddenCarriesState,
+    /// Description present but blank.
+    EmptyDescription,
+    /// Keyboard shortcut present but blank.
+    EmptyKeyshortcuts,
+    /// Accessibility id present but blank.
+    EmptyAccessibilityId,
+    /// Orientation on a role with no layout axis.
+    OrientationOnWrongRole,
+    /// Placeholder on a role that takes no text.
+    PlaceholderOnWrongRole,
+    /// Text value on a role that holds no value.
+    ValueOnWrongRole,
+    /// Modal state on a role that is not a dialog.
+    ModalOnWrongRole,
+    /// Live region on a role that announces nothing.
+    LiveOnWrongRole,
+    /// Active descendant on a role no composite owns.
+    ActiveDescendantOnWrongRole,
 }
 
 // Constructors for the controls the shell actually has. Each one
@@ -2944,7 +3087,16 @@ mod tests {
 
         node = A11y::decorative();
         node.role = Some(Role::Button);
-        assert_eq!(node.validate(), vec![A11yIssue::HiddenFocusable]);
+        assert_eq!(
+            node.validate(),
+            vec![A11yIssue::HiddenCarriesState, A11yIssue::HiddenFocusable]
+        );
+        // A hidden node carrying only a name drops it
+        // just as silently.
+        node = A11y::decorative();
+        node.label = Some("Emoji".to_owned());
+        assert_eq!(node.validate(), vec![A11yIssue::HiddenCarriesState]);
+        assert!(A11y::decorative().validate().is_empty());
 
         node = heading("Privacy", 9);
         assert!(node.validate().is_empty(), "constructor clamps the level");
@@ -2974,6 +3126,46 @@ mod tests {
         node = A11y::new(Role::Label, "Chats");
         node.toggled = Some(TriState::On);
         assert_eq!(node.validate(), vec![A11yIssue::ToggledOnWrongRole]);
+
+        // Blank supplementary text: the setters drop
+        // it, a hand-built node fails the audit.
+        assert_eq!(button("Save").with_description("  ").description, None);
+        assert_eq!(button("Save").with_keyshortcuts("").keyshortcuts, None);
+        assert_eq!(button("Save").with_accessibility_id(" ").accessibility_id, None);
+        node = button("Save");
+        node.description = Some(" ".to_owned());
+        assert_eq!(node.validate(), vec![A11yIssue::EmptyDescription]);
+        node = button("Save");
+        node.keyshortcuts = Some(String::new());
+        assert_eq!(node.validate(), vec![A11yIssue::EmptyKeyshortcuts]);
+        node = button("Save");
+        node.accessibility_id = Some(String::new());
+        assert_eq!(node.validate(), vec![A11yIssue::EmptyAccessibilityId]);
+
+        // State pinned to the wrong role, one case per
+        // arm, beside the constructor shapes that pass.
+        node = button("Save");
+        node.orientation = Some(Axis::Horizontal);
+        assert_eq!(node.validate(), vec![A11yIssue::OrientationOnWrongRole]);
+        node = button("Save");
+        node.placeholder = Some("Name".to_owned());
+        assert_eq!(node.validate(), vec![A11yIssue::PlaceholderOnWrongRole]);
+        node = button("Save");
+        node.value = Some("English".to_owned());
+        assert_eq!(node.validate(), vec![A11yIssue::ValueOnWrongRole]);
+        node = button("Save");
+        node.modal = Some(true);
+        assert_eq!(node.validate(), vec![A11yIssue::ModalOnWrongRole]);
+        node = button("Save");
+        node.live = Some(LiveRegion::Polite);
+        assert_eq!(node.validate(), vec![A11yIssue::LiveOnWrongRole]);
+        node = button("Save");
+        node.active_descendant = true;
+        assert_eq!(node.validate(), vec![A11yIssue::ActiveDescendantOnWrongRole]);
+        assert!(toolbar("Formatting", Axis::Horizontal).validate().is_empty());
+        assert!(dialog("Delete chat?").validate().is_empty());
+        assert!(status("Message sent").validate().is_empty());
+        assert!(menu_item("Reply", true).validate().is_empty());
     }
 
     #[test]
