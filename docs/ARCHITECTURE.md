@@ -42,12 +42,15 @@ Per-feature status lives in `docs/FEATURE-MATRIX.md`.
 │  ├─ features/   One crate per native feature (stickers).
 │  │              Compiled in, always present;
 │  │              there is no plugin system.
-│  ├─ gpui/       The GPUI rewrite (package gpui-app, binary
-  │              whatnext-gpui). Not shipped and not a
-  │              default member; parity standing lives in
-  │              crates/gpui/PARITY.md, the release path in
+│  ├─ gpui/       The shipped app (package gpui-app, binary
+  │              whatnext): the interface migrated from egui
+  │              to GPUI in 0.3.0. A default member; parity
+  │              standing lives in crates/gpui/PARITY.md,
+  │              the release contract in
   │              crates/gpui/RELEASE.md.
-  └─ app/        The egui binary (bin name: whatnext). Screens,
+  └─ app/        The retired egui shell (binary
+                 whatnext-egui), kept for reference and not
+                 shipped. Screens,
 │                  live session wiring, demo data. Conversation,
 │                  rich-message surfaces, the attach flow
 │                  (attach.rs, including clipboard paste) and

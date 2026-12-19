@@ -138,7 +138,7 @@ jobs:
 
       # The workflow file comes from the default branch, but a
       # dispatch checks out the named tag's tree. Refuse a
-      # checkout whose app crate builds a differently named
+      # checkout whose GPUI crate builds a differently named
       # binary up front, instead of failing obscurely on a
       # missing target/release/whatnext in packaging below.
       - name: Verify the checkout builds the whatnext binary
@@ -231,7 +231,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build
-        run: cargo build --locked --release -p app
+        run: cargo build --locked --release -p gpui-app --features whatsapp
 
       - name: Package (raw binary)
         run: |
@@ -303,7 +303,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build
-        run: cargo build --locked --release -p app
+        run: cargo build --locked --release -p gpui-app --features whatsapp
 
       - name: Package (installer)
         shell: pwsh
@@ -434,7 +434,7 @@ jobs:
           cp -p .ci/scripts/ci/*.sh scripts/ci/
 
       # Same guard as the Linux and Windows jobs: refuse a
-      # checkout whose app crate builds a differently named
+      # checkout whose GPUI crate builds a differently named
       # binary instead of failing obscurely in packaging.
       - name: Verify the checkout builds the whatnext binary
         run: scripts/ci/verify-binary-name.sh
@@ -452,7 +452,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build
-        run: cargo build --locked --release -p app
+        run: cargo build --locked --release -p gpui-app --features whatsapp
 
       - name: Package (binary and .app bundle)
         shell: bash

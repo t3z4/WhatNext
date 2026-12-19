@@ -1,15 +1,16 @@
 # GPUI rewrite
 
-GPUI rewrite of the WhatNext interface. This crate (`gpui-app`,
-binary `whatnext-gpui`) is a workspace member but not a default
-member: plain `cargo build` still builds the shipping app
-(binary `whatnext`), and the GPUI app builds explicitly with
-`-p gpui-app`. WhatNext is the display name; `whatnext` and
-`whatnext-gpui` are the build and asset names. The GPUI app is
-not shipped yet and does not replace the shipping app until
-parity is proven in PARITY.md. The release path, the manual
-rehearsal workflow, and the egui replacement checklist live
-in RELEASE.md.
+The WhatNext interface on GPUI. Since 0.3.0 this crate
+(`gpui-app`, binary `whatnext`) is the shipped app and a
+default workspace member: the interface migrated from egui
+to GPUI, and every installer contains this build, compiled
+with the `whatsapp` feature. WhatNext is the display name;
+`whatnext` is the binary and asset name. The retired egui
+shell in `crates/app` builds as `whatnext-egui`, outside the
+default members and outside releases. Parity standing lives
+in PARITY.md; the release contract and known limits live in
+RELEASE.md. The migration shipped before parity is complete,
+and the open items there stay open until their proof lands.
 
 Modules: shell entity, chat list, conversation with Meta AI
 typeset math, composer with IME
@@ -67,8 +68,10 @@ connect screen and moves to the chat list once linked. The
 connect screen paints the pairing QR matrix from the live
 payload the shell syncs through the backend port, next to
 the phone pairing code and passkey paths. Live QR pairing
-against a real account stands UNVERIFIED in PARITY.md, as
-do roster, receipt, and restart proof on a linked account.
+against a real account stands proven in PARITY.md, with a
+193 chat roster, receipts on the wire, and the archive
+restart seed recorded there; the pair code and passkey
+paths still stand UNVERIFIED live (item 86).
 
 The demo shell is opt-in, for shots and surface work:
 
@@ -144,9 +147,11 @@ camera pickers), and 49 of those surfaces again in
 Indonesian in both schemes where a catalog table backs the
 surface. Fixture-backed shots say
 so at their seed; none paints fixture data as a live account.
-No native-reference pair stands behind these shots yet, and
-the CPU raster does not prove GPU compositing
-(device pixels are 2x the logical size; the test window scale
+Native-reference anatomy pairs stand behind the 94 checked
+items in PARITY.md (94/110 at batch 154); unpaired surfaces
+and desktop, light, and GPU variants stay open gaps there
+and in OWNER-CAPTURE.md. The CPU raster does not prove
+GPU compositing (device pixels are 2x the logical size; the test window scale
 factor is fixed at 2.0), with scene and pixel statistics per
 shot in `shots-report.txt`. Approximations and the measured
 run live in PARITY.md. GPU compositing proof still needs a
@@ -167,21 +172,25 @@ narrower scope:
 cargo test -p gpui-app --features archive
 ```
 
-Open proof items live in PARITY.md: screenshot pairs per surface
-and frame time on a real GPU window. OWNER-CAPTURE.md lists the
-native frames the owner still has to capture for the unpaired
-surfaces, and DEVICE-TEST.md is the owner device checklist
+Open proof items live in PARITY.md, and FINAL-AUDIT.md is
+the final audit protocol: the backend to frontend map, the
+skeptical parallel audit, the anatomy gate, the no mock
+rule, performance and platform phases, and the closing
+evidence for each of the sixteen open items (18, 30, 35,
+43, 58, 65, 83, 86, 90, 91, 92, 96, 97, 101, 109 and
+110). OWNER-CAPTURE.md lists the native frames the owner
+still has to capture for the unpaired surfaces and open
+variants, and DEVICE-TEST.md is the owner device checklist
 (Windows first, then Fedora) for the proofs no worker box
-can stand: GPU cadence, IME, microphone, tray, live
-pairing and live profile photos, each row mapped to the
-parity item it opens. The shell renders from a
-boxed backend port (live by default, demo behind `--demo`) and
+can stand: GPU cadence, IME, microphone, tray, live call
+media, and live profile photos, each row mapped to the
+parity item it opens. The shell renders from a boxed
+backend port (live by default, demo behind `--demo`) and
 exposes a public scheme setter for light shell shots. The
 PARITY.md verdict table summarises the ledger log and the
-named lanes in it. Later hardening
-entries, and the hardening commits after the last ledger
-entry, stand UNVERIFIED: no build, test, clippy, check, or
-capture covers them in the ledger. No surface stands proven
-1:1 against native WhatsApp: that still needs the native
-screenshot pair at the same framing, a real GPU window, and
-a linked account for every live wire path.
+named lanes in it. Checked parity stands at 94/110 on
+anatomy plus backing for the checked core; that does not
+claim a real GPU window, a desktop or light pair, or a
+linked account path where the item does not name one.
+Later hardening entries marked UNVERIFIED in the ledger
+keep that label until their named proof lands.

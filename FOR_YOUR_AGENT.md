@@ -1,6 +1,11 @@
 # For your agent
 
 How an AI agent drives and verifies the real WhatNext app.
+Since 0.3.0 the shipped app is the GPUI build
+(`cargo run -p gpui-app --features whatsapp`, demo with
+`cargo run -p gpui-app -- --demo`); the egui shell is
+retired, and the egui-era agent hooks below remain in that
+retired crate for reference.
 Everything here is opt-in and local: no network listener is
 ever opened. The debug inspector and the dev-agent flags
 (`--state-dump`, `--diagnostic-bundle`, `--dev-protocol`)

@@ -187,14 +187,14 @@ fn register_group(cx: &App, label: &str, faces: &[BundledFace]) -> bool {
                 .map(|face| format!("{} {}", face.family, face.weight))
                 .collect();
             eprintln!(
-                "whatnext-gpui: registered bundled {label} faces ({})",
+                "whatnext: registered bundled {label} faces ({})",
                 named.join(", ")
             );
             true
         }
         Err(error) => {
             eprintln!(
-                "whatnext-gpui: bundled {label} faces did not register ({error}); \
+                "whatnext: bundled {label} faces did not register ({error}); \
                  text keeps the platform fallback"
             );
             false

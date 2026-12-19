@@ -3,10 +3,10 @@
 # entry, the hicolor plate icon set, and the dictionary license
 # notices, in the same layout the RPM spec installs. Called by
 # the linux-x86_64 job in build.yml after
-# cargo build --release -p app.
+# cargo build --locked --release -p gpui-app --features whatsapp.
 #
 # Usage: build-deb.sh <binary> <version> <output-deb>
-# Example: build-deb.sh target/release/whatnext 0.2.0 dist/whatnext_0.2.0_amd64.deb
+# Example: build-deb.sh target/release/whatnext 0.3.0 dist/whatnext_0.3.0_amd64.deb
 #
 # build-deb.sh --print-deb-version <version> prints the Debian
 # Version for a Cargo version and exits; it exists so the version

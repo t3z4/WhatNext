@@ -14,7 +14,7 @@
 #                   cargo clippy --locked --workspace --all-targets
 #                     --all-features -- -D warnings
 #                   cargo test --locked --workspace
-#                   cargo build --locked --release -p app
+#                   cargo build --locked --release -p gpui-app --features whatsapp
 #   --with-check    also run cargo check --workspace
 #                   --all-targets, after the format leg. The
 #                   CI check job runs this leg, so the
@@ -70,7 +70,7 @@ fi
 
 if [ "$skip_release" -eq 0 ]; then
     echo "== gate: release build =="
-    cargo build --locked --release -p app
+    cargo build --locked --release -p gpui-app --features whatsapp
 fi
 
 echo "== gate: ok =="

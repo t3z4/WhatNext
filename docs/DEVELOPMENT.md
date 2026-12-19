@@ -11,7 +11,7 @@ page; this page is the full one.
 git clone https://github.com/t3z4/WhatNext
 cd WhatNext
 scripts/setup.sh                  # Linux and macOS
-cargo run -p app -- --demo        # offline demo mode with sample data
+cargo run -p gpui-app -- --demo   # offline demo mode with sample data
 ```
 
 On Windows, from PowerShell: `scripts/setup.ps1`, then the same
@@ -163,7 +163,7 @@ builds use.
 ```bash
 scripts/dev.sh check [crate]          # cargo check -p <crate> --all-targets (default: app)
 scripts/dev.sh check-all              # cargo check --workspace --all-targets
-scripts/dev.sh run -- --demo          # cargo run -p app, args after --
+scripts/dev.sh run -- --demo          # cargo run -p gpui-app, args after --
 scripts/dev.sh test <filter> [crate]  # cargo test -p <crate> -- <filter>
 scripts/dev.sh test-one <name> [crate]  # one test, --exact
 scripts/dev.sh tests                  # the full suite via scripts/test-app.sh
@@ -185,9 +185,9 @@ Rules of thumb:
 ## Building and running
 
 ```bash
-cargo run -p app                    # the real client
-cargo run -p app -- --demo          # offline demo mode with sample data
-cargo build --release -p app        # release build of the app
+cargo run -p gpui-app --features whatsapp   # the real client
+cargo run -p gpui-app -- --demo             # offline demo mode with sample data
+cargo build --locked --release -p gpui-app --features whatsapp   # release build
 ```
 
 Demo mode never touches the network, which makes it the safest way

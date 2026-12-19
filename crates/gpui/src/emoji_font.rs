@@ -980,7 +980,7 @@ fn register_linux(cx: &App, before: &[String]) -> Option<EmojiFontStatus> {
         let mut bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) => {
-                eprintln!("whatnext-gpui: could not read {}: {error}", path.display());
+                eprintln!("whatnext: could not read {}: {error}", path.display());
                 continue;
             }
         };
@@ -989,7 +989,7 @@ fn register_linux(cx: &App, before: &[String]) -> Option<EmojiFontStatus> {
         }
         if ensure_m_mapped(&mut bytes) == CmapM::Unpatchable {
             eprintln!(
-                "whatnext-gpui: {} carries no m glyph and its cmap cannot be \
+                "whatnext: {} carries no m glyph and its cmap cannot be \
                  extended in place; the Linux text backend would drop the \
                  face, so it is not registered",
                 path.display()
@@ -1011,12 +1011,12 @@ fn register_linux(cx: &App, before: &[String]) -> Option<EmojiFontStatus> {
                     Some(family) => {
                         remember_device_family(family);
                         eprintln!(
-                            "whatnext-gpui: registered color emoji font {} as {family}",
+                            "whatnext: registered color emoji font {} as {family}",
                             path.display()
                         );
                     }
                     None => eprintln!(
-                        "whatnext-gpui: registered color emoji font {} under a family \
+                        "whatnext: registered color emoji font {} under a family \
                          the backend could not name; explicit fallback wiring \
                          will not name it",
                         path.display()
@@ -1026,7 +1026,7 @@ fn register_linux(cx: &App, before: &[String]) -> Option<EmojiFontStatus> {
             }
             Err(error) => {
                 eprintln!(
-                    "whatnext-gpui: {} did not parse as a usable font ({error}), \
+                    "whatnext: {} did not parse as a usable font ({error}), \
                      trying the next candidate",
                     path.display()
                 );
@@ -1049,7 +1049,7 @@ fn register_bundled_reactions(cx: &App) -> EmojiFontStatus {
     #[cfg(target_os = "linux")]
     if ensure_m_mapped(&mut bytes) == CmapM::Unpatchable {
         eprintln!(
-            "whatnext-gpui: the bundled reaction emoji subset carries no m glyph \
+            "whatnext: the bundled reaction emoji subset carries no m glyph \
              and its cmap cannot be extended in place; the Linux text backend \
              would drop the face, so it is not registered"
         );
@@ -1059,14 +1059,14 @@ fn register_bundled_reactions(cx: &App) -> EmojiFontStatus {
         Ok(()) => {
             remember_device_family("Noto Color Emoji");
             eprintln!(
-                "whatnext-gpui: no device color emoji font stood; registered the \
+                "whatnext: no device color emoji font stood; registered the \
                  bundled six-reaction subset as Noto Color Emoji"
             );
             EmojiFontStatus::BundledReactions
         }
         Err(error) => {
             eprintln!(
-                "whatnext-gpui: the bundled reaction emoji subset did not parse \
+                "whatnext: the bundled reaction emoji subset did not parse \
                  as a usable font ({error}); emoji keep the platform fallback"
             );
             EmojiFontStatus::NotFound
@@ -1101,7 +1101,7 @@ pub fn register(cx: &App) -> EmojiFontStatus {
     if let Some(family) = already_available(&before) {
         remember_device_family(family);
         eprintln!(
-            "whatnext-gpui: color emoji family {family} already resolvable from system \
+            "whatnext: color emoji family {family} already resolvable from system \
              fonts; nothing to register"
         );
         return EmojiFontStatus::AlreadyAvailable(family.to_owned());
@@ -1118,7 +1118,7 @@ pub fn register(cx: &App) -> EmojiFontStatus {
             FcMatchAction::AlreadyAvailable(family) => {
                 remember_device_family(&family);
                 eprintln!(
-                    "whatnext-gpui: color emoji family {family} already resolvable \
+                    "whatnext: color emoji family {family} already resolvable \
                      from system fonts; nothing to register"
                 );
                 return EmojiFontStatus::AlreadyAvailable(family);
@@ -1146,20 +1146,20 @@ pub fn register(cx: &App) -> EmojiFontStatus {
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) => {
-                eprintln!("whatnext-gpui: could not read {}: {error}", path.display());
+                eprintln!("whatnext: could not read {}: {error}", path.display());
                 continue;
             }
         };
         if !looks_like_font(&bytes) {
             eprintln!(
-                "whatnext-gpui: {} exists but is not a font file, ignoring it",
+                "whatnext: {} exists but is not a font file, ignoring it",
                 path.display()
             );
             continue;
         }
         if !has_color_glyph_tables(&bytes) {
             eprintln!(
-                "whatnext-gpui: {} has no color glyph table, not registering it as \
+                "whatnext: {} has no color glyph table, not registering it as \
                  the color emoji font",
                 path.display()
             );
@@ -1175,7 +1175,7 @@ pub fn register(cx: &App) -> EmojiFontStatus {
             if before.iter().any(|known| known.eq_ignore_ascii_case(family)) {
                 remember_device_family(family);
                 eprintln!(
-                    "whatnext-gpui: color emoji family {family} already resolvable \
+                    "whatnext: color emoji family {family} already resolvable \
                      from system fonts; nothing to register"
                 );
                 return EmojiFontStatus::AlreadyAvailable(family.clone());
@@ -1192,12 +1192,12 @@ pub fn register(cx: &App) -> EmojiFontStatus {
                     Some(family) => {
                         remember_device_family(family);
                         eprintln!(
-                            "whatnext-gpui: registered color emoji font {} as {family}",
+                            "whatnext: registered color emoji font {} as {family}",
                             path.display()
                         );
                     }
                     None => eprintln!(
-                        "whatnext-gpui: registered color emoji font {} under a family \
+                        "whatnext: registered color emoji font {} under a family \
                          the backend diff could not name; explicit fallback wiring \
                          will not name it",
                         path.display()
@@ -1207,7 +1207,7 @@ pub fn register(cx: &App) -> EmojiFontStatus {
             }
             Err(error) => {
                 eprintln!(
-                    "whatnext-gpui: {} did not parse as a usable font ({error}), \
+                    "whatnext: {} did not parse as a usable font ({error}), \
                      trying the next candidate",
                     path.display()
                 );

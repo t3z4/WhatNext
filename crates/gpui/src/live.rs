@@ -501,7 +501,7 @@ pub fn store_expiry_sweeper(
         }) {
             Ok(removed) => removed,
             Err(error) => {
-                eprintln!("whatnext-gpui: archive expiry sweep failed: {error}");
+                eprintln!("whatnext: archive expiry sweep failed: {error}");
                 Vec::new()
             }
         }
@@ -890,7 +890,7 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
         save_chat: Arc::new(move |chats| {
             let store = chat_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.upsert_chats(chats) {
-                eprintln!("whatnext-gpui: archive chat write failed: {error}");
+                eprintln!("whatnext: archive chat write failed: {error}");
             }
         }),
         save_message: Arc::new(move |messages| {
@@ -909,19 +909,19 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
                 .collect();
             let store = message_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.upsert_messages(&rows) {
-                eprintln!("whatnext-gpui: archive message write failed: {error}");
+                eprintln!("whatnext: archive message write failed: {error}");
             }
         }),
         save_delivery: Arc::new(move |chat_jid, message_id, delivery| {
             let store = delivery_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.set_message_delivery(chat_jid, message_id, delivery) {
-                eprintln!("whatnext-gpui: archive delivery write failed: {error}");
+                eprintln!("whatnext: archive delivery write failed: {error}");
             }
         }),
         save_message_flag: Arc::new(move |chat_jid, message_id, bit, on| {
             let store = flag_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.update_message_flag(chat_jid, message_id, bit, on) {
-                eprintln!("whatnext-gpui: archive message flag write failed: {error}");
+                eprintln!("whatnext: archive message flag write failed: {error}");
             }
         }),
         save_message_body: Arc::new(move |chat_jid, message_id, body, edited| {
@@ -929,21 +929,21 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
             if let Err(error) =
                 store.set_message_body_and_edited(chat_jid, message_id, body, edited)
             {
-                eprintln!("whatnext-gpui: archive message body write failed: {error}");
+                eprintln!("whatnext: archive message body write failed: {error}");
             }
         }),
         delete_message: Arc::new(move |chat_jid, message_id| {
             let store =
                 message_delete_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.delete_message(chat_jid, message_id) {
-                eprintln!("whatnext-gpui: archive message delete failed: {error}");
+                eprintln!("whatnext: archive message delete failed: {error}");
             }
         }),
         rekey_message: Arc::new(move |chat_jid, old_id, new_id| {
             let store =
                 message_rekey_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.rekey_message(chat_jid, old_id, new_id) {
-                eprintln!("whatnext-gpui: archive message rekey failed: {error}");
+                eprintln!("whatnext: archive message rekey failed: {error}");
             }
         }),
         save_message_reactions: Arc::new(move |chat_jid, message_id, reactions, my_reaction| {
@@ -951,13 +951,13 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
             if let Err(error) =
                 store.set_message_reactions(chat_jid, message_id, reactions, my_reaction)
             {
-                eprintln!("whatnext-gpui: archive message reaction write failed: {error}");
+                eprintln!("whatnext: archive message reaction write failed: {error}");
             }
         }),
         delete_chat: Arc::new(move |chat_jid| {
             let store = delete_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.delete_chat(chat_jid) {
-                eprintln!("whatnext-gpui: archive chat delete failed: {error}");
+                eprintln!("whatnext: archive chat delete failed: {error}");
             }
         }),
         rename_chat: Arc::new(move |chat_jid, title, authoritative| {
@@ -968,7 +968,7 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
                 store.rename_chat(chat_jid, title)
             };
             if let Err(error) = renamed {
-                eprintln!("whatnext-gpui: archive chat rename failed: {error}");
+                eprintln!("whatnext: archive chat rename failed: {error}");
             }
         }),
         favorites: Arc::new(move || {
@@ -981,7 +981,7 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
         save_favorite: Arc::new(move |chat_jid, favorite| {
             let store = favorite_store.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Err(error) = store.set_chat_favorite(chat_jid, favorite) {
-                eprintln!("whatnext-gpui: archive favorite write failed: {error}");
+                eprintln!("whatnext: archive favorite write failed: {error}");
             }
         }),
         has_message: Arc::new(move |chat_jid, message_id| {
