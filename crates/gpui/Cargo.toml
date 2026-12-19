@@ -209,9 +209,11 @@ ksni = "0.2"
 zbus = "4"
 
 # Per-user directory lookup for the autostart entry paths
-# (the XDG config dir on Linux, the home dir on macOS),
-# the same crate and major line the egui app carries.
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+# (the XDG config dir on Linux, the home dir on macOS) and
+# the home dir the panic hook redacts from crash reports
+# on every shipped platform, Windows included, the same
+# crate and major line the egui app carries.
+[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
 directories = "6"
 
 # System tray residence (notification area): the tauri-apps

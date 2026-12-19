@@ -1,5 +1,13 @@
 # Motion
 
+> Scope note (0.3.0): the shipped interface is GPUI
+> (`crates/gpui`); the egui shell in `crates/app` is retired.
+> The spring helpers and pointer contract described below
+> is the egui-era record and are being re-verified surface
+> by surface against the GPUI shell (see
+> `crates/gpui/PARITY.md`);
+> do not read egui mechanism names here as the shipped stack.
+
 How WhatNext moves, and why. The implementation lives in
 `crates/ui-kit/src/motion.rs` (the spring runs, presets and
 geometry morphs) and `crates/ui-kit/src/anim.rs` (the surface

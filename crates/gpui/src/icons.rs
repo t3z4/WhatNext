@@ -53,6 +53,15 @@
 //!   from, pinned to the same axes, so the paths carry the
 //!   same provenance and only the subset lags.
 //!
+//! The phone bottom bar paints through the phone glyph
+//! slots ([`PHONE_GLYPH_SLOTS`]): the Updates bubble tail
+//! and resting Communities outline people forms stand no
+//! asset in this repo, the frozen WDS set or official
+//! Material Symbols after the batch 154 shape search, so
+//! the slots stand empty over the measured best fallback,
+//! the standing WDS files, until a real phone form asset
+//! lands under `packaging/phone/`.
+//!
 //! Selected means filled, resting means outline, and hover
 //! alone never fills: the reference client's two-style
 //! language, same rule as egui `draw` / `draw_filled`.
@@ -1025,6 +1034,123 @@ const fn material(material_name: &'static str) -> IconSource {
 }
 
 // ----------------------------------------------------------------
+// Phone bottom bar glyph slots
+//
+// The frozen phone frames paint two bottom bar marks in forms
+// no asset in this repo carries: the Updates mark is the
+// concentric status rings with a bubble tail at the lower
+// left, and the resting Communities mark is three outline
+// people where the WDS resting file stands a ring head and a
+// hollow centre body between solid side heads and bodies.
+// The active Communities mark already stands the filled WDS
+// file. Batch 154 searched for the phone forms by shape, not
+// by name: every SVG in this repo, all 481 frozen WDS files,
+// the 129 Material outlines in the generated table in both
+// states, and the plausible official Material Symbols names
+// outside the subset (communities, groups_2, groups_3,
+// diversity_3, donut_large, forum, motion_photos_on, bubble,
+// toll, trip_origin, adjust, circles, family_group) were
+// rasterized and scored by ink overlap against the frozen
+// frame glyphs. The standing WDS files won both marks, so
+// they stay the fallback; no traced path stands in for the
+// missing asset. The slots below name where a real phone
+// form asset lands when one exists: one verbatim SVG per
+// state under `packaging/phone/`, on the shared 24 grid,
+// embedded by one new arm in [`phone_glyph_bytes`]. Until
+// then the slots stand empty and [`phone_paths`] paints the
+// fallback, so the bottom bar seat and size measures keep
+// reading the same ink the batch 145 unmasked diff measured.
+// ----------------------------------------------------------------
+
+/// One phone bottom bar glyph asset slot: the mark and state
+/// it serves, the file a real phone form asset lands in, and
+/// the WDS stem that paints until it does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PhoneGlyphSlot {
+    /// The bottom bar mark this slot serves.
+    pub icon: Icon,
+    /// Selected (filled) state when true, resting when false.
+    pub selected: bool,
+    /// Repo path the verbatim phone form SVG lands in.
+    pub asset_file: &'static str,
+    /// WDS file stem painting as the fallback meanwhile.
+    pub fallback_stem: &'static str,
+}
+
+/// The phone form slots: Updates and Communities in both
+/// states. Chats and Calls carry no slot; their phone forms
+/// already stand repo assets.
+pub const PHONE_GLYPH_SLOTS: [PhoneGlyphSlot; 4] = [
+    PhoneGlyphSlot {
+        icon: Icon::Status,
+        selected: false,
+        asset_file: "packaging/phone/status-phone.svg",
+        fallback_stem: "wds-ic-status",
+    },
+    PhoneGlyphSlot {
+        icon: Icon::Status,
+        selected: true,
+        asset_file: "packaging/phone/status-phone-filled.svg",
+        fallback_stem: "wds-ic-status-filled",
+    },
+    PhoneGlyphSlot {
+        icon: Icon::Communities,
+        selected: false,
+        asset_file: "packaging/phone/communities-phone.svg",
+        fallback_stem: "wds-ic-communities",
+    },
+    PhoneGlyphSlot {
+        icon: Icon::Communities,
+        selected: true,
+        asset_file: "packaging/phone/communities-phone-filled.svg",
+        fallback_stem: "wds-ic-communities-filled",
+    },
+];
+
+/// The phone form slot for a mark and state, or `None` for
+/// marks whose phone form already stands a repo asset.
+#[must_use]
+pub const fn phone_glyph_slot(icon: Icon, selected: bool) -> Option<&'static PhoneGlyphSlot> {
+    let mut index = 0;
+    while index < PHONE_GLYPH_SLOTS.len() {
+        let slot = &PHONE_GLYPH_SLOTS[index];
+        if slot.icon as u8 == icon as u8 && slot.selected == selected {
+            return Some(slot);
+        }
+        index += 1;
+    }
+    None
+}
+
+/// The verbatim phone form SVG bytes for a mark and state.
+/// `None` while the slot stands empty: no repo, frozen WDS or
+/// official Material asset carries the phone forms (batch 154
+/// audit in PARITY.md), and tracing the frozen frames is not
+/// slicing. Landing a real asset adds its file under
+/// `packaging/phone/` and one `include_bytes!` arm here; the
+/// empty-slot test then moves with it, deliberately.
+#[must_use]
+pub const fn phone_glyph_bytes(_icon: Icon, _selected: bool) -> Option<&'static [u8]> {
+    None
+}
+
+/// The paths the phone bottom bar paints for a mark: the
+/// phone form asset when its slot carries one, else the
+/// standing asset whole. The fallback is the measured best
+/// of the batch 154 shape search, not a placeholder drawing:
+/// the WDS status and communities files overlapped the
+/// frozen phone glyphs more than every other repo, frozen
+/// WDS and official Material candidate.
+#[must_use]
+pub fn phone_paths(icon: Icon, selected: bool) -> Vec<IconPath> {
+    if let Some(bytes) = phone_glyph_bytes(icon, selected) {
+        let text = std::str::from_utf8(bytes).unwrap_or_default();
+        return svg_file_paths(text);
+    }
+    icon.paths(selected)
+}
+
+// ----------------------------------------------------------------
 // Surface inventories
 //
 // Which icons each surface draws, read off the egui shell
@@ -1907,6 +2033,33 @@ pub fn element_seated(
     element_painted(icon, size, color, selected, false, false, None, seat)
 }
 
+/// Paints `icon` like [`element_seated`], through the phone
+/// bottom bar glyph slot: the phone form asset when its slot
+/// carries one, else the standing asset whole ([`phone_paths`]).
+/// The portrait bottom bar stands this construction for every
+/// tab, so a landed phone form asset paints with no shell
+/// change and the other tabs keep their standing ink.
+#[must_use]
+pub fn element_phone_seated(
+    icon: Icon,
+    size: f32,
+    color: Color,
+    selected: bool,
+    seat: (f32, f32),
+) -> AnyElement {
+    element_painted_paths(
+        icon,
+        phone_paths(icon, selected),
+        size,
+        color,
+        selected,
+        false,
+        false,
+        None,
+        seat,
+    )
+}
+
 /// Paints the first subpath of `icon` solid in `color`
 /// and every later subpath solid in `cutout`, shifted
 /// by the measured seat `seat`. The filled chat
@@ -2052,12 +2205,39 @@ fn element_painted(
     cutout: Option<Color>,
     seat: (f32, f32),
 ) -> AnyElement {
+    element_painted_paths(
+        icon,
+        icon.paths(selected),
+        size,
+        color,
+        selected,
+        center_ink,
+        silhouette,
+        cutout,
+        seat,
+    )
+}
+
+/// [`element_painted`] over caller-resolved paths: the phone
+/// slot construction resolves [`phone_paths`] instead of the
+/// standing asset, everything else paints alike.
+#[allow(clippy::too_many_arguments)]
+fn element_painted_paths(
+    icon: Icon,
+    mut paths: Vec<IconPath>,
+    size: f32,
+    color: Color,
+    selected: bool,
+    center_ink: bool,
+    silhouette: bool,
+    cutout: Option<Color>,
+    seat: (f32, f32),
+) -> AnyElement {
     let size = sane_size(size);
     let seat = (
         if seat.0.is_finite() { seat.0 } else { 0.0 },
         if seat.1.is_finite() { seat.1 } else { 0.0 },
     );
-    let mut paths = icon.paths(selected);
     if silhouette {
         for path in &mut paths {
             if let Some(end) = path.data.find('Z') {
@@ -2394,6 +2574,47 @@ mod tests {
                 if icon != Icon::CalendarSearch {
                     assert!(!path.stroke, "{icon:?} fill only");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn phone_glyph_slots_stand_empty_over_the_measured_fallback() {
+        // Batch 154 shape search: no repo, frozen WDS or
+        // official Material asset carries the Updates bubble
+        // tail or the resting Communities outline people, and
+        // the standing WDS files overlapped the frozen phone
+        // glyphs more than every other candidate. The slots
+        // name where a real asset lands; until one does, the
+        // fallback paints whole and this pin moves with the
+        // asset, deliberately, never by drift.
+        assert_eq!(PHONE_GLYPH_SLOTS.len(), 4);
+        for slot in PHONE_GLYPH_SLOTS {
+            assert_eq!(phone_glyph_slot(slot.icon, slot.selected), Some(&slot));
+            assert_eq!(phone_glyph_bytes(slot.icon, slot.selected), None);
+            assert_eq!(slot.icon.svg_stem(slot.selected), Some(slot.fallback_stem));
+            assert!(slot.asset_file.starts_with("packaging/phone/"), "{}", slot.asset_file);
+            assert!(slot.asset_file.ends_with(".svg"), "{}", slot.asset_file);
+            assert_eq!(
+                phone_paths(slot.icon, slot.selected),
+                slot.icon.paths(slot.selected),
+                "{:?} selected={} paints the fallback whole",
+                slot.icon,
+                slot.selected
+            );
+        }
+        // Slot files are distinct per mark and state, and the
+        // marks whose phone form already stands a repo asset
+        // carry no slot and paint their standing paths.
+        for (index, slot) in PHONE_GLYPH_SLOTS.iter().enumerate() {
+            for other in &PHONE_GLYPH_SLOTS[index + 1..] {
+                assert_ne!(slot.asset_file, other.asset_file);
+            }
+        }
+        for icon in [Icon::ChatLines, Icon::Phone] {
+            for selected in [false, true] {
+                assert_eq!(phone_glyph_slot(icon, selected), None);
+                assert_eq!(phone_paths(icon, selected), icon.paths(selected));
             }
         }
     }

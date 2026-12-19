@@ -6402,6 +6402,17 @@ impl Shell {
                     );
                     self.queue_error_notice(notice);
                 }
+                BackendEvent::SecurityCodeChanged { name } => {
+                    // The local security notifications
+                    // switch stands on (the adapter gated
+                    // it), so the rotation speaks as an
+                    // info notice naming the contact.
+                    self.queue_notice(i18n::tf(
+                        "shell.security_code_changed",
+                        self.locale,
+                        &[("name", &name)],
+                    ));
+                }
                 BackendEvent::QrExpired => {
                     // Unless a code stands or its request
                     // is still outstanding, the attempt
@@ -14309,6 +14320,7 @@ impl Shell {
         settings.notify_groups = state.notify_groups;
         settings.notify_status = state.notify_status;
         settings.notify_calls = state.notify_calls;
+        settings.security_notifications = state.security_notifications;
         settings.notification_sound = state.notification_sound;
         settings.message_preview_in_notifications = state.notification_preview;
         settings.update_auto_check = state.update_auto_check;
@@ -15786,6 +15798,18 @@ impl Shell {
                     self.toast(
                         ToastKind::Info,
                         i18n::t("shell.phone_copied", self.locale),
+                        None,
+                        cx,
+                    );
+                }
+                return;
+            }
+            SettingsAction::CopyProfileUsername => {
+                if let Some(username) = self.backend.settings().username {
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(username));
+                    self.toast(
+                        ToastKind::Info,
+                        i18n::t("shell.username_copied", self.locale),
                         None,
                         cx,
                     );
@@ -31702,7 +31726,14 @@ impl Shell {
                             // 145 unmasked navbar diff). The
                             // whole glyph's facet seams stand
                             // faint against that missing line.
-                            .child(icons::element_seated(
+                            // The phone slot construction
+                            // resolves the Updates and
+                            // Communities phone form slots
+                            // first; both stand empty after the
+                            // batch 154 shape search, so the
+                            // measured best fallback, the
+                            // standing WDS asset, paints whole.
+                            .child(icons::element_phone_seated(
                                 item.icon,
                                 bottom_icon_size(item.icon),
                                 ink,
@@ -38910,6 +38941,7 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
         notify_groups: settings.notify_groups,
         notify_status: settings.notify_status,
         notify_calls: settings.notify_calls,
+        security_notifications: settings.security_notifications,
         notification_sound: settings.notification_sound,
         notification_preview: settings.message_preview_in_notifications,
         update_auto_check: settings.update_auto_check,
@@ -43503,6 +43535,17 @@ mod tests {
                 Some(i18n::t("shell.settings_two_step_unavailable", shell.locale)),
                 "the Account row states its own reason"
             );
+            // The security notifications row is a real
+            // local switch now: flipping it settles into
+            // the backend settings the adapter persists,
+            // with no unavailable toast.
+            assert!(!shell.backend.settings().security_notifications);
+            shell.on_settings_action(
+                SettingsAction::Toggle(SettingToggle::SecurityNotifications),
+                cx,
+            );
+            assert!(shell.settings_state.security_notifications);
+            assert!(shell.backend.settings().security_notifications);
         });
     }
 

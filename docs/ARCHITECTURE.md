@@ -72,7 +72,7 @@ phone ⇄ whatsapp-rust ⇄ WhatsappBackend ──events──► app ──► 
 
 ## Layering rules
 
-- **Core never depends on the app, egui, or the backend.** Pure
+- **Core never depends on either shell, GPUI, egui, or the backend.** Pure
   logic, fully tested headlessly.
 - **The backend speaks WhatNext types only.** No whatsapp-rust
   type crosses into the app; mapping lives in
@@ -276,7 +276,7 @@ not cover the WhatsApp connection.
 
 ## Self-update integrity
 
-The updater (`core::update` for the logic, `app::update` for
+The updater (`core::update` for the logic, `crates/gpui/src/update.rs` for
 the worker) downloads only over HTTPS, and only from
 github.com, api.github.com, or a githubusercontent.com host;
 any other host in a release payload is rejected. Downloads are
@@ -316,7 +316,7 @@ into a banner). Free-form strings remain only where they cross
 the backend event boundary, whose ~70-variant protocol event
 surface is the next typing target.
 
-The bug center (`app::bug_center`) is where user-facing errors
+The bug center (in the shipped GPUI shell, `crates/gpui`) is where user-facing errors
 are collected instead of vanishing with their banner: the
 banner pass records every Error notice once, keyed by its
 creation instant, into a session log capped at 50 entries, and
