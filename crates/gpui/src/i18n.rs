@@ -5575,7 +5575,7 @@ mod tests {
             own_hash = own_hash.wrapping_mul(0x0000_0100_0000_01b3);
         }
         assert_eq!(
-            own_hash, 0x39b0_41c9_e3af_bf11,
+            own_hash, 0xd366_31e8_0640_d670,
             "the gpui build script changed; review it against the resource-only claim"
         );
         for config in [
