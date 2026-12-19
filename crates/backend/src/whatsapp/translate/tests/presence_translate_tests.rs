@@ -44,3 +44,26 @@ fn presence_unavailable_carries_the_last_seen_instant() {
         Ok(BackendEvent::PresenceReceived { online: false, last_seen: Some(1_700_000_000), .. })
     ));
 }
+
+/// The wire may carry a last-seen stamp beside an available
+/// report; the contract states `last_seen` is `None` while
+/// online, so the stale stamp does not cross beside the
+/// online flag.
+#[test]
+fn presence_available_drops_a_carried_last_seen() {
+    let (tx, rx) = std::sync::mpsc::sync_channel(4);
+    let sink = EventSink { tx, wake: std::sync::Arc::new(|| {}) };
+    let at = whatsapp_rust::Timestamp::from_secs(1_700_000_000).expect("valid timestamp");
+    let event = Event::Presence(
+        PresenceUpdate::builder()
+            .from(contact())
+            .status(PresenceStatus::Available)
+            .last_seen(at)
+            .build(),
+    );
+    translate_event(&event, &sink, &[], &mut super::IdentityBook::default());
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(BackendEvent::PresenceReceived { online: true, last_seen: None, .. })
+    ));
+}

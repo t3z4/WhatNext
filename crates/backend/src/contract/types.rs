@@ -908,9 +908,14 @@ pub struct LivePreview {
 /// Receipt kinds surfaced to the UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReceiptKind {
-    /// Server accepted the message (single tick).
+    /// Server accepted the message (single tick). The wire's
+    /// `sender` receipt (a copy of an own send reaching
+    /// another own device) folds into this rung: it proves
+    /// acceptance, never recipient delivery.
     Sent,
     /// Delivered to the recipient's device (double grey tick).
+    /// The wire's `inactive` receipt (the device received
+    /// while passive) folds into this rung.
     Delivered,
     /// Read by the recipient (double blue tick).
     Read,

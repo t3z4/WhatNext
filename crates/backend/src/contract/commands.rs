@@ -697,8 +697,14 @@ pub enum BackendCommand {
     /// Subscribe to (or unsubscribe from) a contact's presence
     /// updates. The app watches exactly one contact at a time:
     /// the DM conversation currently open. While subscribed, the backend reports the contact's availability as
-    /// [`BackendEvent::PresenceReceived`] events, starting with
-    /// their current state. Presence exists only for DM chats; the app never sends this for groups or channels.
+    /// [`BackendEvent::PresenceReceived`] events as the server
+    /// sends them. No initial report is promised: the real
+    /// backend forwards what the server answers, and a
+    /// subscription the server never answers stays silent
+    /// until the contact's presence next changes (the fake
+    /// answers at once, which is a test-double convenience,
+    /// not the contract). Unsubscribing does not retract a
+    /// report already in flight. Presence exists only for DM chats; the app never sends this for groups or channels.
     SetPresenceSubscription {
         /// Chat JID (the contact).
         chat_jid: String,

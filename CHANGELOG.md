@@ -16,6 +16,18 @@ versioning.
   Existing encrypted archives open unchanged, and database
   files stay interchangeable with the Linux and macOS builds
 
+- Session failures the protocol library reports only as
+  events no longer vanish: a connect failure, a session
+  replaced by another, a stream error (including the rate
+  limit), and a client version the server no longer accepts
+  now surface as a lost connection whose reason states
+  whether a reconnect follows, and a pairing verification
+  failure surfaces as a visible pairing error instead of
+  leaving the scanned code on screen. Receipt kinds fold
+  honestly: an inactive-device receipt counts as delivered,
+  a sender receipt as sent, and a server-error receipt
+  fails the named send instead of leaving it at one tick
+
 - A message the server refuses after accepting the stanza
   for writing (a server nack) now fails visibly as a failed
   send instead of sitting at one tick forever: every queued
