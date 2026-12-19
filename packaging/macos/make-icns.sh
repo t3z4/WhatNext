@@ -21,7 +21,24 @@ if [ "$(uname -s)" != "Darwin" ]; then
 fi
 test -f "$src"
 
-iconset="$(mktemp -d)/AppIcon.iconset"
+# sips -z forces exact pixel sizes, so a non-square source
+# would be silently stretched and a small one silently
+# upscaled into a blurry largest icon. The header records
+# packaging/icon.png as verified 1024x1024; enforce that
+# shape here so a future asset swap fails instead of
+# shipping a distorted icon.
+width="$(sips -g pixelWidth "$src" | awk '/pixelWidth:/ {print $2}')"
+height="$(sips -g pixelHeight "$src" | awk '/pixelHeight:/ {print $2}')"
+case "$width" in ''|*[!0-9]*) width=0 ;; esac
+case "$height" in ''|*[!0-9]*) height=0 ;; esac
+if [ "$width" != "$height" ] || [ "$width" -lt 1024 ]; then
+  echo "make-icns.sh: refusing source '$src' at ${width}x${height}: expected a square image of at least 1024x1024" >&2
+  exit 1
+fi
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+iconset="$tmp/AppIcon.iconset"
 mkdir -p "$iconset" "$(dirname "$out")"
 
 # The ten sizes iconutil expects: 16, 32, 64, 128, 256, 512 plus
@@ -37,4 +54,5 @@ for spec in "16:icon_16x16.png" "32:icon_16x16@2x.png" \
 done
 
 iconutil -c icns "$iconset" -o "$out"
+test -s "$out"
 ls -la "$out"
