@@ -50,7 +50,10 @@ Checks, all derived from the files themselves:
      release upload publish) matches
      scripts/ci/release-assets.txt plus SHA256SUMS and its
      signature, the same list the release rehearsal stages
-     from.
+     from. A scoped windows-setup-only hotfix, named by the
+     marker in its release notes, stages exactly the setup
+     beside the canonical lists; every platform job still
+     gates the release.
   5. Rehearsal safety. scripts/release-rehearsal.sh contains no
      command that could publish, dispatch, or overwrite anything
      (checked on non-comment lines), and never references the
@@ -378,43 +381,58 @@ for line in read("scripts/ci/release-assets.txt").splitlines():
         assets.append(line)
 
 release_block = job_block(build, "release")
-sums = re.search(r"\(cd release && sha256sum (.*?)> SHA256SUMS\)",
-                 release_block, re.S)
-if not sums:
+if "windows-setup-only" not in release_block:
+    fail("build.yml: scoped hotfix marker check not found")
+sum_blocks = re.findall(r"\(cd release && sha256sum (.*?)> SHA256SUMS\)",
+                        release_block, re.S)
+if not sum_blocks:
     fail("build.yml: release job sha256sum staging block not found")
 else:
-    listed = []
-    for tok in sums.group(1).replace("\\\n", " ").split():
-        tok = tok.strip('"')
-        if tok.startswith("dict-licenses/"):
-            listed.append(tok)
-        elif tok == "install.sh" or tok.startswith("whatnext") or \
-                tok.startswith("whatNext"):
-            listed.append(re.sub(r"\$\{TAG#v\}", "@VERSION@", tok))
-    if listed != assets:
-        fail("build.yml: SHA256SUMS order differs from "
-             f"scripts/ci/release-assets.txt\n  workflow: {listed}\n  list:     {assets}")
+    listed_sets = []
+    for block in sum_blocks:
+        listed = []
+        for tok in block.replace("\\\n", " ").split():
+            tok = tok.strip('"')
+            if tok.startswith("dict-licenses/"):
+                listed.append(tok)
+            elif tok == "install.sh" or tok.startswith("whatnext") or \
+                    tok.startswith("whatNext"):
+                listed.append(re.sub(r"\$\{TAG#v\}", "@VERSION@", tok))
+        listed_sets.append(listed)
+    if assets not in listed_sets:
+        fail("build.yml: canonical SHA256SUMS order differs from "
+             f"scripts/ci/release-assets.txt\n  workflow: {listed_sets}\n  list:     {assets}")
+    for listed in listed_sets:
+        if listed not in (assets, ["whatnext-Setup.exe"]):
+            fail(f"build.yml: scoped SHA256SUMS list drifted: {listed}")
 
 # Both publish paths (create, and upload onto an existing
 # release) publish the one assets array, so the array itself is
 # the release creation argument list: its order must be the
 # staged asset order plus the checksum file and its signature.
-array = re.search(r"assets=\((.*?)\)", release_block, re.S)
-if not array:
+arrays = re.findall(r"assets=\((.*?)\)", release_block, re.S)
+if not arrays:
     fail("build.yml: release job assets array not found")
 else:
-    published = []
-    for tok in array.group(1).replace("\\\n", " ").split():
-        tok = tok.strip('"')
-        if tok.startswith("release/"):
-            published.append(
-                re.sub(r"\$\{TAG#v\}", "@VERSION@", tok[len("release/"):]))
+    published_sets = []
+    for array in arrays:
+        published = []
+        for tok in array.replace("\\\n", " ").split():
+            tok = tok.strip('"')
+            if tok.startswith("release/"):
+                published.append(
+                    re.sub(r"\$\{TAG#v\}", "@VERSION@", tok[len("release/"):]))
+        published_sets.append(published)
     expected = assets + ["SHA256SUMS", "SHA256SUMS.sig"]
-    if published != expected:
-        fail("build.yml: published asset order differs from "
+    scoped = ["whatnext-Setup.exe", "SHA256SUMS", "SHA256SUMS.sig"]
+    if expected not in published_sets:
+        fail("build.yml: canonical published asset order differs from "
              "scripts/ci/release-assets.txt plus SHA256SUMS "
-             f"and SHA256SUMS.sig\n  workflow: {published}\n"
+             f"and SHA256SUMS.sig\n  workflow: {published_sets}\n"
              f"  expected: {expected}")
+    for published in published_sets:
+        if published not in (expected, scoped):
+            fail(f"build.yml: scoped published asset list drifted: {published}")
 for verb in ("gh release create", "gh release upload"):
     m = re.search(rf"{verb} .*?(?=\n\s*(?:fi|else)\b|\Z)",
                   release_block, re.S)

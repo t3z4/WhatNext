@@ -176,6 +176,20 @@ jobs:
       - name: Package (binary, RPM, .deb, and AppImage)
         run: scripts/ci/package-linux.sh
 
+      # The desktop entry's Icon name must resolve to an
+      # installed hicolor icon of the same name, or Linux
+      # desktops show a placeholder. The deb carries both.
+      - name: Verify Linux desktop and icon metadata
+        run: |
+          set -euo pipefail
+          grep -qx 'Name=WhatNext' packaging/whatnext.desktop
+          grep -qx 'Icon=whatNext' packaging/whatnext.desktop
+          grep -qx 'Terminal=false' packaging/whatnext.desktop
+          deb="$(ls dist/whatnext_*_amd64.deb)"
+          dpkg-deb -c "$deb" | grep -q 'usr/share/applications/whatNext.desktop'
+          dpkg-deb -c "$deb" | grep -q 'usr/share/icons/hicolor/512x512/apps/whatNext.png'
+          echo "linux desktop entry and icon metadata verified in $deb"
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -340,7 +354,7 @@ jobs:
       # import list into the log and fail on any
       # non-system runtime DLL or a console subsystem, so
       # a packaging regression cannot ship silently again.
-      - name: Verify Windows imports (system DLLs only, GUI subsystem)
+      - name: Verify Windows imports, subsystem, icon and version metadata
         shell: pwsh
         run: |
           $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
@@ -362,6 +376,54 @@ jobs:
             exit 1
           }
           Write-Host "whatnext.exe imports system DLLs only and uses the Windows GUI subsystem"
+          # Icon and version resources: build.rs embeds
+          # packaging/windows/whatnext.ico and the
+          # ProductName, FileDescription and CompanyName
+          # metadata. A missing resource shows as a blank
+          # placeholder icon and a path-only name in
+          # Explorer, so fail the job if either regresses.
+          $exe = (Resolve-Path target/release/whatnext.exe).Path
+          $info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+          $info | Format-List ProductName, FileDescription, CompanyName, OriginalFilename, FileVersion, ProductVersion | Out-String | Write-Host
+          if ($info.ProductName -ne "WhatNext") { Write-Error "ProductName is '$($info.ProductName)', not WhatNext"; exit 1 }
+          if ($info.FileDescription -ne "WhatNext") { Write-Error "FileDescription is '$($info.FileDescription)', not WhatNext"; exit 1 }
+          if ($info.CompanyName -ne "t3z4") { Write-Error "CompanyName is '$($info.CompanyName)', not t3z4"; exit 1 }
+          if ($info.OriginalFilename -ne "whatnext.exe") { Write-Error "OriginalFilename is '$($info.OriginalFilename)', not whatnext.exe"; exit 1 }
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = ' | Select-Object -First 1).Line -replace '.*"(.*)".*', '$1'
+          if (-not $info.FileVersion.StartsWith($version)) { Write-Error "FileVersion '$($info.FileVersion)' does not start with $version"; exit 1 }
+          if (-not $info.ProductVersion.StartsWith($version)) { Write-Error "ProductVersion '$($info.ProductVersion)' does not start with $version"; exit 1 }
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          public static class ResourceCheck {
+              [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+              public static extern IntPtr LoadLibraryEx(string file, IntPtr reserved, uint flags);
+              [DllImport("kernel32.dll", SetLastError = true)]
+              public static extern bool FreeLibrary(IntPtr module);
+              public delegate bool EnumResTypeProc(IntPtr module, IntPtr type, IntPtr param);
+              [DllImport("kernel32.dll", SetLastError = true)]
+              public static extern bool EnumResourceTypes(IntPtr module, EnumResTypeProc callback, IntPtr param);
+              public static List<long> Types(string file) {
+                  var types = new List<long>();
+                  IntPtr module = LoadLibraryEx(file, IntPtr.Zero, 0x00000002);
+                  if (module == IntPtr.Zero) { throw new InvalidOperationException("LoadLibraryEx failed: " + Marshal.GetLastWin32Error()); }
+                  try {
+                      EnumResourceTypes(module, (m, t, p) => { types.Add(t.ToInt64()); return true; }, IntPtr.Zero);
+                  } finally { FreeLibrary(module); }
+                  return types;
+              }
+          }
+          "@
+          $types = [ResourceCheck]::Types($exe)
+          Write-Host "whatnext.exe resource types: $($types -join ', ')"
+          foreach ($required in @(3, 14, 16)) {
+              if ($types -notcontains $required) {
+                  Write-Error "whatnext.exe is missing resource type $required (3 RT_ICON, 14 RT_GROUP_ICON, 16 RT_VERSION)"
+                  exit 1
+              }
+          }
+          Write-Host "whatnext.exe icon resource (RT_ICON, RT_GROUP_ICON) and version metadata verified"
 
       # Smoke start: the headless bench path forces the
       # loader to resolve every import before main runs,
@@ -549,6 +611,18 @@ jobs:
           bash packaging/macos/assemble-app.sh \
             target/release/whatnext "$version" build/WhatNext.app
           ls -la dist build
+          # Bundle identity and icon: the plist names the
+          # app, the executable and AppIcon, and the icns
+          # the plist points at must stand non-empty in
+          # Resources at the release version.
+          plist="build/WhatNext.app/Contents/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$plist")" = "WhatNext"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$plist")" = "WhatNext"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist")" = "whatnext"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$plist")" = "AppIcon"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" = "$version"
+          test -s build/WhatNext.app/Contents/Resources/AppIcon.icns
+          echo "macos bundle name, executable, version and AppIcon.icns verified"
 
       # Signing-ready, gated on Apple secrets that do not exist
       # today. With no secrets set this logs one line and exits 0,
@@ -794,33 +868,55 @@ jobs:
           fi
           find artifacts -type f -print
           mkdir -p release
-          for f in whatnext-linux-x86_64 whatnext-linux-x86_64.rpm \
-              "whatnext_${TAG#v}_amd64.deb" \
-              whatnext-linux-x86_64.AppImage whatnext-linux-arm64 \
-              whatnext-Setup.exe \
-              whatnext-macos-arm64 whatnext-macos-arm64.dmg; do
-            src="$(find artifacts -name "$f" -type f | head -n 1)"
+          # A scoped hotfix names itself in its release
+          # notes: only the Windows setup publishes, while
+          # every platform build and smoke job above still
+          # gates this release through needs. The checksum
+          # file then covers exactly the published set.
+          windows_setup_only=false
+          if [ -f "docs/releases/$TAG.md" ] && grep -q 'windows-setup-only' "docs/releases/$TAG.md"; then
+            windows_setup_only=true
+            echo "scoped hotfix: publishing the Windows setup only"
+          fi
+          if [ "$windows_setup_only" = true ]; then
+            src="$(find artifacts -name whatnext-Setup.exe -type f | head -n 1)"
             test -n "$src"
-            cp "$src" "release/$f"
-          done
+            cp "$src" release/whatnext-Setup.exe
+          else
+            for f in whatnext-linux-x86_64 whatnext-linux-x86_64.rpm \
+                "whatnext_${TAG#v}_amd64.deb" \
+                whatnext-linux-x86_64.AppImage whatnext-linux-arm64 \
+                whatnext-Setup.exe \
+                whatnext-macos-arm64 whatnext-macos-arm64.dmg; do
+              src="$(find artifacts -name "$f" -type f | head -n 1)"
+              test -n "$src"
+              cp "$src" "release/$f"
+            done
+          fi
           # The dictionary notice and license texts are not
           # release assets: they ship inside the packages (the
           # .deb and RPM license directories, the Windows
           # installer, and the .app bundle Resources), so no
           # loose license files land on the release page.
-          cp install.sh release/install.sh
+          if [ "$windows_setup_only" != true ]; then
+            cp install.sh release/install.sh
+          fi
           # No legacy whatNext-* aliases: GitHub release
           # asset names are unique case-insensitively, so an
           # alias differing only in case from its whatnext-*
           # asset is refused at upload (HTTP 422). The
           # lowercase names are the whole published set.
           ls -la release
-          (cd release && sha256sum install.sh whatnext-linux-x86_64 \
-            whatnext-linux-x86_64.rpm "whatnext_${TAG#v}_amd64.deb" \
-            whatnext-linux-x86_64.AppImage whatnext-linux-arm64 \
-            whatnext-Setup.exe whatnext-macos-arm64 \
-            whatnext-macos-arm64.dmg \
-            > SHA256SUMS)
+          if [ "$windows_setup_only" = true ]; then
+            (cd release && sha256sum whatnext-Setup.exe > SHA256SUMS)
+          else
+            (cd release && sha256sum install.sh whatnext-linux-x86_64 \
+              whatnext-linux-x86_64.rpm "whatnext_${TAG#v}_amd64.deb" \
+              whatnext-linux-x86_64.AppImage whatnext-linux-arm64 \
+              whatnext-Setup.exe whatnext-macos-arm64 \
+              whatnext-macos-arm64.dmg \
+              > SHA256SUMS)
+          fi
           cat release/SHA256SUMS
           key_file="$(mktemp)"
           pub_file="$(mktemp)"
@@ -902,13 +998,18 @@ jobs:
               exit 1
             fi
           fi
-          assets=(release/install.sh release/whatnext-linux-x86_64 \
-            release/whatnext-linux-x86_64.rpm \
-            "release/whatnext_${TAG#v}_amd64.deb" \
-            release/whatnext-linux-x86_64.AppImage release/whatnext-linux-arm64 \
-            release/whatnext-Setup.exe \
-            release/whatnext-macos-arm64 release/whatnext-macos-arm64.dmg \
-            release/SHA256SUMS release/SHA256SUMS.sig)
+          if [ "$windows_setup_only" = true ]; then
+            assets=(release/whatnext-Setup.exe \
+              release/SHA256SUMS release/SHA256SUMS.sig)
+          else
+            assets=(release/install.sh release/whatnext-linux-x86_64 \
+              release/whatnext-linux-x86_64.rpm \
+              "release/whatnext_${TAG#v}_amd64.deb" \
+              release/whatnext-linux-x86_64.AppImage release/whatnext-linux-arm64 \
+              release/whatnext-Setup.exe \
+              release/whatnext-macos-arm64 release/whatnext-macos-arm64.dmg \
+              release/SHA256SUMS release/SHA256SUMS.sig)
+          fi
           if [ "$release_exists" = true ]; then
             # Attach the staged assets to the existing
             # release, replacing same-name assets left by an
