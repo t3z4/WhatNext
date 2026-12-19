@@ -4022,10 +4022,15 @@ struct RowData {
     /// fact, snapshotted with the rest of the row.
     group: bool,
     /// A channel row, standing only in the Archived
-    /// destination: it carries no row menu and no
-    /// Select chats pick, so it paints no hover
-    /// chevron, no check disc and no checkbox node.
+    /// destination: it carries no Select chats pick,
+    /// so it paints no check disc and no checkbox
+    /// node, and its row menu is the unarchive door
+    /// its state folder owes it.
     channel: bool,
+    /// The chat stands archived: an archived channel
+    /// row keeps its hover chevron and right-click
+    /// menu, the way back out of the folder.
+    archived: bool,
     /// The Meta AI bot row wears the gradient flower
     /// avatar; the flag is the chat's fact (bot address in
     /// live data, the labelled demo fixture in demo data),
@@ -4302,6 +4307,7 @@ struct SnapshotRowKey {
     name: String,
     group: bool,
     channel: bool,
+    archived: bool,
     meta_ai: bool,
     verified: bool,
     own: bool,
@@ -4366,6 +4372,7 @@ fn snapshot_row_key(
         name: chat.name.clone(),
         group: chat.is_group(),
         channel: chat.is_channel(),
+        archived: chat.archived,
         meta_ai: chat.meta_ai,
         verified: chat.verified,
         own: chat.own,
@@ -4499,6 +4506,7 @@ fn snapshot_cheap_matches(
         cached.id == chat.id
             && cached.group == chat.is_group()
             && cached.channel == chat.is_channel()
+            && cached.archived == chat.archived
             && cached.meta_ai == chat.meta_ai
             && cached.verified == chat.verified
             && cached.own == chat.own
@@ -4777,6 +4785,7 @@ impl RowData {
             name: display_title(chat, &model.settings.profile_name, locale),
             group: chat.is_group(),
             channel: chat.is_channel(),
+            archived: chat.archived,
             meta_ai: chat.meta_ai,
             verified: chat.verified,
             own: chat.own,
@@ -4823,10 +4832,18 @@ impl RowData {
 
     /// Whether the hover chevron paints: the pointer
     /// stands on a row whose menu can open, never
-    /// while Select chats stands and never on a
-    /// channel, whose menu door is shut.
+    /// while Select chats stands. The archived
+    /// channel keeps its chevron: its menu is the
+    /// unarchive door out of the state folder.
     fn shows_chevron(&self) -> bool {
-        self.hovered && !self.selecting && !self.channel
+        self.hovered && !self.selecting && (!self.channel || self.archived)
+    }
+
+    /// Whether a right-click opens this row's menu:
+    /// the chevron's own gate, so the two doors can
+    /// never disagree about a row.
+    fn menu_door(&self) -> bool {
+        !self.channel || self.archived
     }
 
     /// Whether the community parent line paints at the
@@ -5157,7 +5174,7 @@ fn chat_row<T: 'static>(
     let id = row.id;
     let selecting = row.selecting;
     let pickable = row.pickable();
-    let channel = row.channel;
+    let menu_door = row.menu_door();
     let node = row_node(row, locale, index, count);
     // The surface the row stands on, for the composite
     // avatar's ring and the hover chevron's seat: the
@@ -5252,7 +5269,7 @@ fn chat_row<T: 'static>(
             // pointer; while Select chats stands the menu
             // stays shut and the click toggles nothing,
             // the egui rule.
-            if !selecting && !channel {
+            if !selecting && menu_door {
                 let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
                 let _ = weak.update(app, |this, cx| {
                     on_action(this, ChatListAction::RowMenu(id, x, y), cx);
@@ -7194,14 +7211,16 @@ mod tests {
     }
 
     #[test]
-    fn archived_channel_row_paints_no_menu_or_pick_affordance() {
+    fn archived_channel_row_keeps_its_menu_door_and_no_pick() {
         // The archived channel is the one channel the
-        // chat list paints, in its state folder. Its
-        // row menu door is shut and Select chats cannot
-        // pick it, so the snapshot must carry the flag
-        // that keeps the chevron, the check disc and
+        // chat list paints, in its state folder. Select
+        // chats cannot pick it, so the snapshot must
+        // carry the flag that keeps the check disc and
         // the checkbox node off the row, even hovered
         // with a stale pick standing in the selection.
+        // Its row menu door stands: off the followed
+        // list, the menu's unarchive row is the only
+        // way back out of the folder.
         let model = DemoModel::demo();
         let mut channel = model.chats()[0].clone();
         channel.kind = crate::model::ChatKind::Channel;
@@ -7216,14 +7235,22 @@ mod tests {
             Some(channel.id),
             None,
         );
-        assert!(row.channel && row.selecting);
+        assert!(row.channel && row.archived && row.selecting);
         assert!(!row.pickable(), "no check disc, no checkbox node");
         assert!(!row.picked, "a stale pick never washes the row");
-        assert!(!row.shows_chevron(), "no dead menu door on hover");
-        // Off Select chats the chevron stays shut too,
-        // while an ordinary hovered row keeps its own.
+        assert!(!row.shows_chevron(), "no chevron while Select chats stands");
+        // Off Select chats the chevron and the
+        // right-click door stand for the archived
+        // channel, the unarchive way out, while an
+        // ordinary hovered row keeps its own.
         let idle = RowData::from_chat(&model, &channel, Locale::En, None, Some(channel.id), None);
-        assert!(!idle.shows_chevron());
+        assert!(idle.shows_chevron() && idle.menu_door());
+        // A channel standing in no state folder keeps
+        // both doors shut, the plain-list rule.
+        let mut standing = channel.clone();
+        standing.archived = false;
+        let shut = RowData::from_chat(&model, &standing, Locale::En, None, Some(channel.id), None);
+        assert!(!shut.shows_chevron() && !shut.menu_door());
         let plain = RowData::from_chat(
             &model,
             &model.chats()[0],

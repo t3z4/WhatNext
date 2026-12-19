@@ -44569,3 +44569,68 @@ Indonesian stays UNVERIFIED, and a summary whose
 own words exactly equal a fixed label with no
 standing field to tell them apart (an order summary
 reading only its kind word) localizes as the label.
+## Near items, archived channel unarchive door (batch 139)
+
+The near items 10, 11, 12, 13, 15, 42, 60 and 67
+were re-audited at head f00a24c36 for evidence that
+needs no owner frame and no live account. The real
+defect stood behind items 15 and 67: an archived
+channel counted and listed in the Archived
+destination and stood off the followed channels
+list, but every door out of the folder was shut.
+The blanket channel gate closed its row menu, its
+hover chevron and its right-click, Select chats
+could not pick it, and the plain search excludes
+channels, so an archived channel could never be
+unarchived from this shell. A locked channel stood
+the same way behind its folder gate. A channel in
+a state folder now carries the archive flip alone
+in its row menu, reading unarchive in the archive
+and standing behind the folder gate while locked,
+the egui archive row whole. The flip stands alone
+because the other menu rows dispatch chat verbs a
+channel answers elsewhere or refuses: mute rides
+the channel port, and clear and delete never name
+a channel, so no dead row stands beside it. The
+archived channel row keeps its hover chevron and
+right-click door, the row snapshot key carries the
+archived flag beside the channel flag so the doors
+cannot go stale, and Select chats still cannot
+pick it. A channel standing in no state folder
+keeps every door shut, the plain-list rule. No
+paint at rest moved and no new UI wording stands,
+so the i18n pins stand and the demo copy stays
+English.
+
+Proof on the worker box at this lane's head (patch
+sha256 verified identical before applying): the
+rowmenu and chat list filters pass 83 of 83, the
+extended tests covering the archived channel
+carrying the unarchive flip alone, the locked
+channel behind its folder gate, the chevron and
+right-click doors standing off Select chats, and
+the standing channel keeping both doors shut; the
+near suites across communities, model, search,
+settings_deep, theme, avatar, storage and the
+bottom bar pass 225 with 1 ignored; and the five
+settings mobile surfaces capture at 810 by 1440
+dark English byte identical to the batch 138 final
+set, archived, settings, settings scrolled, chat
+settings and the profile editor, so no adopted
+anatomy moved and the profile editor stays
+unpaired. The full library suite at the lane base
+passes 1591 with 14 failures and 1 ignored, every
+failure outside the near items (a11y validation,
+calls disc gap, bubble geometry, poll card cap,
+fake backend timing, media byte and staged cache
+pins, highlight step and bug log), so the lane
+adds no regression there. Stated remainder: a live
+archived channel unarchived on the paired account
+stays UNVERIFIED. No item rises: 10 still waits on
+real touch and GPU, 11 on desktop, light and live
+profile photos, 12 on desktop, light and live
+search, 13 on desktop and light, 15 and 67 on the
+live window archive and unarchive restart, 42 on
+a paired profile frame with desktop and light, and
+60 on a real community. Checked parity stays 6 of
+110.

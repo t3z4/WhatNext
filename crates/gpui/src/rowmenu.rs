@@ -208,13 +208,25 @@ pub enum Backing {
 /// the account's own self chat: blocking yourself has no
 /// wire backing, so the native menu never offers it and
 /// no pick can dispatch a block at the own address. A
-/// channel carries no row menu at all: channels live in
-/// the Channels list, never the chat list, the egui
-/// filter rule.
+/// channel standing in no state folder carries no row
+/// menu: channels live in the Channels list, never the
+/// plain chat list, the egui filter rule. An archived
+/// or locked channel stands in its state folder, off
+/// the followed list, and the archive flip is its way
+/// back out: without it an archived channel could
+/// never be unarchived from this shell. The flip
+/// stands alone, because the other menu rows dispatch
+/// chat verbs a channel answers elsewhere or refuses:
+/// mute rides the channel port, and clear and delete
+/// never name a channel.
 #[must_use]
 pub fn row_menu_rows(chat: &Chat) -> Vec<RowMenuRow> {
     if chat.is_channel() {
-        return Vec::new();
+        return if chat.archived || chat.locked {
+            vec![RowMenuRow::SetArchived(!chat.archived)]
+        } else {
+            Vec::new()
+        };
     }
     let mut rows = vec![
         RowMenuRow::SetArchived(!chat.archived),
@@ -254,13 +266,17 @@ pub fn folder_unlock_after_open(chat: &Chat, folder_unlocked: bool) -> bool {
 }
 
 /// Whether the row menu may open for this chat: never
-/// for a channel, and for a locked chat only while the
-/// folder stands unlocked, so clear, delete and mark
-/// unread stay behind the same gate as the chat itself
-/// even when a stale focus or hover names the row.
+/// for a channel standing in no state folder, and for
+/// a locked chat only while the folder stands
+/// unlocked, so clear, delete and mark unread stay
+/// behind the same gate as the chat itself even when
+/// a stale focus or hover names the row. The archived
+/// channel's menu stands, the unarchive door its
+/// state folder owes it.
 #[must_use]
 pub fn row_menu_allowed(chat: &Chat, folder_unlocked: bool) -> bool {
-    !chat.is_channel() && !locked_gate_required(chat, folder_unlocked)
+    (!chat.is_channel() || chat.archived || chat.locked)
+        && !locked_gate_required(chat, folder_unlocked)
 }
 
 /// The menu's widest box (the measured native cap) and the
@@ -1221,6 +1237,24 @@ mod tests {
         let mut channel = demo_chat(1);
         channel.kind = ChatKind::Channel;
         assert!(row_menu_rows(&channel).is_empty());
+        assert!(!row_menu_allowed(&channel, false));
+        // In its state folder the channel carries the
+        // archive flip alone, reading unarchive: the
+        // archived channel stands off the followed
+        // list, so this menu is its only way back out,
+        // and no row dispatching a chat verb a channel
+        // answers elsewhere or refuses stands beside it.
+        let mut archived = channel.clone();
+        archived.archived = true;
+        assert_eq!(row_menu_rows(&archived), vec![RowMenuRow::SetArchived(false)]);
+        assert!(row_menu_allowed(&archived, false));
+        // A locked channel's menu stands behind the
+        // folder gate like every locked chat's.
+        let mut locked = channel.clone();
+        locked.locked = true;
+        assert_eq!(row_menu_rows(&locked).first(), Some(&RowMenuRow::SetArchived(true)));
+        assert!(!row_menu_allowed(&locked, false));
+        assert!(row_menu_allowed(&locked, true));
         let roster = vec![channel, demo_chat(3)];
         let mut selection = ChatSelection::new();
         selection.toggle(ChatId(1));
