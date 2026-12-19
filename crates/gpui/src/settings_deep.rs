@@ -7434,25 +7434,27 @@ fn root_door_body<T: 'static>(
 fn contact_qr_card(props: &SettingsDeepProps<'_>, matrix: &crate::connect::QrMatrix) -> Div {
     let theme = props.theme;
     let side = 232.0_f32;
-    let cell = side / matrix.width.max(1) as f32;
-    let mut code = div().flex().flex_col().size(px(side));
-    for row_index in 0..matrix.width.min(256) {
-        let mut line = div().flex().h(px(cell)).w(px(side));
-        let mut cursor = 0usize;
-        for (start, length) in matrix.row_runs(row_index) {
-            if start > cursor {
-                line = line.child(div().w(px(cell * (start - cursor) as f32)).h(px(cell)));
-            }
-            line = line.child(
-                div()
-                    .w(px(cell * length as f32))
-                    .h(px(cell))
-                    .bg(Color::opaque(0x111b21).gpui()),
-            );
-            cursor = start + length;
-        }
-        code = code.child(line);
-    }
+    // Pure black modules at an integer cell inside the
+    // four-module quiet zone, the shared QR geometry:
+    // a fractional cell with no quiet zone is a code a
+    // scanner can refuse.
+    let (cell, offset) = crate::connect::qr_paint_geometry(side, matrix.width);
+    let code = div()
+        .size(px(side))
+        .relative()
+        .overflow_hidden()
+        .bg(Color::opaque(0xffffff).gpui())
+        .child(
+            div()
+                .absolute()
+                .left(px(offset))
+                .top(px(offset))
+                .child(crate::connect::qr_matrix_rows(
+                    matrix,
+                    cell,
+                    Color::opaque(0x000000),
+                )),
+        );
     let mut card = div()
         .mx(px(theme.spacing.s4))
         .my(px(theme.spacing.s4))
