@@ -18518,11 +18518,15 @@ mod tests {
         // the pin carried per-lane increments no full
         // scan had checked; the first scan past the
         // allowance reads 8427, no literal site added
-        // by the lane itself. 8439 at the batch 138
+        // by the lane itself. 8503 at the batch 138
         // system chip i18n lane: the four new catalog
         // rows stand in both tables (+8) and the chip
-        // label match names its four keys (+4).
-        assert_eq!(checked, 8439, "key-shaped literal sites scanned");
+        // label match names its four keys (+4), over
+        // a pin the lanes since batch 112 had left 64
+        // sites stale, its non-catalog allowance three
+        // sites short; the first full scan since reads
+        // 8503.
+        assert_eq!(checked, 8503, "key-shaped literal sites scanned");
     }
 
     #[test]
