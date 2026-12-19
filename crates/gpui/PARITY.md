@@ -47193,3 +47193,95 @@ statistics stand 110/110 touched, 6 VERIFIED, 77
 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop,
 light, GPU and touch variants stay the recorded
 separate gaps.
+
+## Batch 151 lane: business and shell items recounted
+
+Items 6, 7, 16, 17 and 81 to 84 audited whole against
+the code at gpui 44ac0ea3e under the batch 142 logical
+criteria: a checked core stands on anatomy, tests or
+live proof, and desktop light, GPU and live data
+variants stay separate recorded gaps unless the item
+itself is that variant. Several map gaps stood stale:
+the default launch is the live shell with demo behind
+an explicit flag alone, the demo backend carries
+labelled business fixtures behind the same port reads
+the live adapter serves from the wire, and every row
+menu and kebab row names its backing, so no emitted
+row answers with a bare toast.
+
+One small real defect fell out of the audit. The chat
+list empty title names the standing query or label,
+either of which can run unbroken past the panel, and
+its seat carried no shrink or ellipsis, so a long
+unbroken query clipped at both panel edges. The title
+now ellipsizes in its seat. The batch 151 capture set
+stands thirteen frames in English dark through the
+real shell: the whole shell at desktop and narrow
+single-pane widths with its rail, the chat row menu
+and the list kebab over the list, a search matching
+nothing naming its query in the empty state at the
+mobile framing, and the business tools, profile,
+catalog, product, cart, hours, away message and quick
+replies pages on desktop.
+
+Proof on the worker box adequate-dodo-14135 only, no
+VM build: a fresh clone at 44ac0ea3e, the lane patch
+sha256 verified identical before applying, shared
+target repo-b138-integrate. The batch 151 capture set
+passes 1 of 1 ignored with all thirteen frames
+painted, no missing tiles, no black and no
+translucent pixels. The targeted business, row menu,
+empty state, layout mode, live launch and demo
+business filters pass 90 of 90 beside it.
+
+Verdicts per item. Item 6 rises: the default launch
+is live, the shell reflows through two-pane, single
+pane and portrait by the layout tests, and the
+desktop and narrow captures paint the whole shell;
+actions with no contract command still state their
+reason and stay the recorded gap. Item 7 rises: the
+rail paints its native stop order with the Meta AI
+gradient flower and the profile avatar seat in the
+desktop capture, on the rail anatomy already proven;
+a live profile photo end to end stays the variant
+gap. Item 16 rises: the row menu and the kebab paint
+in the capture set, every emitted row names a port
+dispatch, flyout, checklist, confirm, navigation or
+mode backing by test, and the retired shell rows are
+never emitted. Item 17 rises: the empty state paints
+its cause-named copy and illustration in the mobile
+capture, the loading paint is the one centred spinner
+with no skeleton rows and no empty copy by test, and
+the empty link stands only while no loading gate
+holds. Item 81 rises: the tools list and the own
+profile editor paint the port rows in the capture
+set, profile fetch and save dispatch live with the
+save settling on the backend answer, and a
+non-business account paints its honest line over the
+tools. Item 82 rises: catalog collections and
+products, the product detail and the cart paint in
+the capture set, catalog and collections fetch live
+with retry and load-more, hidden products never paint
+while browsing, and catalog item edits state their
+no-contract reason up front as the recorded gap.
+Item 83 stays unchecked: orders list and detail read
+live, but order placement, order status updates and
+payments have no contract command, so the cart and
+payments pages state that reason and offer no enabled
+control; that is an honest boundary, not parity.
+Item 84 rises: opening hours save through the profile
+delta, quick replies sync through app-state with
+rollback, labels dispatch live, and the hours, away
+and quick replies pages paint in the capture set;
+away and greeting saves have no contract command and
+state their reason up front, the recorded gap beside
+the checked core.
+
+Seven items rise in this lane, 6, 7, 16, 17, 81, 82
+and 84; lane-local checked parity stands at 68 of 110
+items, 61.8 percent, before the other batch 151 lanes
+merge. The pipeline statistics stand 110/110 touched,
+6 VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0
+BELUM. Desktop light, GPU, live business data and the
+order, payment, catalog edit and automatic message
+contracts stay the recorded separate gaps.
