@@ -957,6 +957,30 @@ impl ComposerState {
         }
         let normalized = normalize_newlines(new_text);
         let inserted = self.splice(target, &normalized, Record::Silent);
+        if inserted.is_empty() {
+            // An empty marked text ends the composition:
+            // the platform deleted the last composing
+            // character (or the grapheme cap left no room
+            // for it), so nothing stands marked any more.
+            // Leaving an empty marked range behind kept
+            // `is_composing` true forever, reported an
+            // empty marked range back to the platform,
+            // and held the spell check and the composing
+            // label on over text that no longer composes.
+            // The deletion commits as the one undo step
+            // the composition would have recorded.
+            self.marked = None;
+            if let Some(base) = self.composition_base.take() {
+                if base.text != self.text {
+                    self.push_undo(base);
+                }
+            }
+            self.anchor = inserted.start;
+            self.head = inserted.start;
+            self.last_edit = None;
+            self.goal_column = None;
+            return;
+        }
         self.marked = Some(inserted.clone());
         match new_selected {
             Some(selected) => {
@@ -1099,6 +1123,21 @@ impl ComposerState {
     /// `set_selected_text_range` with a UTF-16 range.
     pub fn set_selected_text_range_utf16(&mut self, range: Range<usize>) {
         let byte_range = self.range_from_utf16(&range);
+        // A selection the platform moves outside the
+        // marked range ends the composition first, the
+        // same commit every other edit makes: a marked
+        // range left standing behind a caret elsewhere
+        // would take the next marked replacement over
+        // text the user no longer composes in. A
+        // selection inside the marked range is the
+        // candidate clause itself and keeps composing.
+        let outside_marked = self.marked.as_ref().is_some_and(|marked| {
+            byte_range.start.min(byte_range.end) < marked.start
+                || byte_range.start.max(byte_range.end) > marked.end
+        });
+        if outside_marked {
+            self.commit_marked();
+        }
         self.set_selection(byte_range.start, byte_range.end);
     }
 
@@ -2268,6 +2307,55 @@ mod tests {
         assert!(!composer.is_composing());
         assert!(composer.undo());
         assert_eq!(composer.text(), "");
+    }
+
+    #[test]
+    fn ime_empty_marked_text_ends_the_composition() {
+        // The platform deletes the last composing
+        // character by marking empty text: nothing
+        // stands marked, the field stops composing,
+        // and the deletion is the one undo step.
+        let mut composer = state("kon");
+        composer.replace_and_mark(None, "ni", None);
+        assert_eq!(composer.text(), "konni");
+        composer.replace_and_mark(None, "", None);
+        assert_eq!(composer.text(), "kon");
+        assert!(!composer.is_composing());
+        assert_eq!(composer.marked_range(), None);
+        assert_eq!(composer.marked_text_range_utf16(), None);
+        assert_eq!(composer.cursor(), 3);
+        assert!(!composer.can_undo(), "back at the base text, no step recorded");
+        assert!(!composer.accessibility_label().contains("composing"));
+
+        // Empty marked text over a selection deletes
+        // it and records that deletion once.
+        let mut composer = state("hello");
+        composer.set_selection(0, 5);
+        composer.replace_and_mark(None, "", None);
+        assert_eq!(composer.text(), "");
+        assert!(!composer.is_composing());
+        assert!(composer.undo());
+        assert_eq!(composer.text(), "hello");
+    }
+
+    #[test]
+    fn ime_selection_outside_the_marked_range_commits_first() {
+        let mut composer = state("ab");
+        composer.replace_and_mark(None, "xy", None);
+        assert!(composer.is_composing());
+        // Inside the marked range: the candidate
+        // clause, still composing.
+        composer.set_selected_text_range_utf16(2..3);
+        assert!(composer.is_composing());
+        assert_eq!(composer.selection(), 2..3);
+        // Outside it: the composition commits as one
+        // undo step before the caret lands.
+        composer.set_selected_text_range_utf16(0..0);
+        assert!(!composer.is_composing());
+        assert_eq!(composer.text(), "abxy");
+        assert_eq!(composer.cursor(), 0);
+        assert!(composer.undo());
+        assert_eq!(composer.text(), "ab");
     }
 
     #[test]
