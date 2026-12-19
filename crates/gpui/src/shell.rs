@@ -26650,6 +26650,14 @@ impl Shell {
             ConnectAction::SetPairMode(mode) => {
                 self.platform.connect.pair_mode = mode;
                 self.phone_form.picker_open = false;
+                if mode == platform::PairMode::Code && !self.phone_form.code_shown {
+                    // Land the keyboard in the number field
+                    // at once, so typing works without a
+                    // second press hunting for focus.
+                    self.text_target = TextTarget::PhoneNumber;
+                    self.focus_stop = Some("connect-phone".into());
+                    self.pending_focus = PendingFocus::Shell;
+                }
                 // QR mode and the code tiles paint no
                 // form field, so a standing connect
                 // target retires; returning to the form
@@ -26678,16 +26686,19 @@ impl Shell {
                     if self.focus_stop.as_deref() == Some("connect-country-search") {
                         self.focus_stop = Some("connect-phone".into());
                     }
+                    self.pending_focus = PendingFocus::Shell;
                 }
                 cx.notify();
             }
             ConnectAction::FocusCountrySearch => {
                 self.text_target = TextTarget::CountrySearch;
+                self.focus_stop = Some("connect-country-search".into());
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
             ConnectAction::FocusPhoneNumber => {
                 self.text_target = TextTarget::PhoneNumber;
+                self.focus_stop = Some("connect-phone".into());
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
@@ -26708,6 +26719,7 @@ impl Shell {
                 self.phone_form.countries = country_options("");
                 self.text_target = TextTarget::PhoneNumber;
                 self.focus_stop = Some("connect-phone".into());
+                self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
             ConnectAction::RequestPairCode => {
@@ -38493,6 +38505,10 @@ impl Render for Shell {
                 cx.listener(|shell, _event, _window, cx| {
                     if shell.focus_visible {
                         shell.focus_visible = false;
+                        cx.notify();
+                    }
+                    if shell.destination == Destination::Connect && shell.gate.is_none() {
+                        shell.pending_focus = PendingFocus::Shell;
                         cx.notify();
                     }
                 }),

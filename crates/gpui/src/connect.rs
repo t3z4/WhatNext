@@ -1956,7 +1956,7 @@ fn pressable<T: 'static>(
             .when_some(ring, |control, ring| {
                 control.border_2().border_color(ring.gpui())
             })
-            .on_click(cx.listener(move |this, _event, _window, cx| {
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _event, _window, cx| {
                 on_action(this, action.clone(), cx);
             })),
     )
@@ -2333,15 +2333,12 @@ pub fn connect_screen<T: 'static>(
     let layout = connect_layout(view.window_height);
     let card_w = card_width(view.window_width);
     let pad_x = if card_w < 560.0 { CARD_PAD_X_NARROW } else { CARD_PAD_X };
-    // The card caps at a share of the available height
-    // and scrolls inside itself past the cap; min_h_0
-    // lets it shrink instead of cropping the window.
+    // One scroll seat only, the outer connect-scroll:
+    // a nested card scroll clipped the form hitboxes
+    // to its cap and left controls below its fold
+    // unpressable while painted.
     let card = div()
-        .id("connect-card-scroll")
         .w(px(card_w))
-        .max_h(px(layout.card_max_h))
-        .min_h(px(0.0))
-        .overflow_y_scroll()
         .px(px(pad_x))
         .py(px(layout.card_pad_y))
         .flex()
@@ -3090,7 +3087,7 @@ fn country_picker<T: 'static>(
                     .rounded(px(theme.radius.micro))
                     .cursor_pointer()
                     .hover(move |style| style.bg(pal.hairline.mix(pal.card, 0.6).gpui()))
-                    .on_click(cx.listener({
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener({
                         let iso = country.iso.clone();
                         move |this, _event, _window, cx| {
                             on_action(this, ConnectAction::PickCountry(iso.clone()), cx);
@@ -3609,7 +3606,7 @@ fn account_switch_row<T: 'static>(
             .rounded(px(theme.radius.small))
             .cursor_pointer()
             .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
-            .on_click(cx.listener({
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener({
                 let id = slot.id.clone();
                 move |this, _event, _window, cx| {
                     on_action(this, ConnectAction::SwitchAccount(id.clone()), cx);
@@ -4360,7 +4357,7 @@ fn text_action<T: 'static>(
                 if accent { theme.colors.accent } else { theme.colors.text_secondary }.gpui(),
             )
             .hover(move |style| style.text_color(theme.colors.text_primary.gpui()))
-            .on_click(cx.listener(move |this, _event, _window, cx| {
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _event, _window, cx| {
                 on_action(this, action.clone(), cx);
             }))
     } else {
@@ -4771,7 +4768,7 @@ fn bug_filter_chips<T: 'static>(
                     .text_color(colors.text_primary.gpui())
                     .text_size(px(theme.type_scale.caption))
                     .font_weight(if selected { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _event, _window, cx| {
                         on_action(this, ConnectAction::SetBugFilter(filter), cx);
                     }))
                     .child(format!("{label} {count}")),
@@ -4952,7 +4949,7 @@ fn bug_entry_row<T: 'static>(
                                 .text_color(severity_ink.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .font_weight(FontWeight::MEDIUM)
-                                .on_click(cx.listener(move |this, _event, _window, cx| {
+                                .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _event, _window, cx| {
                                     on_action(this, ConnectAction::CycleBugSeverity(index), cx);
                                 }))
                                 .child(severity_label),
@@ -4988,7 +4985,7 @@ fn bug_entry_row<T: 'static>(
                             .justify_center()
                             .cursor_pointer()
                             .hover(move |style| style.bg(colors.bg_search.gpui()))
-                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _event, _window, cx| {
                                 on_action(this, ConnectAction::DismissBug(index), cx);
                             }))
                             .child(icons::element_resting(
@@ -5166,7 +5163,7 @@ fn bug_row_action<T: 'static>(
             )
             .text_size(px(theme.type_scale.caption))
             .hover(move |style| style.text_color(theme.colors.text_primary.gpui()))
-            .on_click(cx.listener(move |this, _event, _window, cx| {
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _event, _window, cx| {
                 on_action(this, action.clone(), cx);
             }))
             .child(label.to_owned()),
@@ -5198,6 +5195,82 @@ mod tests {
             has_other_accounts: false,
             window_width: 1440.0,
             window_height: 900.0,
+        }
+    }
+
+    /// Records every action a connect tap fires.
+    #[cfg(feature = "headless-shots")]
+    struct PairingTapProbe {
+        actions: Vec<ConnectAction>,
+    }
+
+    #[cfg(feature = "headless-shots")]
+    fn record_pairing_tap(
+        probe: &mut PairingTapProbe,
+        action: ConnectAction,
+        _cx: &mut Context<PairingTapProbe>,
+    ) {
+        probe.actions.push(action);
+    }
+
+    #[cfg(feature = "headless-shots")]
+    impl gpui::Render for PairingTapProbe {
+        fn render(
+            &mut self,
+            _window: &mut gpui::Window,
+            cx: &mut Context<Self>,
+        ) -> impl gpui::IntoElement {
+            let state = ConnectState { pair_mode: PairMode::Code, ..ConnectState::default() };
+            let phone = PhoneForm {
+                national_number: "81234567890".to_owned(),
+                ..PhoneForm::default()
+            };
+            let ceremony = PasskeyCeremony::default();
+            let mut view = view(&state, &phone, &ceremony);
+            view.window_width = 1200.0;
+            view.window_height = 800.0;
+            let strings = ConnectStrings::for_locale(Locale::En);
+            div().w(px(1200.0)).h(px(800.0)).child(connect_screen(
+                Theme::dark(),
+                &view,
+                &strings,
+                cx,
+                record_pairing_tap,
+            ))
+        }
+    }
+
+    /// Every pairing control answers a tap where it
+    /// paints: the country selector, the number field,
+    /// the enabled Next pill and the QR mode link. A
+    /// grid scan over the card must reach all four, so
+    /// no overlay, scroll seat or hitbox above the form
+    /// can swallow the whole form unnoticed.
+    #[cfg(feature = "headless-shots")]
+    #[test]
+    fn pairing_controls_answer_taps_where_they_paint() {
+        let mut app = gpui::TestApp::new();
+        let mut window = app.open_window(|_window, _cx| PairingTapProbe { actions: Vec::new() });
+        let mut y = 70.0;
+        while y < 800.0 {
+            let mut x = 200.0;
+            while x < 1000.0 {
+                window.simulate_click(gpui::point(px(x), px(y)), gpui::MouseButton::Left);
+                x += 16.0;
+            }
+            y += 16.0;
+        }
+        let actions = window.read(|probe, _cx| probe.actions.clone());
+        for expected in [
+            ConnectAction::ToggleCountryPicker,
+            ConnectAction::FocusPhoneNumber,
+            ConnectAction::RequestPairCode,
+            ConnectAction::SetPairMode(PairMode::Qr),
+        ] {
+            assert!(
+                actions.contains(&expected),
+                "no tap reached {expected:?}; taps fired {actions:?}"
+            );
         }
     }
 

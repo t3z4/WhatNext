@@ -6173,8 +6173,8 @@ mod driver {
 
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
 pub use driver::{
-    capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
-    capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
+    capture_appearance144_shots, capture_business_home_shots, capture_connect_matrix_shots,
+    capture_core_shots, capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
     capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
     capture_status151_shots, capture_platform152_shots,
     capture_community151_shots, capture_icons153_shots, capture_icons154_shots,
@@ -6189,8 +6189,8 @@ use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 mod capture_tests {
     use super::{
-        capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
-        capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
+        capture_appearance144_shots, capture_business_home_shots, capture_connect_matrix_shots,
+        capture_core_shots, capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
         capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
         capture_status151_shots, capture_platform152_shots, capture_mobile_frame_proxy,
         capture_community151_shots, capture_icons153_shots, capture_icons154_shots,
