@@ -808,6 +808,22 @@ pub enum BackendEvent {
         /// True when outgoing link previews are generated.
         enabled: bool,
     },
+    /// A contact's identity key changed, so their security
+    /// code changed with it: the library raises this after
+    /// device cleanup, from the server's identity
+    /// notification or from saving a peer's new identity
+    /// during decrypt. The phone's security-notifications
+    /// switch does not reach a linked device (its initial
+    /// sync message has no library parser and no app-state
+    /// schema), so whether this event speaks is each
+    /// client's own local preference, never the phone's.
+    SecurityCodeChanged {
+        /// The contact whose identity changed, as a chat
+        /// JID. The LID form stands when the library named
+        /// one beside the phone-number form, because that
+        /// is the address the roster keys the chat by.
+        chat_jid: String,
+    },
     /// A chat's mute state changed on the server: muted or unmuted from another device, or the account state as a
     /// full sync reports it. This is the authoritative path for
     /// mute changes made elsewhere; a mute set from this client

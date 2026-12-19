@@ -330,6 +330,16 @@ pub enum BackendEvent {
         /// Unix second the restriction ends, if reported.
         ends_at: Option<i64>,
     },
+    /// A contact's security code changed (the wire
+    /// `SecurityCodeChanged`) and the local security
+    /// notifications switch stands on: the shell names
+    /// the contact in a localized notice. The adapter
+    /// resolves the display name; an unknown contact
+    /// stands as its number, never a raw JID.
+    SecurityCodeChanged {
+        /// The contact's display name.
+        name: String,
+    },
     /// The QR rotation budget ran out (the wire
     /// `QrExpired`): no further codes issue for this
     /// session, so the shell settles the attempt unless

@@ -929,6 +929,13 @@ pub(super) fn try_apply(
             app.apply_default_disappearing_timer(duration_secs);
         }
         BackendEvent::LinkPreviewsChanged { enabled } => app.apply_link_previews_changed(enabled),
+        // The egui shell carries no local security
+        // notifications switch, and the phone's switch
+        // never syncs to a linked device, so a rotation
+        // stays silent here rather than speaking against
+        // a setting this shell cannot read. The GPUI
+        // shell owns the local switch and the notice.
+        BackendEvent::SecurityCodeChanged { .. } => {}
         BackendEvent::MuteChanged { chat_jid, muted, mute_until } => {
             let chat_id = jid_id(&chat_jid);
             app.conversation.pending_chat_actions.remove(&(chat_id, "mute"));

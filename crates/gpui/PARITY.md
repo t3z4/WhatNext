@@ -48234,3 +48234,168 @@ stand 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27
 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop light, GPU, touch
 and the paired frozen frames stay the recorded separate
 gaps.
+
+## Batch 154 lane: account doors item 43, report channel item 58, orders and payments item 83
+
+Items 43, 58 and 83 re-audited one level deeper
+than batch 153, against the pinned library source
+itself (whatsapp-rust f326af66, the Cargo.lock pin),
+not only its facades: every typed facade method, the
+212 generated and retained MEX operations with their
+variable shapes, the IQ namespaces the library
+builds, the 70 app-state sync schemas, the spam
+report node builder, the protocol message types,
+and the mobile registration code. Two real wires
+stood in that read and both now run. The rest is
+recorded below as exhaustive absence, not as a
+missing paint pass.
+
+Item 43 first. The library raises an identity
+change event when a contact's identity key rotates,
+from the server identity notification or from saving
+a peer's new identity during decrypt, and the
+backend dropped it on the floor while the Account
+door claimed WhatNext could not watch security code
+changes. That claim was false at the library level.
+The event now crosses the contract as
+SecurityCodeChanged, naming the LID address when the
+library reports one and staying silent for the
+account's own rotation. The phone's security
+notifications switch itself never reaches a linked
+device: it stands only as an initial-sync protocol
+message the library does not parse and as a field
+inside the history-sync global settings, with no
+app-state schema among the 70 and no privacy IQ
+category carrying it. Forwarding the rotation
+unconditionally would therefore speak against a
+phone setting this client cannot read, so the
+Account door paints a real local switch instead,
+off at rest, persisted in the slot settings
+document, with prose stating the switch is only for
+WhatNext and does not change the phone setting.
+Behind the switch the shell raises a localized
+notice naming the contact; behind the log-out latch
+it speaks never. The egui shell carries no local
+switch and stays silent by the same rule, rather
+than speaking against an unread setting. The own
+username read also moved to the authoritative
+source: the MEX get-username facade the library
+already wraps, with the user-info query as fallback
+when the job cannot answer, and a definitive no
+username answer standing as none. The profile row
+now labels it Username rather than Reserved
+username, because the read no longer proves the
+reserved state, and its dead chevron became a copy
+action that copies the handle. Setting a username
+or its key stays unwired on purpose: the generated
+mutations carry ambiguous string variables and the
+library leaves both unwrapped because the server
+does not undo them, so this client follows that
+line instead of guessing an identity change. The
+remaining four doors have no backing anywhere in
+the audit: no facade method, no MEX operation, no
+IQ namespace (the library builds abt, blocklist,
+bot, fb:thrift_iq, md, passive, presence, privacy,
+dirty, usync, group, profile picture and app-state
+namespaces, none of them an account namespace), and
+no app-state schema names two-step verification,
+change number, account info request or account
+deletion. The mobile registration code is the
+primary device's own PIN flow and a linked device
+must not drive it. Each of the four rows keeps its
+specific phone recourse wording.
+
+Item 58 next. The deeper read confirms batch 153
+and closes its remaining doors. The newsletter
+facade lists, reads, creates, joins, leaves,
+updates, pictures, deletes, transfers, demotes,
+reads admins and followers, mutes, subscribes,
+reacts, polls, votes, edits, revokes and reads
+messages, with no report method. The spam report
+request builds one message node under five flows
+(group banner, group info, message menu, contact
+info, status) with message, sender, participant and
+group fields; no field or flow names a newsletter,
+so a channel post cannot be named truthfully
+either. Of the 212 MEX operations the
+report-adjacent ones are the owned-channel reads
+(fetch newsletter reports, fetch newsletter
+enforcements), the two appeals against what
+already stands (create report appeal, create
+enforcement appeal), report product for one catalog
+item, and the support bug report pair. None creates
+a newsletter report. The enforcements read is
+admin-side standing for a channel the account runs;
+no native surface or frozen frame in this repo
+paints it, so inventing an admin page for it would
+break the slicing rule rather than close the item.
+The report page keeps the batch 153 anatomy whole:
+notice first, resting reason list, disabled Report
+pill, and the real block and unfollow recourse
+below.
+
+Item 83 last. The order-adjacent MEX operations
+are the order details query already wired, the
+create order mutation whose products variable is
+one opaque string, and the refresh cart query whose
+request is likewise one string. No facade wraps
+either, and no test, example or doc in the pinned
+tree states the string encoding; a web search for
+the operation name and its response root found no
+public encoding either, so dispatching a guessed
+purchase encoding stays refused. No MEX operation
+updates an order status, and the order and payment
+message protos stand receive and classify only,
+with no send path in the library. The
+payments-adjacent operations remain the Brazil
+payment link resolver and the payments passkey
+credential check; neither lists methods or history,
+sends, or requests a payment. The notice wording
+tightened where it overclaimed: the payments body
+no longer says no payment can be received (payment
+messages do arrive in chats) or assumes the orders
+are from your catalog, and the cart placement and
+order update lines now name the phone recourse the
+account doors already name, in both locales.
+
+Proof on the worker box adequate-dodo-14135 only,
+no VM build: a depth one clone of this lane branch,
+shared target repo-b138-integrate. The backend
+identity change translate tests pass 2 of 2, the
+GPUI security code gate, settings round trip, wired
+root doors, payments anatomy and the i18n guard
+tests pass with their pins recounted for the two
+new catalog rows and one renamed row (the central
+catalog pin also recounts one row the base pin had
+missed), the egui link previews tests pass 4 of 4,
+the wired settings doors shell test passes with the
+security switch flip settling into the backend
+settings, and the doors145 capture set passes 1 of
+1 ignored with all five frames painted in English
+dark, no missing tiles: the account door frame
+paints the security switch off over its local-only
+prose and the four phone-managed rows whole at the
+405 pt portrait framing. The box disk filled during
+the run; only the regenerable incremental cache was
+removed to finish it.
+
+Verdicts per item. Item 43 stays unchecked: one of
+its five doors now truly works as a local switch
+over a real wire event and the username read is
+authoritative, but two-step verification, change
+number, account info and account deletion still
+end at their phone recourse lines, and that missing
+backing is the item itself. Item 58 stays
+unchecked: no channel report can be filed through
+the contract, the facade, the spam node or any
+pinned MEX operation. Item 83 stays unchecked:
+orders list and detail read live, but placement
+stands behind an undocumented products string,
+and status updates and payments have no operation
+at all. Checked parity stands at 94 of 110 items,
+85.5 percent, unchanged by this lane. The pipeline
+statistics stand 110/110 touched, 6 VERIFIED, 77
+REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop
+light, GPU, touch, the paired frozen account,
+report and business frames, and the missing
+contracts above stay the recorded separate gaps.

@@ -9911,7 +9911,7 @@ mod tests {
         );
         assert_eq!(
             text("business.payments_unavailable_body", Locale::Id, ""),
-            "Metode pembayaran dan riwayat tidak dapat ditampilkan di sini, dan pembayaran belum dapat dikirim atau diterima dari WhatNext. Pesanan dari katalog Anda tetap tampil di Pesanan."
+            "Metode pembayaran dan riwayat tidak dapat ditampilkan di sini, dan pembayaran belum dapat dikirim atau diminta dari WhatNext. Pesanan katalog tetap tampil di Pesanan."
         );
     }
 

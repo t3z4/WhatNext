@@ -1065,6 +1065,7 @@ fn local_settings_changed(a: &Settings, b: &Settings) -> bool {
         || a.notify_groups != b.notify_groups
         || a.notify_status != b.notify_status
         || a.notify_calls != b.notify_calls
+        || a.security_notifications != b.security_notifications
         || a.notification_sound != b.notification_sound
         || a.message_preview_in_notifications != b.message_preview_in_notifications
         || a.update_last_check != b.update_last_check
@@ -1128,6 +1129,10 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
     settings.notify_groups = doc["notify_groups"].as_bool().unwrap_or(true);
     settings.notify_status = doc["notify_status"].as_bool().unwrap_or(false);
     settings.notify_calls = doc["notify_calls"].as_bool().unwrap_or(true);
+    // Security code change reports rest off: the phone
+    // switch never syncs here, so only a stored local
+    // choice turns them on.
+    settings.security_notifications = doc["security_notifications"].as_bool().unwrap_or(false);
     settings.notification_sound = doc["notify_sound"].as_bool().unwrap_or(true);
     settings.message_preview_in_notifications = doc["notify_preview"].as_bool().unwrap_or(false);
     // The egui update keys: the stamp only moves on a
@@ -1264,6 +1269,7 @@ fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
     doc["notify_groups"] = serde_json::json!(settings.notify_groups);
     doc["notify_status"] = serde_json::json!(settings.notify_status);
     doc["notify_calls"] = serde_json::json!(settings.notify_calls);
+    doc["security_notifications"] = serde_json::json!(settings.security_notifications);
     doc["notify_sound"] = serde_json::json!(settings.notification_sound);
     doc["notify_preview"] = serde_json::json!(settings.message_preview_in_notifications);
     doc["update_last_check"] = serde_json::json!(settings.update_last_check);
@@ -9318,6 +9324,25 @@ impl LiveBackend {
                     },
                     ends_at: restriction.ends_at,
                 });
+            }
+            WireEvent::SecurityCodeChanged { chat_jid } => {
+                // The local switch is the whole gate: the
+                // phone's security-notifications setting
+                // never syncs to a linked device, so a
+                // rotation speaks here only when the user
+                // asked in WhatNext. Behind the log-out
+                // latch it speaks never.
+                if self.settings.security_notifications && !self.logged_out {
+                    let name = self
+                        .chats
+                        .get(&chat_jid)
+                        .map(|entry| entry.chat.name.clone())
+                        .filter(|name| !name.trim().is_empty())
+                        .unwrap_or_else(|| {
+                            chat_jid.split('@').next().unwrap_or(&chat_jid).to_owned()
+                        });
+                    self.pending.push(PortEvent::SecurityCodeChanged { name });
+                }
             }
             WireEvent::ContactAbout { chat_jid, about } => {
                 self.apply_about(&chat_jid, &about);
@@ -34928,6 +34953,50 @@ mod tests {
     }
 
     #[test]
+    fn security_code_change_speaks_only_behind_the_local_switch() {
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        let _ = live.drain_events();
+        // Switch off at rest: the rotation stays silent,
+        // because the phone setting never syncs here and
+        // no local choice asked for the notice.
+        live.apply_wire_event(WireEvent::SecurityCodeChanged {
+            chat_jid: "6281234567890@s.whatsapp.net".to_owned(),
+        });
+        assert!(
+            !live
+                .drain_events()
+                .iter()
+                .any(|event| matches!(event, PortEvent::SecurityCodeChanged { .. })),
+            "off switch, no notice"
+        );
+        // Switch on: the notice names the contact by
+        // number while no roster row stands for it, never
+        // by raw JID.
+        live.settings.security_notifications = true;
+        live.apply_wire_event(WireEvent::SecurityCodeChanged {
+            chat_jid: "6281234567890@s.whatsapp.net".to_owned(),
+        });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::SecurityCodeChanged { name: "6281234567890".to_owned() }));
+        // Behind the log-out latch it speaks never, switch
+        // or not.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let _ = live.drain_events();
+        live.apply_wire_event(WireEvent::SecurityCodeChanged {
+            chat_jid: "6281234567890@s.whatsapp.net".to_owned(),
+        });
+        assert!(
+            !live
+                .drain_events()
+                .iter()
+                .any(|event| matches!(event, PortEvent::SecurityCodeChanged { .. })),
+            "logged out, no notice"
+        );
+    }
+
+    #[test]
     fn every_settings_preference_round_trips_through_the_document() {
         // Batch 150, items 43 to 45: every lever the
         // account, privacy, chats, notifications,
@@ -34960,6 +35029,7 @@ mod tests {
         flipped.notify_groups = false;
         flipped.notify_status = true;
         flipped.notify_calls = false;
+        flipped.security_notifications = true;
         flipped.notification_sound = false;
         flipped.message_preview_in_notifications = true;
         flipped.notify_outgoing_sound = true;
@@ -35039,6 +35109,7 @@ mod tests {
         assert_eq!(doc["enter_sends"], false);
         assert_eq!(doc["keep_archived"], false);
         assert_eq!(doc["notify_preview"], true);
+        assert_eq!(doc["security_notifications"], true);
         assert_eq!(doc["auto_download_photos"], "never");
         assert_eq!(doc["auto_download_audio"], "wifi_and_mobile");
         assert_eq!(doc["auto_download_videos"], "wifi");

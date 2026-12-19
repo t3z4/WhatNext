@@ -53,16 +53,32 @@ pub(super) async fn fetch_own_profile(client: &Client) -> OwnProfile {
         Some(jid) => {
             let about = fetch_about(client, &jid).await;
             let photo = fetch_own_picture(client, &jid).await;
-            // The reserved username rides the user-info query
-            // against the account's own address, the same
-            // query that answers a contact's public identity.
-            // It degrades on its own like the other parts: no
+            // The account's own username reads through the
+            // MEX get-username job first: that answer is the
+            // account's own record (a reserved handle
+            // included), where the user-info query against
+            // the account's own address only ever reports
+            // the public identity other people resolve. The
+            // user-info query stands as the fallback when
+            // the MEX job cannot answer. Either way it
+            // degrades on its own like the other parts: no
             // answer reads as no username, never a failure.
-            let username = fetch_contact_info(client, &jid.to_non_ad().to_string())
-                .await
-                .ok()
-                .flatten()
-                .and_then(|info| info.username);
+            // Setting a username or its key stays unwired:
+            // the library leaves those two mutations
+            // unwrapped because the server does not undo
+            // them, and this client follows that line.
+            let username = match client.mex().get_username().await {
+                Ok(Some(own)) => own
+                    .username
+                    .map(|name| name.trim().trim_start_matches('@').to_owned())
+                    .filter(|name| !name.is_empty()),
+                Ok(None) => None,
+                Err(_) => fetch_contact_info(client, &jid.to_non_ad().to_string())
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|info| info.username),
+            };
             (about, photo, username)
         }
         None => (String::new(), None, None),

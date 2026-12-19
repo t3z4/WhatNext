@@ -31,8 +31,9 @@ pub struct OwnProfile {
     pub lid: String,
     /// The account's About / text status (empty when unset).
     pub about: String,
-    /// The account's reserved @username without the `@`, read through the
-    /// user-info query; `None` when none is reserved or it could not answer.
+    /// The account's own @username without the `@`, read through the
+    /// MEX get-username job with the user-info query as fallback;
+    /// `None` when none is set or neither could answer.
     pub username: Option<String>,
     /// The account's current profile picture as encoded image
     /// bytes, or `None` when the account has no picture (or its bytes could not be downloaded).
