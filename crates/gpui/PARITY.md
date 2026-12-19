@@ -19,8 +19,8 @@ proof covers only the code at that entry. Later hardening
 entries marked UNVERIFIED, and the hardening commits after
 the last ledger entry (recorded at the end of the log), have
 no gate or capture proof in this ledger. "Coded" is not a
-1:1 verdict. Checked parity stands at 26 of 110 items after
-batch 148: a core surface passing the adopted
+1:1 verdict. Checked parity stands at 28 of 110 items after
+batch 149 lane C: a core surface passing the adopted
 anatomy gate plus existing test or live proof of its
 behaviour. That recount does not claim a real GPU window, a
 desktop or light pair, or a linked account path where the
@@ -37,7 +37,7 @@ it.
 | Attach menu, emoji sticker gif picker, doc preview, location | Coded, headless-proven; picker sheets localized EN and ID, live picker wire UNVERIFIED |
 | Contact group channel community info dock and subpages | Coded, headless-proven; live data UNVERIFIED |
 | Status list, viewer, text status, status composer sheets | Coded; live status wire UNVERIFIED |
-| Channels followed owned, create, directory, channel admin | Coded; create and admin writes stand on the backend contract, directory and channel report have none and paint honest unavailable states, promoting a follower to admin has no contract and no menu entry |
+| Channels followed owned, create, directory, channel admin | Coded; create and admin writes stand on the backend contract, directory fetch wired since batch 123 with live MEX semantics UNVERIFIED, channel report has no contract and paints its honest unavailable state, promoting a follower to admin has no contract and no menu entry |
 | Communities list, create, join, community view | Coded; live community wire UNVERIFIED |
 | Calls list, dialpad, favorites, link join send, call overlay | Coded; live call media UNVERIFIED |
 | Settings profile privacy chats notifications appearance help | Coded, headless-proven; every persisted advanced row has a GPUI lever, keep chats archived applies on incoming |
@@ -46719,3 +46719,126 @@ at the i64 ceiling. Checked parity in this lane
 stands at 35 of 110
 items, 31.8 percent, up from 26 of 110 through
 items 19 to 27.
+## Batch 149 lane C: settings, status, channels, search audit
+
+Items 43 to 47, 50 to 58 and 68 to 73 audited on base
+8058a4d94 against the code and the proof already in this
+log, under the batch 142 logical criteria. Several map
+gaps stand stale and are corrected here: the channel
+directory fetch is wired end to end since batch 123
+(MEX list and search operations, paging behind
+`start_cursor`, stale pages dropped by their echoed
+ask, guest rows filing behind the Follow pill), owned
+channel posting stands since batches 140 to 142 (the
+composer door, the demo roster chat at create, text,
+poll and media posts standing in the stream, edits,
+deletes and renames following it), labels rebuild,
+save, delete and chat and message assignment dispatch
+live with optimistic apply, archive write-through and
+failure rollback, and the star write dispatches live
+with its archive bit settling beside the optimistic
+mirror, the starred read filing archive targets an
+unstar can still reach. Status own rows, viewer
+segments, text and media posting and the audience
+record all dispatch or read live; privacy records and
+the blocked list read and write live; global and
+in-chat search read the archive with the counter and
+stepper clamped at both ends; new chat carries the
+backend About line and the phone and username lookup
+dispatches live; new group and message yourself
+dispatch live.
+
+One real defect stood in the directory paging. A
+first-page ask, a fresh search edit above all, left
+the standing cursor and its has-more flag in place
+while the page flew and after it failed, so a
+load-more behind the new search text could pair the
+new query with the old query's cursor and append its
+page to the replaced list. A first-page ask now
+retires the cursor and the has-more flag with the
+query they belonged to; the standing rows stay while
+the page flies, and the footer stops offering a next
+page the replaced list never earned. The directory
+dispatch test covers the retirement beside the paging,
+stale page and failure rules it already held.
+
+Verdicts per item. Items 46 and 47 rise. Both are
+WhatNext pages inside the Advanced family, with no
+native surface to pair against, the standing the
+batch 148 separation item already checked. Item 46,
+custom theme: the deep page edits accent, gradient
+stops and radius, the shell overlays the accent, its
+badge and chip derivations and the radius ladder on
+the native tokens while it stands enabled and paints
+the native table byte for byte while disabled, the
+choice persists in the slot settings document, and
+the wallpaper photo persists beside it and paints
+behind the conversation, so the map gaps naming the
+photo and the deep page stand closed; the light
+token reading, desktop and GPU paint stay the
+recorded variant gaps. Item 47, app lock rotary PIN:
+the dial and password fallback gate the window and
+the locked-chats folder, setup, confirm, change and
+disable run through the salted iterated verifier,
+only salt and digest persist in the slot document
+and the gate counts only with a verifier standing,
+so the map persistence gap stands closed; no OS or
+biometric unlock stands behind it and none is
+offered, and desktop, light and GPU paint stay the
+recorded gaps beside the checked core.
+
+The rest stay unchecked on core gaps, not variants.
+Item 43: privacy and blocked stand wired, but the
+account doors (security notifications, two-step,
+change number, account info, delete account) still
+end at their specific unavailable lines. Item 44:
+chat settings stands PASS and notifications,
+Appearance and chat theme stand the mobile anatomy
+with persisted backing, but none of the three carries
+a paired frozen surface, the batch 145 to 147
+verdict. Item 45: storage measures and clears real
+bytes, shortcuts and help paint whole, but no paired
+surface reads the three pages. Items 50 to 53: the
+status list, viewer, composer and audience stand
+wired and tested, but no paired status frame and no
+live status run on the paired account prove them.
+Item 54: followed and owned rows stand wired, no
+paired channels frame and no live channel row proof.
+Item 55: the directory fetch stands wired and now
+pages cleanly, but its MEX input semantics and
+server answer shapes stay UNVERIFIED against a live
+account and no category chips stand. Item 56:
+channel view, follow and owned posting stand wired,
+a live owned channel posted to stays UNVERIFIED.
+Item 57: create and admin dispatch live, never run
+against a live channel. Item 58: report still has no
+backend contract and paints its honest unavailable
+line. Item 68: global search reads the archive and
+stands tested, no paired search frame and no live
+result run. Item 69: in-chat search, counter and
+stepper stand tested whole, no paired frame. Item
+70: new chat, About and lookup stand wired, no
+paired frame and no live lookup run. Item 71: new
+group and message yourself dispatch live, but
+broadcast create, edit, delete and send refuse on a
+linked device by design. Item 72: labels stand wired
+whole, no live label run on a business account.
+Item 73: star and blocked writes dispatch live with
+rollback, no paired frame and no live star or block
+run.
+
+Proof on the worker box adequate-dodo-14135 only, no
+VM build: the lane patch applied onto a shared clone
+of the batch 148 integrate tree, whose tree matches
+the base tree, patch sha256 verified identical before
+applying, target repo-b138-integrate. The targeted directory, channels, status, search,
+labels, starred, settings deep, app lock, storage,
+i18n and new chat filters pass 306 of 306, the
+extended directory dispatch test inside them, and
+no paint moved, so no capture set was rerun.
+Checked parity stands at 28 of 110 items, 25.5
+percent, up from 26 of 110 on items 46 and 47; the
+pipeline statistics stand 110/110 touched, 6
+VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0
+BELUM. Desktop, light, GPU and touch variants stay
+the recorded separate gaps.
