@@ -107,21 +107,24 @@ images preinstall both, a bare machine does not have them.)
 ### Windows
 
 - Visual Studio Build Tools (Desktop development with C++).
-- CMake and Perl (e.g. via `winget install Kitware.CMake` and
-  Strawberry Perl) on PATH, the protocol library's native deps need
-  them.
-- Then `cargo run -p gpui-app --features whatsapp` from a developer prompt.
+- CMake on PATH (e.g. via `winget install Kitware.CMake`), the
+  protocol library's native deps need it. No Perl and no
+  OpenSSL install are needed on Windows.
+- Then `cargo run -p gpui-app --features whatsapp`.
 
-The MSVC build above is the release path. `crates/store` vendors
-the OpenSSL its SQLCipher build needs on every Windows target,
-so no vcpkg install or `OPENSSL_*` variables are needed locally
-or in the release workflow, and the vendored copy links
-statically so the shipped exe imports Windows system DLLs only.
-A compile-only cross-check of the Windows target from a Linux
+The MSVC build above is the release path. The SQLCipher
+crypto provider on Windows is implemented over Windows CNG
+(bcrypt) behind the small OpenSSL API surface SQLCipher
+calls, in `vendor/openssl-src/`, because building a vendored
+OpenSSL from source needs a full Perl. So no Perl, no vcpkg
+install, and no `OPENSSL_*` variables are needed locally or
+in the release workflow, and the provider links statically
+so the shipped exe imports Windows system DLLs only. A
+compile-only cross-check of the Windows target from a Linux
 host uses the GNU target instead:
 
 ```bash
-sudo apt-get install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 perl
+sudo apt-get install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
 rustup target add x86_64-pc-windows-gnu
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc
 export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc
@@ -130,9 +133,11 @@ cargo check --workspace --target x86_64-pc-windows-gnu
 ```
 
 There is no system OpenSSL for that target on a Linux host, and
-none is needed: the same `cfg(windows)` vendored OpenSSL covers
+none is needed: the same `cfg(windows)` CNG provider covers
 the GNU cross-check, the local MSVC build, and the MSVC release
-build. The Linux and macOS builds keep their system OpenSSL.
+build. The Linux build keeps its system OpenSSL and the macOS
+build the Security framework; SQLCipher database files are
+interchangeable across all three providers.
 
 ### macOS
 

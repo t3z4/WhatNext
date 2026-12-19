@@ -73,12 +73,11 @@ the Fedora pass repeats the same rows later.
   `rustup default stable-x86_64-pc-windows-msvc`.
 - Visual Studio Build Tools with the "Desktop development
   with C++" workload.
-- CMake and Strawberry Perl on PATH
-  (`winget install Kitware.CMake`,
-  `winget install StrawberryPerl.StrawberryPerl`).
-- Nothing for OpenSSL: `crates/store` vendors the OpenSSL
-  its SQLCipher build needs on Windows, so there is no
-  vcpkg install and no `OPENSSL_*` variables to set.
+- CMake on PATH (`winget install Kitware.CMake`).
+- Nothing for Perl or OpenSSL: the SQLCipher crypto provider
+  on Windows runs over Windows CNG (bcrypt) from
+  `vendor/openssl-src/`, so there is no Strawberry Perl, no
+  vcpkg install, and no `OPENSSL_*` variables to set.
 
 `docs/DEVELOPMENT.md` at the repo root carries the same
 list with the doctor script that names a missing piece.

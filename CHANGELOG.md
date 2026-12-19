@@ -8,6 +8,14 @@ versioning.
 
 ### Fixed
 
+- Building on Windows no longer needs Perl, vcpkg, or an
+  OpenSSL install: the SQLCipher crypto provider now runs
+  over Windows CNG (bcrypt) behind the small OpenSSL API
+  surface SQLCipher calls, instead of compiling a vendored
+  OpenSSL whose Configure step required Strawberry Perl.
+  Existing encrypted archives open unchanged, and database
+  files stay interchangeable with the Linux and macOS builds
+
 - Session failures the protocol library reports only as
   events no longer vanish: a connect failure, a session
   replaced by another, a stream error (including the rate

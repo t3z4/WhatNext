@@ -1,0 +1,22 @@
+[package]
+name = "openssl-src"
+# Must stay above the crates.io openssl-src version in
+# Cargo.lock (300.6.1+3.6.3) or cargo treats the patch as
+# unused and builds the real OpenSSL, Perl and all.
+version = "300.6.2"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+authors = ["t3z4"]
+repository = "https://github.com/t3z4/WhatNext"
+publish = false
+description = "WhatNext replacement for the openssl-src crate on Windows: a SQLCipher crypto provider over Windows CNG (bcrypt) behind the small OpenSSL API surface SQLCipher calls, so a Windows build needs no Perl, no vcpkg, and no OpenSSL install. See README.md in this directory."
+
+# openssl-sys enables this feature on the vendored path. Upstream
+# it selects legacy OpenSSL build options; here there is no
+# OpenSSL build to configure, so it is accepted and ignored.
+[features]
+legacy = []
+
+[dependencies]
+cc = "1"

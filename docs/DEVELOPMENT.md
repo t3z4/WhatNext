@@ -22,10 +22,10 @@ family (Debian/Ubuntu, Fedora/RPM, Arch) or Homebrew packages on
 macOS, adds the rustfmt and clippy components through rustup (and
 installs rustup itself through the official installer when it is
 absent), and finishes by running the doctor. The Windows script
-installs what winget can (CMake, Strawberry Perl), adds the Rust
-components, and reports the one piece it cannot install for you:
-Visual Studio Build Tools with the C++ workload, whose selection
-needs the installer UI.
+installs what winget can (CMake), adds the Rust components, and
+reports the one piece it cannot install for you: Visual Studio
+Build Tools with the C++ workload, whose selection needs the
+installer UI. No Perl is needed on Windows.
 
 ## The doctor
 
@@ -38,7 +38,8 @@ The doctor reports, before the first compile error does:
 
 - cargo/rustc presence and version against the MSRV floors below,
 - the rustfmt and clippy components,
-- the build commands (cc, cmake, perl, clang, pkg-config),
+- the build commands (cc, cmake, perl, clang, pkg-config on
+  Linux and macOS; cmake on Windows),
 - on Linux, every pkg-config module the native build links:
   alsa, libpipewire-0.3, xkbcommon, xkbcommon-x11, wayland-client,
   gl, gtk+-3.0, opus, libudev, libcrypto.
@@ -92,25 +93,29 @@ sudo pacman -S --needed base-devel cmake perl clang alsa-lib \
 
 - Visual Studio Build Tools, "Desktop development with C++"
   workload (manual install; the doctor detects it via vswhere).
-- CMake and Strawberry Perl on PATH
-  (`winget install Kitware.CMake`,
-  `winget install StrawberryPerl.StrawberryPerl`); the setup script
-  runs both when winget is present.
-- Nothing else: `crates/store` vendors the OpenSSL its
-  SQLCipher build needs on every Windows target, so there is
-  no vcpkg install and no `OPENSSL_*` variables to set, for
-  dev builds or the release build. The vendored copy links
-  statically. A local release build that must match the
-  shipped exe also sets `RUSTFLAGS=-C target-feature=+crt-static`:
-  static OpenSSL and a static CRT are required, not a
-  preference, because the installer ships `whatnext.exe`
-  alone, so the exe may import Windows system DLLs only.
-  Packaging a release also needs Inno Setup. Neither is
-  needed to develop or to run the checks.
+- CMake on PATH (`winget install Kitware.CMake`); the setup
+  script runs it when winget is present. CMake is for the
+  protocol library's other native dependencies.
+- Nothing else, and in particular no Perl and no OpenSSL
+  install: the SQLCipher crypto provider on Windows is
+  implemented over Windows CNG (bcrypt, part of Windows)
+  behind the small OpenSSL API surface SQLCipher calls, in
+  `vendor/openssl-src/` (see its README for why, and for the
+  `OPENSSL_NO_VENDOR=1` escape hatch if you really want a
+  real OpenSSL). Building a vendored OpenSSL from source is
+  what used to require Strawberry Perl. There is no vcpkg
+  install and no `OPENSSL_*` variables to set, for dev builds
+  or the release build, and the provider links statically,
+  so the exe imports Windows system DLLs only. A local
+  release build that must match the shipped exe also sets
+  `RUSTFLAGS=-C target-feature=+crt-static`: a static CRT is
+  required, not a preference, because the installer ships
+  `whatnext.exe` alone. Packaging a release also needs Inno
+  Setup. Neither is needed to develop or to run the checks.
 - A compile-only cross-check of the Windows target from a Linux
   host uses the GNU target recipe in section 3 of
-  [`CONTRIBUTING.md`](../CONTRIBUTING.md); the same vendored
-  OpenSSL covers that target.
+  [`CONTRIBUTING.md`](../CONTRIBUTING.md); the same CNG
+  provider covers that target, compiled with mingw-w64.
 - No DirectX SDK or Graphics Tools install is needed to run a
   dev build. `gpui_ce_windows` is vendored under `vendor/`
   with one patch (see the `[patch.crates-io]` note in the
@@ -189,7 +194,8 @@ scripts/dev.sh tests                  # the full suite via scripts/test-app.sh
 On Windows the same loop is `scripts/dev.ps1` with the same
 commands (`check`, `check-all`, `run`, `test`, `test-one`,
 `tests`), for example `scripts/dev.ps1 run -- --demo`. It
-needs no OpenSSL setup: the vendored copy above covers it.
+needs no Perl or OpenSSL setup: the CNG provider above
+covers it.
 
 Rules of thumb:
 
