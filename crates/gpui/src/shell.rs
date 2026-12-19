@@ -19730,11 +19730,15 @@ impl Shell {
                 _ => None,
             }),
             blocked: self.blocked_items(),
+            // The destination's own list, not every
+            // archived flag: a chat both archived and
+            // locked belongs to the locked folder, so
+            // this page is no door around its gate and
+            // its rows stand the entry count whole.
             archived: self
                 .model()
-                .chats()
-                .iter()
-                .filter(|chat| chat.archived)
+                .archived_chats()
+                .into_iter()
                 .map(|chat| search::ArchivedItem {
                     chat_id: chat.id,
                     name: chat.name.clone(),
