@@ -44959,3 +44959,57 @@ undecryptable arrival, a media retry and a group
 change watched on the paired account stay
 UNVERIFIED. No parity item rises on this lane;
 checked parity stays 6 of 110.
+
+## Owned channel stream follows its post (batch 142)
+
+Batch 141 landed text and poll posts from the owned
+channel's roster chat in its stream, and named the
+remainder: a media post, a conversation-side edit or
+delete, and a channel rename did not move the one
+standing stream post or the roster title. The demo
+backend now carries the identity of the conversation
+message standing as each channel's stream post beside
+the stream words themselves. A media post from the
+roster composer takes the stream place by its caption
+when it carries one and by its preview label when it
+does not, so a caption-less photo, sticker, document
+or voice post stands instead of blanking the stream;
+a view-once post stands by its sealed label alone and
+its caption never rides the channel row. The same
+door carries the other composer posts, location,
+contact, event and forwards, the live preview merge
+whole. A conversation edit moves the stream only
+when the edited message is the standing post, never
+an older one; deleting the standing post falls back
+to the owner's previous post still standing in the
+roster chat, with its edited words, or clears the
+stream when none remains. A channel rename renames
+the roster chat with the channel, its upsert landing
+before the channel update in the create order. The
+channel-side edit and delete write the same post the
+conversation carries, rewriting or removing the
+roster message with the stream, and a channel-side
+poll clears the identity because that post stands
+with no conversation message behind it. No paint at
+rest moved and no new UI wording stands, so the i18n
+pins stand and the demo copy stays English.
+
+Proof on the worker box adequate-dodo-14135 only, at
+this lane's head fetched whole: the new stream test
+passes 1 of 1, covering the caption-less and
+captioned media posts, the standing and older edits,
+the rename carrying the roster title, the delete
+fallback through the edited words to an empty
+stream, and the channel-side edit and delete writing
+the roster message; the channel filter passes 94 of
+94 and the i18n suite 18 of 18 at the standing pins;
+and the five settings mobile surfaces capture at 810
+by 1440 dark English byte identical to the
+shots121-final set, so no adopted anatomy moved.
+Stated remainders: the demo stream is still the one
+standing post in words alone, so a media post paints
+in the stream as its caption or label rather than a
+media tile, and a live owned channel posted to,
+edited, deleted or renamed on the paired account
+stays UNVERIFIED. No parity item rises on this lane;
+checked parity stays 6 of 110.
