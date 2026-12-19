@@ -47193,3 +47193,94 @@ statistics stand 110/110 touched, 6 VERIFIED, 77
 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop,
 light, GPU and touch variants stay the recorded
 separate gaps.
+
+## Batch 151 lane: status and channels items 50 to 58
+
+Items 50 to 58 audited whole against the code at gpui
+44ac0ea3e, under the batch 142 logical criteria: a
+checked core stands on anatomy, tests or live proof,
+and desktop, light, GPU and live media variants stay
+separate recorded gaps unless the item itself is that
+variant.
+
+One real defect fell out of the audit, in the capture
+fixture rather than the surfaces. The core shot view
+forced every demo channel to the follower role, so
+the guest channel painted inside the followed list,
+blanked every channel description, stood the status
+panel with no own statuses, and painted the directory
+as unavailable with no rows, stale since the
+directory fetch landed in batch 123. The fixture now
+maps the demo model faithfully: role, description
+and the mute, favorite, blocked and archived flags
+whole, own statuses from the model beside the feed,
+and the directory landed with its entries, the same
+standing the demo backend answers the shell.
+
+The batch 151 capture set stands ten frames through
+the real shell, English dark at the mobile framing:
+the status feed with the My status row and the
+recent, viewed and hidden sections, the viewer with
+its progress segments, the text composer, the
+privacy page, the channels list, the directory with
+its follow pills, one channel view, the create page,
+the admin page of a channel created through the
+backend port, and the report page painting its
+honest unavailable notice.
+
+Proof on the worker box adequate-dodo-14135 only, no
+VM build: a fresh clone at 44ac0ea3e, the lane patch
+sha256 verified identical before applying, shared
+target repo-b138-integrate. The status filter passes
+67 of 67, the channel filter passes 94 of 94, and
+the batch 151 capture set passes 1 of 1 ignored with
+all ten frames painted at 810 by 1440, no missing
+tiles, no black and no translucent pixels.
+
+Verdicts per item. Item 50 rises: the My status row,
+recent, viewed and muted-behind-hidden sections
+paint in the feed frame, own statuses stand apart
+from the feed in the adapter, and grouping, ring
+flags and the 24 hour lifetime stand on tests. Item
+51 rises: the viewer paints its progress segments,
+author header, reply pill and heart in the frame,
+stepping, tap zones, pause rules and media fetch
+stand wired and tested, live photo and video pixels
+staying the recorded variant gap. Item 52 rises:
+the text composer paints its stage, tools and
+audience pill, media staging rides the OS picker,
+and post text and media dispatch through the port
+with settlement and rollback tested. Item 53 rises:
+the privacy page paints its audience rows, the
+record fetches on open, an unobserved record paints
+unavailable and never the contacts default, and
+audience writes merge over the standing record.
+Item 54 rises: followed and owned rows paint with
+unread and mute standing, the guest channel stays
+off the list after the fixture fix above, and the
+live list, avatar and counters stand wired. Item 55
+rises: the directory paints its entries with follow
+and following pills, the MEX fetch, search and
+cursor paging stand wired since batch 123 with
+settlement tested, live MEX semantics staying the
+recorded variant gap. Item 56 rises: the channel
+view paints its post stream and follower bar, follow
+and unfollow, reactions, polls and admin posting
+through the roster chat stand wired with rollback.
+Item 57 rises: the create page paints, create and
+admin edit, picture, demote and transfer dispatch
+through the port, and the admin frame stands on a
+channel created through that port. Item 58 stays
+unchecked: no channel report stands in the backend
+contract, the vendored protocol library carries no
+newsletter report flow, so the page paints its
+honest notice and no submit, and that is not parity.
+
+Eight items rise in this lane, 50 to 57; lane-local
+checked parity stands at 69 of 110 items, 62.7
+percent, before the other batch 151 lanes merge. The
+pipeline statistics stand 110/110 touched, 6
+VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0
+BELUM. Desktop, light, GPU, live media and the
+channel report contract stay the recorded separate
+gaps.

@@ -1805,6 +1805,7 @@ mod driver {
         status_state: StatusState,
         audience: AudienceRecord,
         status_feed: Vec<status::StatusItem>,
+        status_mine: Vec<status::StatusItem>,
         status_contacts: Vec<status::StatusContact>,
         status_emoji: Vec<status::EmojiEntry>,
         channels_state: ChannelsState,
@@ -2255,6 +2256,34 @@ mod driver {
                     }
                 })
                 .collect();
+            let status_mine: Vec<status::StatusItem> = model
+                .own_statuses()
+                .iter()
+                .map(|update| status::StatusItem {
+                    id: update.id.0.to_string(),
+                    muted: update.author_muted,
+                    author_id: update.author_address.clone(),
+                    author_name: update.author.clone(),
+                    author_photo: None,
+                    kind: status::StatusKind::Text {
+                        body: update.caption.clone(),
+                        background_argb: None,
+                        font: 0,
+                    },
+                    posted_at: demo_unix(update.posted_at),
+                    viewed: update.seen,
+                    viewers: update
+                        .viewers
+                        .iter()
+                        .map(|viewer| status::StatusViewer {
+                            name: viewer.address.clone(),
+                            viewed_at: demo_unix(viewer.viewed_at),
+                        })
+                        .collect(),
+                    reactions: update.reactions.clone(),
+                    my_reaction: update.my_reaction.map(|emoji| emoji.to_string()),
+                })
+                .collect();
             let status_contacts = model
                 .chats()
                 .iter()
@@ -2283,15 +2312,20 @@ mod driver {
                 .channels()
                 .iter()
                 .map(|channel| channels::ChannelEntry {
-                    role: channels::Role::Follower,
+                    role: match channel.role {
+                        crate::model::ChannelRole::Guest => channels::Role::Guest,
+                        crate::model::ChannelRole::Follower => channels::Role::Follower,
+                        crate::model::ChannelRole::Admin => channels::Role::Admin,
+                        crate::model::ChannelRole::Owner => channels::Role::Owner,
+                    },
                     muted: channel.muted,
-                    follower_muted: false,
-                    favorite: false,
-                    blocked: false,
-                    archived: false,
+                    follower_muted: channel.follower_muted,
+                    favorite: channel.favorite,
+                    blocked: channel.blocked,
+                    archived: channel.archived,
                     id: channel.id.0.to_string(),
                     name: channel.name.clone(),
-                    description: String::new(),
+                    description: channel.description.clone(),
                     followers: channel.followers,
                     verified: channel.verified,
                     invite_code: None,
@@ -2719,6 +2753,7 @@ mod driver {
                 },
                 audience: AudienceRecord::default(),
                 status_feed,
+                status_mine,
                 status_contacts,
                 status_emoji,
                 channels_state: {
@@ -3500,7 +3535,7 @@ mod driver {
                         theme,
                         locale: self.locale,
                         state: &self.status_state,
-                        mine: &[],
+                        mine: &self.status_mine,
                         feed: &self.status_feed,
                         contacts: &self.status_contacts,
                         audience: Some(&self.audience),
@@ -3525,7 +3560,7 @@ mod driver {
                 | ShotKind::ChannelInfo
                 | ShotKind::ChannelAdmin => {
                     let load = channels::LoadState::Ready;
-                    let directory_load = channels::LoadState::Unavailable;
+                    let directory_load = channels::LoadState::Ready;
                     // The open channel stands on the demo
                     // entry and its last post, the same
                     // demo truth the followed list paints.
@@ -3567,7 +3602,7 @@ mod driver {
                         state: &self.channels_state,
                         followed: &self.channel_entries,
                         followed_load: &load,
-                        directory: &[],
+                        directory: &self.channel_entries,
                         directory_load: &directory_load,
                         directory_categories: &[],
                         directory_has_more: false,
@@ -5082,6 +5117,52 @@ mod driver {
         Ok(reports)
     }
 
+    /// Batch 151 status and channels proof, items
+    /// 50 to 58: the status feed, viewer, text
+    /// composer and privacy page, then the channels
+    /// list, directory, channel view, create page,
+    /// admin page and report page, English dark at
+    /// the mobile framing through the real shell, so
+    /// each page paints the rows its backend read
+    /// answers. The report frame paints its honest
+    /// unavailable notice: no channel report stands
+    /// in the backend contract.
+    pub fn capture_lane151_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (slug, surface) in [
+            ("status-list-dark-mobile", "feed"),
+            ("status-viewer-dark-mobile", "viewer"),
+            ("status-composer-dark-mobile", "composer"),
+            ("status-privacy-dark-mobile", "privacy"),
+        ] {
+            reports.push(capture_one(out_dir, slug, 405.0, 720.0, move |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.show_status_for_shot(surface, cx);
+                    shell
+                })
+            })?);
+        }
+        for (slug, surface) in [
+            ("channels-list-dark-mobile", "followed"),
+            ("channels-directory-dark-mobile", "directory"),
+            ("channel-view-dark-mobile", "view"),
+            ("channel-create-dark-mobile", "create"),
+            ("channel-admin-dark-mobile", "admin"),
+            ("channel-report-dark-mobile", "report"),
+        ] {
+            reports.push(capture_one(out_dir, slug, 405.0, 720.0, move |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.show_channels_for_shot(surface, cx);
+                    shell
+                })
+            })?);
+        }
+        Ok(reports)
+    }
+
     /// Batch 150 drawer proof: the contact root with
     /// its About section, the group root with its
     /// member rows and the group settings drill, English
@@ -5472,7 +5553,8 @@ mod driver {
 pub use driver::{
     capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
     capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
-    capture_lane148_shots, capture_lane149_shots, capture_mobile_frame_proxy,
+    capture_lane148_shots, capture_lane149_shots, capture_lane151_shots,
+    capture_mobile_frame_proxy,
     capture_near143_shots, capture_near146_shots, capture_notif145_shots,
     capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots,
     capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
@@ -5485,7 +5567,8 @@ mod capture_tests {
     use super::{
         capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
         capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
-        capture_lane148_shots, capture_lane149_shots, capture_mobile_frame_proxy,
+        capture_lane148_shots, capture_lane149_shots, capture_lane151_shots,
+    capture_mobile_frame_proxy,
         capture_near143_shots, capture_near146_shots, capture_notif145_shots,
         capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots,
         capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
@@ -5958,6 +6041,42 @@ mod capture_tests {
             assert_eq!(
                 (report.pixels.width, report.pixels.height),
                 (width, height),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_lane151_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_lane151_shots(&out_dir).expect("lane151 capture");
+        assert_eq!(reports.len(), 10);
+        let want = [
+            "status-list-dark-mobile",
+            "status-viewer-dark-mobile",
+            "status-composer-dark-mobile",
+            "status-privacy-dark-mobile",
+            "channels-list-dark-mobile",
+            "channels-directory-dark-mobile",
+            "channel-view-dark-mobile",
+            "channel-create-dark-mobile",
+            "channel-admin-dark-mobile",
+            "channel-report-dark-mobile",
+        ];
+        for (report, name) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (810, 1440),
                 "framing drifted: {}",
                 report.summary()
             );
