@@ -31,7 +31,7 @@
 //! the native bright green. Do not "fix" these back to raw WDS
 //! values without re-measuring.
 
-use gpui::{px, rgba, Pixels, Rgba};
+use gpui::{point, px, rgba, BoxShadow, Pixels, Rgba};
 
 /// Which native scheme paints. `Auto` is deliberately absent: the
 /// caller resolves the OS preference to one of these, the same
@@ -679,10 +679,10 @@ impl Layout {
 }
 
 /// One elevation tier. Resting surfaces carry no shadow (WA is
-/// flat; the color ladder separates them). GPUI's preset shadows
-/// do not reproduce these two-layer native values exactly, so
-/// primitives paint the closest preset and this token records
-/// the target geometry for the custom-shadow pass.
+/// flat; the color ladder separates them). Floating primitives
+/// paint these layers whole through [`box_shadows`], never a
+/// GPUI preset: the preset large shadow drops 10 pt where the
+/// native overlay drops 2.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shadow {
     /// Vertical offset.
@@ -695,13 +695,19 @@ pub struct Shadow {
 
 impl Shadow {
     /// Menus, popovers, toasts, tooltips: the native dropdown
-    /// shadow (0 2px 10px at 26 percent, the deeper of its two
-    /// layers).
-    pub const OVERLAY: Self = Self { offset_y: 2.0, blur: 10.0, alpha: 66 };
+    /// shadow, both layers whole (0 2px 5px at 26 percent over
+    /// 0 2px 10px at 16 percent, the ui-kit `overlay_shadow`
+    /// record; egui paints one layer and folds the pair, GPUI
+    /// paints the pair itself).
+    pub const OVERLAY_LAYERS: [Self; 2] = [
+        Self { offset_y: 2.0, blur: 5.0, alpha: 66 },
+        Self { offset_y: 2.0, blur: 10.0, alpha: 41 },
+    ];
 
     /// Centered dialogs: the native modal elevation
-    /// (0 12px 28px at 20 percent).
-    pub const MODAL: Self = Self { offset_y: 12.0, blur: 28.0, alpha: 51 };
+    /// (0 12px 28px at 20 percent), the ui-kit `modal_shadow`
+    /// layer whole.
+    pub const MODAL_LAYERS: [Self; 1] = [Self { offset_y: 12.0, blur: 28.0, alpha: 51 }];
 
     /// Message bubbles: the thin bottom edge (0 1px 1px). Alpha
     /// differs per scheme; see [`Theme::bubble_shadow`].
@@ -709,6 +715,25 @@ impl Shadow {
 
     /// Message bubbles on the light ground (13 percent).
     pub const BUBBLE_LIGHT: Self = Self { offset_y: 1.0, blur: 1.0, alpha: 33 };
+}
+
+/// The GPUI shadow value for one elevation tier: every layer
+/// at its native offset and blur, tinted by the scheme's
+/// shadow tint at the layer's own alpha, no spread. The
+/// native shadow does not follow the scheme, so both schemes
+/// paint the same layers over the same tint.
+#[must_use]
+pub fn box_shadows(layers: &[Shadow], tint: Color) -> Vec<BoxShadow> {
+    layers
+        .iter()
+        .map(|layer| BoxShadow {
+            color: gpui::rgb_to_hsla(Color::with_alpha(tint.hex, layer.alpha).gpui()),
+            offset: point(px(0.0), px(layer.offset_y)),
+            blur_radius: px(layer.blur),
+            spread_radius: px(0.0),
+            inset: false,
+        })
+        .collect()
 }
 
 /// The full token set for one scheme: the facade every surface
@@ -1125,6 +1150,33 @@ mod tests {
         assert_eq!(t.colors.bg_tile_alt.hex, 0xf0_f2f5);
         assert_eq!(t.colors.danger.hex, 0xea_0038);
         assert_eq!(t.colors.modal_backdrop.alpha, 128);
+    }
+
+    #[test]
+    fn elevation_layers_pin_the_native_shadow_pair() {
+        // The ui-kit frame record whole: the dropdown pair
+        // 0 2px 5px at 26 percent over 0 2px 10px at 16
+        // percent, and the modal 0 12px 28px at 20 percent,
+        // over the shared #0B141A tint in both schemes. A
+        // preset shadow drops far deeper, so the layers
+        // themselves are the pin.
+        assert_eq!(
+            Shadow::OVERLAY_LAYERS,
+            [
+                Shadow { offset_y: 2.0, blur: 5.0, alpha: 66 },
+                Shadow { offset_y: 2.0, blur: 10.0, alpha: 41 },
+            ]
+        );
+        assert_eq!(Shadow::MODAL_LAYERS, [Shadow { offset_y: 12.0, blur: 28.0, alpha: 51 }]);
+        for theme in [Theme::dark(), Theme::light()] {
+            assert_eq!(theme.colors.shadow_tint.hex, 0x0b_141a);
+            let painted = box_shadows(&Shadow::OVERLAY_LAYERS, theme.colors.shadow_tint);
+            assert_eq!(painted.len(), 2);
+            assert_eq!(painted[0].offset.y, px(2.0));
+            assert_eq!(painted[0].blur_radius, px(5.0));
+            assert_eq!(painted[1].blur_radius, px(10.0));
+            assert_eq!(painted[0].spread_radius, px(0.0));
+        }
     }
 
     #[test]
