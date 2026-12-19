@@ -13,15 +13,52 @@
 //!
 //! The dump is counts and mode only. Never names, titles, JIDs,
 //! phone numbers or message bodies, so it is safe to attach to
-//! a bug report or feed an agent. The bundle is the shared
+//! a bug report or feed an agent. Beside the egui field set it
+//! carries harness evidence counts (renders since launch and
+//! the last one's age from `frame_probe`, dev-protocol polls
+//! and answered polls and the last poll's age from here), so
+//! two dumps taken seconds apart prove the idle repaint and
+//! poll rates by their difference instead of an agent having
+//! to take a quiet window on faith. The bundle is the shared
 //! `core::debug::build_bundle` zip: redacted debug logs, the
 //! in-app log ring as the timeline, the state summary, build
 //! info and the latest crash report. Message bodies never ride
 //! it: this shell keeps no trace ring with bodies to opt in.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::frame_probe;
 use crate::i18n::{self, Locale};
+
+/// Dev-protocol polls since launch, counted whether a
+/// request stood or not: the state dump's idle poll
+/// evidence. The shell polls on a 250 ms timer while
+/// `--dev-protocol` stands, so a live channel reads about
+/// four polls a second between two dumps and a dead timer
+/// reads no movement at all.
+static DEV_POLL_COUNT: AtomicU64 = AtomicU64::new(0);
+
+/// Polls that produced a response, the answered subset.
+static DEV_POLL_ANSWERED: AtomicU64 = AtomicU64::new(0);
+
+/// Monotonic millisecond of the last poll, stored plus one
+/// so zero reads as no poll yet.
+static DEV_POLL_LAST_MS: AtomicU64 = AtomicU64::new(0);
+
+/// Poll evidence for the state dump: polls, answered polls
+/// and how long ago the last poll ran. `None` age means
+/// the channel never polled, said plainly instead of a
+/// zero that would read as a poll this instant.
+fn dev_poll_evidence() -> (u64, u64, Option<u64>) {
+    let last = DEV_POLL_LAST_MS.load(Ordering::Relaxed);
+    let age = (last > 0).then(|| frame_probe::monotonic_ms().saturating_sub(last - 1));
+    (
+        DEV_POLL_COUNT.load(Ordering::Relaxed),
+        DEV_POLL_ANSWERED.load(Ordering::Relaxed),
+        age,
+    )
+}
 
 /// The one-shot diagnostic flags a launch carried. Parsed in
 /// `main` before the instance lock, consumed by the shell on
@@ -180,9 +217,19 @@ pub struct StateSnapshot {
 /// The machine-readable state dump, schema 1, the egui field
 /// set over the facts this shell actually holds: no git or
 /// target stamp, because this crate has no build script
-/// minting them, rather than invented values.
+/// minting them, rather than invented values. The harness
+/// evidence counts stand beside the egui set, additive
+/// only: an agent asserting the egui fields by name reads
+/// them unchanged, and an agent proving idle behavior diffs
+/// `frame_count` and `dev_poll_count` across two dumps and
+/// reads the last-activity ages for how still the window
+/// and the channel have been. A state answer over the dev
+/// protocol counts its own poll and answer, so the numbers
+/// include the request that asked.
 #[must_use]
 pub fn state_dump_json(snapshot: &StateSnapshot, version: &str) -> String {
+    let (frame_count, last_frame_age_ms) = frame_probe::frame_evidence();
+    let (dev_poll_count, dev_poll_answered, dev_poll_last_age_ms) = dev_poll_evidence();
     let dump = serde_json::json!({
         "schema": 1,
         "app": "WhatNext",
@@ -204,6 +251,11 @@ pub fn state_dump_json(snapshot: &StateSnapshot, version: &str) -> String {
         "conversation_messages_loaded": snapshot.conversation_messages_loaded,
         "notice_present": snapshot.notice_present,
         "trace_entries": snapshot.trace_entries,
+        "frame_count": frame_count,
+        "last_frame_age_ms": last_frame_age_ms,
+        "dev_poll_count": dev_poll_count,
+        "dev_poll_answered": dev_poll_answered,
+        "dev_poll_last_age_ms": dev_poll_last_age_ms,
         "surfaces": DEV_SURFACES,
     });
     serde_json::to_string_pretty(&dump).unwrap_or_else(|_| "{}".to_owned())
@@ -221,12 +273,19 @@ pub fn state_dump_json(snapshot: &StateSnapshot, version: &str) -> String {
 /// request overwrites it. A request that is not JSON
 /// answers the egui bad-request error under an empty id.
 /// Returns whether a response was written, so the shell
-/// notifies only when the channel actually moved.
+/// notifies only when the channel actually moved. Every
+/// call counts as a poll and every response-bound call as
+/// answered, counted before the handler runs so a state
+/// answer carries its own poll in the dump evidence; an
+/// empty poll and a deduped id count as polls alone, which
+/// is what makes the idle poll rate readable from outside.
 pub fn poll_dev_protocol(
     dir: &Path,
     last_request: &mut Option<String>,
     mut handle: impl FnMut(&str, &serde_json::Value) -> Result<serde_json::Value, String>,
 ) -> bool {
+    DEV_POLL_COUNT.fetch_add(1, Ordering::Relaxed);
+    DEV_POLL_LAST_MS.store(frame_probe::monotonic_ms().saturating_add(1), Ordering::Relaxed);
     let request_path = dir.join("request").with_extension("json");
     let Ok(text) = std::fs::read_to_string(&request_path) else {
         return false;
@@ -238,6 +297,7 @@ pub fn poll_dev_protocol(
                 return false;
             }
             *last_request = Some(id.clone());
+            DEV_POLL_ANSWERED.fetch_add(1, Ordering::Relaxed);
             let action = request["action"].as_str().unwrap_or("");
             match handle(action, &request) {
                 Ok(result) => serde_json::json!({"id": id, "ok": true, "result": result}),
@@ -245,6 +305,7 @@ pub fn poll_dev_protocol(
             }
         }
         Err(error) => {
+            DEV_POLL_ANSWERED.fetch_add(1, Ordering::Relaxed);
             serde_json::json!({"id": "", "ok": false, "error": format!("bad request json: {error}")})
         }
     };
@@ -836,6 +897,19 @@ mod tests {
         assert!(dump["surfaces"].as_array().is_some_and(|rows| !rows.is_empty()));
         assert_eq!(dump["dev_protocol"], true);
         assert_eq!(dump["logged_out"], true);
+        // The harness evidence stands as counts and ages
+        // alone: numbers, or null where nothing has
+        // happened yet, never a name or a body.
+        for count in ["frame_count", "dev_poll_count", "dev_poll_answered"] {
+            assert!(dump[count].is_u64(), "{count} stands as a count");
+        }
+        for age in ["last_frame_age_ms", "dev_poll_last_age_ms"] {
+            assert!(dump[age].is_u64() || dump[age].is_null(), "{age} stands as an age");
+        }
+        assert!(
+            dump["dev_poll_answered"].as_u64() <= dump["dev_poll_count"].as_u64(),
+            "answered polls never outnumber polls"
+        );
         // No field a name, title, JID or body could ride, and
         // no invented git or target stamp.
         for absent in ["git", "target", "name", "title", "jid", "body"] {
@@ -847,11 +921,12 @@ mod tests {
     fn state_dump_key_set_is_the_egui_schema_minus_the_stamps() {
         // The documented schema 1 contract: the egui
         // field set whole minus the git and target
-        // stamps this crate does not mint. A field the
-        // egui dump carries and this one drops (the
-        // `logged_out` latch stood missing) breaks every
-        // agent asserting it by name, so the key set is
-        // locked exact, additions included.
+        // stamps this crate does not mint, plus the
+        // harness evidence counts. A field the egui dump
+        // carries and this one drops (the `logged_out`
+        // latch stood missing) breaks every agent
+        // asserting it by name, so the key set is locked
+        // exact, additions included.
         let dump: serde_json::Value =
             serde_json::from_str(&state_dump_json(&snapshot(), "0.2.0")).unwrap();
         let mut keys: Vec<&str> = dump.as_object().unwrap().keys().map(String::as_str).collect();
@@ -864,8 +939,13 @@ mod tests {
                 "conversation_messages_loaded",
                 "conversation_open",
                 "debug_mode",
+                "dev_poll_answered",
+                "dev_poll_count",
+                "dev_poll_last_age_ms",
                 "dev_protocol",
                 "fake_backend",
+                "frame_count",
+                "last_frame_age_ms",
                 "link_status",
                 "live_mode",
                 "logged_out",
@@ -893,6 +973,11 @@ mod tests {
         let request = dir.join("request").with_extension("json");
         let response = dir.join("response").with_extension("json");
         let mut last = None;
+        // The poll evidence counts this test's five polls
+        // and three answers below; read as deltas with a
+        // floor, because the counters are process-wide and
+        // a parallel test may poll beside this one.
+        let (polls_before, answered_before, _) = dev_poll_evidence();
         // No request standing: the poll moves nothing.
         assert!(!poll_dev_protocol(&dir, &mut last, |_, _| {
             panic!("no request, no handler call")
@@ -949,6 +1034,14 @@ mod tests {
             assert!(seen.insert(*name), "duplicate surface {name}");
         }
         assert!(!DEV_SURFACES.contains(&"lock") && DEV_SURFACES.contains(&"debug"));
+        // Five polls stood (empty, answered, deduped,
+        // refused, bad json) and three of them answered:
+        // the empty and deduped polls count as polls
+        // alone, which is the idle rate an agent diffs.
+        let (polls_after, answered_after, last_age) = dev_poll_evidence();
+        assert!(polls_after - polls_before >= 5);
+        assert!(answered_after - answered_before >= 3);
+        assert!(last_age.is_some(), "the last poll stamps its age");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
