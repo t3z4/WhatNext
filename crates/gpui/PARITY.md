@@ -44812,3 +44812,40 @@ the roster racing in the real order, and a live
 invite watched on the paired account all stay
 UNVERIFIED. No parity item rises; checked parity
 stays 6 of 110.
+
+## Owned channel posting (batch 141)
+
+The batch 140 composer door opened the channel's
+roster chat, but an owned channel created in demo
+filed no roster chat at all, so its door answered
+unavailable forever and the owner could not post
+from the channel view. The live create already
+files that row (`fresh_channel_chat`, ChatUpsert
+before ChannelCreated); the demo create now files
+the same muted channel-kind roster chat beside the
+channel row and links it as `chat_id`, in the same
+event order, and the row stays off the chat lists
+like every channel row. A text or poll post sent
+from that roster chat's composer also lands in the
+channel stream: the demo stream is the one standing
+post, so the sent words take that place and the
+channel row repaints. No paint at rest moved and no
+new UI wording stands, so the i18n pins stand and
+the demo copy stays English.
+
+Proof on the worker box at this lane's head: the
+channel composer door and channel create tests pass
+2 of 2, covering the roster chat filing at create,
+its absence from the chat list, the door opening it
+onto the composer, and text and poll posts standing
+in the stream; the channels filter passes 85 with
+1 ignored; and the five settings mobile surfaces
+capture at 810 by 1440 dark English byte identical
+to the shots121-final set, so no adopted anatomy
+moved. Stated remainders: a live owned channel
+posted to from the channel view on the paired
+account stays UNVERIFIED, and in demo a media post,
+a conversation-side edit or delete, and a channel
+rename do not yet move the one standing stream post
+or the roster title. No parity item rises on this
+lane; checked parity stays 6 of 110.

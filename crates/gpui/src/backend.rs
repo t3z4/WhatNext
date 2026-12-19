@@ -5263,6 +5263,27 @@ impl DemoBackend {
         }
     }
 
+    /// A post the owner sent from the channel roster
+    /// chat's composer lands in the channel stream too:
+    /// the demo stream is the one standing post, so the
+    /// sent words take that place and the channel row
+    /// repaints, the live snapshot's preview merge in
+    /// demo form. A chat no channel links moves nothing.
+    fn note_channel_post(&mut self, chat_id: ChatId, body: &str) {
+        let last_activity = self.model.chat(chat_id).map(|chat| chat.last_activity);
+        let Some(channel) =
+            self.model.channels_mut().iter_mut().find(|channel| channel.chat_id == Some(chat_id))
+        else {
+            return;
+        };
+        channel.last_post = body.trim().to_owned();
+        if let Some(at) = last_activity {
+            channel.last_activity = at;
+        }
+        let snapshot = channel.clone();
+        self.events.push(BackendEvent::ChannelUpdated(snapshot));
+    }
+
     /// Pulls the sweep deadline earlier to one
     /// message's expiry: the gate never stands late
     /// behind a timer that just landed or re-armed.
@@ -5646,6 +5667,7 @@ impl BackendPort for DemoBackend {
         }
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post(chat_id, body);
         Ok(id)
     }
 
@@ -5783,6 +5805,7 @@ impl BackendPort for DemoBackend {
         self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post(chat_id, question);
         Ok(())
     }
 
@@ -6813,6 +6836,19 @@ impl BackendPort for DemoBackend {
             .model
             .create_channel(name, description)
             .ok_or(BackendError::Invalid("backend.channel_name_required"))?;
+        // The roster chat lands before the channel row,
+        // the live create's ChatUpsert then ChannelCreated
+        // order, so the shell view holds the conversation
+        // the composer door opens.
+        if let Some(chat_id) = self
+            .model
+            .channels()
+            .iter()
+            .find(|channel| channel.id == id)
+            .and_then(|channel| channel.chat_id)
+        {
+            self.push_chat_upsert(chat_id);
+        }
         self.push_channel_update(id);
         self.settle_channel(Some(id), ChannelActionKind::Create, true, None);
         Ok(())
@@ -9016,6 +9052,31 @@ mod tests {
         let created = backend.channels()[0].clone();
         assert_eq!(created.name, "Morning Class");
         assert_eq!(created.role, ChannelRole::Owner);
+        // The roster chat files at create, the live
+        // create's order, so the owner posts from the
+        // channel view through its composer; the row
+        // itself stays off the chat lists, channels
+        // living in their own list.
+        let roster = created.chat_id.expect("the roster chat files at create");
+        assert_eq!(backend.chat(roster).unwrap().kind, ChatKind::Channel);
+        assert!(
+            !chat_ids(&backend.chats(ChatFilter::All, "")).contains(&roster.0),
+            "the roster row never rides the chat list"
+        );
+        backend.send_message(roster, "First update", None, &[]).unwrap();
+        assert_eq!(
+            backend.channel_posts(created.id)[0].body,
+            "First update",
+            "the sent post stands in the channel stream"
+        );
+        backend
+            .send_poll(roster, "Lunch?", &["Yes".into(), "No".into()], false)
+            .unwrap();
+        assert_eq!(
+            backend.channel_posts(created.id)[0].body,
+            "Lunch?",
+            "the composer poll stands in the stream too"
+        );
         assert!(backend.drain_events().iter().any(|event| matches!(
             event,
             BackendEvent::ChannelActionSettled {
