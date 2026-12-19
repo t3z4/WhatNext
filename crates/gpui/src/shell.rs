@@ -32150,6 +32150,7 @@ impl Shell {
         props.about_emoji = &settings.about_emoji;
         props.own_photo = settings.own_photo.as_deref();
         props.username = settings.username.as_deref();
+        props.username_reserved = settings.username_reserved;
         props.profile_editor = Some(&self.profile_editor);
         props.gradient_editor = self.gradient_editor.as_ref();
         props.spell_personal_text = &self.spell_personal_text;

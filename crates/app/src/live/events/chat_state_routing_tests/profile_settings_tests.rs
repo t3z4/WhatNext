@@ -128,7 +128,13 @@ pub(super) fn the_my_profile_panel_fits_the_minimum_window() {
                     tokens,
                     &mut app.panels.my_profile,
                     mode,
-                    crate::profile::MyProfileRows { username: None, phone: Some("+10000000000"), about_visibility: None }, None,
+                    crate::profile::MyProfileRows {
+                        username: None,
+                        username_reserved: false,
+                        phone: Some("+10000000000"),
+                        about_visibility: None,
+                    },
+                    None,
                 );
             });
         });
@@ -747,7 +753,12 @@ pub(super) fn edit_profile_has_no_remove_photo_button() {
                     tokens,
                     &mut state,
                     crate::profile::MyProfileMode::Demo,
-                    crate::profile::MyProfileRows { username: None, phone: None, about_visibility: None },
+                    crate::profile::MyProfileRows {
+                        username: None,
+                        username_reserved: false,
+                        phone: None,
+                        about_visibility: None,
+                    },
                     None,
                 );
             });
@@ -765,7 +776,12 @@ pub(super) fn edit_profile_has_no_remove_photo_button() {
                     tokens,
                     &mut state,
                     crate::profile::MyProfileMode::Demo,
-                    crate::profile::MyProfileRows { username: None, phone: None, about_visibility: None },
+                    crate::profile::MyProfileRows {
+                        username: None,
+                        username_reserved: false,
+                        phone: None,
+                        about_visibility: None,
+                    },
                     None,
                 );
             });

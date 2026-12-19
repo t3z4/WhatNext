@@ -11,6 +11,7 @@ fn account() -> AccountProfile {
         about: "Account about".to_owned(),
         photo: None,
         username: None,
+        username_reserved: false,
     }
 }
 
@@ -258,14 +259,16 @@ fn row_click_opens_the_about_dialog() {
     assert!(texts.iter().any(|t| t.ends_with("/50")), "the counter paints: {texts:?}");
 }
 
-/// The reserved username row follows the Phone row's
-/// rule: it paints, with its label, only when the draw
-/// was given a username, and paints nothing at all (no
-/// empty or placeholder row) when it was not.
+/// The username row follows the Phone row's rule: it
+/// paints, with its label, only when the draw was given
+/// a username, and paints nothing at all (no empty or
+/// placeholder row) when it was not. The label claims
+/// reserved only on the reserved standing; an active
+/// handle paints the plain username label.
 #[test]
 fn username_row_paints_only_when_a_username_is_supplied() {
     let t = Tokens::dark();
-    let draw_texts = |username: Option<&str>| -> Vec<String> {
+    let draw_texts = |username: Option<&str>, username_reserved: bool| -> Vec<String> {
         let ctx = egui::Context::default();
         crate::theme::install_fonts(&ctx);
         let mut state = state_with_account();
@@ -284,7 +287,7 @@ fn username_row_paints_only_when_a_username_is_supplied() {
                         t,
                         &mut state,
                         MyProfileMode::Demo,
-                        MyProfileRows { username, ..Default::default() },
+                        MyProfileRows { username, username_reserved, ..Default::default() },
                         None,
                     );
                 });
@@ -301,13 +304,22 @@ fn username_row_paints_only_when_a_username_is_supplied() {
             })
             .collect()
     };
-    let with = draw_texts(Some("t3z4"));
+    let with = draw_texts(Some("t3z4"), true);
     assert!(with.iter().any(|text| text.contains("t3z4")), "the username paints: {with:?}");
     assert!(
         with.iter().any(|text| text.contains("Reserved username")),
-        "the row label paints: {with:?}"
+        "the reserved label paints: {with:?}"
     );
-    let without = draw_texts(None);
+    let active = draw_texts(Some("t3z4"), false);
+    assert!(
+        active.iter().any(|text| text.trim() == "Username"),
+        "the plain label paints: {active:?}"
+    );
+    assert!(
+        !active.iter().any(|text| text.contains("Reserved username")),
+        "an active handle never claims reserved: {active:?}"
+    );
+    let without = draw_texts(None, false);
     assert!(!without.iter().any(|text| text.contains("t3z4")), "no username, no row: {without:?}");
     assert!(
         !without.iter().any(|text| text.contains("Reserved username")),
@@ -346,6 +358,7 @@ fn profile_page_paints_the_native_anatomy_without_a_save_button() {
                     MyProfileMode::Demo,
                     MyProfileRows {
                         username: Some("t3z4"),
+                        username_reserved: true,
                         phone: Some("+10000000000"),
                         about_visibility: None,
                     },

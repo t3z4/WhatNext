@@ -185,9 +185,13 @@ write.
   app-state schema carries it), so WhatNext owns a
   local switch, off at rest, and says the two stand
   apart. The own username reads through the MEX
-  get-username facade; setting a username or its
-  key stays unwired, following the library's own
-  line that the server does not undo them.
+  get-username facade, and its `ACTIVE` or `RESERVED`
+  state rides the contract so the profile row says
+  reserved only on that proof; the username key in
+  the same answer stays uncarried, since no surface
+  paints it. Setting a username or its key stays
+  unwired, following the library's own line that the
+  server does not undo them.
 - **Chat backup.** The retained MEX operations name a
   labyrinth backup (`create_labyrinth_backup` and its
   upload and epoch siblings), an encrypted-backup

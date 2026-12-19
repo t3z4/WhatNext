@@ -65,8 +65,11 @@ pub struct AccountProfile {
     pub lid: String,
     /// The account's About / text status (empty when unset).
     pub about: String,
-    /// The reserved @username without the `@`, as read back.
+    /// The own @username without the `@`, as read back.
     pub username: Option<String>,
+    /// Whether that handle stands reserved on the
+    /// read-back's proof.
+    pub username_reserved: bool,
     /// The account's current profile picture bytes, if any.
     pub photo: Option<Vec<u8>>,
 }
@@ -495,9 +498,12 @@ pub struct MyProfileIntents {
 /// is present and non-empty.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MyProfileRows<'a> {
-    /// The reserved username, when the host's world carries
+    /// The own username, when the host's world carries
     /// one (the live read-back or the demo seed).
     pub username: Option<&'a str>,
+    /// Whether that handle stands reserved; the section
+    /// label says reserved only then.
+    pub username_reserved: bool,
     /// The account's phone number, when the read-back
     /// supplied one.
     pub phone: Option<&'a str>,
@@ -625,7 +631,15 @@ fn draw_editor_form(
         name_block(ui, t, state, intents);
         if let Some(username) = rows.username.filter(|name| !name.trim().is_empty()) {
             ui.add_space(SECTION_GAP);
-            section_label(ui, t, &crate::i18n::t("profile.my_username"));
+            section_label(
+                ui,
+                t,
+                &crate::i18n::t(if rows.username_reserved {
+                    "profile.my_reserved_username"
+                } else {
+                    "profile.my_username"
+                }),
+            );
             profile_row(
                 ui,
                 t,

@@ -35,6 +35,12 @@ pub struct OwnProfile {
     /// MEX get-username job with the user-info query as fallback;
     /// `None` when none is set or neither could answer.
     pub username: Option<String>,
+    /// Whether the MEX get-username answer stands in its
+    /// `RESERVED` state. False for an `ACTIVE` handle, for the
+    /// user-info fallback (which reports no state), and when no
+    /// username stands, so a surface may call the handle
+    /// reserved only on this proof.
+    pub username_reserved: bool,
     /// The account's current profile picture as encoded image
     /// bytes, or `None` when the account has no picture (or its bytes could not be downloaded).
     pub photo: Option<Vec<u8>>,

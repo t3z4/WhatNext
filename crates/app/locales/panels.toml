@@ -265,6 +265,7 @@
 "profile.my_title" = "My profile"
 "profile.my_edit_title" = "Profile"
 "profile.my_username" = "Username"
+"profile.my_reserved_username" = "Reserved username"
 "profile.my_name" = "Name"
 "profile.my_name_hint" = "This is the name other people see for you."
 "profile.my_about" = "About"

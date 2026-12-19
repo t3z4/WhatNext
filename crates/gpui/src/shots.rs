@@ -3531,6 +3531,7 @@ mod driver {
                     // mobile root username line the live
                     // construction stands.
                     props.username = self.model.settings.username.as_deref();
+                    props.username_reserved = self.model.settings.username_reserved;
                     props.version = Some(env!("CARGO_PKG_VERSION"));
                     props.root_scroll_offset = self.settings_scroll_offset;
                     settings_deep::render(&props, cx, ignore_settings).into_any_element()

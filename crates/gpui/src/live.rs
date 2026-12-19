@@ -5360,6 +5360,7 @@ impl LiveBackend {
         self.settings.about_expiry_secs = None;
         self.settings.own_photo = None;
         self.settings.username = None;
+        self.settings.username_reserved = false;
         self.names.clear();
         self.saved_contacts.clear();
         self.contact_alt_forms.clear();
@@ -9333,14 +9334,44 @@ impl LiveBackend {
                 // asked in WhatNext. Behind the log-out
                 // latch it speaks never.
                 if self.settings.security_notifications && !self.logged_out {
-                    let name = self
-                        .chats
-                        .get(&chat_jid)
-                        .map(|entry| entry.chat.name.clone())
-                        .filter(|name| !name.trim().is_empty())
-                        .unwrap_or_else(|| {
-                            chat_jid.split('@').next().unwrap_or(&chat_jid).to_owned()
+                    // The rotation may name the contact
+                    // under the other address form than
+                    // the chat row holds (the backend
+                    // prefers the LID), so the saved
+                    // contact, the learned name and the
+                    // chat title all answer under either
+                    // form before the address itself
+                    // does, through the same person label
+                    // every other surface reads: a phone
+                    // address as its formatted number, a
+                    // LID masked, never raw digits.
+                    let canonical = self.resolve_contact_address(&chat_jid);
+                    let forms = [chat_jid.as_str(), canonical.as_str()];
+                    let named = forms
+                        .iter()
+                        .find_map(|form| self.saved_contacts.get(*form))
+                        .or_else(|| forms.iter().find_map(|form| self.names.get(*form)))
+                        .map(String::as_str)
+                        .and_then(usable_sender_name)
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            forms
+                                .iter()
+                                .find_map(|form| self.chats.get(*form))
+                                .map(|entry| entry.chat.name.as_str())
+                                .and_then(usable_sender_name)
+                                .map(str::to_owned)
                         });
+                    let name = named.unwrap_or_else(|| {
+                        let address = if chat_jid.ends_with("@s.whatsapp.net") {
+                            chat_jid.as_str()
+                        } else if canonical.ends_with("@s.whatsapp.net") {
+                            canonical.as_str()
+                        } else {
+                            chat_jid.as_str()
+                        };
+                        person_label(None, "", address)
+                    });
                     self.pending.push(PortEvent::SecurityCodeChanged { name });
                 }
             }
@@ -9805,6 +9836,7 @@ impl LiveBackend {
                 }
                 self.settings.about = profile.about;
                 self.settings.username = profile.username;
+                self.settings.username_reserved = profile.username_reserved;
                 self.settings.own_photo = profile.photo.map(Arc::from);
                 if settled {
                     self.pending
@@ -22217,9 +22249,11 @@ impl BackendPort for LiveBackend {
         if self.settings == settings {
             return Ok(());
         }
-        // The reserved username is read-back only; a
-        // settings copy can never rewrite it.
+        // The username and its reserved standing are
+        // read-back only; a settings copy can never
+        // rewrite either.
         settings.username = self.settings.username.clone();
+        settings.username_reserved = self.settings.username_reserved;
         // Account state goes on the wire; the rest of the port
         // settings (theme, notifications, enter to send, keep
         // archived, preview in notifications) are local app
@@ -28077,6 +28111,7 @@ mod tests {
             lid: "10000000000@lid".to_owned(),
             about: "Building".to_owned(),
             username: Some("alex".to_owned()),
+            username_reserved: false,
             photo: Some(vec![0xff, 0xd8, 0xff, 9]),
         }));
         live.settings.about_emoji = "wave".to_owned();
@@ -32754,6 +32789,7 @@ mod tests {
             lid: String::new(),
             about: "Hey".to_owned(),
             username: None,
+            username_reserved: false,
             photo: Some(vec![0xff, 0xd8, 0xff, 9]),
         }));
         assert_eq!(live.settings().own_photo.as_deref(), Some(&[0xff, 0xd8, 0xff, 9][..]));
@@ -32827,6 +32863,7 @@ mod tests {
             lid: String::new(),
             about: String::new(),
             username: None,
+            username_reserved: false,
             photo: None,
         }));
         assert_eq!(badge(&live), 1, "one mention inside the two-row tail");
@@ -34897,6 +34934,7 @@ mod tests {
                 lid: String::new(),
                 about: "Hey".to_owned(),
                 username: Some("alex".to_owned()),
+                username_reserved: false,
                 photo: Some(vec![0xff, 0xd8, 0xff, 9]),
             })
         };
@@ -34971,15 +35009,39 @@ mod tests {
             "off switch, no notice"
         );
         // Switch on: the notice names the contact by
-        // number while no roster row stands for it, never
-        // by raw JID.
+        // formatted number while no roster row stands
+        // for it, never by raw JID or bare digits.
         live.settings.security_notifications = true;
         live.apply_wire_event(WireEvent::SecurityCodeChanged {
             chat_jid: "6281234567890@s.whatsapp.net".to_owned(),
         });
         assert!(live
             .drain_events()
-            .contains(&PortEvent::SecurityCodeChanged { name: "6281234567890".to_owned() }));
+            .contains(&PortEvent::SecurityCodeChanged { name: "+6281234567890".to_owned() }));
+        // A rotation naming the LID form resolves the
+        // saved contact through its alt forms, and an
+        // unknown LID masks instead of painting its raw
+        // identifier as a name.
+        live.apply_wire_event(WireEvent::SavedContacts {
+            contacts: vec![backend::SavedContact {
+                jid: "6281234567890@s.whatsapp.net".to_owned(),
+                name: "Sarah Miller".to_owned(),
+                alt_jids: vec!["123456789012345@lid".to_owned()],
+            }],
+        });
+        let _ = live.drain_events();
+        live.apply_wire_event(WireEvent::SecurityCodeChanged {
+            chat_jid: "123456789012345@lid".to_owned(),
+        });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::SecurityCodeChanged { name: "Sarah Miller".to_owned() }));
+        live.apply_wire_event(WireEvent::SecurityCodeChanged {
+            chat_jid: "987654321098765@lid".to_owned(),
+        });
+        assert!(live.drain_events().contains(&PortEvent::SecurityCodeChanged {
+            name: "987 \u{2022}\u{2022}\u{2022} 8765".to_owned()
+        }));
         // Behind the log-out latch it speaks never, switch
         // or not.
         live.apply_wire_event(WireEvent::LoggedOut);
@@ -35988,6 +36050,7 @@ mod tests {
             lid: String::new(),
             about: String::new(),
             username: None,
+            username_reserved: false,
             photo: None,
         }));
         assert_eq!(live.self_contact(), Some(("Alex T".to_owned(), "10000000000".to_owned())));
@@ -36195,6 +36258,7 @@ mod tests {
             lid: "777@lid".to_owned(),
             about: String::new(),
             username: None,
+            username_reserved: false,
             photo: None,
         }));
         assert_eq!(own_of(&live, "+10000000000"), vec![true], "phone form restamps");
@@ -36218,6 +36282,7 @@ mod tests {
             lid: String::new(),
             about: String::new(),
             username: None,
+            username_reserved: false,
             photo: None,
         }));
         assert_eq!(own_of(&live, "+10000000000"), vec![false]);
@@ -39613,6 +39678,7 @@ mod tests {
             lid: String::new(),
             about: "Hey there".to_owned(),
             username: None,
+            username_reserved: false,
             photo: None,
         }));
         let mut privacy = BTreeMap::new();
@@ -40222,6 +40288,7 @@ mod tests {
             lid: String::new(),
             about: String::new(),
             username: None,
+            username_reserved: false,
             photo: None,
         }));
         // Unresolved labels never enter the directory.
@@ -40308,6 +40375,7 @@ mod tests {
             lid: String::new(),
             about: "Building WhatNext".to_owned(),
             username: None,
+            username_reserved: false,
             photo: Some(vec![0xff, 0xd8, 0xff]),
         }));
         let settings = live.settings();
@@ -40446,12 +40514,17 @@ mod tests {
                 lid: String::new(),
                 about: about.to_owned(),
                 username: Some("rifan".to_owned()),
+                username_reserved: true,
                 photo: None,
             })
         };
         live.apply_wire_event(profile("Alex", "Hey there"));
         live.drain_events();
         assert_eq!(live.settings().username.as_deref(), Some("rifan"));
+        assert!(
+            live.settings().username_reserved,
+            "the reserved standing rides the read-back"
+        );
 
         // Dispatch: the wire carries the change, the
         // standing settings keep the confirmed values, and
