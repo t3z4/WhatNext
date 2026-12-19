@@ -5,9 +5,9 @@
 #
 # Visual Studio Build Tools (Desktop development with C++) is a
 # manual install: its workload selection needs the installer UI, so
-# this script reports it instead of pretending to install it. The
-# release build additionally needs OpenSSL from vcpkg (see the
-# release workflow); the doctor prints that step as a note.
+# this script reports it instead of pretending to install it. No
+# OpenSSL install is needed on Windows: crates/store vendors the
+# OpenSSL its SQLCipher build needs, for dev and release alike.
 param([switch]$Doctor)
 
 $ErrorActionPreference = "Continue"
@@ -72,9 +72,7 @@ if ($vsFound) {
 Write-Host ""
 if ($problems.Count -gt 0) {
     Write-Host "doctor: $($problems.Count) problem(s) found"
-    Write-Host "note: for the release build only, also run: vcpkg install openssl:x64-windows (docs/DEVELOPMENT.md)"
     exit 1
 }
 Write-Host "doctor: environment is complete"
-Write-Host "note: for the release build only, also run: vcpkg install openssl:x64-windows (docs/DEVELOPMENT.md)"
 exit 0

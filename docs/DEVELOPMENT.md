@@ -96,21 +96,21 @@ sudo pacman -S --needed base-devel cmake perl clang alsa-lib \
   (`winget install Kitware.CMake`,
   `winget install StrawberryPerl.StrawberryPerl`); the setup script
   runs both when winget is present.
-- Dev builds need nothing else. The release build additionally
-  needs OpenSSL from vcpkg, exactly as the Build workflow does it:
-  `vcpkg install openssl:x64-windows-static`, the `OPENSSL_DIR`,
-  `OPENSSL_LIB_DIR`, `OPENSSL_INCLUDE_DIR` variables pointed at
-  the installed triplet, `OPENSSL_STATIC=1`, and
-  `RUSTFLAGS=-C target-feature=+crt-static`. Static OpenSSL and
-  a static CRT are required, not a preference: the installer
-  ships `whatnext.exe` alone, so the exe may import Windows
-  system DLLs only. Packaging a release also needs Inno
-  Setup. Neither is needed to develop or to run the checks.
+- Nothing else: `crates/store` vendors the OpenSSL its
+  SQLCipher build needs on every Windows target, so there is
+  no vcpkg install and no `OPENSSL_*` variables to set, for
+  dev builds or the release build. The vendored copy links
+  statically. A local release build that must match the
+  shipped exe also sets `RUSTFLAGS=-C target-feature=+crt-static`:
+  static OpenSSL and a static CRT are required, not a
+  preference, because the installer ships `whatnext.exe`
+  alone, so the exe may import Windows system DLLs only.
+  Packaging a release also needs Inno Setup. Neither is
+  needed to develop or to run the checks.
 - A compile-only cross-check of the Windows target from a Linux
   host uses the GNU target recipe in section 3 of
-  [`CONTRIBUTING.md`](../CONTRIBUTING.md);
-  `crates/store` vendors the OpenSSL its SQLCipher build needs for
-  that target only.
+  [`CONTRIBUTING.md`](../CONTRIBUTING.md); the same vendored
+  OpenSSL covers that target.
 
 ### macOS
 
@@ -172,6 +172,11 @@ scripts/dev.sh test <filter> [crate]  # cargo test -p <crate> -- <filter>
 scripts/dev.sh test-one <name> [crate]  # one test, --exact
 scripts/dev.sh tests                  # the full suite via scripts/test-app.sh
 ```
+
+On Windows the same loop is `scripts/dev.ps1` with the same
+commands (`check`, `check-all`, `run`, `test`, `test-one`,
+`tests`), for example `scripts/dev.ps1 run -- --demo`. It
+needs no OpenSSL setup: the vendored copy above covers it.
 
 Rules of thumb:
 

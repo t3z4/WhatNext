@@ -76,25 +76,16 @@ the Fedora pass repeats the same rows later.
 - CMake and Strawberry Perl on PATH
   (`winget install Kitware.CMake`,
   `winget install StrawberryPerl.StrawberryPerl`).
-- OpenSSL from vcpkg, because the release profile builds
-  SQLCipher against it, the same setup the release
-  workflow uses:
-
-```powershell
-vcpkg install openssl:x64-windows
-$dir = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
-$env:OPENSSL_DIR = $dir
-$env:OPENSSL_LIB_DIR = "$dir\lib"
-$env:OPENSSL_INCLUDE_DIR = "$dir\include"
-```
+- Nothing for OpenSSL: `crates/store` vendors the OpenSSL
+  its SQLCipher build needs on Windows, so there is no
+  vcpkg install and no `OPENSSL_*` variables to set.
 
 `docs/DEVELOPMENT.md` at the repo root carries the same
 list with the doctor script that names a missing piece.
 
 ### Build and run
 
-From the repo root, in the shell that holds the OpenSSL
-variables above:
+From the repo root:
 
 ```powershell
 cargo run --release -p gpui-app --features whatsapp

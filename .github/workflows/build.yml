@@ -312,27 +312,15 @@ jobs:
       - name: Verify the checkout builds the whatnext binary
         run: scripts/ci/verify-binary-name.sh
 
-      # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
-      # the Windows runners carry it in the preinstalled
-      # vcpkg, so install the static x64 triplet and point
-      # the build at it instead of adding a system package.
-      # Static is load-bearing: the installer ships
-      # whatnext.exe alone, and the dynamic triplet made
-      # 0.3.0 import libcrypto-3-x64.dll, which no clean
-      # Windows install has, so the app failed to start.
-      # The Build step pairs this with a static CRT, so the
-      # exe imports Windows system DLLs only; the verify
-      # step after the build fails the job if that regresses.
-      - name: OpenSSL (Windows)
-        shell: pwsh
-        run: |
-          vcpkg install openssl:x64-windows-static
-          $dir = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static"
-          "OPENSSL_DIR=$dir" >> $env:GITHUB_ENV
-          "OPENSSL_LIB_DIR=$dir\lib" >> $env:GITHUB_ENV
-          "OPENSSL_INCLUDE_DIR=$dir\include" >> $env:GITHUB_ENV
-          "OPENSSL_STATIC=1" >> $env:GITHUB_ENV
-
+      # No OpenSSL step: crates/store vendors OpenSSL on
+      # Windows and links it statically. Static is
+      # load-bearing: the installer ships whatnext.exe alone,
+      # and a dynamic OpenSSL made 0.3.0 import
+      # libcrypto-3-x64.dll, which no clean Windows install
+      # has, so the app failed to start. The Build step pairs
+      # the vendored copy with a static CRT, so the exe
+      # imports Windows system DLLs only; the verify step
+      # after the build fails the job if that regresses.
       - name: Rust toolchain (stable)
         uses: dtolnay/rust-toolchain@stable
 

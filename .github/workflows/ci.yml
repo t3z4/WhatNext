@@ -255,9 +255,10 @@ jobs:
       - name: Feature matrix (standalone resolves and their clippy)
         run: scripts/ci/feature-matrix.sh
 
-  # Windows: fmt, clippy with warnings denied, and tests, with
-  # the same OpenSSL setup the release workflow uses. Every leg
-  # is required; there is no informational leg.
+  # Windows: fmt, clippy with warnings denied, and tests.
+  # crates/store vendors OpenSSL on Windows, so there is no
+  # OpenSSL setup step here or in the release workflow. Every
+  # leg is required; there is no informational leg.
   windows:
     if: github.event_name != 'pull_request' && github.ref != 'refs/heads/staging'
     runs-on: windows-latest
@@ -269,24 +270,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
-      # the Windows runners carry it in the preinstalled
-      # vcpkg, so install the static x64 triplet and point
-      # the build at it instead of adding a system package.
-      # Static matches the release workflow: the installer
-      # ships whatnext.exe alone, so no OpenSSL or VC++
-      # runtime DLL may be an import (the 0.3.0 start
-      # failure). The job env pairs it with a static CRT.
-      - name: OpenSSL (Windows)
-        shell: pwsh
-        run: |
-          vcpkg install openssl:x64-windows-static
-          $dir = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static"
-          "OPENSSL_DIR=$dir" >> $env:GITHUB_ENV
-          "OPENSSL_LIB_DIR=$dir\lib" >> $env:GITHUB_ENV
-          "OPENSSL_INCLUDE_DIR=$dir\include" >> $env:GITHUB_ENV
-          "OPENSSL_STATIC=1" >> $env:GITHUB_ENV
-
+      # No OpenSSL step: crates/store vendors OpenSSL on
+      # Windows and links it statically, matching the release
+      # workflow, so no OpenSSL DLL may be an import (the
+      # 0.3.0 start failure). The job env pairs it with a
+      # static CRT for the same reason.
       - name: Rust toolchain (stable + rustfmt + clippy)
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -372,20 +360,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Same OpenSSL setup as the x64 windows job above, with
-      # the static arm64 triplet: libsqlite3-sys builds
-      # SQLCipher, which needs OpenSSL from the preinstalled
-      # vcpkg, and no runtime DLL may be an import.
-      - name: OpenSSL (Windows)
-        shell: pwsh
-        run: |
-          vcpkg install openssl:arm64-windows-static
-          $dir = "$env:VCPKG_INSTALLATION_ROOT\installed\arm64-windows-static"
-          "OPENSSL_DIR=$dir" >> $env:GITHUB_ENV
-          "OPENSSL_LIB_DIR=$dir\lib" >> $env:GITHUB_ENV
-          "OPENSSL_INCLUDE_DIR=$dir\include" >> $env:GITHUB_ENV
-          "OPENSSL_STATIC=1" >> $env:GITHUB_ENV
-
+      # No OpenSSL step, same as the x64 windows job above:
+      # crates/store vendors OpenSSL on Windows, statically.
       - name: Rust toolchain (stable)
         uses: dtolnay/rust-toolchain@stable
 
