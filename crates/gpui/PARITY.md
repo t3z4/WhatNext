@@ -46654,3 +46654,65 @@ statistics stand 110/110 touched, 6 VERIFIED, 77
 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop,
 light, GPU and touch variants stay the recorded
 separate gaps.
+
+## Batch 149: conversation items 19 to 28 audited
+
+The conversation section was reaudited against the
+code and the proof batches 123 to 148 added, under
+the logical check criteria: a core anatomy, test or
+live pass checks the item, and desktop, light, GPU
+and touch variants stay separate gaps unless the
+gap is the item itself. The stale map gaps no
+longer stand. The floating date pill stands whole
+below the header and never duplicates the in-flow
+chip, header presence and typing override paint on
+one ellipsized line, and the header call and search
+seats are pinned by test (item 19). Bubble width,
+tail points, run gaps, stream margin and tick
+grammar follow the measured stream law (item 20).
+Photo, video, document, audio and sticker tiles
+carry their native anatomy, view-once rows never
+fetch bytes, and sticker kinds file apart from
+photos with pack opening on tap (item 21). Voice
+waveforms resample into the painted bars, speed
+stands in the bubble, prefetch is capped and held
+rows are skipped, and played marking is wired
+(item 22). Poll and event cards cap at the narrow
+pane with vote and RSVP wiring, interactive
+choices answer by wire id, location rows carry map
+bytes, and contact cards send and validate
+(item 23). Albums group consecutive media from one
+sender, link previews paint their card, and
+carousel cards stand two per row with fetched card
+pictures (item 24). The reaction pill straddles
+the bubble edge with colour emoji and no tofu,
+heart presentation forms fold into one reaction,
+and star, reaction, pin, forward and keep writes
+are wired through the backend port (item 25).
+System summaries paint as centred chips, long
+chips wrap at the native share instead of
+truncating, chip labels are localized, and the
+stream opens with the date chip then the encryption
+notice (item 26). The message menu and message
+info sections stand whole with receipt grammar
+pinned by test (item 27). Items 19 to 27 rise.
+
+Item 28 stays unchecked: its gap is the item
+itself. Older history pages from the stream top
+with a tested trigger zone, and live text and
+reconnect already rose under items 104 and 107,
+but a full live history opened from the archive in
+the UI still stands unproven beyond the earlier
+one chat probe. Live media end to end stays item
+105 and read and typing receipts stay item 106.
+
+Two stale test pins that kept the conversation
+suite red at the base stand corrected, not the
+paint: the album grid tile at an unbounded cap is
+449 points by the 2 point gap law, not 448, and
+the 320 point poll card stands narrower than the
+324 point narrow-pane room, so it keeps its fixed
+measure there and caps only in a narrower pane.
+Checked parity in this lane stands at 35 of 110
+items, 31.8 percent, up from 26 of 110 through
+items 19 to 27.

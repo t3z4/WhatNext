@@ -8234,7 +8234,7 @@ mod tests {
         // widths and shrinks with a narrow stream.
         assert_eq!(album_grid(900.0, 620.0), (166.0, 124.0, 334.0));
         assert_eq!(album_grid(f32::NAN, 620.0), (0.0, 0.0, 0.0));
-        assert_eq!(album_grid(900.0, f32::INFINITY), (448.0, 448.0 * 124.0 / 166.0, 900.0));
+        assert_eq!(album_grid(900.0, f32::INFINITY), (449.0, 449.0 * 124.0 / 166.0, 900.0));
         assert_eq!(album_grid(f32::INFINITY, f32::INFINITY), (166.0, 124.0, 334.0));
         let (tile_w, tile_h, grid_w) = album_grid(300.0, 216.0);
         assert_eq!(grid_w, 216.0);
@@ -9468,7 +9468,11 @@ mod tests {
         assert_eq!(card_width_for_pane(POLL_W, 936.0, 0.0), POLL_W);
         assert_eq!(card_width_for_pane(EVENT_W, 936.0, 0.0), EVENT_W);
         let room = 360.0 - 2.0 * stream_margin_for_width(360.0) - 2.0 * BUBBLE_PAD_X;
-        assert_eq!(card_width_for_pane(POLL_W, 360.0, 0.0), room);
+        // The poll card fixed width stands narrower
+        // than the room, so it keeps its measure; a
+        // narrower pane caps it at the room instead.
+        assert_eq!(card_width_for_pane(POLL_W, 360.0, 0.0), POLL_W);
+        assert_eq!(card_width_for_pane(POLL_W, 340.0, 0.0), 304.0);
         assert_eq!(card_width_for_pane(EVENT_W, 360.0, 0.0), room);
         assert_eq!(
             card_width_for_pane(EVENT_W, 360.0, SENDER_AVATAR_SLOT),
