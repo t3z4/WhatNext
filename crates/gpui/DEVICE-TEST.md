@@ -21,8 +21,13 @@ them, never to all of them:
   contract), 83 (order placement and payments with no
   contract) and 96 (the updates tail and resting
   communities outline phone icon forms, which have no
-  asset in the repo; tracing them is not slicing). A
-  screenshot can record their standing, nothing more.
+  asset in the repo, the frozen WDS set or official
+  Material Symbols after the batch 154 shape search;
+  tracing them is not slicing). Their asset slots stand
+  in `crates/gpui/src/icons.rs` (`PHONE_GLYPH_SLOTS`,
+  files under `packaging/phone/`) over the standing WDS
+  fallback. A screenshot can record their standing,
+  nothing more.
 - Release items 109 (daily use replacing the egui app)
   and 110 (verified release assets) close only after the
   device results land and the rehearsal dispatch in

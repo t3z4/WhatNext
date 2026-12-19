@@ -5731,6 +5731,54 @@ mod driver {
         Ok(reports)
     }
 
+    /// Batch 154 proof, item 96: the shell and the
+    /// communities surface at the mobile framing in both
+    /// schemes, where the bottom bar stands the Updates
+    /// and Communities marks through the phone glyph
+    /// slots. Both slots stand empty after the shape
+    /// search over the repo, frozen WDS and official
+    /// Material assets, so the frames paint the measured
+    /// best fallback, the standing WDS asset whole, at
+    /// the batch 145 seats: Communities resting on the
+    /// shell frame and filled on its own surface, Updates
+    /// resting on both. English demo fixture; no frame
+    /// here claims the phone forms item 96 still lacks an
+    /// asset for.
+    pub fn capture_icons154_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (scheme, scheme_slug) in [(Scheme::Dark, "dark"), (Scheme::Light, "light")] {
+            reports.push(capture_one(
+                out_dir,
+                &format!("icons154-shell-{scheme_slug}-mobile"),
+                405.0,
+                720.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        shell
+                    })
+                },
+            )?);
+            reports.push(capture_one(
+                out_dir,
+                &format!("icons154-communities-{scheme_slug}-mobile"),
+                405.0,
+                720.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        shell.show_communities_for_shot(cx);
+                        shell
+                    })
+                },
+            )?);
+        }
+        Ok(reports)
+    }
+
     /// CPU headless frame proxy for the mobile home
     /// surface: one shell window at the 405x720
     /// framing, warmed up, then repainted and
@@ -6084,8 +6132,8 @@ pub use driver::{
     capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
     capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
     capture_status151_shots, capture_platform152_shots,
-    capture_community151_shots, capture_icons153_shots, capture_live152_shots,
-    capture_mobile_frame_proxy, capture_report_orders153_shots,
+    capture_community151_shots, capture_icons153_shots, capture_icons154_shots,
+    capture_live152_shots, capture_mobile_frame_proxy, capture_report_orders153_shots,
     capture_near143_shots, capture_near146_shots, capture_notif145_shots,
     capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots, capture_settings152_shots,
     capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
@@ -6100,7 +6148,8 @@ mod capture_tests {
         capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
         capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
         capture_status151_shots, capture_platform152_shots, capture_mobile_frame_proxy,
-        capture_community151_shots, capture_icons153_shots, capture_live152_shots,
+        capture_community151_shots, capture_icons153_shots, capture_icons154_shots,
+        capture_live152_shots,
         capture_report_orders153_shots,
         capture_near143_shots, capture_near146_shots, capture_notif145_shots,
         capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots, capture_settings152_shots,
@@ -6997,6 +7046,36 @@ mod capture_tests {
             "icons153-shell-light-mobile",
             "icons153-communities-light-mobile",
             "icons153-poll-voters-light-mobile",
+        ];
+        for (report, name) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (810, 1440),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_icons154_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_icons154_shots(&out_dir).expect("icons154 capture");
+        assert_eq!(reports.len(), 4);
+        let want = [
+            "icons154-shell-dark-mobile",
+            "icons154-communities-dark-mobile",
+            "icons154-shell-light-mobile",
+            "icons154-communities-light-mobile",
         ];
         for (report, name) in reports.iter().zip(want) {
             println!("{}", report.summary());

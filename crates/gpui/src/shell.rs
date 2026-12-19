@@ -31702,7 +31702,14 @@ impl Shell {
                             // 145 unmasked navbar diff). The
                             // whole glyph's facet seams stand
                             // faint against that missing line.
-                            .child(icons::element_seated(
+                            // The phone slot construction
+                            // resolves the Updates and
+                            // Communities phone form slots
+                            // first; both stand empty after the
+                            // batch 154 shape search, so the
+                            // measured best fallback, the
+                            // standing WDS asset, paints whole.
+                            .child(icons::element_phone_seated(
                                 item.icon,
                                 bottom_icon_size(item.icon),
                                 ink,
