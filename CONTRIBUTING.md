@@ -495,11 +495,10 @@ are the long-lived branches. There is no automatic promotion.
   Actions tab with an existing tag as input, for example to
   rebuild a failed release. The version of each release is
   decided at release time by the scope of its changes.
-  Releases also publish legacy `whatNext-*` aliases,
-  byte-identical duplicates of the `whatnext-*` assets in
-  `SHA256SUMS`, so clients on the previous release and
-  older keep updating through the rename and the GPUI
-  migration.
+  Release assets carry lowercase `whatnext-*` names only:
+  GitHub release asset names are unique
+  case-insensitively, so legacy `whatNext-*` aliases
+  cannot be published beside them.
 - That is the whole flow: branch off `staging`, pull request
   to `staging`, required CI green, review, merge, delete the
   branch; promote `staging` to `main` by pull request; tag
