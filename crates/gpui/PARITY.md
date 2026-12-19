@@ -45176,3 +45176,58 @@ media tile, and a live owned channel posted to,
 edited, deleted or renamed on the paired account
 stays UNVERIFIED. No parity item rises on this lane;
 checked parity stays 6 of 110.
+
+## Meta AI offered detached slot (batch 142)
+
+The remainder batch 141 recorded stands closed:
+an offered Meta AI chat never opened now opens
+through a detached slot, the egui construction
+whole. The live adapter keeps the connect-time
+bot directory answer (`MetaAiOffered`) as the
+offered chat, a "no bot" answer clearing any
+earlier offer so a reconnect against a changed
+directory never leaves a stale entry, and a stray
+answer behind a log-out drops whole. The rail
+entry names the offered chat first and a bot chat
+already standing in the roster second, the egui
+`meta_ai_chat_id`; neither standing is an honest
+no-op. Opening an offered chat with no roster row
+files it in the detached slot under the bot's own
+name, verified, with no preview and no badge, and
+the slot stands outside the roster whole, so the
+chat list, its counts, search and the unread
+badge never see it while the conversation, header
+and dock open it through the one chat lookup. A
+send from the slot leaves on the bot address and
+its echo paints in the snapshot conversation
+before any roster row stands; the first wire
+message or roster upsert lands the chat in the
+roster under the bot's name, never a masked
+identifier, and retires the slot. An offer
+clearing or changing leaves a standing slot alone,
+the chat's own deletion takes the slot with it,
+and log-out takes offer and slot whole so the
+next account inherits neither. Demo content stays
+English and no catalog row moves, so the i18n
+pins stand.
+
+Proof on the worker box at this lane's head (patch
+sha256 verified identical before applying): the
+meta_ai tests pass 7 of 7, the new adapter test
+covering the offer standing alone, the slot
+opening off the roster, the send echo painting
+before the roster landing, the first wire message
+landing the roster row and retiring the slot, the
+cleared offer falling back to the roster bot,
+deletion, and log-out with its stray answer; the
+i18n tests pass 18 of 18, the live suite passes
+264 of 264, and the five settings mobile
+surfaces capture at 810 by 1440 dark English
+byte identical to the batch 121 final set, so no
+adopted anatomy moved. A live offered bot opened and
+answered on the paired account stays UNVERIFIED,
+and the slot's About and avatar fetch funnels
+still read the roster entry alone, so they ask
+only once the first messages land the row. No
+parity item rises on this lane; checked parity
+stays 6 of 110.

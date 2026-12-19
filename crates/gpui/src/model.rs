@@ -2882,6 +2882,21 @@ pub struct DemoModel {
     /// painting it and an edit never leaks into a
     /// standing snapshot.
     chats: Rc<Vec<Chat>>,
+    /// The detached slot: a chat the conversation can
+    /// open while the roster never renders it, the egui
+    /// `detached_chat`. The offered Meta AI chat never
+    /// opened stands here until its first messages land
+    /// it in the roster; the chat list, its counts, the
+    /// badge and search read `chats` alone, so the slot
+    /// paints in none of them.
+    detached_chat: Option<Chat>,
+    /// The Meta AI chat the rail entry opens and reads
+    /// selected against, the egui `meta_ai_chat_id`:
+    /// the bot the directory offered this account, or a
+    /// bot chat already standing in the roster. `None`
+    /// when neither stands, and the flower's click is
+    /// then a no-op.
+    meta_ai_chat_id: Option<ChatId>,
     messages: Rc<Vec<Message>>,
     statuses: Rc<Vec<StatusUpdate>>,
     own_statuses: Rc<Vec<StatusUpdate>>,
@@ -2958,6 +2973,8 @@ impl PartialEq for DemoModel {
             && self.communities == other.communities
             && self.calls == other.calls
             && self.labels == other.labels
+            && self.detached_chat == other.detached_chat
+            && self.meta_ai_chat_id == other.meta_ai_chat_id
             && self.settings == other.settings
             && self.selected_chat == other.selected_chat
             && self.search_query == other.search_query
@@ -3675,6 +3692,11 @@ impl DemoModel {
             chip_counts,
             archived_total,
             chats: Rc::new(chats),
+            // The demo bot stands in the roster, so no
+            // detached slot stands and the rail entry
+            // names the roster fixture.
+            detached_chat: None,
+            meta_ai_chat_id: Some(ChatId(8)),
             messages: Rc::new(messages),
             statuses: Rc::new(statuses),
             own_statuses: Rc::new(own_statuses),
@@ -3738,6 +3760,8 @@ impl DemoModel {
             chip_counts,
             archived_total,
             chats: Rc::new(chats),
+            detached_chat: None,
+            meta_ai_chat_id: None,
             messages: Rc::new(messages),
             statuses: Rc::new(statuses),
             own_statuses: Rc::new(own_statuses),
@@ -3818,6 +3842,32 @@ impl DemoModel {
     #[must_use]
     pub fn chats(&self) -> &[Chat] {
         &self.chats
+    }
+
+    /// The detached slot standing, when one does: the
+    /// offered Meta AI chat never opened, opened from
+    /// the rail into the slot the list never renders.
+    #[must_use]
+    pub fn detached_chat(&self) -> Option<&Chat> {
+        self.detached_chat.as_ref()
+    }
+
+    /// The Meta AI chat the rail entry opens, when one
+    /// stands offered or in the roster.
+    #[must_use]
+    pub fn meta_ai_chat_id(&self) -> Option<ChatId> {
+        self.meta_ai_chat_id
+    }
+
+    /// Stamps the port's detached slot and Meta AI
+    /// standing onto a snapshot assembled from its
+    /// rows, the one door beside `from_parts`.
+    pub fn set_detached_chat(&mut self, detached_chat: Option<Chat>) {
+        self.detached_chat = detached_chat;
+    }
+
+    pub fn set_meta_ai_chat_id(&mut self, meta_ai_chat_id: Option<ChatId>) {
+        self.meta_ai_chat_id = meta_ai_chat_id;
     }
 
     /// The roster stamp standing, minted fresh
@@ -3902,9 +3952,17 @@ impl DemoModel {
         }
     }
 
+    /// One chat by id: the roster first, then the
+    /// detached slot, so the conversation, header and
+    /// dock open the offered Meta AI chat exactly as a
+    /// listed chat while the list itself never sees it,
+    /// the egui detached lookup whole.
     #[must_use]
     pub fn chat(&self, id: ChatId) -> Option<&Chat> {
-        self.chats.iter().find(|chat| chat.id == id)
+        self.chats
+            .iter()
+            .find(|chat| chat.id == id)
+            .or_else(|| self.detached_chat.as_ref().filter(|chat| chat.id == id))
     }
 
     /// One chat edited in place, the counts
@@ -5255,6 +5313,15 @@ impl DemoModel {
         let gone: Vec<MessageId> =
             self.messages.iter().filter(|m| m.chat_id == id).map(|m| m.id).collect();
         self.remove_chats(id);
+        // The detached slot leaves with its chat, the
+        // egui deletion rule, and a Meta AI standing
+        // naming the gone chat clears with it.
+        if self.detached_chat.as_ref().is_some_and(|chat| chat.id == id) {
+            self.detached_chat = None;
+        }
+        if self.meta_ai_chat_id == Some(id) {
+            self.meta_ai_chat_id = None;
+        }
         self.messages_mut().retain(|m| m.chat_id != id);
         self.drafts_mut().remove(&id);
         for label in self.labels_mut() {
