@@ -1338,6 +1338,23 @@ impl Message {
                 }
             }
         }
+        // An invite summary carries its fixed label
+        // beside the name and caption the sender stated
+        // (the backend composition): the label localizes
+        // and the own words stand as stated, the audio
+        // format rule whole.
+        if self.kind == MessageKind::System {
+            for (prefix, key) in [
+                ("Group invite: ", "conversation.summary_group_invite"),
+                ("Channel invite: ", "conversation.summary_channel_invite"),
+            ] {
+                if let Some(words) =
+                    self.body.strip_prefix(prefix).filter(|words| !words.trim().is_empty())
+                {
+                    return Some(format!("{}: {words}", crate::i18n::t(key, locale)));
+                }
+            }
+        }
         self.typed_summary_key().map(|key| crate::i18n::t(key, locale).to_owned())
     }
 
@@ -7588,6 +7605,18 @@ mod tests {
             (MessageKind::System, "Channel invite", "Channel invite", "Undangan saluran"),
             (MessageKind::System, "Channel update", "Channel update", "Pembaruan saluran"),
             (MessageKind::System, "Group invite", "Group invite", "Undangan grup"),
+            (
+                MessageKind::System,
+                "Group invite: Weekend Hikers\nBring water",
+                "Group invite: Weekend Hikers\nBring water",
+                "Undangan grup: Weekend Hikers\nBring water",
+            ),
+            (
+                MessageKind::System,
+                "Channel invite: City News",
+                "Channel invite: City News",
+                "Undangan saluran: City News",
+            ),
             (MessageKind::Unsupported, "Live location", "Live location", "Lokasi langsung"),
             (
                 MessageKind::Unsupported,

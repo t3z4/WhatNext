@@ -15128,7 +15128,15 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
         // chip and the preview alike.
         LiveMessageKind::Other(label) => (
             MessageKind::System,
-            if live.body.trim().is_empty() { label.clone() } else { live.body.clone() },
+            // An invite summary states its kind beside
+            // the name and caption it carries, the
+            // backend composition whole: the name alone
+            // read as a system notice naming a group.
+            // Every other summary keeps its own words
+            // bare, the typed summary rule.
+            backend::invite_summary_body(label, &live.body).unwrap_or_else(|| {
+                if live.body.trim().is_empty() { label.clone() } else { live.body.clone() }
+            }),
         ),
         LiveMessageKind::Unsupported(label) => (
             MessageKind::Unsupported,
@@ -34956,6 +34964,37 @@ mod tests {
         assert_eq!(row.kind, MessageKind::Unsupported);
         assert_eq!(row.preview(), "Your order has shipped");
         assert!(row.matches_search("shipped"));
+        // An invite summary states its kind beside the
+        // name and caption the sender stated: the name
+        // alone read as a system notice naming a group,
+        // and the caption never stood at all. The label
+        // localizes in the preview, the own words stand.
+        let mut invite = LiveMessage::text(
+            "g1",
+            DM,
+            None,
+            "Weekend Hikers\nBring water",
+            1_700_000_700,
+            false,
+        );
+        invite.kind = LiveMessageKind::Other("Group invite".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(invite));
+        let mut channel =
+            LiveMessage::text("n1", DM, None, "City News", 1_700_000_800, false);
+        channel.kind = LiveMessageKind::Other("Channel invite".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(channel));
+        let messages = live.messages(chat_id).unwrap();
+        let row = messages.iter().find(|m| m.body.contains("Hikers")).expect("the invite stands");
+        assert_eq!(row.kind, MessageKind::System);
+        assert_eq!(row.body, "Group invite: Weekend Hikers\nBring water");
+        assert_eq!(row.preview(), "Group invite: Weekend Hikers\nBring water");
+        assert_eq!(
+            row.preview_in(crate::i18n::Locale::Id),
+            "Undangan grup: Weekend Hikers\nBring water"
+        );
+        let row =
+            messages.iter().find(|m| m.body.contains("City News")).expect("the invite stands");
+        assert_eq!(row.preview_in(crate::i18n::Locale::Id), "Undangan saluran: City News");
     }
 
     #[test]

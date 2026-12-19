@@ -1367,7 +1367,13 @@ fn event_message_classifies_with_fields() {
 
 /// Typed summaries: an album header, a group invite, and a
 /// channel invite each name themselves instead of wearing
-/// the fake text "Message".
+/// the fake text "Message". An invite keeps its fixed
+/// kind label on the kind and its own words, the name it
+/// invites to and the sender's caption, as the body:
+/// filing the name as the label painted a bare group name
+/// as a system notice and dropped the caption, and the
+/// follower invite lost its channel to the unsupported
+/// placeholder whole.
 #[test]
 fn unrepresented_kinds_get_typed_summaries() {
     let mut album = wa::Message::default();
@@ -1377,17 +1383,40 @@ fn unrepresented_kinds_get_typed_summaries() {
 
     let mut invite_proto = wa::message::GroupInviteMessage::default();
     invite_proto.group_name = Some("Weekend Hikers".to_owned());
+    invite_proto.caption = Some("Bring water".to_owned());
     let mut invite = wa::Message::default();
     invite.group_invite_message = MessageField::some(invite_proto);
     let (kind, _) = classify_message(&invite);
-    assert_eq!(body_for(&kind, false, None), "Weekend Hikers");
+    assert_eq!(kind, LiveMessageKind::Other("Group invite".to_owned()));
+    assert_eq!(
+        body_for(&kind, false, structured_text(&invite).as_deref()),
+        "Weekend Hikers\nBring water"
+    );
+    assert_eq!(body_for(&kind, false, None), "Group invite");
 
     let mut channel_proto = wa::message::NewsletterAdminInviteMessage::default();
     channel_proto.newsletter_name = Some("City News".to_owned());
+    channel_proto.caption = Some("Daily headlines".to_owned());
     let mut channel = wa::Message::default();
     channel.newsletter_admin_invite_message = MessageField::some(channel_proto);
     let (kind, _) = classify_message(&channel);
-    assert_eq!(body_for(&kind, false, None), "City News");
+    assert_eq!(kind, LiveMessageKind::Other("Channel invite".to_owned()));
+    assert_eq!(
+        body_for(&kind, false, structured_text(&channel).as_deref()),
+        "City News\nDaily headlines"
+    );
+
+    let mut follower_proto = wa::message::NewsletterFollowerInviteMessage::default();
+    follower_proto.newsletter_name = Some("Trail Notes".to_owned());
+    follower_proto.caption = Some("Weekly routes".to_owned());
+    let mut follower = wa::Message::default();
+    follower.newsletter_follower_invite_message_v2 = MessageField::some(follower_proto);
+    let (kind, _) = classify_message(&follower);
+    assert_eq!(kind, LiveMessageKind::Other("Channel invite".to_owned()));
+    assert_eq!(
+        body_for(&kind, false, structured_text(&follower).as_deref()),
+        "Trail Notes\nWeekly routes"
+    );
 }
 
 /// A contacts array becomes one contact card: the array's

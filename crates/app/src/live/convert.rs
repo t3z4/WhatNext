@@ -405,10 +405,20 @@ pub(crate) fn to_message_with_flags(live: &LiveMessage, flags: i64) -> Message {
         }
     }
     let forwarded = live.forwarded;
+    // An invite summary states its kind beside the name
+    // and caption it carries, the backend composition
+    // whole, so the system line never reads as a bare
+    // group or channel name.
+    let body = match &live.kind {
+        backend::LiveMessageKind::Other(label) => {
+            backend::invite_summary_body(label, &live.body).unwrap_or_else(|| live.body.clone())
+        }
+        _ => live.body.clone(),
+    };
     Message {
         id: message_id(&live.chat_jid, &live.id),
         sender: live.sender.clone(),
-        body: live.body.clone(),
+        body,
         kind,
         time: fmt_time(live.timestamp),
         // Stored labels are canonical (see fmt_day_canonical):
