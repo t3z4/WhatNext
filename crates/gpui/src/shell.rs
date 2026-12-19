@@ -20890,7 +20890,9 @@ impl Shell {
                     MessageKind::Image
                     | MessageKind::Video
                     | MessageKind::Document
-                    | MessageKind::Carousel => message.body.clone(),
+                    | MessageKind::Carousel => message
+                        .typed_summary_label(self.locale)
+                        .unwrap_or_else(|| message.body.clone()),
                     _ => String::new(),
                 };
                 item.kind = kind;
@@ -33481,7 +33483,9 @@ impl Shell {
         let mut open = false;
         if let Some(MsgChoice::ListPick { chat_id, message_id }) = self.msg_choice {
             if let Some(message) = self.list_sheet_message(chat_id, message_id) {
-                let title = message.display_text().to_owned();
+                let title = message
+                    .typed_summary_label(self.locale)
+                    .unwrap_or_else(|| message.display_text().to_owned());
                 if let Some(crate::model::InteractiveMessage::List { sections, .. }) =
                     message.interactive
                 {

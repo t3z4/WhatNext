@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (2033 keys) and the module tables in
+//! this central catalog (2091 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1483 egui
-//! keys resolves in both locales, plus 786 keys only
+//! keys resolves in both locales, plus 844 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -116,7 +116,17 @@
 //! English is the backend classifier's typed summary
 //! label and whose Indonesian is authored here in the
 //! catalogs' style, the pin pair in the passive form
-//! `conversation.pinned` already carries.
+//! `conversation.pinned` already carries. The rest of
+//! the typed summaries joined the same way in batch
+//! 139, 58 GPUI-only `conversation.summary_*` keys
+//! whose English is the backend classifier's fixed
+//! summary (the unhandled label set, the invite and
+//! update fallbacks, the audio format line and the
+//! official notice sentences) and whose Indonesian
+//! is authored here in the catalogs' style, beside
+//! the product, poll, event, GIF, sticker, audio,
+//! carousel, contact and location summaries resolving
+//! through the kind keys the catalogs already carried.
 //!
 //! The mobile home search hint
 //! (`chats.search_hint_mobile`) is GPUI-only too: its
@@ -1280,6 +1290,64 @@ pub const EN: &[(&str, &str)] = &[
     ("conversation.select_messages", "Select messages"),
     ("conversation.selected_count", "{count} selected"),
     ("conversation.star_selected", "Star"),
+    ("conversation.summary_ai_response", "AI response"),
+    ("conversation.summary_audio_format", "{format} audio file"),
+    ("conversation.summary_buttons", "Buttons"),
+    ("conversation.summary_call", "Call"),
+    ("conversation.summary_channel_invite", "Channel invite"),
+    ("conversation.summary_channel_update", "Channel update"),
+    ("conversation.summary_conditionally_revealed", "Conditionally revealed message"),
+    ("conversation.summary_contact_card", "Contact card"),
+    ("conversation.summary_deleted_update", "Deleted update"),
+    ("conversation.summary_encrypted_message", "Encrypted message"),
+    ("conversation.summary_encrypted_reaction", "Encrypted reaction"),
+    ("conversation.summary_encrypted_response", "Encrypted response"),
+    ("conversation.summary_group_invite", "Group invite"),
+    ("conversation.summary_group_status", "Group status"),
+    ("conversation.summary_invoice", "Invoice"),
+    ("conversation.summary_list", "List"),
+    ("conversation.summary_live_location", "Live location"),
+    ("conversation.summary_location_request", "Location request"),
+    ("conversation.summary_message", "Message"),
+    ("conversation.summary_music", "Music"),
+    ("conversation.summary_notice", "Notice"),
+    ("conversation.summary_notice_biz_intro", "This chat is with a business account. Click for more info."),
+    ("conversation.summary_notice_biz_intro_verified", "This chat is with {name}'s verified account. Click for more info."),
+    ("conversation.summary_notice_biz_no_longer", "{name} is no longer registered as a business account."),
+    ("conversation.summary_notice_biz_now_fb", "{name} now uses Facebook and other companies to manage its WhatsApp conversations. Click to learn how this changes privacy in this chat."),
+    ("conversation.summary_notice_biz_now_self", "{name} now uses Facebook to manage its WhatsApp conversations. Click to learn how this changes privacy in this chat."),
+    ("conversation.summary_notice_biz_platform_bsp", "This business works with other companies to manage this chat. Click to learn more."),
+    ("conversation.summary_notice_biz_platform_fb", "This business uses a secure service from Meta to manage this chat. Click to learn more."),
+    ("conversation.summary_notice_biz_platform_now_bsp", "This business is now working with other companies to manage this chat. Click to learn more."),
+    ("conversation.summary_notice_biz_platform_now_fb", "This business is now using a secure service from Meta to manage this chat. Click to learn more."),
+    ("conversation.summary_notice_biz_unverified", "This chat is with a business account. Click to learn more about privacy in this chat."),
+    ("conversation.summary_notice_biz_unverified_fb", "This chat is with a business account that uses Facebook and other companies to manage its WhatsApp conversations. Click to learn more about privacy in this chat."),
+    ("conversation.summary_notice_biz_unverified_self", "This chat is with a business account that uses Facebook to manage its WhatsApp conversations. Click to learn more about privacy in this chat."),
+    ("conversation.summary_notice_encryption", "Messages and calls are end-to-end encrypted."),
+    ("conversation.summary_notice_encryption_now", "Messages and calls are now end-to-end encrypted."),
+    ("conversation.summary_notice_meta_ai_1p", "AI from Meta receives messages to improve AI quality and generate messages for this business. Click to learn more"),
+    ("conversation.summary_notice_meta_ai_3p", "This AI is from a third-party developer. Meta receives your AI chats to improve its AI quality. Tap to learn more"),
+    ("conversation.summary_otp_notice", "You received a one-time passcode. For added security, you can only see it on your primary device for WhatsApp. Learn more"),
+    ("conversation.summary_payment", "Payment"),
+    ("conversation.summary_payment_invite", "Payment invite"),
+    ("conversation.summary_payment_reminder", "Payment reminder"),
+    ("conversation.summary_payment_request", "Payment request"),
+    ("conversation.summary_payment_request_cancelled", "Payment request cancelled"),
+    ("conversation.summary_payment_request_declined", "Payment request declined"),
+    ("conversation.summary_phone_number_request", "Phone number request"),
+    ("conversation.summary_poll_option_added", "Poll option added"),
+    ("conversation.summary_poll_results", "Poll results"),
+    ("conversation.summary_question", "Question"),
+    ("conversation.summary_question_answer", "Question answer"),
+    ("conversation.summary_reply", "Reply"),
+    ("conversation.summary_scheduled_call", "Scheduled call"),
+    ("conversation.summary_scheduled_call_edited", "Scheduled call edited"),
+    ("conversation.summary_shared_chat_history", "Shared chat history"),
+    ("conversation.summary_shared_location", "Shared location"),
+    ("conversation.summary_status_mention", "Status mention"),
+    ("conversation.summary_sticker_pack", "Sticker pack"),
+    ("conversation.summary_template_message", "Template message"),
+    ("conversation.summary_unavailable_message", "Unavailable message"),
     ("conversation.system_album", "Album"),
     ("conversation.system_channel_comment", "Channel comment"),
     ("conversation.system_pinned_message", "Pinned a message"),
@@ -3337,6 +3405,64 @@ pub const ID: &[(&str, &str)] = &[
     ("conversation.select_messages", "Pilih pesan"),
     ("conversation.selected_count", "{count} dipilih"),
     ("conversation.star_selected", "Bintangi"),
+    ("conversation.summary_ai_response", "Respons AI"),
+    ("conversation.summary_audio_format", "File audio {format}"),
+    ("conversation.summary_buttons", "Tombol"),
+    ("conversation.summary_call", "Panggilan"),
+    ("conversation.summary_channel_invite", "Undangan saluran"),
+    ("conversation.summary_channel_update", "Pembaruan saluran"),
+    ("conversation.summary_conditionally_revealed", "Pesan yang ditampilkan bersyarat"),
+    ("conversation.summary_contact_card", "Kartu kontak"),
+    ("conversation.summary_deleted_update", "Pembaruan yang dihapus"),
+    ("conversation.summary_encrypted_message", "Pesan terenkripsi"),
+    ("conversation.summary_encrypted_reaction", "Reaksi terenkripsi"),
+    ("conversation.summary_encrypted_response", "Respons terenkripsi"),
+    ("conversation.summary_group_invite", "Undangan grup"),
+    ("conversation.summary_group_status", "Status grup"),
+    ("conversation.summary_invoice", "Faktur"),
+    ("conversation.summary_list", "Daftar"),
+    ("conversation.summary_live_location", "Lokasi langsung"),
+    ("conversation.summary_location_request", "Permintaan lokasi"),
+    ("conversation.summary_message", "Pesan"),
+    ("conversation.summary_music", "Musik"),
+    ("conversation.summary_notice", "Pemberitahuan"),
+    ("conversation.summary_notice_biz_intro", "Chat ini dengan akun bisnis. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_intro_verified", "Chat ini dengan akun terverifikasi {name}. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_no_longer", "{name} tidak lagi terdaftar sebagai akun bisnis."),
+    ("conversation.summary_notice_biz_now_fb", "{name} kini menggunakan Facebook dan perusahaan lain untuk mengelola percakapan WhatsApp-nya. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_now_self", "{name} kini menggunakan Facebook untuk mengelola percakapan WhatsApp-nya. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_platform_bsp", "Bisnis ini bekerja sama dengan perusahaan lain untuk mengelola chat ini. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_platform_fb", "Bisnis ini menggunakan layanan aman dari Meta untuk mengelola chat ini. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_platform_now_bsp", "Bisnis ini kini bekerja sama dengan perusahaan lain untuk mengelola chat ini. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_platform_now_fb", "Bisnis ini kini menggunakan layanan aman dari Meta untuk mengelola chat ini. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_unverified", "Chat ini dengan akun bisnis. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_unverified_fb", "Chat ini dengan akun bisnis yang menggunakan Facebook dan perusahaan lain untuk mengelola percakapan WhatsApp-nya. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_unverified_self", "Chat ini dengan akun bisnis yang menggunakan Facebook untuk mengelola percakapan WhatsApp-nya. Pelajari selengkapnya"),
+    ("conversation.summary_notice_encryption", "Pesan dan panggilan terenkripsi end-to-end."),
+    ("conversation.summary_notice_encryption_now", "Pesan dan panggilan kini terenkripsi end-to-end."),
+    ("conversation.summary_notice_meta_ai_1p", "AI dari Meta menerima pesan untuk meningkatkan kualitas AI dan membuat pesan untuk bisnis ini. Pelajari selengkapnya"),
+    ("conversation.summary_notice_meta_ai_3p", "AI ini dari pengembang pihak ketiga. Meta menerima chat AI Anda untuk meningkatkan kualitas AI-nya. Pelajari selengkapnya"),
+    ("conversation.summary_otp_notice", "Anda menerima kode sandi sekali pakai. Untuk keamanan tambahan, Anda hanya dapat melihatnya di perangkat utama WhatsApp Anda. Pelajari selengkapnya"),
+    ("conversation.summary_payment", "Pembayaran"),
+    ("conversation.summary_payment_invite", "Undangan pembayaran"),
+    ("conversation.summary_payment_reminder", "Pengingat pembayaran"),
+    ("conversation.summary_payment_request", "Permintaan pembayaran"),
+    ("conversation.summary_payment_request_cancelled", "Permintaan pembayaran dibatalkan"),
+    ("conversation.summary_payment_request_declined", "Permintaan pembayaran ditolak"),
+    ("conversation.summary_phone_number_request", "Permintaan nomor telepon"),
+    ("conversation.summary_poll_option_added", "Opsi jajak pendapat ditambahkan"),
+    ("conversation.summary_poll_results", "Hasil jajak pendapat"),
+    ("conversation.summary_question", "Pertanyaan"),
+    ("conversation.summary_question_answer", "Jawaban pertanyaan"),
+    ("conversation.summary_reply", "Balasan"),
+    ("conversation.summary_scheduled_call", "Panggilan terjadwal"),
+    ("conversation.summary_scheduled_call_edited", "Panggilan terjadwal diubah"),
+    ("conversation.summary_shared_chat_history", "Riwayat chat bersama"),
+    ("conversation.summary_shared_location", "Lokasi bersama"),
+    ("conversation.summary_status_mention", "Sebutan status"),
+    ("conversation.summary_sticker_pack", "Paket stiker"),
+    ("conversation.summary_template_message", "Pesan templat"),
+    ("conversation.summary_unavailable_message", "Pesan tidak tersedia"),
     ("conversation.system_album", "Album"),
     ("conversation.system_channel_comment", "Komentar saluran"),
     ("conversation.system_pinned_message", "Pesan disematkan"),
@@ -4552,7 +4678,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2033, "central catalog key count");
+            assert_eq!(table.len(), 2091, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4594,7 +4720,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1483) and the GPUI-only keys
-        // (786), with no key in two tables: a duplicate would
+        // (844), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4614,7 +4740,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2269, "1483 egui keys plus 786 GPUI-only");
+        assert_eq!(seen.len(), 2327, "1483 egui keys plus 844 GPUI-only");
     }
 
     #[test]
@@ -5895,8 +6021,13 @@ mod tests {
         // integrator: the product, pack dialog and
         // chip lanes land together, six catalog rows
         // added across them, and the combined
-        // enumeration reads 3474.
-        assert_eq!(checked, 3474, "statically named lookup keys scanned");
+        // enumeration reads 3474. 3476 at the batch 139
+        // typed summary lane: the audio format and
+        // contact count lines name their keys through
+        // the formatted lookup (+2), 58 catalog rows
+        // added, the summary match naming its keys as
+        // values the scan does not count as lookups.
+        assert_eq!(checked, 3476, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18536,7 +18667,11 @@ mod tests {
         // 8503. 8517 at the batch 138 integrator: the
         // product, pack dialog and chip lanes land
         // together and the combined scan reads 8517.
-        assert_eq!(checked, 8517, "key-shaped literal sites scanned");
+        // 8707 at the batch 139 typed summary lane: the
+        // 58 new catalog rows stand in both tables
+        // (+116) and the summary match and its surfaces
+        // name their keys (+74 net).
+        assert_eq!(checked, 8707, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -19151,7 +19286,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1483 copied
-        // keys; the 786 GPUI-only keys have no file to lock
+        // keys; the 844 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -19175,6 +19310,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xaaec_31a2_a7c5_4ae0, "a table value changed; see the test note");
+        assert_eq!(hash, 0xf8e5_51f3_f255_83d5, "a table value changed; see the test note");
     }
 }
