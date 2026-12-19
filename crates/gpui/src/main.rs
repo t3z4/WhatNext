@@ -805,5 +805,10 @@ mod tests {
         assert!(!demo_requested_from(args(&["app", "--live"])));
         assert!(!demo_requested_from(args(&["app", "--demo=1"])));
         assert!(!demo_requested_from(args(&["app", "--Demo"])));
+        // The egui fake-backend spelling is not a door
+        // here: it reads as a plain live launch, which
+        // refuses honestly without the whatsapp feature
+        // (batch 148, item 108).
+        assert!(!demo_requested_from(args(&["app", "--fake-backend"])));
     }
 }

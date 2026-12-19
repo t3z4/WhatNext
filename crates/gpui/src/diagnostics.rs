@@ -140,8 +140,10 @@ pub struct StateSnapshot {
     pub conversation_open: bool,
     /// The live shell, not the demo.
     pub live_mode: bool,
-    /// The live shell runs the deterministic fake backend
-    /// (no `whatsapp` feature in this build).
+    /// The live shell runs a deterministic fake backend.
+    /// Always false in the GPUI binary, which has no
+    /// fake-backend door (batch 122, item 108); the field
+    /// stands for the egui dump schema.
     pub fake_backend: bool,
     /// The egui `LinkStatus` variant name for the
     /// standing link (`Starting`, `WaitingQr`,

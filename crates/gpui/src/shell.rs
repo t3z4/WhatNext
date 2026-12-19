@@ -4410,8 +4410,7 @@ impl Shell {
         Self::with_backend(window, cx, Box::new(DemoBackend::demo()), ShellMode::Demo, None)
     }
 
-    /// The live shell over a real backend session (or the
-    /// fake, which speaks the same contract). Starts on the
+    /// The live shell over a real backend session. Starts on the
     /// connect screen with no chat open; the linked event
     /// moves it to the chat list.
     pub fn live(
@@ -25400,7 +25399,12 @@ impl Shell {
             portrait: self.platform.mode == LayoutMode::Portrait,
             conversation_open: self.open_chat.is_some(),
             live_mode: self.mode == ShellMode::Live,
-            fake_backend: self.mode == ShellMode::Live && !cfg!(feature = "whatsapp"),
+            // No fake backend stands behind a GPUI live
+            // shell: without the whatsapp feature the
+            // launch refuses on the failed-start panel
+            // (batch 122, item 108), so the dump never
+            // claims one.
+            fake_backend: false,
             // The egui dump names its `LinkStatus`
             // variant, so a pairing shell reads
             // `WaitingQr` and a linked one `Linked`
@@ -25541,16 +25545,18 @@ impl Shell {
 
     /// Mutating dev-protocol actions are a test surface,
     /// not a remote control for a real account: demo mode
-    /// and the fake backend only, the egui gate. A real
-    /// linked session refuses them by name.
+    /// only. The GPUI binary has no fake-backend door: a
+    /// live launch is the real session or the honest
+    /// failed start (batch 122, item 108), so a live shell
+    /// refuses them by name whatever feature the build
+    /// carries.
     #[cfg(any(debug_assertions, test))]
-    fn require_demo_or_fake(&self, action: &str) -> Result<(), String> {
-        let fake = self.mode == ShellMode::Live && !cfg!(feature = "whatsapp");
-        if fake || self.mode == ShellMode::Demo {
+    fn require_demo(&self, action: &str) -> Result<(), String> {
+        if self.mode == ShellMode::Demo {
             Ok(())
         } else {
             Err(format!(
-                "{action} is refused on a real linked account; use --demo or --fake-backend"
+                "{action} is refused on a live shell; use --demo for the demo shell"
             ))
         }
     }
@@ -25629,7 +25635,7 @@ impl Shell {
                 Ok(serde_json::json!({"matches": matches}))
             }
             "archive" => {
-                self.require_demo_or_fake("archive")?;
+                self.require_demo("archive")?;
                 let chat_id = request["chat_id"]
                     .as_u64()
                     .ok_or("archive needs a chat_id")?;
@@ -25662,37 +25668,13 @@ impl Shell {
                 Ok(serde_json::json!({"chat_id": chat_id, "archived": archived}))
             }
             "send_text" => {
-                self.require_demo_or_fake("send_text")?;
-                let chat_id = request["chat_id"]
-                    .as_u64()
-                    .ok_or("send_text needs a chat_id")?;
-                let text = request["text"].as_str().ok_or("send_text needs text")?;
-                if text.is_empty() || text.len() > 4096 {
-                    return Err("text must be 1 to 4096 bytes".to_owned());
-                }
-                // Fake-backend live mode only: demo mode
-                // has no backend session to answer, and a
-                // real account is refused by the gate
-                // above, the egui rule.
-                if self.mode != ShellMode::Live {
-                    return Err("send_text needs a fake-backend live session".to_owned());
-                }
-                let id = ChatId(u32::try_from(chat_id).map_err(|_| {
-                    format!("no chat with id {chat_id} in the list")
-                })?);
-                if self.view.chat(id).is_none() {
-                    return Err(format!("no chat with id {chat_id} in the list"));
-                }
-                self.backend
-                    .send_message(id, text, None, &[])
-                    .map_err(|error| error.localized(self.locale))?;
-                self.drain_backend_events();
-                self.refresh_view();
-                if self.open_chat == Some(id) {
-                    self.refresh_rows(RowsRefresh::Append);
-                }
-                cx.notify();
-                Ok(serde_json::json!({"chat_id": chat_id, "sent": true}))
+                self.require_demo("send_text")?;
+                // No fake-backend live session stands
+                // behind this shell and demo mode has no
+                // backend session to answer, so the action
+                // refuses by name instead of painting a
+                // sent state nothing carried (item 108).
+                Err("send_text is not available in the GPUI shell; no fake-backend live session stands behind it".to_owned())
             }
             "assert_state" => {
                 let field = request["field"]
@@ -43568,7 +43550,8 @@ mod tests {
                 .dev_action("assert_state", &serde_json::json!({"field": "nope", "equals": 1}), cx,)
                 .is_err());
             // Demo archives for real and closes the open
-            // pane; send_text needs the fake live session.
+            // pane; send_text refuses by name, because no
+            // fake live session stands behind this shell.
             let archived = shell
                 .dev_action(
                     "archive",
@@ -43586,6 +43569,30 @@ mod tests {
                     cx,
                 )
                 .is_err());
+            // No fake backend stands behind this binary:
+            // the dump says so in demo, and a live shell
+            // refuses the mutating actions by name even
+            // in a build without the whatsapp feature,
+            // where the launch is the failed start, never
+            // a fake session (batch 148, item 108).
+            assert_eq!(state["fake_backend"], false);
+            shell.mode = ShellMode::Live;
+            let live_state =
+                shell.dev_action("state", &serde_json::json!({}), cx).expect("state answers");
+            assert_eq!(live_state["live_mode"], true);
+            assert_eq!(live_state["fake_backend"], false);
+            for action in ["archive", "send_text"] {
+                let refusal = shell
+                    .dev_action(
+                        action,
+                        &serde_json::json!({"chat_id": chat.0, "archived": false, "text": "hello"}),
+                        cx,
+                    )
+                    .expect_err("a live shell refuses mutating dev actions");
+                assert!(refusal.contains("--demo"), "{refusal}");
+                assert!(!refusal.contains("--fake-backend"), "{refusal}");
+            }
+            shell.mode = ShellMode::Demo;
             let shot = shell
                 .dev_action("screenshot", &serde_json::json!({}), cx)
                 .expect_err("screenshot refuses by name");
