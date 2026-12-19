@@ -446,3 +446,26 @@ fn commands_arriving_mid_handler_queue_in_order() {
         );
     });
 }
+
+/// A pairing-code refresh re-requests for the number the
+/// attempt named, within a budget: an abandoned pairing
+/// screen cannot re-request forever, a fresh attempt
+/// restores the budget, and connecting forgets the number
+/// so no refresh re-requests for a linked account.
+#[test]
+fn pair_code_refresh_is_budgeted_and_forgotten_on_connect() {
+    let mut flow = PairCodeFlow::default();
+    assert_eq!(flow.refresh_target(), None, "no attempt, no re-request");
+
+    flow.begin("6281234567890".to_owned());
+    for _ in 0..PAIR_CODE_REFRESH_LIMIT {
+        assert_eq!(flow.refresh_target().as_deref(), Some("6281234567890"));
+    }
+    assert_eq!(flow.refresh_target(), None, "the budget is spent");
+
+    flow.begin("6281234567890".to_owned());
+    assert_eq!(flow.refresh_target().as_deref(), Some("6281234567890"));
+
+    flow.clear();
+    assert_eq!(flow.refresh_target(), None, "connected: nothing outstanding");
+}

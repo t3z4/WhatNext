@@ -8,6 +8,18 @@ versioning.
 
 ### Fixed
 
+- Pairing by code no longer dead-ends when WhatsApp
+  retires the outstanding code: the backend re-requests a
+  fresh code for the same number (a bounded number of
+  times per attempt) and says so visibly when it cannot,
+  instead of leaving a dead code on screen. Session
+  events that used to drop silently now land: a pushed
+  reachout restriction, a status-audience change made on
+  another device, the account's own name change, a
+  contact's number change and About change, a business
+  rename, the LID pairing a device-list stanza names,
+  and the server's retirement deadline for this build
+
 - Building on Windows no longer needs Perl, vcpkg, or an
   OpenSSL install: the SQLCipher crypto provider now runs
   over Windows CNG (bcrypt) behind the small OpenSSL API

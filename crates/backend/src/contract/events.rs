@@ -64,7 +64,7 @@ pub enum BackendEvent {
         code: u32,
     },
     /// The account itself is under a WhatsApp reachout restriction right now (see [`AccountRestriction`]). The backend reports this only from the server's own restriction
-    /// state, read back after a restriction-shaped send failure or once at session connect; it is never inferred from a generic send error.
+    /// state, read back after a restriction-shaped send failure, once at session connect, or pushed by the server mid-session; it is never inferred from a generic send error.
     AccountRestricted {
         /// The confirmed restriction.
         restriction: AccountRestriction,
@@ -1931,8 +1931,9 @@ pub enum BackendEvent {
         /// The profile, when the account has one.
         profile: Option<LiveBusinessProfile>,
     },
-    /// A contact's About arrived, answering [`BackendCommand::FetchContactAbout`]. Empty when the
-    /// contact has no About or their privacy refuses the lookup (see the command's docs).
+    /// A contact's About arrived, answering [`BackendCommand::FetchContactAbout`] or pushed by
+    /// the server when the contact changes it. Empty when the contact has no About or their
+    /// privacy refuses the lookup (see the command's docs).
     ContactAbout {
         /// Chat JID of the contact.
         chat_jid: String,

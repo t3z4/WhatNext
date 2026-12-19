@@ -634,6 +634,131 @@ pub(super) fn translate_event(
             // on (the library's own docs say so).
             sink.emit(BackendEvent::AvatarChanged { jid: update.jid.to_string() });
         }
+        Event::UserAboutUpdate(update) => {
+            // A contact changed their About on their phone:
+            // the same fact a FetchContactAbout answer
+            // carries, pushed. Without this arm an open
+            // contact page kept the old About until the
+            // next fetch happened to run.
+            sink.emit(BackendEvent::ContactAbout {
+                chat_jid: update.jid.to_string(),
+                about: update.status.clone(),
+            });
+        }
+        Event::ContactNumberChanged(change) => {
+            // A contact moved to a new number. The LID is
+            // the stable identity, so the pairings the
+            // stanza names are learned through the book
+            // (which retires the old number's edge and
+            // moves a saved entry to the new number) and
+            // reported as learned mappings, so the session
+            // re-heals titles and feeds the library cache.
+            // Dropping this left the person filed under
+            // the old number for the rest of the session.
+            if let Some(old_lid) = &change.old_lid {
+                if let Some(learned) =
+                    book.note_mapping(&old_lid.to_string(), &change.old_jid.to_string())
+                {
+                    learned_mappings.push(learned);
+                }
+            }
+            if let Some(new_lid) = &change.new_lid {
+                if let Some(learned) =
+                    book.note_mapping(&new_lid.to_string(), &change.new_jid.to_string())
+                {
+                    learned_mappings.push(learned);
+                }
+            }
+        }
+        Event::DeviceListUpdate(update) => {
+            // The stanza names the user's two JID forms
+            // beside the device change: that pairing is an
+            // identity fact the book resolves through, the
+            // same learning a contact update's JID pair
+            // gets. The device list itself is the
+            // library's own store; nothing app-facing
+            // rides it.
+            if let Some(lid_user) = &update.lid_user {
+                if let Some(learned) =
+                    book.note_mapping(&lid_user.to_string(), &update.user.to_string())
+                {
+                    learned_mappings.push(learned);
+                }
+            }
+        }
+        Event::SelfPushNameUpdated(update) => {
+            // The account's own display name changed (on
+            // the phone, or a set this session made): the
+            // book learns it under both own forms so own
+            // sender labels resolve, and the host rewrites
+            // stored labels that still show the raw
+            // identifier. The session separately re-reads
+            // the own profile for the account surfaces.
+            let name = update.new_name.trim();
+            if !name.is_empty() && !is_masked_phone_title(name) {
+                for own_jid in own_jids {
+                    book.note_push(own_jid, name);
+                    sink.emit(BackendEvent::SenderNamed {
+                        sender_jid: own_jid.clone(),
+                        name: name.to_owned(),
+                    });
+                }
+            }
+        }
+        Event::BusinessStatusUpdate(update) => {
+            // A business account's verified name or profile
+            // changed: any cached picture is stale, and a
+            // stated verified name is the chat's current
+            // name, so it renames authoritatively like a
+            // group subject change. Dropping this kept a
+            // renamed business filed under its old name
+            // until a history sync happened to rename it.
+            sink.emit(BackendEvent::AvatarChanged { jid: update.jid.to_string() });
+            if let Some(name) = &update.verified_name {
+                if !name.trim().is_empty() {
+                    sink.emit(BackendEvent::ChatRenamed {
+                        chat_jid: update.jid.to_string(),
+                        title: name.clone(),
+                        authoritative: true,
+                    });
+                }
+            }
+        }
+        Event::ReachoutTimelockUpdate(update) => {
+            // The server pushed the account's reachout
+            // restriction state: the same confirmed state
+            // the connect and nack checks read back, here
+            // without waiting for either. Only an active
+            // timelock is reported, the restriction
+            // module's rule; an inactive push asserts no
+            // restriction and the contract has no
+            // unrestricted event to clear one with.
+            if let Some(restriction) = super::restriction::restriction_from_timelock(&update.state)
+            {
+                sink.emit(BackendEvent::AccountRestricted { restriction });
+            }
+        }
+        Event::ClientExpirationChanged(change) => {
+            // The server set a retirement deadline for
+            // this build: the user hears about it while
+            // there is still time to update, instead of
+            // meeting it as a refused connection later. A
+            // withdrawn deadline is silent, and the raw
+            // version triple never reaches the banner.
+            if !change.withdrawn {
+                if let Some(expires_at) = change.expires_at {
+                    let days =
+                        (expires_at - util::unix_now()).div_euclid(86_400).max(0);
+                    sink.emit(BackendEvent::Error {
+                        message: format!(
+                            "WhatsApp will stop accepting this version of WhatNext in \
+                             about {days} days. Update WhatNext before then to stay \
+                             connected."
+                        ),
+                    });
+                }
+            }
+        }
         Event::GroupUpdate(update) => {
             use whatsapp_rust::wacore::stanza::groups::GroupNotificationAction;
             let chat_jid = update.group_jid.to_string();
@@ -804,10 +929,19 @@ pub(super) fn translate_event(
         }
         // Kinds with no arm here are handled by the typed
         // callbacks (connected, logged out, pairing codes,
-        // messages), by the call funnel, or are internal
-        // library signals with no app meaning. They are
-        // logged by kind so a kind that should surface is
-        // visible in the log instead of dropping silently.
+        // messages), by the session funnel (pairing-code
+        // refresh, status privacy, the own-profile re-read),
+        // by the call funnel, inside the library itself
+        // (dirty-state resync), or are internal library
+        // signals with no app meaning (raw stanzas, MEX
+        // notifications the library already parses into
+        // typed events, gated payload observers this
+        // backend never arms). The rest have no contract
+        // event to carry them yet: the keep-chats-archived
+        // setting, label sublists, and contact-sync
+        // requests. They are logged by kind so a kind that
+        // should surface is visible in the log instead of
+        // dropping silently.
         other => {
             tracing::debug!(
                 kind = ?other.kind(),
@@ -1000,3 +1134,6 @@ mod status_mute_translate_tests;
 #[cfg(test)]
 #[path = "tests/sticker_sync_translate_tests.rs"]
 mod sticker_sync_translate_tests;
+#[cfg(test)]
+#[path = "tests/session_events_translate_tests.rs"]
+mod session_events_translate_tests;
