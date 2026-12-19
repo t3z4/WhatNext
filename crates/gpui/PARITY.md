@@ -19,8 +19,8 @@ proof covers only the code at that entry. Later hardening
 entries marked UNVERIFIED, and the hardening commits after
 the last ledger entry (recorded at the end of the log), have
 no gate or capture proof in this ledger. "Coded" is not a
-1:1 verdict. Checked parity stands at 21 of 110 items after
-the batch 148 no-mock lane: a core surface passing the adopted
+1:1 verdict. Checked parity stands at 26 of 110 items after
+batch 148: a core surface passing the adopted
 anatomy gate plus existing test or live proof of its
 behaviour. That recount does not claim a real GPU window, a
 desktop or light pair, or a linked account path where the
@@ -46568,3 +46568,89 @@ checked cores. Checked parity stands at 20 of 110
 items, 18.2 percent; the pipeline statistics stand
 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED,
 0 UNVERIFIED, 0 BELUM.
+
+## Batch 148: medium panel width, color emoji in text
+
+Item 8 first. The platform share rule the older log
+entries name no longer stands at this base: the list
+panel rule already locked at the fixed native 440 pt
+in an earlier merge, with its width sweep test beside
+it, and only the shell still carried a second cap of
+its own and comments naming the dead share growth.
+The shell now paints the platform width whole, so the
+painted panel and the rule cannot drift apart, and
+the stale share wording is gone from both seats. The
+capture set stands the same seeded conversation at
+1100, 1440 and 1920 pt in English dark: the panel
+edge reads at the same 503 pt in all three frames,
+the 64 pt rail plus the fixed 440 pt panel less its
+divider, so the conversation zone alone grows with
+the window and no share of a medium or wide window
+stretches the list.
+
+Item 102 next. Reaction pills already shaped their
+emoji against the color family whole, with the
+bundled six reaction subset behind a fontless device
+since batch 146, but emoji typed into message text
+rode the root fallback list alone, which never asks
+the color face for a codepoint the text face already
+carries. Rich text now claims every emoji cluster in
+a bubble, caption, quote and math word for the color
+family whole, ZWJ sequences, flag pairs, keycaps and
+skin tones unsplit, the text presentation selector
+honoured, and emoji inside a mono or code run keeping
+the mono family. The capture frame stands a bare
+heart, a thumbs up and a joy face in the bubble text
+above the reaction pill: the text row reads 692 red
+and 1025 yellow pixels and the pill row 387 red and
+275 yellow, no tofu in either. The same frame with
+the claim disabled stands byte identical on this
+fonted box, where the fallback already colours the
+bare heart, so no pixel delta is claimed here; the
+override wiring stands on its unit tests, and a
+device whose text face carries the heart, a fontless
+device past the six quick reactions, and plain text
+surfaces past the fallback list stay the recorded
+gaps.
+
+Proof on the worker box adequate-dodo-14135 only
+(patch sha256 verified identical before applying onto
+a fresh checkout at 8a821a189, shared target, no VM
+build): the targeted panel sweep, shell panel and
+emoji range tests pass 8 of 8, the emoji font, rich
+text and i18n filters pass 65 of 65 at the standing
+pins, and the batch 148 capture set passes 1 of 1
+ignored with all three frames painted in English
+dark and no missing tiles.
+
+Verdicts per item. Item 8 rises: its core, the fixed
+440 pt panel at medium and desktop widths with the
+yielding narrow band, stands proven by the platform
+sweep, the shell panel tests and the painted edge at
+three window widths; the light pair, GPU paint and a
+draggable split the native client does not offer stay
+the recorded separate gaps. Item 102 rises: its core,
+color emoji in message text and in reaction tallies,
+stands proven by the capture pixels above beside the
+batch 146 subset and pill proof; the gaps named in
+its paragraph, the desktop and light pairs and GPU
+paint stay beside the checked core. Checked parity
+stands at 19 of 110 items, 17.3 percent; the pipeline
+statistics stand 110/110 touched, 6 VERIFIED, 77
+REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop,
+light, GPU and touch variants stay the recorded
+separate gaps.
+
+## Batch 148 integrator reconciliation
+
+The three batch 148 lanes merged together: no mock on
+the main path with items 85, 104, 107 and 108 rising,
+draft and settings separation with items 36, 48 and 49
+rising, and panel width with colour emoji with items 8
+and 102 rising. The lane sections above record their
+own lane-local counts; together checked parity stands
+at 26 of 110 items, 23.6 percent. The pipeline
+statistics stand 110/110 touched, 6 VERIFIED, 77
+REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop,
+light, GPU and touch variants stay the recorded
+separate gaps.

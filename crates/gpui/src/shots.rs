@@ -5013,6 +5013,36 @@ mod driver {
         Ok(reports)
     }
 
+    /// The batch 148 panel and emoji set, dark,
+    /// English demo, painted through the real shell:
+    /// the same seeded conversation, one message
+    /// carrying a heart, a thumbs up and a joy face in
+    /// its text with a heart and thumbs up reaction
+    /// tally under it, at a medium 1100 pt window, the
+    /// desktop 1440 pt window and a wide 1920 pt
+    /// window. The list panel stands at the fixed
+    /// native 440 pt in all three, so the conversation
+    /// zone alone grows; the emoji in the bubble text
+    /// and the pill paint from the color face.
+    pub fn capture_lane148_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (slug, width) in [
+            ("shell-emoji-dark-medium", 1100.0),
+            ("shell-emoji-dark-desktop", 1440.0),
+            ("shell-emoji-dark-wide", 1920.0),
+        ] {
+            reports.push(capture_one(out_dir, slug, width, 900.0, |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.seed_emoji_text_for_shot(cx);
+                    shell
+                })
+            })?);
+        }
+        Ok(reports)
+    }
+
     /// CPU headless frame proxy for the mobile home
     /// surface: one shell window at the 405x720
     /// framing, warmed up, then repainted and
@@ -5250,7 +5280,8 @@ mod driver {
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
 pub use driver::{
     capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
-    capture_doors145_shots, capture_lane147_shots, capture_mobile_frame_proxy,
+    capture_doors145_shots, capture_lane147_shots, capture_lane148_shots,
+    capture_mobile_frame_proxy,
     capture_near143_shots, capture_rowstate147_shots,
     capture_near146_shots, capture_notif145_shots, capture_settings_mobile_shots,
     capture_shell146_shots,
@@ -5263,7 +5294,8 @@ use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 mod capture_tests {
     use super::{
         capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
-        capture_doors145_shots, capture_lane147_shots, capture_mobile_frame_proxy,
+        capture_doors145_shots, capture_lane147_shots, capture_lane148_shots,
+        capture_mobile_frame_proxy,
         capture_near143_shots, capture_rowstate147_shots,
         capture_near146_shots, capture_notif145_shots, capture_settings_mobile_shots,
         capture_shell146_shots, capture_shell_row144_shots,
@@ -5673,6 +5705,40 @@ mod capture_tests {
             assert_eq!(
                 (report.pixels.width, report.pixels.height),
                 (810, 1440),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    /// The batch 148 panel and emoji set at the medium,
+    /// desktop and wide framings, dark, English demo.
+    /// Ignored by default for the same reason as the
+    /// core run; each shot proves its framing, painted,
+    /// with no missing tiles.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_lane148_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_lane148_shots(&out_dir).expect("lane148 capture");
+        assert_eq!(reports.len(), 3);
+        let want = [
+            ("shell-emoji-dark-medium", 2200, 1800),
+            ("shell-emoji-dark-desktop", 2880, 1800),
+            ("shell-emoji-dark-wide", 3840, 1800),
+        ];
+        for (report, (name, width, height)) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (width, height),
                 "framing drifted: {}",
                 report.summary()
             );

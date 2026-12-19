@@ -1862,10 +1862,11 @@ pub(crate) fn styled_run(theme: Theme, segment: &Segment, size: f32, leading: f3
     } else {
         Vec::new()
     };
+    let (highlights, overrides) = claim_emoji_runs(&segment.text, highlights, mono);
     div().flex_none().max_w_full().text_size(px(size)).line_height(px(leading)).child(
         StyledText::new(segment.text.clone())
             .with_highlights(highlights)
-            .with_font_family_overrides(mono),
+            .with_font_family_overrides(overrides),
     )
 }
 
@@ -1890,6 +1891,70 @@ impl RichOptions<'static> {
         Self { interactive_links: true, single_line: false, search_term: "" };
     pub(crate) const QUOTE: Self =
         Self { interactive_links: false, single_line: true, search_term: "" };
+}
+
+/// The highlights and font family overrides one block
+/// paints with its emoji clusters claimed for the color
+/// emoji family, the message text half of the reaction
+/// pill's rule: the root fallback list alone never asks
+/// the color face for a codepoint the text face already
+/// carries, so a typed heart painted monochrome beside
+/// a red reaction heart. Every elementary span between
+/// the standing highlights' and the emoji ranges' edges
+/// keeps the style covering it, an emoji span with no
+/// standing style takes the default highlight that
+/// splits the run at its boundaries, and the override
+/// lands on the emoji range whole. Emoji inside a mono
+/// or code run keep the mono family: that content is
+/// literal, and the mono override already names it.
+fn claim_emoji_runs(
+    text: &str,
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    mono_ranges: Vec<(Range<usize>, SharedString)>,
+) -> (Vec<(Range<usize>, HighlightStyle)>, Vec<(Range<usize>, SharedString)>) {
+    let emoji: Vec<Range<usize>> = crate::emoji_font::emoji_ranges(text)
+        .into_iter()
+        .filter(|range| {
+            !mono_ranges
+                .iter()
+                .any(|(mono, _)| mono.start < range.end && range.start < mono.end)
+        })
+        .collect();
+    if emoji.is_empty() {
+        return (highlights, mono_ranges);
+    }
+    let mut edges: Vec<usize> = Vec::new();
+    for (range, _) in &highlights {
+        edges.push(range.start);
+        edges.push(range.end);
+    }
+    for range in &emoji {
+        edges.push(range.start);
+        edges.push(range.end);
+    }
+    edges.sort_unstable();
+    edges.dedup();
+    let mut painted = Vec::new();
+    for span in edges.windows(2) {
+        let range = span[0]..span[1];
+        if range.is_empty() {
+            continue;
+        }
+        let standing = highlights
+            .iter()
+            .find(|(styled, _)| styled.start <= range.start && range.end <= styled.end)
+            .map(|(_, style)| *style);
+        let claimed =
+            emoji.iter().any(|cluster| cluster.start <= range.start && range.end <= cluster.end);
+        if standing.is_none() && !claimed {
+            continue;
+        }
+        painted.push((range, standing.unwrap_or_default()));
+    }
+    let family = SharedString::from(crate::emoji_font::emoji_family());
+    let mut overrides = mono_ranges;
+    overrides.extend(emoji.into_iter().map(|range| (range, family.clone())));
+    (painted, overrides)
 }
 
 /// The highlights one block paints with the in-chat
@@ -2322,11 +2387,15 @@ fn block_element(
         highlights,
         &crate::search::in_chat_term_ranges(&text, options.search_term),
     );
+    // Emoji clusters claim the color family whole,
+    // after the search mark so a marked emoji keeps
+    // its wash under the color glyph.
+    let (highlights, overrides) = claim_emoji_runs(&text, highlights, mono_ranges);
     let links_here = if options.interactive_links { link_ranges.len() } else { 0 };
     let rtl = crate::composer::first_strong_direction(&text) == TextDirection::Rtl;
     let styled = StyledText::new(text.clone())
         .with_highlights(highlights)
-        .with_font_family_overrides(mono_ranges);
+        .with_font_family_overrides(overrides);
     let layout = styled.layout().clone();
     let over_link = links_here > 0 && link_hover(scope, block_index, first_link, &text);
     let mut body_div = div()
@@ -3310,6 +3379,40 @@ mod tests {
         let standing = overlay_search_mark(theme, vec![(4..10, bold)], &[]);
         assert_eq!(standing.len(), 1);
         assert_eq!(standing[0].0, 4..10);
+    }
+
+    #[test]
+    fn emoji_clusters_claim_the_color_family_whole() {
+        let theme = Theme::dark();
+        let bold = highlight(theme, Style::BOLD, false);
+        // A bold run carrying a heart splits at the
+        // cluster: the words keep their weight, the
+        // heart span stands whole under the color
+        // family override, and no span is lost.
+        let text = "love \u{2764}\u{fe0f} it";
+        let heart = 5..11;
+        let (painted, overrides) =
+            claim_emoji_runs(text, vec![(0..text.len(), bold)], Vec::new());
+        let ranges: Vec<Range<usize>> = painted.iter().map(|(range, _)| range.clone()).collect();
+        assert_eq!(ranges, vec![0..5, heart.clone(), 11..text.len()]);
+        assert!(painted.iter().all(|(_, style)| style.font_weight == Some(FontWeight::BOLD)));
+        assert_eq!(overrides.len(), 1);
+        assert_eq!(overrides[0].0, heart);
+        assert_eq!(overrides[0].1, SharedString::from(crate::emoji_font::emoji_family()));
+        // A plain emoji with no standing style takes
+        // the default highlight that splits its run.
+        let (painted, overrides) = claim_emoji_runs("hi \u{1f44d}", Vec::new(), Vec::new());
+        assert_eq!(painted.len(), 1);
+        assert_eq!(overrides.len(), 1);
+        // Emoji inside a mono run keep the mono family,
+        // and plain text stands untouched in shape.
+        let mono = vec![(0..text.len(), SharedString::from(MONO_FAMILY))];
+        let (painted, overrides) = claim_emoji_runs(text, Vec::new(), mono);
+        assert!(painted.is_empty());
+        assert_eq!(overrides.len(), 1);
+        assert_eq!(overrides[0].1, SharedString::from(MONO_FAMILY));
+        let (painted, overrides) = claim_emoji_runs("plain words", Vec::new(), Vec::new());
+        assert!(painted.is_empty() && overrides.is_empty());
     }
 
     #[test]

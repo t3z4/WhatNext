@@ -71,7 +71,12 @@ varying rows, `anchored` and `deferred` for popovers and overlays.
   the real window and the headless capture alike. The
   device color emoji face is `emoji_font`, registered
   beside it; the explicit fallback list stays the emoji
-  list.
+  list. Emoji clusters in message text and reaction
+  tallies shape against that face whole, never the text
+  face that happens to carry the codepoint. The list
+  panel stands at the fixed native 440 pt at every
+  desktop and medium width, yielding only in the narrow
+  two-pane band.
 - `shell` the shell entity: navigation, theme, selection,
   overlay state. `main` is the thin entry point over it. No
   business logic in render.
