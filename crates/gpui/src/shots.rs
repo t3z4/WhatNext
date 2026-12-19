@@ -5415,6 +5415,51 @@ mod driver {
         Ok(reports)
     }
 
+    /// Batch 152 live proof, items 28, 103, 105, 106
+    /// and 109: the roster chat list, one conversation
+    /// and the archived page at the mobile framing,
+    /// then the row delivery ticks the receipt rungs
+    /// settle at the mobile and desktop framings and
+    /// the whole shell roster on desktop, English
+    /// dark through the real shell and shot views.
+    /// The frames paint the demo fixture; the live
+    /// backing behind them stands on the recorded
+    /// wire proof and the adapter tests, never on
+    /// these pixels alone.
+    pub fn capture_live152_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (kind, slug) in [
+            (ShotKind::ChatList, "chat-list152-dark-mobile"),
+            (ShotKind::Conversation, "conversation152-dark-mobile"),
+            (ShotKind::Archived, "archived152-dark-mobile"),
+        ] {
+            reports.push(capture_one(out_dir, slug, 405.0, 720.0, move |_, cx| {
+                cx.new(|cx| ShotView::mobile(kind, Scheme::Dark, cx))
+            })?);
+        }
+        for (slug, width, height) in [
+            ("row-ticks152-dark-mobile", 405.0, 720.0),
+            ("row-ticks152-dark-desktop", 1440.0, 900.0),
+        ] {
+            reports.push(capture_one(out_dir, slug, width, height, |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.seed_row_ticks_for_shot(cx);
+                    shell
+                })
+            })?);
+        }
+        reports.push(capture_one(
+            out_dir,
+            "roster152-dark-desktop",
+            1440.0,
+            900.0,
+            |window, cx| cx.new(|cx| shell::Shell::new(window, cx)),
+        )?);
+        Ok(reports)
+    }
+
     /// CPU headless frame proxy for the mobile home
     /// surface: one shell window at the 405x720
     /// framing, warmed up, then repainted and
@@ -5768,7 +5813,7 @@ pub use driver::{
     capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
     capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
     capture_status151_shots,
-    capture_community151_shots, capture_mobile_frame_proxy,
+    capture_community151_shots, capture_live152_shots, capture_mobile_frame_proxy,
     capture_near143_shots, capture_near146_shots, capture_notif145_shots,
     capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots,
     capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
@@ -5783,7 +5828,7 @@ mod capture_tests {
         capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
         capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
         capture_status151_shots, capture_mobile_frame_proxy,
-        capture_community151_shots,
+        capture_community151_shots, capture_live152_shots,
         capture_near143_shots, capture_near146_shots, capture_notif145_shots,
         capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots,
         capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
@@ -6483,6 +6528,43 @@ mod capture_tests {
             assert_eq!(
                 (report.pixels.width, report.pixels.height),
                 (810, 1440),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    /// The batch 152 live set, items 28, 103, 105,
+    /// 106 and 109, English dark. Ignored by default
+    /// for the same reason as the core run; each shot
+    /// must prove it painted at its declared device
+    /// pixels with no missing tiles.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_live152_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_live152_shots(&out_dir).expect("live152 capture");
+        assert_eq!(reports.len(), 6);
+        let want = [
+            ("chat-list152-dark-mobile", 810, 1440),
+            ("conversation152-dark-mobile", 810, 1440),
+            ("archived152-dark-mobile", 810, 1440),
+            ("row-ticks152-dark-mobile", 810, 1440),
+            ("row-ticks152-dark-desktop", 2880, 1800),
+            ("roster152-dark-desktop", 2880, 1800),
+        ];
+        for (report, (name, width, height)) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (width, height),
                 "framing drifted: {}",
                 report.summary()
             );

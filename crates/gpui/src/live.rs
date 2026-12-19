@@ -382,9 +382,10 @@ pub type ArchiveMessageWriter = Arc<dyn Fn(&[backend::LiveMessage]) + Send + Syn
 
 /// One outgoing message's delivery rung into the
 /// archive, mirroring `Store::set_message_delivery`:
-/// the monotonic advance a send confirmation or failure
-/// settles, so a pending echo restored at launch reads
-/// as it settled, never as still sending.
+/// the monotonic advance a send confirmation, a
+/// failure or a receipt settles, so a pending echo or
+/// a tick restored at launch reads as it settled,
+/// never as still sending or merely sent.
 pub type ArchiveDeliveryWriter = Arc<dyn Fn(&str, &str, backend::DeliveryState) + Send + Sync>;
 
 /// One message flag bit into the archive, mirroring
@@ -13929,6 +13930,36 @@ impl LiveBackend {
             && self.chats.get(chat_jid).is_some_and(|entry| entry.chat.is_group())
         {
             status = MessageStatus::Delivered;
+        }
+        // Persist the rung the receipt proves, the egui
+        // rule: ticks are synced state, and a restart
+        // paging the archive back in must not lose a
+        // Delivered or Read the wire already proved.
+        // The archive vocabulary stops Played at
+        // Delivered where the mirror ticks rise to
+        // Read, and the group cap above binds the
+        // written rung the same way. The store advance
+        // is monotonic and a row the archive does not
+        // hold writes nothing, so a receipt landing
+        // before its message files still settles the
+        // archived row whole.
+        let archive_rung = match kind {
+            ReceiptKind::Sent => DeliveryState::Sent,
+            ReceiptKind::Delivered | ReceiptKind::Played | ReceiptKind::PlayedSelf => {
+                DeliveryState::Delivered
+            }
+            ReceiptKind::Read | ReceiptKind::ReadSelf => DeliveryState::Read,
+        };
+        let archive_rung =
+            if status == MessageStatus::Delivered && archive_rung == DeliveryState::Read {
+                DeliveryState::Delivered
+            } else {
+                archive_rung
+            };
+        if let Some(save_delivery) = &self.archive_save_delivery {
+            for message_id in message_ids {
+                save_delivery(chat_jid, message_id, archive_rung);
+            }
         }
         // Flag bits this receipt newly settles, written
         // through once the mirror loop lets go: the
@@ -29931,9 +29962,10 @@ mod tests {
             deliveries.lock().unwrap().as_slice(),
             [
                 (DM.to_owned(), "m1".to_owned(), "Sent".to_owned()),
+                (DM.to_owned(), "m1".to_owned(), "Read".to_owned()),
                 (DM.to_owned(), "m1".to_owned(), "Failed".to_owned()),
             ],
-            "the relinked reports settle their archive rungs"
+            "the relinked reports settle their archive rungs, the receipt rung included"
         );
         live.drain_events();
         // Behind a real log-out reset the same strays
@@ -29964,7 +29996,7 @@ mod tests {
         assert!(live.ids().chats.is_empty(), "strays behind the reset intern no chat");
         assert!(live.ids().messages.is_empty(), "strays behind the reset intern no message");
         assert!(live.receipt_log.is_empty(), "strays behind the reset file no receipt");
-        assert_eq!(deliveries.lock().unwrap().len(), 2, "no archive rung settles behind the reset");
+        assert_eq!(deliveries.lock().unwrap().len(), 3, "no archive rung settles behind the reset");
         live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
         live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
             DM,
@@ -33108,6 +33140,69 @@ mod tests {
         });
         assert!(live.message_receipts(message.id).is_empty());
         assert!(!live.receipt_log_order.contains(&message.id));
+    }
+
+    #[test]
+    fn receipt_rungs_write_through_to_the_archive() {
+        // Ticks are synced state: every receipt rung
+        // writes through to the archive the restart
+        // pages back in, the egui rule, so a proven
+        // Delivered or Read never reverts to merely
+        // sent. Played stops at Delivered in the
+        // archive vocabulary where the mirror ticks
+        // rise to Read, one group member's named Read
+        // writes Delivered under the same cap, and a
+        // receipt landing before its message caches
+        // still settles the archived row.
+        let delivery_writes: Arc<Mutex<Vec<(String, String, DeliveryState)>>> =
+            Arc::new(Mutex::new(Vec::new()));
+        let delivery_sink = delivery_writes.clone();
+        let access = ArchiveAccess {
+            save_delivery: Arc::new(move |chat_jid, message_id, delivery| {
+                delivery_sink.lock().unwrap().push((
+                    chat_jid.to_owned(),
+                    message_id.to_owned(),
+                    delivery,
+                ));
+            }),
+            ..archive_access()
+        };
+        let (live, _cmd_rx, _chat_id) = seeded();
+        let mut live = live.with_archive(access);
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Studio",
+            LiveChatKind::Group,
+            1_700_000_300,
+        )));
+        for (chat_jid, message_ids, kind, actor) in [
+            (DM, vec!["mine"], ReceiptKind::Delivered, Some(DM)),
+            (DM, vec!["mine"], ReceiptKind::Read, Some(DM)),
+            (DM, vec!["note"], ReceiptKind::Played, Some(DM)),
+            (GROUP, vec!["g1"], ReceiptKind::Read, Some(DM)),
+            (GROUP, vec!["g1"], ReceiptKind::Read, None),
+            (DM, vec!["not-cached"], ReceiptKind::ReadSelf, None),
+        ] {
+            live.apply_wire_event(WireEvent::Receipt {
+                chat_jid: chat_jid.to_owned(),
+                message_ids: message_ids.iter().map(|id| (*id).to_owned()).collect(),
+                kind,
+                at: 1_700_000_500,
+                actor: actor.map(str::to_owned),
+            });
+        }
+        assert_eq!(
+            *delivery_writes.lock().unwrap(),
+            vec![
+                (DM.to_owned(), "mine".to_owned(), DeliveryState::Delivered),
+                (DM.to_owned(), "mine".to_owned(), DeliveryState::Read),
+                (DM.to_owned(), "note".to_owned(), DeliveryState::Delivered),
+                (GROUP.to_owned(), "g1".to_owned(), DeliveryState::Delivered),
+                (GROUP.to_owned(), "g1".to_owned(), DeliveryState::Read),
+                (DM.to_owned(), "not-cached".to_owned(), DeliveryState::Read),
+            ],
+            "each receipt writes its archive rung whole"
+        );
     }
 
     #[test]

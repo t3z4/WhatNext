@@ -47471,3 +47471,112 @@ own capture function and test. The pipeline statistics
 stand 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27
 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop, light, GPU and
 touch variants stay the recorded separate gaps.
+## Batch 152 lane: live items 28, 103, 105, 106 and 109 recounted
+
+Items 28, 103, 105, 106 and 109 audited whole against
+the code at gpui b42491577 under the logical criteria:
+a checked core stands on anatomy, tests or recorded
+live proof, and desktop, light and GPU variants stay
+separate recorded gaps unless the item itself is that
+variant. No pairing was repeated and no new live
+message was sent for this lane; the live evidence is
+the recorded wire proof, pairing with a 193 chat
+roster, send and receive of text, photo, voice,
+sticker, video, reaction and reply, Delivered and
+Read receipts on the wire, reconnect after restart,
+and the archive probe recovering one chat.
+
+One real defect fell out of the audit. A receipt
+advanced the mirror ticks and the row preview rung,
+but never wrote the rung through to the archive, so
+a restart paging the conversation back in reverted
+a proven Delivered or Read tick to merely sent. The
+egui app persists every receipt rung for exactly
+this reason. The receipt path now writes the archive
+rung whole: Sent, Delivered and Read as the wire
+states them, Played stopping at Delivered in the
+archive vocabulary where the mirror ticks rise to
+Read, and one group member's named Read writing
+Delivered under the same cap the ticks obey. The
+store advance is monotonic and a row the archive
+does not hold writes nothing, so a receipt landing
+before its message caches still settles the archived
+row, and a stray receipt behind the log-out latch
+still settles nothing. The batch 152 capture set
+stands six frames in English dark: the roster chat
+list, one conversation and the archived page at the
+mobile framing, the row delivery ticks at the mobile
+and desktop framings, and the whole shell roster on
+desktop.
+
+Proof on the worker box adequate-dodo-14135 only, no
+VM build: a fresh clone at b42491577, the lane patch
+sha256 verified identical before applying, shared
+target repo-b138-integrate. The receipt filter passes
+19 of 19, the roster filter 28 of 28 beside one
+ignored, the archive filter 45 of 45, and the batch
+152 capture set passes 1 of 1 ignored with all six
+frames painted, no missing tiles, no black and no
+translucent pixels.
+
+Verdicts per item. Item 28 rises: chat and message
+upserts write through to the archive as they land,
+opening a chat pages its archived history in, a jump
+outside the loaded rows pages the whole archive, and
+the recorded probe recovered a chat with its
+messages from the archive; a full-history repaint
+after a fresh pairing stays the recorded live
+variant gap. Item 103 rises: the pairing roster of
+193 chats stands recorded on the wire, the roster
+seeds from the archive at launch so a restart paints
+the chat list with no history sync replay, and flag,
+parentage and favorite standings survive the seed and
+write through on every change by test; painting the
+full 193 row roster after a restart on the paired
+account stays the recorded live variant gap. Item
+105 rises: photo, voice, sticker and video receive
+stand proven live with their fetched bytes, sending
+the same media and a reply quoting a photo stand
+proven live, and the media bubbles paint whole in
+the capture set; the round video note tile against a
+native frame and a live video note stay the recorded
+variant gap. Item 106 rises: Delivered and Read
+receipts stand proven on the wire, presence and
+typing apply with their freshness window and stale
+lift by test, the group read cap and the played rise
+stand tested, and receipt rungs now persist through
+a restart by the fix above; a fresh typing report
+from the second number on the current head stays the
+recorded live variant gap. Item 109 stays unchecked:
+daily use without falling back to the egui app is
+the item itself, and the GPU window, device IME,
+device microphone and release assets below still
+stand open, so the replacement criteria are not met
+whole. Item 18 stays unchecked: the 10000 row
+virtualization bench is CPU proof and the item names
+GPU scroll and frame time, still unmeasured. Item 30
+stays unchecked: IME composition and marked text
+stand in the composer core by test, but no device IME
+on a real window has proven them. Item 35 stays
+unchecked: the recording surface and waveform stand,
+but no device microphone has recorded and sent a
+real voice note. Item 58 stays unchecked: no channel
+report stands in the backend contract. Item 65 stays
+unchecked: the stage paints whole over the fixture,
+but live call media, camera and OS audio stand
+unproven. Item 83 stays unchecked: orders read live,
+but order placement, status updates and payments
+have no contract command. Item 110 stays unchecked:
+the GPUI release workflow is a manual rehearsal lane
+that publishes nothing, no verified three platform
+release assets stand, and the egui v0.2.0 build stays
+the usable fallback.
+
+Four items rise in this lane, 28, 103, 105 and 106;
+lane-local checked parity stands at 85 of 110 items,
+77.3 percent, before the other batch 152 lanes
+merge. The pipeline statistics stand 110/110 touched,
+6 VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0
+BELUM. Desktop, light, GPU, device IME, device
+microphone, live call media and the release assets
+stay the recorded separate gaps.
