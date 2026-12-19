@@ -2880,9 +2880,9 @@ mod driver {
                             // nothing.
                             state.qr_received(
                                 "2@FIXTUREQRCODE000000000000000000000000000000000001,\
-                                 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=,\
-                                 BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=,\
-                                 CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=,1"
+                                 odJFCrnl2edlBDdz1C5Jau2RJtBRnlWmTSHf6pWkLUy=,\
+                                 ifDLkDmWJ6UuVTAIjvFu7WICPhDeOZIiBOB/Y6sHrFH=,\
+                                 2ZUCr/lgotu2iXW7GboIRoL3u6aHwnMztVuaP+coUNE=,1"
                                     .to_owned(),
                             );
                         }

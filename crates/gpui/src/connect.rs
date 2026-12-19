@@ -2221,11 +2221,7 @@ pub(crate) fn qr_matrix_rows(matrix: &QrMatrix, cell: f32, ink: Color) -> Div {
     let quiet = cell * QR_QUIET_MODULES as f32;
     let painted = cell * (matrix.width + 2 * QR_QUIET_MODULES) as f32;
     let spacer = |w: f32, h: f32| div().w(px(w)).h(px(h)).flex_none();
-    let mut rows = div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .child(spacer(painted, quiet));
+    let mut rows = div().flex().flex_col().flex_none().child(spacer(painted, quiet));
     for row in 0..matrix.width.min(256) {
         let mut line = div().flex().flex_none().h(px(cell)).w(px(painted));
         line = line.child(spacer(quiet, cell));
@@ -2234,13 +2230,8 @@ pub(crate) fn qr_matrix_rows(matrix: &QrMatrix, cell: f32, ink: Color) -> Div {
             if start > cursor {
                 line = line.child(spacer(cell * (start - cursor) as f32, cell));
             }
-            line = line.child(
-                div()
-                    .w(px(cell * length as f32))
-                    .h(px(cell))
-                    .flex_none()
-                    .bg(ink.gpui()),
-            );
+            line = line
+                .child(div().w(px(cell * length as f32)).h(px(cell)).flex_none().bg(ink.gpui()));
             cursor = start.saturating_add(length);
         }
         if cursor < matrix.width {
