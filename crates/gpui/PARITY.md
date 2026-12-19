@@ -19,8 +19,8 @@ proof covers only the code at that entry. Later hardening
 entries marked UNVERIFIED, and the hardening commits after
 the last ledger entry (recorded at the end of the log), have
 no gate or capture proof in this ledger. "Coded" is not a
-1:1 verdict. Checked parity stands at 16 of 110 items after
-the batch 144 avatar and caption lane: a core surface passing the adopted
+1:1 verdict. Checked parity stands at 17 of 110 items after
+the batch 147 chat row state lane: a core surface passing the adopted
 anatomy gate plus existing test or live proof of its
 behaviour. That recount does not claim a real GPU window, a
 desktop or light pair, or a linked account path where the
@@ -46186,3 +46186,73 @@ recorded gaps. Checked parity stands at 16 of 110
 items, 14.5 percent; the pipeline statistics stand
 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED,
 0 UNVERIFIED, 0 BELUM.
+
+## Batch 147: chat row states per state, failed mark ink
+
+Item 14, the chat row badge, pin, mute, tick, draft and
+reaction states, read per state against the anatomy that
+stands. The frozen home frame carries the badge and tick
+seats and no pin, mute, draft or reaction row, so those
+four stand on capture and tests beside the frozen seats,
+the same basis the neighbouring home items rose on. One
+real defect stood in the set: a failed send's cancel mark
+on the row wore the faint rung ink, reading as a settled
+grey rung, where the conversation's failed disc and meta
+line carry the danger token. The row mark now takes the
+danger ink through one named rule, the clock and the
+settled ticks keeping their rung inks whole, and the
+roster row test now asserts the sent and delivered legs
+it skipped beside the read, sending and failed legs.
+
+The capture set stands the states in three mobile dark
+English frames through the real shell: the plain home
+with its pinned rows, unread and mention badges and read
+ticks, the home standing every state at once (the pinned
+group muted over its unread count, so the bell, the grey
+muted badge, the faint stamp, the draft prefix, the pin
+and the mention circle paint on the one row, and a
+reacted last message keeping its preview whole with no
+reaction form on the row), and one outgoing row per
+delivery rung, sending clock, sent, delivered, read and
+the failed cancel mark in danger. The mute and draft
+seed ride the backend port and settle their snapshot
+rebuild before the reacted row seeds, so no state is
+rebuilt away under the frame.
+
+Proof on the worker box adequate-dodo-14135 only, at the
+lane tree on base 223ab6c50 (patch sha256 verified
+identical before applying onto a hardlinked clone of the
+batch 146 integrate tree, changed file hashes matching
+the lane head, no VM build): the targeted row tests pass
+9 of 9 (roster row state with every tick rung, reaction
+no row form, row meta glyph tokens with the failed ink,
+draft, mention, pinned order, group preview and typing
+precedence), the i18n tests pass 18 of 18 at the standing
+pins, and the row state capture passes 1 of 1 ignored
+with all three frames at 810x1440 dark English, painted,
+no missing tiles. Pixel reads on the box confirm the
+paint: the muted badge fill stands at the mention
+circle's seat height with the mention disc keeping the
+standing green, the draft prefix carries the accent, the
+reacted row carries no read blue and no emoji, and the
+failed mark carries the danger red core the plain home
+has none of. The plain home frame read against the
+frozen chat list under the batch 121 full-scope zones
+passes the adopted gate whole: anatomy 1.62, worst band
+3.93, seat 22 of 23, mask 48.95, the row2 time and
+badges and row4 time and badge seats inside 2 pt. The
+settings mobile capture passes 1 of 1 ignored beside it,
+settings root, profile and scrolled byte identical to
+the shots121-final set, so the lane moves no other
+surface.
+
+Verdict: item 14 rises. Its core, every row state
+painted and behaviour-tested with the badge and tick
+seats passing the frozen anatomy gate, stands proven
+whole; a frozen pin, mute or draft seat, the desktop
+and light pairs, GPU paint and a live row state run
+stay the recorded separate gaps beside the checked
+core, as they do for the neighbouring home items.
+Checked parity stands at 17 of 110 items, 15.5 percent;
+the pipeline statistics stand 110/110 touched, 6
+VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM.

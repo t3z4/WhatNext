@@ -5130,6 +5130,60 @@ impl Shell {
         cx.notify();
     }
 
+    /// Stand every chat row state in one home frame
+    /// from outside the shell: the pinned rows and the
+    /// unread and mention badges the demo roster
+    /// already carries, a draft parked on the pinned
+    /// group, muted over its unread count so the bell,
+    /// the grey badge and the faint stamp paint beside
+    /// the draft prefix, the pin and the mention
+    /// circle on the one row, and a
+    /// reacted last message on the row between them,
+    /// whose snippet keeps its preview whole with no
+    /// reaction form on the row.
+    pub fn seed_row_states_for_shot(&mut self, cx: &mut Context<Self>) {
+        // The mute and the draft ride the backend port,
+        // the way the row menu and the composer write
+        // them, and the snapshot rebuild they queue
+        // settles here, so the reacted row seeded on
+        // the view afterwards stands in the frame
+        // instead of being rebuilt away under it.
+        let _ = self.backend.set_muted(ChatId(2), true);
+        self.set_draft(ChatId(2), "Half typed weekend plans");
+        self.drain_backend_events();
+        self.refresh_view();
+        self.seed_reacted_row_for_shot(ChatId(3), cx);
+        cx.notify();
+    }
+
+    /// Stand one outgoing row per delivery rung in one
+    /// home frame from outside the shell, in painted
+    /// order: the sending clock, the single sent tick,
+    /// the faint delivered pair, the read blue pair
+    /// and the failed cancel mark, each preview naming
+    /// its rung in the demo wording so the frame reads
+    /// as the labelled fixture it is.
+    pub fn seed_row_ticks_for_shot(&mut self, cx: &mut Context<Self>) {
+        use crate::model::MessageStatus;
+        // Sent oldest first, so the unpinned rows paint
+        // delivered, read and failed in that order under
+        // the two pinned rows.
+        for (id, body, status) in [
+            (ChatId(4), "Failed to send the route file", MessageStatus::Failed),
+            (ChatId(3), "Read the route file", MessageStatus::Read),
+            (ChatId(8), "Delivered the route file", MessageStatus::Delivered),
+            (ChatId(2), "Sent the route file", MessageStatus::Sent),
+            (ChatId(1), "Sending the route file", MessageStatus::Sending),
+        ] {
+            if let Some(message_id) = self.view.send_message_to(id, body) {
+                if let Some(message) = self.view.message_mut(message_id) {
+                    message.status = status;
+                }
+            }
+        }
+        cx.notify();
+    }
+
     /// Stand the emoji picker over the open
     /// conversation from outside the shell: the parity
     /// shot of the picker panel at a narrow window.
