@@ -8805,6 +8805,8 @@ impl LiveBackend {
                         description,
                         creator_label,
                         community,
+                        avatar_seed: crate::avatar::seed_for_identity(&group_jid),
+                        target_jid: group_jid,
                     }));
                 }
             }
@@ -14731,6 +14733,7 @@ impl LiveBackend {
                         id: self.ids().chat(&subgroup.jid),
                         name: subgroup.subject.clone(),
                         member_count: subgroup.participant_count,
+                        avatar_seed: crate::avatar::seed_for_identity(&subgroup.jid),
                     }),
                 }
             }
@@ -24206,7 +24209,10 @@ mod tests {
         assert!(events.iter().any(|event| matches!(
             event,
             PortEvent::InvitePreviewReady(preview)
-                if preview.title == "Computer Science 26" && preview.community
+                if preview.title == "Computer Science 26"
+                    && preview.community
+                    && preview.target_jid == COMMUNITY
+                    && preview.avatar_seed == crate::avatar::seed_for_identity(COMMUNITY)
         )));
 
         live.join_by_invite_link("https://chat.whatsapp.com/abc").unwrap();
@@ -41742,6 +41748,13 @@ mod tests {
         assert_eq!(snapshot.other_groups.len(), 1, "the unjoined group stands apart");
         assert_eq!(snapshot.other_groups[0].name, "Study Group");
         assert_eq!(snapshot.other_groups[0].member_count, Some(9));
+        // The unjoined row's tint seeds from the
+        // subgroup's wire identity, the tint its roster
+        // chat wears once joined, never from its name.
+        assert_eq!(
+            snapshot.other_groups[0].avatar_seed,
+            crate::avatar::seed_for_identity("120207333333333333@g.us")
+        );
         assert_eq!(
             snapshot.unread_count, 5,
             "announcement and joined subgroup unread count together"

@@ -2403,6 +2403,12 @@ pub struct CommunityOtherGroup {
     pub id: ChatId,
     pub name: String,
     pub member_count: Option<u32>,
+    /// The subgroup's avatar tint seed, derived from
+    /// its wire identity where one stands so the row
+    /// wears the tint its roster chat will wear once
+    /// joined; the seeded demo row, which states no
+    /// identity, keeps its name seed.
+    pub avatar_seed: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3592,6 +3598,7 @@ impl DemoModel {
                     id: ChatId(201),
                     name: "Trail Runners".to_owned(),
                     member_count: Some(38),
+                    avatar_seed: crate::avatar::seed_for("Trail Runners"),
                 }],
                 members: vec![
                     CommunityMember {

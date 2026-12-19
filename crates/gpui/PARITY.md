@@ -46039,3 +46039,94 @@ no per icon native diff. Checked parity stands at
 16 of 110 items, 14.5 percent; the pipeline
 statistics stand 110/110 touched, 6 VERIFIED, 77
 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM.
+
+## Batch 146: identity tint seats and the door audit
+
+Item 97 next. Three seats still seeded their avatar
+tint from the display name while the wire identity
+stood in the model beside them. The group stream's
+sender disc seeded from the sender name, so a member
+wore one tint in the chat list and another beside
+their bubbles, and a rename recolored the disc; the
+seat now seeds from the author's wire address when
+the message stated one, the same identity key the
+run grouping and the seat photo lookup already stand
+on, and only an unaddressed message keeps the name
+seed. The community home's unjoined subgroup rows
+seeded from the subgroup name and dropped the wire
+identity the subgroup answer carried; the row now
+carries the identity seed, the tint its roster chat
+will wear once joined. The invite preview dropped
+the target's wire address whole, so its tile seeded
+from the title and its photo never fetched at all;
+the preview now carries the identity seed and the
+target address, the shell asks the sender-avatar
+funnel for the picture when the preview lands, a
+fetch in flight paints the loading disc, landed
+bytes paint the photo, and a landing answer restamps
+the standing preview in the join dialog. Name
+seeding remains only where no wire identity stands:
+the demo fixtures, an unaddressed archive row, a
+preview creator label with no address behind it.
+
+Item 6 was audited against the protocol library at
+the pinned revision rather than assumed. The pinned
+whatsapp-rust feature surface carries no catalog
+write, no automatic greeting or away message, no
+broadcast list create, edit, delete or send, no
+channel report, no chat backup and no payments
+command, and the backend contract mirrors that: the
+business feature reads catalogs, collections and
+orders and writes the profile, the newsletter
+feature carries no report, and the quick-reply
+feature carries no automatic message. Those doors
+therefore still end at their specific unavailable
+line, honestly, and no local stand-in was invented
+for a server write the wire cannot carry. Every
+door the wire can carry already stands wired from
+the earlier batches.
+
+Item 14 stands as batch 145 left it: badge, pin,
+mute, tick and draft proven in rows, tokens, tests
+and captures, the reaction row evidenced as no row
+form in either shell, and no frozen row diff proving
+the state set whole. This lane recaptures the
+reacted home row beside the communities home as
+paint proof and claims nothing past it.
+
+Proof on the worker box adequate-dodo-14135 only
+(patch sha256 verified identical before applying
+onto a fresh clone at c1c53e694, shared target, no
+VM build): the targeted filters pass 6 of 6 (group
+sender seats keyed on the author address with the
+identity tint legs, invite preview and join by link
+with the target identity legs, join link two-step,
+reaction on the last message, roster row state);
+the avatar, communities and conversation filters
+pass 143 with 2 failures, bubble geometry and poll
+and event narrow pane, both failing identically at
+the unpatched base on the same box, so they stand
+pre-existing, not a batch 146 regression;
+capture_near146 and capture_settings_mobile pass
+2 of 2 ignored with every shot painted at 810x1440
+dark English and no missing tiles, and the settings
+root, profile and scrolled captures stand byte
+identical to the shots121-final set.
+
+Verdicts per item. Item 6 stays unchecked: the
+doors with no wire command behind them still end at
+an unavailable line, now audited at the pinned
+protocol revision, and no frozen native shell frame
+proves the whole shell at desktop or light. Item 14
+stays unchecked for want of a frozen row diff. Item
+97 stays unchecked on its core gap: the sender,
+unjoined subgroup and invite preview seats now
+agree with the chat list on tint and the preview
+picture rides the fetch funnel, but the tint slot
+assignment against native and a live profile photo
+end to end stay UNVERIFIED, with no paired account
+run in this lane. Checked parity stands at 16 of
+110 items, 14.5 percent; the pipeline statistics
+stand 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27
+FIXED, 0 UNVERIFIED, 0 BELUM. Desktop, light, GPU
+and touch variants stay the recorded separate gaps.

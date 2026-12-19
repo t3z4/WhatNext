@@ -3183,6 +3183,24 @@ const SENDER_AVATAR: f32 = 26.0;
 /// the egui `paint_sender_avatar` dispatch. The other
 /// bubbles of the run keep the empty seat so their edges
 /// align.
+/// The tint seed behind one group sender seat: the
+/// author's wire identity when the message stated one,
+/// so the disc wears the chat list tint for that member
+/// and a rename never recolors it, and the display name
+/// only for a message that stated no address (the demo
+/// fixtures, an archive row filed before the address was
+/// kept), the same identity key the run grouping and
+/// the seat photo lookup already stand on.
+fn sender_avatar_seed(row: &MessageRow) -> u8 {
+    match (&row.message.sender, row.message.sender_jid.as_deref()) {
+        (Sender::Other(_), Some(address)) if !address.is_empty() => {
+            crate::avatar::seed_for_identity(address)
+        }
+        (Sender::Other(name), _) => crate::avatar::seed_for(name),
+        (Sender::Me, _) => 0,
+    }
+}
+
 fn sender_avatar_seat(theme: Theme, row: &MessageRow) -> Div {
     let seat = div().w(px(SENDER_AVATAR_SLOT)).flex_none().flex();
     match (&row.message.sender, row.show_avatar) {
@@ -3193,7 +3211,7 @@ fn sender_avatar_seat(theme: Theme, row: &MessageRow) -> Div {
                 crate::avatar::AvatarKind::Person,
                 &row.sender_photo,
                 SENDER_AVATAR,
-                crate::avatar::seed_for(name),
+                sender_avatar_seed(row),
             )))
         }
         _ => seat,
@@ -9180,6 +9198,21 @@ mod tests {
         assert!(matches!(states[0], AvatarPhotoBytes::Photo(_)));
         assert!(matches!(states[1], AvatarPhotoBytes::Loading));
         assert!(matches!(states[2], AvatarPhotoBytes::Absent));
+        // The tint seed keys on the same identity: the
+        // two same-name members wear their own identity
+        // tints, never one shared name tint, and only
+        // the unaddressed message keeps the name seed.
+        let seeds: Vec<u8> =
+            rows.iter().flat_map(|row| row.message_rows()).map(sender_avatar_seed).collect();
+        assert_eq!(
+            seeds,
+            vec![
+                crate::avatar::seed_for_identity("10000000001@s.whatsapp.net"),
+                crate::avatar::seed_for_identity("10000000002@s.whatsapp.net"),
+                crate::avatar::seed_for("Alex Example"),
+            ]
+        );
+        assert_ne!(seeds[0], seeds[1]);
     }
 
     #[test]
