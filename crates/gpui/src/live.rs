@@ -69,6 +69,16 @@
 //!   media is the hard exception: its thumbnail, its
 //!   re-download reference, and any fetched bytes are
 //!   never stored, and no fetch is ever sent for it.
+//! * An undecryptable arrival (`MessageUnavailable`)
+//!   stands as the placeholder kind where no copy
+//!   stands in the cache or the archive, a refreshed
+//!   media path (`MediaRefreshed`) restates every
+//!   reference the session holds for the message, a
+//!   group changed beyond a rename (`GroupChanged`)
+//!   refetches the member list a surface already
+//!   asked for, and a failed channel list, history
+//!   or info read speaks its failure, the egui
+//!   settlements whole.
 //! * Labels ride app-state sync: `LabelEdited`,
 //!   `ChatLabelChanged` and `MessageLabelChanged`
 //!   reports (another device, the
@@ -451,6 +461,14 @@ pub type ArchiveFavorites =
 /// instead of waiting on the phone sync to restate it.
 pub type ArchiveFavoriteWriter = Arc<dyn Fn(&str, bool) + Send + Sync>;
 
+/// Whether the archive already holds one message row,
+/// mirroring `Store::has_message`: an undecryptable
+/// placeholder lands only where no copy stands, so a
+/// re-delivery that fails to decrypt never overwrites
+/// the real row an earlier session archived, the egui
+/// placeholder rule.
+pub type ArchiveHasMessage = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+
 /// The archive-side expiry pass, mirroring
 /// `Store::delete_expired_messages`: every unkept
 /// row whose timer ran out by the given unix second
@@ -510,6 +528,7 @@ pub struct ArchiveAccess {
     pub rename_chat: ArchiveChatRenamer,
     pub favorites: ArchiveFavorites,
     pub save_favorite: ArchiveFavoriteWriter,
+    pub has_message: ArchiveHasMessage,
 }
 
 /// The account sets as the encrypted archive holds
@@ -835,6 +854,7 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
     let delete_store = store.clone();
     let favorites_store = store.clone();
     let favorite_store = store.clone();
+    let has_message_store = store.clone();
     ArchiveAccess {
         search: store_search(store.clone()),
         day: Arc::new(move |start, end, limit| {
@@ -962,6 +982,13 @@ pub fn store_archive(store: Arc<std::sync::Mutex<store::Store>>) -> ArchiveAcces
             if let Err(error) = store.set_chat_favorite(chat_jid, favorite) {
                 eprintln!("whatnext-gpui: archive favorite write failed: {error}");
             }
+        }),
+        has_message: Arc::new(move |chat_jid, message_id| {
+            has_message_store
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .has_message(chat_jid, message_id)
+                .unwrap_or(false)
         }),
     }
 }
@@ -3381,6 +3408,10 @@ pub struct LiveBackend {
     /// failure restores settle in the archive column
     /// the roster seed overlays at the next launch.
     archive_save_favorite: Option<ArchiveFavoriteWriter>,
+    /// Archive message-row probe, attached with
+    /// `search`: the undecryptable placeholder asks
+    /// it before landing over an archived real row.
+    archive_has_message: Option<ArchiveHasMessage>,
     /// The archive-side expiry pass, attached apart
     /// from the archive reads; `None` keeps the sweep
     /// to the session cache.
@@ -3622,6 +3653,7 @@ impl LiveBackend {
             archive_delete_chat: None,
             archive_rename_chat: None,
             archive_save_favorite: None,
+            archive_has_message: None,
             archive_expiry: None,
             next_expiry_at: 0,
             last_archive_expiry_sweep: 0,
@@ -3719,6 +3751,7 @@ impl LiveBackend {
         self.archive_delete_chat = Some(access.delete_chat);
         self.archive_rename_chat = Some(access.rename_chat);
         self.archive_save_favorite = Some(access.save_favorite);
+        self.archive_has_message = Some(access.has_message);
         self
     }
 
@@ -6466,6 +6499,74 @@ impl LiveBackend {
                 }
             }
             WireEvent::MessageUpsert(message) => self.upsert_message(message),
+            // An undecryptable arrival stands as its own
+            // placeholder kind, never a fake text row:
+            // the body stays empty, so nothing quotes,
+            // copies, searches or previews it as content,
+            // and every surface derives the standard
+            // sentence from the kind. It lands only
+            // where no copy stands, in the cache or the
+            // archive, so a failed re-delivery never
+            // overwrites the real row, and a later
+            // successful decryption upserts over it, the
+            // egui placeholder rule whole. A stray
+            // report behind the `LoggedOut` names the
+            // ended account and drops.
+            WireEvent::MessageUnavailable {
+                chat_jid,
+                message_id,
+                sender_jid,
+                from_me,
+                timestamp,
+            } if !self.logged_out => {
+                let key = (chat_jid.clone(), message_id.clone());
+                let archived = self
+                    .archive_has_message
+                    .as_ref()
+                    .is_some_and(|has| has(&chat_jid, &message_id));
+                if !self.messages.contains_key(&key) && !archived {
+                    let mut placeholder = LiveMessage::text(
+                        message_id,
+                        chat_jid,
+                        None,
+                        String::new(),
+                        timestamp,
+                        from_me,
+                    );
+                    placeholder.kind = LiveMessageKind::Unavailable;
+                    placeholder.sender_jid = sender_jid;
+                    self.upsert_message(placeholder);
+                }
+            }
+            // The media-retry flow re-uploaded this
+            // message's media under a fresh CDN path:
+            // every reference the session holds for it
+            // takes the new path, so the next fetch
+            // goes straight there instead of failing
+            // on the expired one again, the egui
+            // refresh rule. The archive copy of the
+            // reference restates at the next upsert of
+            // the row; no archive door rewrites a
+            // reference alone.
+            WireEvent::MediaRefreshed { chat_jid, message_id, direct_path } if !self.logged_out => {
+                if let Some(meta) = self.message_meta.get_mut(&(chat_jid, message_id)) {
+                    if let Some(reference) = &mut meta.photo_ref {
+                        reference.direct_path = direct_path.clone();
+                    }
+                    if let Some(reference) = &mut meta.sticker_ref {
+                        reference.direct_path = direct_path.clone();
+                    }
+                    if let Some(reference) = &mut meta.voice_ref {
+                        reference.direct_path = direct_path.clone();
+                    }
+                    if let Some(reference) = &mut meta.video_ref {
+                        reference.direct_path = direct_path.clone();
+                    }
+                    if let Some(reference) = &mut meta.poster_ref {
+                        reference.direct_path = direct_path;
+                    }
+                }
+            }
             // A stray send settlement behind the
             // `LoggedOut` names the ended account: the
             // confirmation would mint a fresh message id
@@ -7907,6 +8008,22 @@ impl LiveBackend {
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
+            // A channel list, history or info read
+            // that failed speaks its failure instead
+            // of leaving the surface silently empty:
+            // no latch stands behind any of the three
+            // asks in this adapter, so the next open
+            // asks again, the egui settlement. A stray
+            // failure behind the `LoggedOut` drops
+            // with the other failure reports above.
+            WireEvent::ChannelsListFailed { message }
+            | WireEvent::ChannelHistoryFailed { message, .. }
+            | WireEvent::ChannelInfoFailed { message, .. }
+                if !self.logged_out =>
+            {
+                self.last_error = Some(message.clone());
+                self.pending.push(PortEvent::ActionFailed(message));
+            }
             WireEvent::ChannelMuteSet { jid, muted } => {
                 let standing = queue_adopt(&mut self.pending_channel_mutes, &jid, &muted);
                 if let Some(entry) = self.channels.get_mut(&jid) {
@@ -8432,6 +8549,23 @@ impl LiveBackend {
                 }
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
+            }
+            // The group changed on the wire beyond a
+            // rename, so the cached member list is
+            // stale: a surface that already asked for
+            // it asks again at once, the egui refetch
+            // while the group stands open, and a group
+            // nobody asked about stays unasked. A stray
+            // report behind the `LoggedOut` drops, so
+            // no fetch dispatches to the dead worker.
+            WireEvent::GroupChanged { chat_jid } if !self.logged_out => {
+                if self.group_members_requested.remove(&chat_jid)
+                    && self
+                        .send(WireCommand::FetchGroupMembers { chat_jid: chat_jid.clone() })
+                        .is_ok()
+                {
+                    self.group_members_requested.insert(chat_jid);
+                }
             }
             WireEvent::GroupMembers { chat_jid, members, own_admin, own_label } => {
                 for (jid, name, _admin, _label) in &members {
@@ -22650,6 +22784,7 @@ mod tests {
             rename_chat: Arc::new(|_chat_jid, _title, _authoritative| {}),
             favorites: Arc::new(|| Ok(Vec::new())),
             save_favorite: Arc::new(|_chat_jid, _favorite| {}),
+            has_message: Arc::new(|_chat_jid, _message_id| false),
         }
     }
 
@@ -42702,6 +42837,106 @@ mod tests {
             file_enc_sha256: vec![3; 32],
             file_length: 10,
         }
+    }
+
+    #[test]
+    fn dropped_wire_events_settle_in_the_adapter() {
+        let (live, cmd_rx) = manual();
+        let mut live = live.with_archive(ArchiveAccess {
+            has_message: Arc::new(|_chat_jid, message_id| message_id == "u2"),
+            ..archive_access()
+        });
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        let chat_id = live.chats(ChatFilter::All, "")[0].id;
+        // An undecryptable arrival lands as the
+        // placeholder kind with no body; a repeat
+        // stands once, and the archived real row
+        // behind u2 is never overwritten.
+        for id in ["u1", "u1", "u2"] {
+            live.apply_wire_event(WireEvent::MessageUnavailable {
+                chat_jid: DM.to_owned(),
+                message_id: id.to_owned(),
+                sender_jid: Some(DM.to_owned()),
+                from_me: false,
+                timestamp: 1_700_000_360,
+            });
+        }
+        let rows = live.messages(chat_id).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].kind, MessageKind::Unavailable);
+        assert!(rows[0].body.is_empty());
+        // A later successful decryption upserts the
+        // real row over the placeholder.
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "u1",
+            DM,
+            Some("Sarah Miller".to_owned()),
+            "recovered words",
+            1_700_000_360,
+            false,
+        )));
+        let rows = live.messages(chat_id).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].kind, MessageKind::Text);
+        assert_eq!(rows[0].body, "recovered words");
+        // A refreshed media path restates the held
+        // reference, so the next fetch goes there.
+        let mut photo = media_message("p1", MediaKind::Photo, 1_700_000_420);
+        photo.photo_ref = Some(photo_ref());
+        live.apply_wire_event(WireEvent::MessageUpsert(photo));
+        live.apply_wire_event(WireEvent::MediaRefreshed {
+            chat_jid: DM.to_owned(),
+            message_id: "p1".to_owned(),
+            direct_path: "/v/fresh".to_owned(),
+        });
+        assert_eq!(
+            live.message_meta[&(DM.to_owned(), "p1".to_owned())]
+                .photo_ref
+                .as_ref()
+                .map(|reference| reference.direct_path.as_str()),
+            Some("/v/fresh")
+        );
+        // A changed group a surface already asked
+        // about refetches its members; an unasked
+        // group stays unasked.
+        live.group_members_requested.insert(GROUP.to_owned());
+        live.apply_wire_event(WireEvent::GroupChanged { chat_jid: GROUP.to_owned() });
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchGroupMembers { ref chat_jid }) if chat_jid == GROUP
+        ));
+        assert!(live.group_members_requested.contains(GROUP));
+        live.apply_wire_event(WireEvent::GroupChanged { chat_jid: COMMUNITY.to_owned() });
+        assert!(cmd_rx.try_recv().is_err());
+        // Channel read failures speak instead of
+        // leaving the surface silently empty.
+        live.drain_events();
+        live.apply_wire_event(WireEvent::ChannelsListFailed {
+            message: "list refused".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::ChannelHistoryFailed {
+            jid: CHANNEL.to_owned(),
+            message: "history refused".to_owned(),
+        });
+        live.apply_wire_event(WireEvent::ChannelInfoFailed {
+            jid: CHANNEL.to_owned(),
+            message: "info refused".to_owned(),
+        });
+        let failures: Vec<String> = live
+            .drain_events()
+            .into_iter()
+            .filter_map(|event| match event {
+                PortEvent::ActionFailed(message) => Some(message),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(failures, ["list refused", "history refused", "info refused"]);
     }
 
     #[test]

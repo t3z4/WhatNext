@@ -44894,3 +44894,68 @@ settings, settings scrolled, chat settings and
 the profile editor, so no adopted anatomy moved.
 No parity item rises on this lane; checked parity
 stays 6 of 110.
+
+## Batch 141 audit: wire events the adapter dropped
+
+An enumeration of the 239 backend contract events
+against the GPUI adapter found eight the adapter
+never named, so each fell through the wildcard arm
+and settled nothing: `MetaAiOffered`,
+`ChannelsListFailed`, `ChannelHistoryFetched`,
+`ChannelHistoryFailed`, `ChannelInfoFailed`,
+`MediaRefreshed`, `GroupChanged` and
+`MessageUnavailable`. Six carried real state. An
+undecryptable arrival never stood in the stream at
+all, so the message was invisible and its chat
+preview and unread count never moved; it now lands
+as the placeholder kind with an empty body where
+no copy stands in the cache or the archive, the
+archive probe riding the archive access beside the
+other closures, and a later successful decryption
+upserts the real row over it, the egui placeholder
+rule whole. A refreshed media path never restated
+the held references, so the next fetch failed on
+the expired CDN path again; every session
+reference for the message now takes the fresh
+path. A group changed beyond a rename left the
+fetch-once member latch standing, so the member
+list, header line and mention roster stayed stale
+for the session; a group a surface already asked
+about now refetches at once and an unasked group
+stays unasked. A failed channel list, history or
+info read left its surface silently empty; each
+now speaks its failure, and no latch stands behind
+any of the three asks, so the next open asks
+again. Stray reports behind a log-out drop whole,
+the standing stray answer rule. Two verdicts stand
+documented instead of arms: a landed channel
+history page needs no settlement, because its
+posts already arrived as ordinary upserts and no
+history latch stands in this adapter, and an
+offered Meta AI chat still opens only from a
+roster row, because the egui detached slot for an
+offered chat never opened has no GPUI counterpart
+yet, so that remainder stands open. The archive
+copy of a refreshed reference also restates only
+at the next upsert of its row, because no archive
+door rewrites a reference alone. Demo content
+stays English and no catalog row moves, so the
+i18n pins stand.
+
+Proof on the worker box at this lane's head (patch
+sha256 verified identical before applying, the
+changed file hash matching the lane tree): the new
+adapter test passes 1 of 1, covering the
+placeholder landing once, the archived row never
+overwritten, the decryption upsert over the
+placeholder, the refreshed reference, the asked
+group refetch beside the unasked group standing,
+and the three channel failures speaking in order;
+the live suite passes 263 of 263, and the five
+settings mobile surfaces capture at 810 by 1440
+dark English byte identical to the batch 121 final
+set, so no adopted anatomy moved. A live
+undecryptable arrival, a media retry and a group
+change watched on the paired account stay
+UNVERIFIED. No parity item rises on this lane;
+checked parity stays 6 of 110.
