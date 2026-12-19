@@ -98,9 +98,13 @@ sudo pacman -S --needed base-devel cmake perl clang alsa-lib \
   runs both when winget is present.
 - Dev builds need nothing else. The release build additionally
   needs OpenSSL from vcpkg, exactly as the Build workflow does it:
-  `vcpkg install openssl:x64-windows` and the `OPENSSL_DIR`,
+  `vcpkg install openssl:x64-windows-static`, the `OPENSSL_DIR`,
   `OPENSSL_LIB_DIR`, `OPENSSL_INCLUDE_DIR` variables pointed at
-  the installed triplet. Packaging a release also needs Inno
+  the installed triplet, `OPENSSL_STATIC=1`, and
+  `RUSTFLAGS=-C target-feature=+crt-static`. Static OpenSSL and
+  a static CRT are required, not a preference: the installer
+  ships `whatnext.exe` alone, so the exe may import Windows
+  system DLLs only. Packaging a release also needs Inno
   Setup. Neither is needed to develop or to run the checks.
 - A compile-only cross-check of the Windows target from a Linux
   host uses the GNU target recipe in section 3 of
