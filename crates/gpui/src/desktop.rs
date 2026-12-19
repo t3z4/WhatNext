@@ -125,8 +125,12 @@ pub const fn genuinely_hosted(watcher_live: bool, host_registered: bool) -> bool
 /// it is a stub that renders nothing and never reports
 /// hosting.
 pub struct TrayRuntime {
+    /// The ksni service handle, taken by
+    /// [`TrayRuntime::shutdown`] so a second shutdown (the
+    /// explicit call, then `Drop`) finds nothing left to
+    /// stop and stays a no-op.
     #[cfg(target_os = "linux")]
-    handle: ksni::Handle<LinuxTrayState>,
+    handle: Option<ksni::Handle<LinuxTrayState>>,
     #[cfg(target_os = "linux")]
     live: Arc<AtomicBool>,
     #[cfg(target_os = "linux")]
@@ -167,6 +171,14 @@ pub struct TrayRuntime {
     #[cfg(target_os = "macos")]
     last_title: Option<Option<String>>,
     actions: std::sync::mpsc::Receiver<TrayAction>,
+    /// The identity token standing beside this runtime's
+    /// sender in the process-global sink, kept only so
+    /// shutdown can tell its own sink entry from a
+    /// successor runtime's: a stale runtime dropped after
+    /// its replacement started must not clear the
+    /// replacement's entry.
+    #[cfg(any(windows, target_os = "macos"))]
+    action_sink_token: std::sync::Arc<()>,
     last_unread: u32,
 }
 
@@ -194,14 +206,23 @@ impl TrayRuntime {
             let service = ksni::TrayService::new(state);
             let handle = service.handle();
             service.spawn();
-            Self { handle, live, host, monitor_stop, labels, actions, last_unread: unread }
+            Self {
+                handle: Some(handle),
+                live,
+                host,
+                monitor_stop,
+                labels,
+                actions,
+                last_unread: unread,
+            }
         }
         #[cfg(any(windows, target_os = "macos"))]
         {
             use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
 
+            let action_sink_token = std::sync::Arc::new(());
             *TRAY_ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                Some(sender);
+                Some((action_sink_token.clone(), sender));
             install_tray_event_handlers();
             let open_item = MenuItem::with_id(TRAY_MENU_ID_OPEN, &open_label, true, None);
             let quit_item = MenuItem::with_id(TRAY_MENU_ID_QUIT, &quit_label, true, None);
@@ -252,6 +273,7 @@ impl TrayRuntime {
                 #[cfg(target_os = "macos")]
                 last_title: Some(title),
                 actions,
+                action_sink_token,
                 last_unread: unread,
             }
         }
@@ -268,7 +290,13 @@ impl TrayRuntime {
     pub fn hosted(&self) -> bool {
         #[cfg(target_os = "linux")]
         {
-            genuinely_hosted(self.live.load(Ordering::Relaxed), self.host.load(Ordering::Relaxed))
+            // A shut-down runtime hosts nothing, however
+            // the watcher and host flags last stood.
+            self.handle.is_some()
+                && genuinely_hosted(
+                    self.live.load(Ordering::Relaxed),
+                    self.host.load(Ordering::Relaxed),
+                )
         }
         #[cfg(any(windows, target_os = "macos"))]
         {
@@ -292,7 +320,9 @@ impl TrayRuntime {
         }
         self.last_unread = unread;
         #[cfg(target_os = "linux")]
-        self.handle.update(|tray| tray.unread = unread);
+        if let Some(handle) = &self.handle {
+            handle.update(|tray| tray.unread = unread);
+        }
         #[cfg(any(windows, target_os = "macos"))]
         {
             let tooltip = tray_title(unread);
@@ -354,21 +384,50 @@ impl TrayRuntime {
     }
 
     /// Removes the icon and stops the host monitor. Called
-    /// when the tray setting turns off.
+    /// when the tray setting turns off, and again by
+    /// `Drop`, so it is idempotent: the Linux handle is
+    /// taken on the first call and the monitor stop flag
+    /// only ever latches on, and the tray-icon sink entry
+    /// is cleared only while it is still this runtime's.
     pub fn shutdown(&mut self) {
         #[cfg(target_os = "linux")]
         {
             self.monitor_stop.store(true, Ordering::Relaxed);
-            self.handle.shutdown();
+            if let Some(handle) = self.handle.take() {
+                handle.shutdown();
+            }
         }
         #[cfg(any(windows, target_os = "macos"))]
         {
             // Dropping the TrayIcon removes it from the
             // notification area or the menu bar. The sink
-            // is cleared so late events forward nowhere.
+            // entry is cleared so late events forward
+            // nowhere, but only this runtime's own entry:
+            // a successor may already stand there.
             self.icon = None;
-            *TRAY_ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            let mut sink = TRAY_ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if sink
+                .as_ref()
+                .is_some_and(|(token, _)| std::sync::Arc::ptr_eq(token, &self.action_sink_token))
+            {
+                *sink = None;
+            }
         }
+    }
+}
+
+impl Drop for TrayRuntime {
+    /// A runtime dropped without an explicit shutdown
+    /// (the shell itself going away, the tray replaced)
+    /// still stops its backend: on Linux the host monitor
+    /// thread would otherwise poll the watcher for the
+    /// rest of the process, and on Windows and macOS the
+    /// global sink would keep forwarding picks into a
+    /// channel nobody drains. Shutdown is idempotent, so
+    /// the shell's explicit call followed by this drop is
+    /// one stop, not two.
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
 
@@ -482,15 +541,19 @@ const TRAY_MENU_ID_OPEN: &str = "whatNext.tray.open";
 #[cfg(any(windows, target_os = "macos"))]
 const TRAY_MENU_ID_QUIT: &str = "whatNext.tray.quit";
 
-/// The action sender the global handlers write to.
-/// tray-icon's set_event_handler installs a process-global
-/// callback, so the current backend registers its sender
-/// here on creation and the handlers (installed once)
-/// forward to whichever backend is live. One backend
-/// exists at a time: the shell owns it.
+/// The action sender the global handlers write to, with
+/// the owning runtime's identity token beside it so a
+/// stale runtime's shutdown can tell its own entry from
+/// a successor's. tray-icon's set_event_handler installs
+/// a process-global callback, so the current backend
+/// registers its sender here on creation and the
+/// handlers (installed once) forward to whichever
+/// backend is live. One backend exists at a time: the
+/// shell owns it.
 #[cfg(any(windows, target_os = "macos"))]
-static TRAY_ACTION_SINK: std::sync::Mutex<Option<std::sync::mpsc::Sender<TrayAction>>> =
-    std::sync::Mutex::new(None);
+static TRAY_ACTION_SINK: std::sync::Mutex<
+    Option<(std::sync::Arc<()>, std::sync::mpsc::Sender<TrayAction>)>,
+> = std::sync::Mutex::new(None);
 
 /// Installs the process-global tray-icon and muda event
 /// handlers exactly once. Each handler only forwards the
@@ -540,7 +603,7 @@ fn install_tray_event_handlers() {
 /// tray to act from then.
 #[cfg(any(windows, target_os = "macos"))]
 fn forward_tray_action(action: TrayAction) {
-    if let Some(sink) =
+    if let Some((_, sink)) =
         TRAY_ACTION_SINK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref()
     {
         let _ = sink.send(action);
@@ -1605,6 +1668,49 @@ mod tests {
         assert!(!genuinely_hosted(true, false), "a watcher with no host displays nothing");
         assert!(!genuinely_hosted(false, true));
         assert!(!genuinely_hosted(false, false));
+    }
+
+    /// A Linux runtime with no backend behind it: the
+    /// handle is already taken, so shutdown and drop can
+    /// be exercised without registering a real tray icon
+    /// or spawning the host monitor. The watcher and host
+    /// flags stand true, the hardest case for `hosted()`
+    /// after shutdown.
+    #[cfg(target_os = "linux")]
+    fn tray_runtime_without_backend(monitor_stop: Arc<AtomicBool>) -> TrayRuntime {
+        TrayRuntime {
+            handle: None,
+            live: Arc::new(AtomicBool::new(true)),
+            host: Arc::new(AtomicBool::new(true)),
+            monitor_stop,
+            labels: Arc::new(Mutex::new(("Open WhatNext".to_owned(), "Quit".to_owned()))),
+            actions: std::sync::mpsc::channel().1,
+            last_unread: 0,
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn tray_shutdown_is_idempotent_and_drop_stops_the_monitor() {
+        // The shell's order: explicit shutdown when the
+        // setting turns off, then the value drops. Both
+        // together are one stop, and a shut-down runtime
+        // hosts nothing however the flags last stood.
+        let monitor_stop = Arc::new(AtomicBool::new(false));
+        let mut tray = tray_runtime_without_backend(monitor_stop.clone());
+        tray.shutdown();
+        assert!(monitor_stop.load(Ordering::Relaxed), "shutdown stops the host monitor");
+        assert!(!tray.hosted(), "a shut-down runtime hosts nothing");
+        tray.shutdown();
+        assert!(monitor_stop.load(Ordering::Relaxed), "a second shutdown stays stopped");
+        drop(tray);
+        assert!(monitor_stop.load(Ordering::Relaxed), "drop after shutdown stays stopped");
+
+        // No explicit shutdown at all: drop alone stops
+        // the monitor, so it never polls past its runtime.
+        let monitor_stop = Arc::new(AtomicBool::new(false));
+        drop(tray_runtime_without_backend(monitor_stop.clone()));
+        assert!(monitor_stop.load(Ordering::Relaxed), "drop alone stops the host monitor");
     }
 
     #[cfg(target_os = "linux")]
