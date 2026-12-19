@@ -18260,6 +18260,7 @@ mod tests {
             ("conversation.rs", "blog.example.com", 1),
             ("conversation.rs", "example.com", 3),
             ("conversation.rs", "report.pdf", 2),
+            ("desktop.rs", "com.apple.universalaccess", 1),
             ("desktop.rs", "instance.lock", 2),
             ("desktop.rs", "org.freedesktop.appearance", 2),
             ("desktop.rs", "whatnext.tmp", 1),
@@ -18756,8 +18757,11 @@ mod tests {
         // in both tables (+6). 8809 at batch 153: the
         // three new notice rows stand in both tables
         // and the paint and test sites name their keys
-        // and row ids (+25 net).
-        assert_eq!(checked, 8809, "key-shaped literal sites scanned");
+        // and row ids (+25 net). 8811 at the batch 153
+        // union: the system accessibility probe names
+        // its portal namespace a second time and the
+        // macOS defaults domain once (+2).
+        assert_eq!(checked, 8811, "key-shaped literal sites scanned");
     }
 
     #[test]
