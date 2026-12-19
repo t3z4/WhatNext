@@ -1371,6 +1371,35 @@ pub(in super::super) fn structured_text(
             }
         }
     }
+    // An invite carries the name it invites to and the
+    // sender's caption beside it: both are the message's
+    // own words, and dropping the caption lost what the
+    // sender actually said about the group or channel.
+    // The kind label stands on the kind, never inside
+    // these words.
+    let invite_words = |name: Option<String>, caption: Option<String>| {
+        let parts: Vec<String> = [clean(name), clean(caption)].into_iter().flatten().collect();
+        (!parts.is_empty()).then(|| parts.join("\n"))
+    };
+    if let Some(invite) = base.group_invite_message.as_option() {
+        if let Some(words) = invite_words(invite.group_name.clone(), invite.caption.clone()) {
+            return Some(words);
+        }
+    }
+    if let Some(invite) = base.newsletter_admin_invite_message.as_option() {
+        if let Some(words) =
+            invite_words(invite.newsletter_name.clone(), invite.caption.clone())
+        {
+            return Some(words);
+        }
+    }
+    if let Some(invite) = base.newsletter_follower_invite_message_v2.as_option() {
+        if let Some(words) =
+            invite_words(invite.newsletter_name.clone(), invite.caption.clone())
+        {
+            return Some(words);
+        }
+    }
     None
 }
 
@@ -2686,13 +2715,13 @@ fn classify_unwrapped_deep(
         // the payload's fields.
         return (event_fields(event).into_kind(), false);
     }
-    if let Some(invite) = msg.group_invite_message.as_option() {
-        let label = invite
-            .group_name
-            .clone()
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| "Group invite".to_owned());
-        return (LiveMessageKind::Other(label), false);
+    if msg.group_invite_message.as_option().is_some() {
+        // The fixed kind label stands on the kind and the
+        // group name with the sender's caption stands as
+        // the body (see structured_text): filing the name
+        // as the label painted a bare group name as a
+        // system notice and dropped the caption whole.
+        return (LiveMessageKind::Other("Group invite".to_owned()), false);
     }
     if let Some(pin) = msg.pin_in_chat_message.as_option() {
         // A pin/unpin notice: the state change itself travels
@@ -2712,13 +2741,15 @@ fn classify_unwrapped_deep(
             false,
         );
     }
-    if let Some(invite) = msg.newsletter_admin_invite_message.as_option() {
-        let label = invite
-            .newsletter_name
-            .clone()
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| "Channel invite".to_owned());
-        return (LiveMessageKind::Other(label), false);
+    if msg.newsletter_admin_invite_message.as_option().is_some()
+        || msg.newsletter_follower_invite_message_v2.as_option().is_some()
+    {
+        // The group invite's twin: the fixed label on the
+        // kind, the channel name and caption as the body.
+        // The follower invite fell through to the
+        // unsupported placeholder before, losing the
+        // channel it named and the sender's caption alike.
+        return (LiveMessageKind::Other("Channel invite".to_owned()), false);
     }
     if let Some(audio) = msg.audio_message.as_option() {
         // The ptt flag is the whole difference between a voice
