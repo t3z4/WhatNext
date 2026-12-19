@@ -44406,3 +44406,56 @@ the same batch. The shared Carousel catalog row
 stands once; the combined pins read 2029 central
 keys and 2265 seen, 1483 egui keys plus 782
 GPUI-only.
+
+## System chip i18n (batch 138)
+
+The system chip batches 136 and 137 landed painted
+the backend classifier's English typed summary as
+stated, so an Indonesian surface read "Pinned a
+message", "Album" and "Channel comment" in English
+on the chip and in the chat preview alike. The four
+fixed labels (pin, unpin, album header, channel
+comment) now resolve through the central catalog in
+the caller's locale, four GPUI-only keys whose
+English is the classifier's label and whose
+Indonesian is authored in the catalogs' style, the
+pin pair in the passive form the pinned row already
+carries. The chip and the localized preview read
+the one label helper, so the two never drift; a
+summary carrying its own words, a group invite's
+group name above all, and a text message that
+merely states a label keep their body as stated.
+The demo fixture stays English, its long pin summary
+carrying its own words past the fixed label. The
+i18n guard pins stand recounted in the same lane:
+the central catalog reads 2031 keys and 785
+GPUI-only, the snapshot hash folds the four new
+rows, and the literal and dotted inventories read
+3464 and 8503, the first full enumerations since
+batch 112, whose pins the lanes since had left 30
+and 64 sites stale, the dotted allowance three
+sites short.
+
+Proof on the worker box at this lane's head: the
+new label test (both locales on the chip label and
+the preview, the own-words and typed-text
+fallbacks) passes; the i18n, model and conversation
+filters pass 137 of 139 with 1 ignored, the two
+failures the standing bubble geometry and poll card
+cap pins that fail the same way at the lane base,
+so the lane adds no regression. Stated remainders:
+the other typed summaries (poll results, sticker
+pack, channel invite and update, the encrypted
+labels) still paint the backend's English, and a
+live pin, album header and channel comment watched
+on the paired account in Indonesian stay
+UNVERIFIED. No parity item rises on this lane;
+checked parity stays 6 of 110.
+
+Integrator recount, batch 138: the three lanes land
+together and the i18n pins read combined, not per
+lane. The central catalog stands at 2033 keys, 2269
+seen across every table, 1483 egui keys plus 786
+GPUI-only, the snapshot hash folds all six new rows,
+and the lookup and dotted inventories read 3474 and
+8517 on the merged tree.

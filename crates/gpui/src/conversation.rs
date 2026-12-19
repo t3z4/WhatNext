@@ -4113,8 +4113,12 @@ fn message_row<T: 'static>(
         // covers the whole notice row expanded past
         // it, the egui notice rect, never only the
         // centered chip.
+        // A fixed typed summary (pin, album, channel
+        // comment) paints its catalog label in the
+        // caller's locale; a summary carrying its own
+        // words keeps them as stated.
         let label = if message.kind == MessageKind::System {
-            message.display_text()
+            message.system_chip_label(locale).unwrap_or_else(|| message.display_text())
         } else {
             i18n::t("conversation.unsupported", locale)
         };
