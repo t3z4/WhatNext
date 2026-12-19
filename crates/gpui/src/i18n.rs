@@ -6071,8 +6071,13 @@ mod tests {
         // the report and payments notice pages name
         // their three new rows at the paint sites and
         // the anatomy tests name them again (+10 net),
-        // three catalog rows added.
-        assert_eq!(checked, 3570, "statically named lookup keys scanned");
+        // three catalog rows added. 3573 at batch 154:
+        // the security notifications local line, the
+        // security code changed notice and the username
+        // copied toast name their rows at the paint
+        // sites (+3), two catalog rows added and one
+        // renamed.
+        assert_eq!(checked, 3573, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18763,8 +18768,11 @@ mod tests {
         // and row ids (+25 net). 8811 at the batch 153
         // union: the system accessibility probe names
         // its portal namespace a second time and the
-        // macOS defaults domain once (+2).
-        assert_eq!(checked, 8811, "key-shaped literal sites scanned");
+        // macOS defaults domain once (+2). 8818 at
+        // batch 154: the two new rows stand in both
+        // tables, the renamed row stands in both, and
+        // the paint sites name the three keys (+7 net).
+        assert_eq!(checked, 8818, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -19379,7 +19387,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1483 copied
-        // keys; the 849 GPUI-only keys have no file to lock
+        // keys; the 854 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
