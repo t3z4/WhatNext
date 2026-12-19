@@ -5132,6 +5132,82 @@ mod tests {
         }
     }
 
+    /// Records every action a connect tap fires.
+    #[cfg(feature = "headless-shots")]
+    struct PairingTapProbe {
+        actions: Vec<ConnectAction>,
+    }
+
+    #[cfg(feature = "headless-shots")]
+    fn record_pairing_tap(
+        probe: &mut PairingTapProbe,
+        action: ConnectAction,
+        _cx: &mut Context<PairingTapProbe>,
+    ) {
+        probe.actions.push(action);
+    }
+
+    #[cfg(feature = "headless-shots")]
+    impl gpui::Render for PairingTapProbe {
+        fn render(
+            &mut self,
+            _window: &mut gpui::Window,
+            cx: &mut Context<Self>,
+        ) -> impl gpui::IntoElement {
+            let state = ConnectState { pair_mode: PairMode::Code, ..ConnectState::default() };
+            let phone = PhoneForm {
+                national_number: "81234567890".to_owned(),
+                ..PhoneForm::default()
+            };
+            let ceremony = PasskeyCeremony::default();
+            let mut view = view(&state, &phone, &ceremony);
+            view.window_width = 1200.0;
+            view.window_height = 800.0;
+            let strings = ConnectStrings::for_locale(Locale::En);
+            div().w(px(1200.0)).h(px(800.0)).child(connect_screen(
+                Theme::dark(),
+                &view,
+                &strings,
+                cx,
+                record_pairing_tap,
+            ))
+        }
+    }
+
+    /// Every pairing control answers a tap where it
+    /// paints: the country selector, the number field,
+    /// the enabled Next pill and the QR mode link. A
+    /// grid scan over the card must reach all four, so
+    /// no overlay, scroll seat or hitbox above the form
+    /// can swallow the whole form unnoticed.
+    #[cfg(feature = "headless-shots")]
+    #[test]
+    fn pairing_controls_answer_taps_where_they_paint() {
+        let mut app = gpui::TestApp::new();
+        let mut window = app.open_window(|_window, _cx| PairingTapProbe { actions: Vec::new() });
+        let mut y = 70.0;
+        while y < 800.0 {
+            let mut x = 200.0;
+            while x < 1000.0 {
+                window.simulate_click(gpui::point(px(x), px(y)), gpui::MouseButton::Left);
+                x += 16.0;
+            }
+            y += 16.0;
+        }
+        let actions = window.read(|probe, _cx| probe.actions.clone());
+        for expected in [
+            ConnectAction::ToggleCountryPicker,
+            ConnectAction::FocusPhoneNumber,
+            ConnectAction::RequestPairCode,
+            ConnectAction::SetPairMode(PairMode::Qr),
+        ] {
+            assert!(
+                actions.contains(&expected),
+                "no tap reached {expected:?}; taps fired {actions:?}"
+            );
+        }
+    }
+
     #[test]
     fn modal_focus_collection_registers_painted_order_once() {
         let ring = Color::opaque(0x00_8000);
