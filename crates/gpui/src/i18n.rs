@@ -6027,7 +6027,12 @@ mod tests {
         // the formatted lookup (+2), 58 catalog rows
         // added, the summary match naming its keys as
         // values the scan does not count as lookups.
-        assert_eq!(checked, 3476, "statically named lookup keys scanned");
+        // 3479 at the batch 140 integrator: the channel
+        // composer door names its unavailable key and
+        // the invite summary names its two kind keys
+        // (+3), no catalog row added or removed, and
+        // the combined enumeration reads 3479.
+        assert_eq!(checked, 3479, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18670,8 +18675,12 @@ mod tests {
         // 8707 at the batch 139 typed summary lane: the
         // 58 new catalog rows stand in both tables
         // (+116) and the summary match and its surfaces
-        // name their keys (+74 net).
-        assert_eq!(checked, 8707, "key-shaped literal sites scanned");
+        // name their keys (+74 net). 8710 at the batch
+        // 140 integrator: the channel composer door and
+        // the invite summary name three standing keys
+        // (+3), no catalog row added or removed, and
+        // the combined scan reads 8710.
+        assert_eq!(checked, 8710, "key-shaped literal sites scanned");
     }
 
     #[test]

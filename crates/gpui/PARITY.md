@@ -44780,3 +44780,35 @@ set, archived, settings, settings scrolled, chat
 settings and the profile editor, so no adopted
 anatomy moved. No parity item rises on this lane;
 checked parity stays 6 of 110.
+
+## Batch 140 integrator reconciliation
+
+The three batch 140 sections above stand whole and
+in order. One lane claim is superseded at the merge:
+each lane stated the i18n pins stand, and the
+catalog does stand unchanged, 2091 central keys and
+2327 seen, with no catalog row added or removed.
+The guard inventories still move, because the
+channel composer door names its unavailable key and
+the invite summary names its two standing kind
+keys: the combined enumeration reads 3479 lookup
+sites and 8710 key-shaped literal sites, and the
+integrator recounts both pins to those readings.
+Combined proof on the worker box at the merged head
+(patch sha256 verified identical before applying,
+every changed file hash matching the merged tree):
+the channels filter passes 57 of 57, the favorite
+filter 10 of 10, the live suite 262 of 262, the
+backend typed summary test 1 of 1, the model suite
+57 with 1 ignored, the egui convert filter 6 of 6,
+and the i18n suite 18 of 18 at the recounted pins;
+the five settings mobile surfaces capture at 810
+by 1440 dark English byte identical to the
+shots121-final set, so no adopted anatomy moved.
+Stated remainders stand as each lane wrote them: a
+live owned channel posted to from the channel view,
+a first link watched with the favorites sync and
+the roster racing in the real order, and a live
+invite watched on the paired account all stay
+UNVERIFIED. No parity item rises; checked parity
+stays 6 of 110.
