@@ -25,7 +25,8 @@ settings, and menus feel like the app you already know.
 
 ## WhatNext has migrated from egui to GPUI
 
-Version 0.3.0 is the migration release: the interface has
+Version 0.3.1 is the current release, a Windows hotfix on
+the migration release: the interface has
 moved from egui to [GPUI](https://www.gpui.rs/), the GPU
 accelerated UI framework from the Zed editor, and the GPUI
 app is now the WhatNext that ships. Every installer and

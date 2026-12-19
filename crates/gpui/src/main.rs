@@ -32,6 +32,14 @@
 //! and silent like the egui startup; demo and bench launches
 //! take no lock and install nothing.
 
+// Release builds on Windows are GUI-subsystem binaries:
+// no console window opens alongside the app. Debug builds
+// keep the console subsystem so tracing and panic output
+// stay visible while developing. The egui shell carried
+// the same attribute; the GPUI entry point shipped 0.3.0
+// without it, so a terminal opened next to the app.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 #[cfg(any(feature = "whatsapp", feature = "archive"))]
 use std::sync::Arc;
 use std::time::Instant;

@@ -304,7 +304,7 @@ domain handler takes the context plus the command and either
 handles it or hands it back unclaimed.
 
 Split plans for successor files still over 1,500 lines (rule
-6): `contract/events.rs` (2,299) and `contract/types.rs` (1,910) are flat enum/type catalogs; if they grow past their
+6): `contract/events.rs` (2,315) and `contract/types.rs` (1,911) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
 the `commands.rs` grouping. `fake/messages.rs` (3,111) splits
 per fixture family (scripted chats, stress, friend threads) if it
