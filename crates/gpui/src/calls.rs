@@ -527,6 +527,10 @@ pub struct Contact {
     /// Profile photo once the caller fetched its bytes;
     /// `None` keeps the native default form, never a fake photo.
     pub avatar: Option<ImageSource>,
+    /// The roster chat's picture fetch stands in
+    /// flight: no photo yet paints the loading disc,
+    /// never the silhouette standing in.
+    pub avatar_loading: bool,
 }
 
 impl std::fmt::Debug for Contact {
@@ -3775,9 +3779,21 @@ fn avatar_kind(
     kind: crate::avatar::AvatarKind,
     seed: u8,
     photo: Option<&ImageSource>,
+    photo_loading: bool,
     size: f32,
 ) -> AnyElement {
-    crate::avatar::seeded(theme, name, kind, photo, size, seed)
+    // The three-state rule whole: the landed photo,
+    // the loading disc while the roster fetch stands,
+    // or the default form only for an identity known
+    // to have no picture.
+    crate::avatar::seeded_state(
+        theme,
+        name,
+        kind,
+        crate::avatar::avatar_photo_source_state(photo, photo_loading),
+        size,
+        seed,
+    )
 }
 
 /// The default form a calls identity wears without a
@@ -4881,6 +4897,7 @@ fn favorite_row<T: 'static>(
             contact_avatar_kind(contact),
             contact.avatar_seed,
             contact.avatar.as_ref(),
+            contact.avatar_loading,
             49.0,
         ))
         .child(
@@ -5043,6 +5060,7 @@ fn history_row<T: 'static>(
             history_avatar_kind(entry, contact),
             contact.map_or(entry.peer_avatar_seed, |c| c.avatar_seed),
             contact.and_then(|c| c.avatar.as_ref()),
+            contact.is_some_and(|c| c.avatar_loading),
             49.0,
         ))
         .child(
@@ -5508,6 +5526,7 @@ fn history_detail<T: 'static>(
                         |c| c.avatar_seed,
                     ),
                     contact.and_then(|c| c.avatar.as_ref()),
+                    contact.is_some_and(|c| c.avatar_loading),
                     80.0,
                 ))
                 .child(
@@ -6068,6 +6087,7 @@ fn picker_row<T: 'static>(
             contact_avatar_kind(contact),
             contact.avatar_seed,
             contact.avatar.as_ref(),
+            contact.avatar_loading,
             28.0,
         ))
         .child(
@@ -7142,6 +7162,7 @@ fn contact_pick_row<T: 'static>(
             contact_avatar_kind(contact),
             contact.avatar_seed,
             contact.avatar.as_ref(),
+            contact.avatar_loading,
             40.0,
         ))
         .child(
@@ -7359,6 +7380,7 @@ fn stage_identity(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
                     peer_avatar_kind(call.shape.group),
                     contact.map_or(call.peer_avatar_seed, |c| c.avatar_seed),
                     contact.and_then(|c| c.avatar.as_ref()),
+                    contact.is_some_and(|c| c.avatar_loading),
                     STAGE_AVATAR,
                 )),
         );
@@ -7499,6 +7521,7 @@ fn stage_frame(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
                 peer_avatar_kind(call.shape.group),
                 contact.map_or(call.peer_avatar_seed, |c| c.avatar_seed),
                 contact.and_then(|c| c.avatar.as_ref()),
+                contact.is_some_and(|c| c.avatar_loading),
                 STAGE_AVATAR,
             ))
             .into_any_element(),
@@ -8341,6 +8364,7 @@ mod tests {
             channel: false,
             avatar_seed: crate::avatar::seed_for(name),
             avatar: None,
+            avatar_loading: false,
         }
     }
 

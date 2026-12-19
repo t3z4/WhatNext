@@ -1144,10 +1144,35 @@ pub const fn phone_glyph_bytes(_icon: Icon, _selected: bool) -> Option<&'static 
 #[must_use]
 pub fn phone_paths(icon: Icon, selected: bool) -> Vec<IconPath> {
     if let Some(bytes) = phone_glyph_bytes(icon, selected) {
-        let text = std::str::from_utf8(bytes).unwrap_or_default();
-        return svg_file_paths(text);
+        if let Some(paths) = std::str::from_utf8(bytes).ok().and_then(phone_slot_paths) {
+            return paths;
+        }
     }
     icon.paths(selected)
+}
+
+/// The paths a landed phone form asset paints, or
+/// `None` when the asset cannot stand the slot: not
+/// UTF-8 SVG on the shared 24 grid, no `<path>`
+/// outline in it, or an outline the path parser
+/// refuses. A slot asset in any of those shapes paints
+/// the measured fallback whole instead of a blank or
+/// wrongly scaled tab, so a bad asset drop degrades to
+/// the standing ink and the slot test moves only for
+/// an asset that truly paints. The viewBox read is
+/// exact: the slot contract is one verbatim SVG on
+/// the 24 grid, and a 960-grid export rescaled by
+/// nobody would paint forty times too large.
+fn phone_slot_paths(text: &'static str) -> Option<Vec<IconPath>> {
+    if !text.contains("viewBox=\"0 0 24 24\"") && !text.contains("viewBox='0 0 24 24'") {
+        return None;
+    }
+    let paths = svg_file_paths(text);
+    let paints = !paths.is_empty()
+        && paths
+            .iter()
+            .all(|path| parse_path(path.data).is_some_and(|segs| !segs.is_empty()));
+    paints.then_some(paths)
 }
 
 // ----------------------------------------------------------------
@@ -1373,26 +1398,64 @@ pub struct IconPath {
     pub stroke: bool,
 }
 
+/// One attribute's value in an SVG tag, borrowed in
+/// place: the name must stand at a word boundary (so
+/// `id=` never answers for `d=`), spaces may stand
+/// around the `=`, and either quote form carries the
+/// value, the shapes verbatim WDS and Material
+/// exports actually arrive in.
+fn svg_attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let bytes = tag.as_bytes();
+    let mut from = 0;
+    while let Some(at) = tag[from..].find(name).map(|offset| from + offset) {
+        let boundary = at == 0 || bytes[at - 1].is_ascii_whitespace();
+        let mut cursor = at + name.len();
+        while bytes.get(cursor).is_some_and(u8::is_ascii_whitespace) {
+            cursor += 1;
+        }
+        if boundary && bytes.get(cursor) == Some(&b'=') {
+            cursor += 1;
+            while bytes.get(cursor).is_some_and(u8::is_ascii_whitespace) {
+                cursor += 1;
+            }
+            if let Some(&quote @ (b'"' | b'\'')) = bytes.get(cursor) {
+                let value = &tag[cursor + 1..];
+                if let Some(end) = value.find(quote as char) {
+                    return Some(&value[..end]);
+                }
+            }
+        }
+        from = at + name.len();
+    }
+    None
+}
+
 /// Splits a verbatim WDS SVG file into its `<path>` outlines,
 /// keeping each path's own fill rule and stroke flag. The
 /// files are the single source: nothing is copied out of
-/// them, the `d` attribute is borrowed in place.
+/// them, the `d` attribute is borrowed in place. A path
+/// tag split across lines or quoted singly reads the
+/// same as the one-line double-quoted form, and a
+/// `stroke="none"` outline carries no stroke.
 fn svg_file_paths(text: &'static str) -> Vec<IconPath> {
     let mut paths = Vec::new();
     let mut rest = text;
-    while let Some(start) = rest.find("<path ") {
+    while let Some(start) = rest.find("<path") {
         rest = &rest[start..];
+        // `<path` alone is no tag: the next byte ends
+        // the name, or a longer element name answers.
+        if !matches!(rest.as_bytes().get(5), Some(b' ' | b'\t' | b'\n' | b'\r' | b'/' | b'>')) {
+            rest = &rest[5..];
+            continue;
+        }
         let Some(end) = rest.find('>') else { break };
         let tag = &rest[..end];
-        if let Some(d_start) = tag.find("d=\"") {
-            let after = &tag[d_start + 3..];
-            if let Some(d_end) = after.find('"') {
-                paths.push(IconPath {
-                    data: &after[..d_end],
-                    even_odd: tag.contains("fill-rule=\"evenodd\""),
-                    stroke: tag.contains("stroke="),
-                });
-            }
+        if let Some(data) = svg_attr(tag, "d") {
+            paths.push(IconPath {
+                data,
+                even_odd: svg_attr(tag, "fill-rule") == Some("evenodd"),
+                stroke: svg_attr(tag, "stroke").is_some_and(|stroke| stroke != "none"),
+            });
         }
         rest = &rest[end + 1..];
     }
@@ -2617,6 +2680,37 @@ mod tests {
                 assert_eq!(phone_paths(icon, selected), icon.paths(selected));
             }
         }
+        // A landed asset paints only when it stands the
+        // slot whole: verbatim SVG on the 24 grid with
+        // an outline the parser reads, in either quote
+        // form and split across lines as exports arrive.
+        // Anything else answers `None` and the tab keeps
+        // the measured fallback instead of painting
+        // blank or forty times too large.
+        let landed = phone_slot_paths(
+            "<svg viewBox=\"0 0 24 24\"><path\n fill-rule='evenodd' d='M2 2h20v20H2Z'/></svg>",
+        )
+        .expect("a whole slot asset paints");
+        assert_eq!(landed.len(), 1);
+        assert!(landed[0].even_odd && !landed[0].stroke);
+        for refused in [
+            "<svg viewBox=\"0 0 960 960\"><path d=\"M2 2h20v20H2Z\"/></svg>",
+            "<svg viewBox=\"0 0 24 24\"></svg>",
+            "<svg viewBox=\"0 0 24 24\"><path d=\"not a path\"/></svg>",
+            "<svg><path d=\"M2 2h20v20H2Z\"/></svg>",
+        ] {
+            assert_eq!(phone_slot_paths(refused), None, "{refused}");
+        }
+        // The attribute read stands at a word boundary:
+        // an `id` never answers for `d`, and a
+        // `stroke="none"` outline carries no stroke.
+        let paths = svg_file_paths(concat!(
+            "<svg viewBox=\"0 0 24 24\"><path id=\"d=\\\"M0 0\\\"\" ",
+            "stroke=\"none\" d=\"M2 2h20v20H2Z\"/></svg>"
+        ));
+        assert_eq!(paths.len(), 1);
+        assert_eq!(paths[0].data, "M2 2h20v20H2Z");
+        assert!(!paths[0].stroke);
     }
 
     #[test]

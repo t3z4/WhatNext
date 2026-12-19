@@ -2465,6 +2465,10 @@ pub struct ListsRosterRow {
     pub avatar_seed: u8,
     /// Profile photo, when the roster carries one.
     pub photo: Option<ImageSource>,
+    /// The roster chat's picture fetch stands in
+    /// flight: no photo yet paints the loading disc,
+    /// never the silhouette standing in.
+    pub photo_loading: bool,
 }
 
 /// Business state the caller entity owns: the open page, the
@@ -8814,9 +8818,13 @@ fn label_editor_body<T: 'static>(
     (children, focused_child)
 }
 
-/// One lists roster avatar at the picker seat.
+/// One lists roster avatar at the picker seat: the
+/// landed photo, the loading disc while the roster
+/// chat's fetch stands, or the default form for a chat
+/// known to have no picture, the three-state rule the
+/// chat list row paints for the same identity.
 fn lists_avatar(theme: Theme, row: &ListsRosterRow, size: f32) -> AnyElement {
-    crate::avatar::seeded(
+    crate::avatar::seeded_state(
         theme,
         &row.name,
         if row.group {
@@ -8824,7 +8832,7 @@ fn lists_avatar(theme: Theme, row: &ListsRosterRow, size: f32) -> AnyElement {
         } else {
             crate::avatar::AvatarKind::Person
         },
-        row.photo.as_ref(),
+        crate::avatar::avatar_photo_source_state(row.photo.as_ref(), row.photo_loading),
         size,
         row.avatar_seed,
     )

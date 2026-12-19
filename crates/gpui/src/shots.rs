@@ -2456,6 +2456,7 @@ mod driver {
                     channel: false,
                     avatar_seed: chat.avatar_seed,
                     avatar: chat_photo_source(chat),
+                    avatar_loading: chat.photo_loading,
                 })
                 .collect();
             let call_history = model
