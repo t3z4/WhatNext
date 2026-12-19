@@ -6694,11 +6694,9 @@ mod tests {
         assert!(chips.contains("chip_unselected_ink(theme)"));
         // The mobile home pill words its placeholder the
         // Android way; the desktop pill keeps the web
-        // wording, in both locales (the mobile line
-        // falls back to English in Indonesian).
-        for locale in [Locale::En, Locale::Id] {
-            assert_eq!(search_hint(true, locale), "Ask Meta AI or search");
-        }
+        // wording, in both locales.
+        assert_eq!(search_hint(true, Locale::En), "Ask Meta AI or search");
+        assert_eq!(search_hint(true, Locale::Id), "Tanya Meta AI atau cari");
         assert_eq!(search_hint(false, Locale::En), "Search or start new chat");
         assert_eq!(search_hint(false, Locale::Id), "Cari atau mulai obrolan baru");
         let mut dark = Theme::dark();

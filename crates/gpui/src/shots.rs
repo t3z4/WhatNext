@@ -5083,7 +5083,7 @@ mod driver {
     /// dark on desktop, painted through the real shell
     /// so the push drawer reads as the conversation
     /// paints it.
-    pub fn capture_lane150_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+    pub fn capture_drawer150_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
         let mut reports = Vec::new();
         for (slug, chat, subpage) in [
@@ -5107,6 +5107,80 @@ mod driver {
                 cx.new(|cx| {
                     let mut shell = shell::Shell::new(window, cx);
                     shell.show_info_drawer_for_shot(chat, subpage, cx);
+                    shell
+                })
+            })?);
+        }
+        Ok(reports)
+    }
+
+    /// Batch 150 search and new-chat proof: global
+    /// search results, the in-chat bar with its counter
+    /// and steppers, the contact picker, the group
+    /// participant picker, and the labels, starred and
+    /// blocked pages, English dark at the mobile
+    /// framing through the real shell, so each page
+    /// paints the rows its backend read answers.
+    pub fn capture_search150_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        reports.push(capture_one(
+            out_dir,
+            "global-search-dark-mobile",
+            405.0,
+            720.0,
+            |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.show_search_page_for_shot(
+                        crate::search::SearchPage::Global,
+                        "Saturday",
+                        cx,
+                    );
+                    shell
+                })
+            },
+        )?);
+        reports.push(capture_one(
+            out_dir,
+            "in-chat-search-dark-mobile",
+            405.0,
+            720.0,
+            |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.open_in_chat_search_for_shot("the", cx);
+                    shell
+                })
+            },
+        )?);
+        for (slug, page) in [
+            ("new-chat-dark-mobile", crate::new_chat::NewChatPage::Picker),
+            (
+                "new-group-dark-mobile",
+                crate::new_chat::NewChatPage::GroupParticipants,
+            ),
+        ] {
+            reports.push(capture_one(out_dir, slug, 405.0, 720.0, move |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.show_new_chat_page_for_shot(page.clone(), cx);
+                    shell
+                })
+            })?);
+        }
+        for (slug, page) in [
+            ("labels-dark-mobile", crate::search::SearchPage::Labels),
+            ("starred-dark-mobile", crate::search::SearchPage::Starred),
+            ("blocked-dark-mobile", crate::search::SearchPage::Blocked),
+        ] {
+            reports.push(capture_one(out_dir, slug, 405.0, 720.0, move |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    if page == crate::search::SearchPage::Blocked {
+                        shell.seed_blocked_for_shot(cx);
+                    }
+                    shell.show_search_page_for_shot(page.clone(), "", cx);
                     shell
                 })
             })?);
@@ -5351,12 +5425,11 @@ mod driver {
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
 pub use driver::{
     capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
-    capture_doors145_shots, capture_lane147_shots, capture_lane148_shots, capture_lane149_shots, capture_lane150_shots,
-    capture_mobile_frame_proxy,
-    capture_near143_shots, capture_rowstate147_shots,
-    capture_near146_shots, capture_notif145_shots, capture_settings_mobile_shots,
-    capture_shell146_shots,
-    capture_shell_row144_shots,
+    capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
+    capture_lane148_shots, capture_lane149_shots, capture_mobile_frame_proxy,
+    capture_near143_shots, capture_near146_shots, capture_notif145_shots,
+    capture_rowstate147_shots, capture_search150_shots, capture_settings_mobile_shots,
+    capture_shell146_shots, capture_shell_row144_shots,
 };
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
@@ -5365,12 +5438,12 @@ use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 mod capture_tests {
     use super::{
         capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
-        capture_doors145_shots, capture_lane147_shots, capture_lane148_shots, capture_lane149_shots, capture_lane150_shots,
-        capture_mobile_frame_proxy,
-        capture_near143_shots, capture_rowstate147_shots,
-        capture_near146_shots, capture_notif145_shots, capture_settings_mobile_shots,
-        capture_shell146_shots, capture_shell_row144_shots,
-        editor_painted_focus_stops, tray_painted_focus_stops,
+        capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
+        capture_lane148_shots, capture_lane149_shots, capture_mobile_frame_proxy,
+        capture_near143_shots, capture_near146_shots, capture_notif145_shots,
+        capture_rowstate147_shots, capture_search150_shots, capture_settings_mobile_shots,
+        capture_shell146_shots, capture_shell_row144_shots, editor_painted_focus_stops,
+        tray_painted_focus_stops,
     };
 
     /// The editor's painted focus stops in painted
@@ -5851,11 +5924,11 @@ mod capture_tests {
 
     #[test]
     #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
-    fn capture_lane150_surface_shots() {
+    fn capture_drawer150_surface_shots() {
         let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
-        let reports = capture_lane150_shots(&out_dir).expect("lane150 capture");
+        let reports = capture_drawer150_shots(&out_dir).expect("drawer150 capture");
         assert_eq!(reports.len(), 3);
         let want = [
             "drawer-contact-dark-desktop",
@@ -5868,6 +5941,39 @@ mod capture_tests {
             assert_eq!(
                 (report.pixels.width, report.pixels.height),
                 (2880, 1800),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_search150_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_search150_shots(&out_dir).expect("search150 capture");
+        assert_eq!(reports.len(), 7);
+        let want = [
+            "global-search-dark-mobile",
+            "in-chat-search-dark-mobile",
+            "new-chat-dark-mobile",
+            "new-group-dark-mobile",
+            "labels-dark-mobile",
+            "starred-dark-mobile",
+            "blocked-dark-mobile",
+        ];
+        for (report, name) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (810, 1440),
                 "framing drifted: {}",
                 report.summary()
             );
