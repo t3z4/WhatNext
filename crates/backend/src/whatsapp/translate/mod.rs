@@ -759,6 +759,7 @@ mod embedded_link_preview_tests;
 #[cfg(test)]
 #[path = "tests/identity_change_translate_tests.rs"]
 mod identity_change_translate_tests;
+#[cfg(test)]
 #[path = "tests/link_previews_translate_tests.rs"]
 mod link_previews_translate_tests;
 #[cfg(test)]

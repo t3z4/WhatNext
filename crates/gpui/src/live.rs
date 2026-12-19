@@ -1132,8 +1132,7 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
     // Security code change reports rest off: the phone
     // switch never syncs here, so only a stored local
     // choice turns them on.
-    settings.security_notifications =
-        doc["security_notifications"].as_bool().unwrap_or(false);
+    settings.security_notifications = doc["security_notifications"].as_bool().unwrap_or(false);
     settings.notification_sound = doc["notify_sound"].as_bool().unwrap_or(true);
     settings.message_preview_in_notifications = doc["notify_preview"].as_bool().unwrap_or(false);
     // The egui update keys: the stamp only moves on a
@@ -34978,9 +34977,9 @@ mod tests {
         live.apply_wire_event(WireEvent::SecurityCodeChanged {
             chat_jid: "6281234567890@s.whatsapp.net".to_owned(),
         });
-        assert!(live.drain_events().contains(&PortEvent::SecurityCodeChanged {
-            name: "6281234567890".to_owned(),
-        }));
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::SecurityCodeChanged { name: "6281234567890".to_owned() }));
         // Behind the log-out latch it speaks never, switch
         // or not.
         live.apply_wire_event(WireEvent::LoggedOut);

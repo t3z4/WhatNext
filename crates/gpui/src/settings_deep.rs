@@ -7324,12 +7324,8 @@ fn root_door_body<T: 'static>(
                 props,
                 "settings-door-account-security".into(),
                 Some(Icon::Lock.into()),
-                label(
-                    "settings.security_notifications",
-                    "Security notifications",
-                    locale,
-                )
-                .to_owned(),
+                label("settings.security_notifications", "Security notifications", locale)
+                    .to_owned(),
                 label(
                     "settings.security_notifications_caption",
                     "Get notified when a contact's security code changes",
