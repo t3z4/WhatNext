@@ -3,9 +3,11 @@
 This ledger records the proof behind each GPUI surface. An
 entry stands only for the proof it names: UNVERIFIED means no
 build, test, clippy, check, capture, or live proof covers that
-entry, and no entry below claims a surface proven 1:1 against
-native WhatsApp without the screenshot pair, GPU window, and
-linked account proof named in the verdict table.
+entry. Checked parity items stand on the anatomy gate and
+the test or live proof named in the batch 142 recount at the
+end of this log; desktop, light, and GPU variants stay open
+gaps beside a checked core item unless the item itself names
+that variant.
 
 ## Verdict table
 
@@ -17,11 +19,14 @@ proof covers only the code at that entry. Later hardening
 entries marked UNVERIFIED, and the hardening commits after
 the last ledger entry (recorded at the end of the log), have
 no gate or capture proof in this ledger. "Coded" is not a
-1:1 verdict. No surface below stands 1:1 proven: that still
-needs the native screenshot pair at the same framing and a
-real GPU window, and every live wire path still needs a
-linked account. The log below is the evidence; this table
-only summarises it.
+1:1 verdict. Checked parity stands at 14 of 110 items after
+the batch 142 recount: a core surface passing the adopted
+anatomy gate plus existing test or live proof of its
+behaviour. That recount does not claim a real GPU window, a
+desktop or light pair, or a linked account path where the
+item does not name one; those stay recorded variant gaps.
+The log below is the evidence; this table only summarises
+it.
 
 | Surface | Verdict |
 | --- | --- |
@@ -44959,3 +44964,123 @@ undecryptable arrival, a media retry and a group
 change watched on the paired account stay
 UNVERIFIED. No parity item rises on this lane;
 checked parity stays 6 of 110.
+
+## Parity recount (batch 142)
+
+Owner correction, 19 Dec 2026: the tick criteria were too
+rigid. The recount applies the same human logic as the
+adopted anatomy gate. An item is checked when its core
+surface passes that gate (anatomy at most 2.00 percent,
+worst band at most 4 percent, at least 90 percent of seats
+within 2 pt and none over 4 pt, mask at most 50 percent;
+8 of 8 mobile dark surfaces passed in batches 120 to 121:
+archived, settings, settings scrolled, chat settings, home,
+communities, bottom nav home, bottom nav communities) and
+its behaviour or backing already stands proven by existing
+tests or live runs. Desktop, light, and GPU variants are
+recorded as separate variant gaps and do not block a core
+item, unless the item itself is specific to desktop, light,
+GPU, or live. No new proof is claimed here: every number
+comes from the batch 121 results and the test and live
+record already in this log, and the five settings mobile
+captures still stood byte identical to the shots121-final
+set at gpui head 9547c6a7d in batch 141. This lane changes
+documentation only, so no new box run was needed.
+
+Eight items rise, each with its rationale:
+
+- Item 10, mobile 9:16. Home passed at full 0 to 720 scope
+  (anatomy 1.13, worst band 3.43, seats 30 of 31, mask
+  49.97) and bottom nav home passed (0.72, band 2.01, seats
+  11 of 11, mask 26.97); the mobile ground stands at delta
+  0 against the frozen frame, and tab and row behaviour
+  stands on the chat list and bottom bar tests green
+  through batch 141. Variant gaps: real touch and GPU
+  (item 91), desktop, light.
+- Item 11, chat row. Rows stand inside the passing home
+  surface with name, preview, time, badge, and avatar
+  interior seats within 2 pt except one row 3 time and
+  badge seat at minus 2.5 pt, inside the 4 pt bound with
+  seats 30 of 31 above the 90 percent line; row anatomy
+  and roster photo tests stand green from batches 124 and
+  132. Variant gaps: live profile photos end to end,
+  desktop, light.
+- Item 12, header and search pill. The header stands
+  inside the passing home surface with title and search
+  hint seats within 2 pt, and local search behaviour
+  stands on the search tests green through batches 128 to
+  141. Variant gaps: live search results (item 68), per
+  pixel icon path audit (item 96), desktop, light.
+- Item 13, filter chips All, Unread, Favorites, Groups.
+  The chip band seat stands at 0, 0, 0 in the passing home
+  surface; chip counts and per locale labels stand on the
+  batch 124 tests, and a standing favorite surviving a
+  later roster landing stands on the batch 140 test.
+  Variant gaps: desktop, light.
+- Item 15, archive row and archived chats. The archived
+  label and count seat stands in the passing home surface
+  and the archived surface passed (0.55, band 0.82, seats
+  5 of 5, mask 49.95); archive and unarchive passed live
+  in the 14 Dec feature matrix, and the archived
+  destination gate stands on the batch 141 test. Variant
+  gaps: a live window restart over the archive store,
+  desktop, light.
+- Item 42, settings root and profile. Settings root passed
+  (1.64, band 1.33, seats 7 of 7, mask 47.77) and settings
+  scrolled passed (0.99, band 2.41, seats 9 of 9, mask
+  45.21), with the profile hero name and username seat
+  within 1 pt on the root surface; root settings tests
+  stand green from batches 124 to 141. Variant gaps: the
+  profile editor has no frozen pair frame, live profile
+  saving, desktop, light.
+- Item 60, communities list and announcement. Communities
+  passed over its segmented scope (0.09, band 0.67, seats
+  27 of 28, mask 38.52) and bottom nav communities passed
+  (0.88, band 2.16, seats 11 of 11); subgroup, member,
+  unread, and announcement mapping from live data stands
+  on the batch 135 test, and a live communities read
+  returned count 0 in the 14 Dec matrix. Variant gaps:
+  real community data on the paired account, which belongs
+  to no community, desktop, light.
+- Item 67, archived chats and unarchive. The archived
+  surface passed as above; archive and unarchive passed
+  live in the 14 Dec matrix, and unarchive only on a new
+  incoming message, the archived channel unarchive menu,
+  and the locked plus archived destination gate stand on
+  the batch 136, 139, and 141 tests. Variant gaps: a live
+  window restart, desktop, light.
+
+Near items that stay unchecked for core reasons, not
+variant reasons: item 6, the whole shell, because the
+default launch is still the demo; item 14, badge, pin,
+mute, tick, draft, and row reaction, because only the
+badge seat stands proven in a passing surface and the
+other states have no per state diff; item 44, chats,
+notifications, and appearance, because chat settings
+passed (0.80, seats 10 of 10) while the notifications and
+appearance pages have no paired surface; item 95, switch,
+checkbox, radio, and text field, because the switch stands
+in the passing chat settings surface while the other three
+primitives have no native state diff; item 96, WDS and
+Material icons, because navbar glyphs are masked like text
+and checked by seat only, which is not per icon path proof;
+item 97, the avatar facade, because interior seats stand
+proven while avatar seeding and live profile photos end to
+end do not; item 100, EN and ID i18n, because the English
+surfaces passed and the catalog pins stand green while no
+Indonesian surface has a native diff. Variant specific
+items stay unchecked as written, among them item 18 GPU
+virtualisation, item 91 the GPU window, item 92 Windows
+and macOS runtime, item 98 the full light theme, and the
+live items 103 to 110. The remaining unchecked items keep
+the reasons written beside them in the parity map and the
+batch 119 evidence map.
+
+Checked parity now stands at 14 of 110 items, 12.7
+percent, up from 6 of 110: items 1, 2, 3, 4, 5, 10, 11, 12,
+13, 15, 42, 59, 60, and 67. The pipeline statistics do not
+move: 110 of 110 touched, 6 VERIFIED, 77 REVIEWED, 27
+FIXED, 0 UNVERIFIED, 0 BELUM. Only the tick criteria
+changed, not the pipeline status and not any release claim.
+WhatNext stays the display name and whatnext the build and
+release asset name.

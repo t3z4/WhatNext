@@ -2,8 +2,9 @@
 
 One sitting, owner device only. These native frames unlock the
 anatomy gate for surfaces that have no frozen reference pair yet.
-Checked parity stays 6/110 until a pair passes the gate; a capture
-alone never checks an item.
+Checked parity stands at 14/110 after the batch 142 recount;
+these frames close variant and unpaired surface gaps, and a
+capture alone never checks an item.
 
 ## Setup, once
 
