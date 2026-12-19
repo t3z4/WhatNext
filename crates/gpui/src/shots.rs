@@ -4911,6 +4911,54 @@ mod driver {
         Ok(reports)
     }
 
+    /// The batch 147 item 44 and 96 set at the mobile
+    /// 9:16 framing, dark, English demo: the chat theme
+    /// page drilled from Appearance, whose doodle and
+    /// choose a photo rows now stand the mobile row
+    /// anatomy, beside the Appearance, notifications
+    /// and app icon pages, and the two bottom
+    /// navigation surfaces whose updates and
+    /// communities glyph zones the unmasked manifest
+    /// diff reads per path against the frozen frames.
+    /// Paint proof only; no surface here carries a
+    /// frozen pair of its own and no parity item ticks
+    /// from it.
+    pub fn capture_lane147_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (kind, slug) in [
+            (ShotKind::SettingsWallpaper, "settings-wallpaper"),
+            (ShotKind::SettingsAppearance, "settings-appearance"),
+            (ShotKind::SettingsNotifications, "settings-notifications"),
+            (ShotKind::SettingsAppIcon, "settings-app-icon"),
+        ] {
+            reports.push(capture_one(
+                out_dir,
+                &format!("{slug}-dark-mobile"),
+                405.0,
+                720.0,
+                move |_, cx| cx.new(|cx| ShotView::mobile(kind, Scheme::Dark, cx)),
+            )?);
+        }
+        reports.push(capture_one(out_dir, "shell-dark-mobile", 405.0, 720.0, |window, cx| {
+            cx.new(|cx| shell::Shell::new(window, cx))
+        })?);
+        reports.push(capture_one(
+            out_dir,
+            "communities-dark-mobile",
+            405.0,
+            720.0,
+            |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.show_communities_for_shot(cx);
+                    shell
+                })
+            },
+        )?);
+        Ok(reports)
+    }
+
     /// CPU headless frame proxy for the mobile home
     /// surface: one shell window at the 405x720
     /// framing, warmed up, then repainted and
@@ -5148,7 +5196,8 @@ mod driver {
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
 pub use driver::{
     capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
-    capture_doors145_shots, capture_mobile_frame_proxy, capture_near143_shots,
+    capture_doors145_shots, capture_lane147_shots, capture_mobile_frame_proxy,
+    capture_near143_shots,
     capture_near146_shots, capture_notif145_shots, capture_settings_mobile_shots,
     capture_shell146_shots,
     capture_shell_row144_shots,
@@ -5160,7 +5209,8 @@ use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 mod capture_tests {
     use super::{
         capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
-        capture_doors145_shots, capture_mobile_frame_proxy, capture_near143_shots,
+        capture_doors145_shots, capture_lane147_shots, capture_mobile_frame_proxy,
+        capture_near143_shots,
         capture_near146_shots, capture_notif145_shots, capture_settings_mobile_shots,
         capture_shell146_shots, capture_shell_row144_shots,
         editor_painted_focus_stops, tray_painted_focus_stops,
@@ -5515,6 +5565,33 @@ mod capture_tests {
             assert_eq!(
                 (report.pixels.width, report.pixels.height),
                 (width, height),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    /// The batch 147 item 44 and 96 set, ignored by
+    /// default for the same reason as the core run;
+    /// every shot proves its 810x1440 framing, painted,
+    /// with no missing tiles.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_lane147_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_lane147_shots(&out_dir).expect("lane147 capture");
+        assert_eq!(reports.len(), 6);
+        for report in &reports {
+            println!("{}", report.summary());
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (810, 1440),
                 "framing drifted: {}",
                 report.summary()
             );

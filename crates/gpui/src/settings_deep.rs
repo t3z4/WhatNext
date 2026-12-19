@@ -11021,43 +11021,83 @@ fn wallpaper_body<T: 'static>(
             .children(tiles)
             .into_any_element(),
     );
-    children.push(switch_row(
-        props,
-        "settings-wallpaper-doodle",
-        label("custom_theme.doodle", "WhatsApp doodle", props.locale),
+    // The two rows under the swatches stand the same
+    // words and the same backing in both constructions.
+    // The mobile panel paints them in the mobile row
+    // anatomy the frozen chat settings frame stands
+    // (the 46 pt glyph seat, the 78 pt text seat, the
+    // mobile switch, no chevron), the construction the
+    // mobile Appearance and notifications pages already
+    // stand; the desktop switch and nav rows painted
+    // this drilled page at the mobile framing with the
+    // desktop switch, the 52 pt text seat and a
+    // chevron, the last item 44 page in the desktop
+    // anatomy. The words resolve once above the branch
+    // so no lookup site doubles.
+    let doodle_title = label("custom_theme.doodle", "WhatsApp doodle", props.locale);
+    let doodle_caption = label(
+        "appearance.doodle_caption",
+        "A faint doodle pattern behind the messages in every chat.",
+        props.locale,
+    );
+    let photo_title = label("chats_page.wallpaper_choose_photo", "Choose a photo", props.locale);
+    let photo_caption = if props.wallpaper_photo_standing {
         label(
-            "appearance.doodle_caption",
-            "A faint doodle pattern behind the messages in every chat.",
+            "chats_page.wallpaper_photo_set",
+            "A photo is set as the wallpaper for chats",
             props.locale,
-        ),
-        SettingToggle::ChatDoodle,
-        cx,
-        on_action,
-    ));
-    children.push(nav_row(
-        props,
-        "settings-wallpaper-photo",
-        Icon::AddPhoto,
-        label("chats_page.wallpaper_choose_photo", "Choose a photo", props.locale),
-        if props.wallpaper_photo_standing {
-            label(
-                "chats_page.wallpaper_photo_set",
-                "A photo is set as the wallpaper for chats",
-                props.locale,
-            )
-            .to_string()
-        } else {
-            label(
-                "chats_page.wallpaper_photo_caption",
-                "Set a photo as the wallpaper for chats",
-                props.locale,
-            )
-            .to_string()
-        },
-        SettingsAction::PickWallpaperPhoto,
-        cx,
-        on_action,
-    ));
+        )
+    } else {
+        label(
+            "chats_page.wallpaper_photo_caption",
+            "Set a photo as the wallpaper for chats",
+            props.locale,
+        )
+    };
+    if mobile_panel(theme) {
+        children.push(mobile_chat_row(
+            props,
+            "settings-wallpaper-doodle",
+            None,
+            doodle_title,
+            doodle_caption,
+            Trailing::MobileSwitch(props.state.toggle_value(SettingToggle::ChatDoodle)),
+            SettingsAction::Toggle(SettingToggle::ChatDoodle),
+            cx,
+            on_action,
+        ));
+        children.push(mobile_chat_row(
+            props,
+            "settings-wallpaper-photo",
+            Some(Icon::AddPhoto.into()),
+            photo_title,
+            photo_caption,
+            Trailing::None,
+            SettingsAction::PickWallpaperPhoto,
+            cx,
+            on_action,
+        ));
+    } else {
+        children.push(switch_row(
+            props,
+            "settings-wallpaper-doodle",
+            doodle_title,
+            doodle_caption,
+            SettingToggle::ChatDoodle,
+            cx,
+            on_action,
+        ));
+        children.push(nav_row(
+            props,
+            "settings-wallpaper-photo",
+            Icon::AddPhoto,
+            photo_title,
+            photo_caption.to_string(),
+            SettingsAction::PickWallpaperPhoto,
+            cx,
+            on_action,
+        ));
+    }
     div().flex().flex_col().children(children)
 }
 
@@ -16693,6 +16733,21 @@ mod tests {
         let wall = &src[wall_start..wall_end];
         assert!(wall.contains(concat!("flex_", "wrap()")), "the swatch grid wraps");
         assert!(wall.contains(concat!("trun", "cate()")), "swatch labels ellipsize");
+        // The drilled chat theme page stands the mobile
+        // row anatomy under the swatches at the mobile
+        // framing, like the Appearance page above it:
+        // the doodle switch and the choose a photo row
+        // ride the mobile construction behind the mobile
+        // gate, and the desktop rows stand beside them.
+        assert!(wall.contains("mobile_panel(theme)"), "wallpaper mobile gate stands");
+        assert!(wall.contains("mobile_chat_row("), "wallpaper mobile rows stand");
+        assert!(
+            wall.contains(concat!("Trailing::", "MobileSwitch")),
+            "the doodle row carries the mobile switch"
+        );
+        let doodle_at = wall.find("settings-wallpaper-doodle").expect("doodle row stands");
+        let photo_at = wall.find("settings-wallpaper-photo").expect("photo row stands");
+        assert!(doodle_at < photo_at, "doodle stands above choose a photo");
         let start = src.find("fn chats_body").expect("chats body");
         let end = start + src[start..].find("fn mobile_chats_body").expect("mobile chats body");
         let body = &src[start..end];
