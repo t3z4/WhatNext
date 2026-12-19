@@ -49,6 +49,27 @@ serde = { version = "1", features = ["derive"] }
 toml = "0.9"
 serde_json = "1"
 
+# The Windows GPUI platform is vendored with one patch.
+# gpui_ce_windows 0.1.0 requests the DirectX SDK debug
+# layers in debug builds whenever the DXGI debug interface
+# answers; on a machine without matching Graphics Tools
+# layers, or with a mismatched install, every adapter then
+# fails device creation with DXGI_ERROR_SDK_COMPONENT_MISSING
+# (0x887A002D), the software adapter included, and the app
+# dies before any window opens. The vendored copy retries
+# without the debug flag on that error, enumerates with
+# EnumAdapters1 so the Microsoft Basic Render software
+# adapter is in the fallback list, tries the WARP adapter
+# explicitly, and errors plainly instead of panicking when
+# no adapter works. A profile override cannot do this:
+# debug_assertions in that crate also switches shader
+# compilation between runtime HLSL and build-time fxc, so
+# flipping it in dev breaks the build instead. Drop the
+# vendor copy when the pinned gpui-ce line carries the
+# same fallback upstream; 0.3.0 still has the old logic.
+[patch.crates-io]
+gpui_ce_windows = { path = "vendor/gpui_ce_windows" }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
@@ -113,3 +134,4 @@ opt-level = 3
 
 [profile.release.package.serde_json]
 opt-level = 3
+

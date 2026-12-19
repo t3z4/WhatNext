@@ -111,6 +111,17 @@ sudo pacman -S --needed base-devel cmake perl clang alsa-lib \
   host uses the GNU target recipe in section 3 of
   [`CONTRIBUTING.md`](../CONTRIBUTING.md); the same vendored
   OpenSSL covers that target.
+- No DirectX SDK or Graphics Tools install is needed to run a
+  dev build. `gpui_ce_windows` is vendored under `vendor/`
+  with one patch (see the `[patch.crates-io]` note in the
+  root `Cargo.toml`): when the DirectX SDK debug layers are
+  missing or mismatched, the `0x887A002D` failure, device
+  creation retries without them instead of dying, hardware
+  adapters are tried first, and the Microsoft Basic Render
+  software adapter plus the explicit WARP adapter are the
+  fallback. If every adapter still refuses a device, the
+  app posts a visible startup-failure notification and exits
+  instead of opening no window in silence.
 
 ### macOS
 

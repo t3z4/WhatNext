@@ -124,6 +124,7 @@ cargo run --release -p gpui-app -- --demo
 | W17 | Sleep the machine for five minutes with the app open, wake it, send a message | The session reconnects by itself and the message lands | 90, 109 |
 | W18 | Use the GPUI build as the only client for the rest of the day | Every fall back to the shipping app is written down with its reason; an empty list is the result item 109 needs | 109 |
 | W19 | Window name and fit: read the titlebar, taskbar button and Alt-Tab entry, then maximize, restore, and fullscreen a status or video viewer and back, at the recorded scale | Every surface names the app WhatNext with its icon; the first window opens whole on screen; maximized and fullscreen layouts fill the screen exactly with no cropped pane and no empty band, and restore returns the earlier size | 91, 92 |
+| W20 | Cold launch a dev build (`cargo run -p gpui-app -- --demo`) on a machine without the DirectX SDK debug layers (no Graphics Tools optional feature) | The window opens; the log may note the debug layers are unavailable or were dropped after `0x887A002D`, and device creation carries on without them, in dev and release. Record the adapter name the log reports, and say plainly if it reads Microsoft Basic Render Driver, which proves the software fallback and no GPU claim | 91, 92 |
 
 ## Fedora pass
 
