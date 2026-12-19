@@ -6565,6 +6565,14 @@ pub struct ContactEntry {
     /// Avatar source; `None` paints the person
     /// silhouette through the avatar facade.
     pub avatar: Option<ImageSource>,
+    /// A profile-photo fetch stands for this contact:
+    /// the plain loading disc paints instead of the
+    /// silhouette standing in.
+    pub avatar_loading: bool,
+    /// The roster chat's tint seed, so the silhouette
+    /// wears the chat list tint for this person, never
+    /// a second name-derived hue.
+    pub avatar_seed: u8,
 }
 
 impl std::fmt::Debug for ContactEntry {
@@ -6646,6 +6654,13 @@ pub struct ForwardTarget {
     /// Avatar source; `None` paints the kind's default
     /// form through the avatar facade.
     pub avatar: Option<ImageSource>,
+    /// A profile-photo fetch stands for this chat: the
+    /// plain loading disc paints in the kind's shape
+    /// instead of the default form standing in.
+    pub avatar_loading: bool,
+    /// The chat record's tint seed, so the default form
+    /// wears the chat list tint for this chat.
+    pub avatar_seed: u8,
 }
 
 impl std::fmt::Debug for ForwardTarget {
@@ -12314,12 +12329,17 @@ pub fn render_contacts<T: 'static>(
                 // itself, otherwise the person silhouette
                 // in the identity tint pair, never a
                 // manual initial disc.
-                let avatar: AnyElement = crate::avatar::element(
+                let avatar: AnyElement = crate::avatar::seeded_state(
                     theme,
                     &contact.name,
                     crate::avatar::AvatarKind::Person,
-                    contact.avatar.as_ref(),
+                    match &contact.avatar {
+                        Some(source) => crate::avatar::AvatarPhoto::Photo(source),
+                        None if contact.avatar_loading => crate::avatar::AvatarPhoto::Loading,
+                        None => crate::avatar::AvatarPhoto::Absent,
+                    },
                     theme.layout.avatar_list,
+                    contact.avatar_seed,
                 );
                 let id = contact.id;
                 let row_id = format!("media-contact-row-{index}");
@@ -12572,12 +12592,17 @@ pub fn render_forward<T: 'static>(
                 // itself, otherwise the chat kind's
                 // silhouette form, never a manual initial
                 // disc.
-                let avatar: AnyElement = crate::avatar::element(
+                let avatar: AnyElement = crate::avatar::seeded_state(
                     theme,
                     &target.name,
                     target.kind,
-                    target.avatar.as_ref(),
+                    match &target.avatar {
+                        Some(source) => crate::avatar::AvatarPhoto::Photo(source),
+                        None if target.avatar_loading => crate::avatar::AvatarPhoto::Loading,
+                        None => crate::avatar::AvatarPhoto::Absent,
+                    },
                     theme.layout.avatar_list,
+                    target.avatar_seed,
                 );
                 let chat_id = target.chat_id;
                 let row_id = format!("media-forward-row-{index}");
@@ -13164,12 +13189,16 @@ mod tests {
                 name: "Emma".to_owned(),
                 kind: crate::avatar::AvatarKind::Person,
                 avatar: None,
+                avatar_loading: false,
+                avatar_seed: crate::avatar::seed_for("Emma"),
             },
             ForwardTarget {
                 chat_id: ChatId(2),
                 name: "Liam".to_owned(),
                 kind: crate::avatar::AvatarKind::Person,
                 avatar: None,
+                avatar_loading: false,
+                avatar_seed: crate::avatar::seed_for("Liam"),
             },
         ];
         state.query = "emm".to_owned();

@@ -45791,3 +45791,86 @@ the state set whole. Checked parity stands at 16 of
 stand 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27
 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop, light, GPU
 and touch variants stay the recorded separate gaps.
+
+## Batch 145: member avatar seats and the own photo refresh
+
+Item 97 next. The group dock's member rows, add
+candidates and join requests painted every identity
+photo-less in a name-seeded silhouette: the row model
+dropped the wire address and roster chat the backend
+already held, so no fetch ever left for a member this
+account never messaged and the tint could differ from
+the chat list tint for the same person. The rows now
+carry the picture state and identity seed whole. A
+painted member or requester with a stated person
+address resolves through the sender-avatar funnel,
+fetch-once, roster chat or none, painting the landed
+photo, the plain loading disc while the fetch stands,
+or the identity-seeded default form; the self row
+paints the own photo in the neutral form; add
+candidates carry their roster chat's standing state
+and seed with no new fetch, their rows' ask riding
+the chat list and new-chat funnels; and the virtual
+root revision carries each member's picture state, so
+a landing photo repaints the row instead of waiting
+for another move. The mention popup row seeds from
+the wire address the same way, with no photo riding
+the candidate: the popup filters the whole roster,
+and fetching every member for a filtered few would
+ask far past the shown rows.
+
+The refresh half stood broken for the own account:
+an AvatarChanged or AvatarMissing answer retired the
+roster facts but not the settings copy, so the rail
+and profile hero kept painting a changed or removed
+own photo for the whole session. Both answers now
+retire the settings copy with the roster facts, and
+a change refetches even when no funnel ask ever stood
+behind the read-back photo, an entry standing behind
+the stamp so the answer settles and files the new
+picture back; a missing answer settles known-absent
+and the removed picture stays retired.
+
+The audit after it read the remaining name-seeded
+seats. The most impactful stood in the media pickers:
+contact and forward rows carried the fetched photo
+source but seeded the silhouette from the display
+name and read a standing fetch as known-absent, so a
+chat could wear two tints and a loading disc never
+painted there. Both entries now carry the chat
+record's seed and loading flag whole and paint
+through the seeded three-state dispatch. Name
+seeding remains only where no chat record or wire
+identity stands. Demo content stays English and no
+catalog row moves, so the i18n pins stand.
+
+Proof on the worker box adequate-dodo-14135 only, at
+the lane tree on base c25b18ec4 (patch sha256
+verified identical before applying onto a fresh
+clone, no VM build): the avatar filter passes 34 of
+34, the info dock filter 40 of 40, the own photo
+refresh test 1 of 1 covering the change refetch, the
+landed bytes filing back and the removal staying
+retired, the capped member rows test 1 of 1 with the
+identity legs, the mention filter 11 of 11 with the
+identity seed leg, and the i18n suite 18 of 18 at the
+standing pins. The media filter passes 77 with 3
+failures, the same 3 failing identically at the
+unpatched base on the same box, so they stand
+pre-existing, not a batch 145 regression. The five
+settings mobile surfaces capture byte identical to
+the batch 144 set, so no adopted anatomy moved.
+
+Verdict per item. Item 97 stays unchecked on its core
+gap: member, requester, candidate, mention and
+picker seats now agree with the chat list on photo
+state and tint, and the own photo refresh retires
+and refetches whole, but the tint slot assignment
+against native and a live profile photo end to end
+stay UNVERIFIED, with no paired account run in this
+lane. Checked parity stands at 16 of 110 items, 14.5
+percent. Desktop, light, GPU and touch variants stay
+the recorded gaps. Statistics stay 110/110 touched,
+6 VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0
+BELUM in the pipeline count; only the checked count
+moved in batch 144.

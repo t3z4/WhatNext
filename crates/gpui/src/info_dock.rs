@@ -514,8 +514,14 @@ impl MediaCounts {
     }
 }
 
-/// One group member row, caller-resolved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// One group member row, caller-resolved. The picture
+/// state and tint seed ride the row whole, resolved by
+/// the caller from the member's wire identity (the
+/// sender-avatar funnel) or its roster chat, so the row
+/// paints the same photo and tint the chat list paints
+/// for that person, never a name-seeded silhouette
+/// standing in for a picture the funnel could fetch.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Member<'a> {
     /// Index into the caller's full member slice, so a
     /// filtered or capped row still names its member.
@@ -530,6 +536,13 @@ pub struct Member<'a> {
     /// This account's own row: no admin or remove
     /// controls stand on it.
     pub is_self: bool,
+    /// The member's profile picture state whole:
+    /// landed bytes, a fetch in flight, or known
+    /// absent, the facade's three states.
+    pub photo: crate::avatar::AvatarPhotoBytes,
+    /// The identity tint seed, the chat row's seed for
+    /// the same person.
+    pub avatar_seed: u8,
 }
 
 /// One groups-in-common row, caller-resolved: the
@@ -660,10 +673,16 @@ pub enum GroupField {
     MemberLabel,
 }
 
-/// One pending membership request row, caller-resolved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// One pending membership request row, caller-resolved,
+/// with the requester's picture state and identity tint
+/// seed whole, the member row's rule: the address behind
+/// the request fetches through the sender-avatar funnel
+/// instead of painting a name-seeded silhouette forever.
+#[derive(Debug, Clone, PartialEq)]
 pub struct JoinRequest<'a> {
     pub name: &'a str,
+    pub photo: crate::avatar::AvatarPhotoBytes,
+    pub avatar_seed: u8,
 }
 
 /// One reported-message row, caller-resolved: the
@@ -2418,13 +2437,15 @@ fn header<T: 'static>(
 /// Owned member row for the flattened root: the borrowed
 /// [`Member`] with its strings owned, so a row thunk never
 /// borrows the caller's slice.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 struct MemberOwned {
     index: usize,
     name: String,
     subtitle: String,
     admin: bool,
     is_self: bool,
+    photo: crate::avatar::AvatarPhotoBytes,
+    avatar_seed: u8,
 }
 
 /// Revision tag for the hero picture state, so the
@@ -2590,6 +2611,8 @@ fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
             subtitle: member.subtitle.to_owned(),
             admin: member.admin,
             is_self: member.is_self,
+            photo: member.photo.clone(),
+            avatar_seed: member.avatar_seed,
         }));
     }
     if let Some(more) = props.group.and_then(|group| group.see_all_more) {
@@ -2877,7 +2900,14 @@ fn root_body<T: 'static>(
             props
                 .members
                 .iter()
-                .map(|member| (member.index, !member.subtitle.is_empty()))
+                .map(|member| {
+                    (
+                        member.index,
+                        !member.subtitle.is_empty(),
+                        avatar_photo_revision(&member.photo),
+                        member.avatar_seed,
+                    )
+                })
                 .collect::<Vec<_>>(),
         );
         let painted =
@@ -4358,6 +4388,8 @@ fn member_row<T: 'static>(
         subtitle: member.subtitle.to_owned(),
         admin: member.admin,
         is_self: member.is_self,
+        photo: member.photo.clone(),
+        avatar_seed: member.avatar_seed,
     };
     member_row_weak(
         props.theme,
@@ -4391,12 +4423,17 @@ fn member_row_weak<T: 'static>(
         .when(focused, |row_el| {
             row_el.border_2().border_color(theme.colors.focus_ring.gpui())
         })
-        .child(crate::avatar::element(
+        .child(crate::avatar::seeded_bytes_state(
             theme,
             &member.name,
-            crate::avatar::AvatarKind::Person,
-            None,
+            if member.is_self {
+                crate::avatar::AvatarKind::Own
+            } else {
+                crate::avatar::AvatarKind::Person
+            },
+            &member.photo,
             theme.layout.avatar_header,
+            member.avatar_seed,
         ))
         .child(
             // The name with the member's own label
@@ -6035,12 +6072,13 @@ fn group_requests_body<T: 'static>(
                     .flex()
                     .items_center()
                     .gap(px(theme.spacing.s3))
-                    .child(crate::avatar::element(
+                    .child(crate::avatar::seeded_bytes_state(
                         theme,
                         request.name,
                         crate::avatar::AvatarKind::Person,
-                        None,
+                        &request.photo,
                         theme.layout.avatar_header,
+                        request.avatar_seed,
                     ))
                     .child(
                         div()
@@ -6237,12 +6275,13 @@ fn add_participants_body<T: 'static>(
                     .gap(px(theme.spacing.s3))
                     .cursor_pointer()
                     .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-                    .child(crate::avatar::element(
+                    .child(crate::avatar::seeded_bytes_state(
                         theme,
                         candidate.name,
                         crate::avatar::AvatarKind::Person,
-                        None,
+                        &candidate.photo,
                         theme.layout.avatar_header,
+                        candidate.avatar_seed,
                     ))
                     .child(
                         div()
@@ -6986,6 +7025,8 @@ mod tests {
             subtitle: String::new(),
             admin: false,
             is_self: false,
+            photo: crate::avatar::AvatarPhotoBytes::Absent,
+            avatar_seed: crate::avatar::seed_for("Sofia"),
         };
         let (ring, stops) = collect_focus_stops(Some("info-member-remove-7"), || {
             let row = register_member_row_stop(Locale::En, &member);
@@ -7057,6 +7098,8 @@ mod tests {
                 subtitle: String::new(),
                 admin: false,
                 is_self: false,
+                photo: crate::avatar::AvatarPhotoBytes::Absent,
+                avatar_seed: crate::avatar::seed_for("Sofia"),
             }),
             RootItem::SeeAll(12, "See all (12 more)".to_owned()),
             RootItem::MemberLabelEditor,
@@ -7230,6 +7273,8 @@ mod tests {
             subtitle: String::new(),
             admin: false,
             is_self: true,
+            photo: crate::avatar::AvatarPhotoBytes::Absent,
+            avatar_seed: 0,
         };
         let (rings, stops) = collect_focus_stops(Some("info-member-tag-3"), || {
             [
