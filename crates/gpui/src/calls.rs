@@ -141,6 +141,29 @@ use crate::theme::{Color, Theme};
 /// The caller places the panel; this module never positions
 /// itself.
 pub const WIDTH: f32 = 440.0;
+
+/// The painted panel width for a caller width: the
+/// native panel measure, yielding to a narrower
+/// portrait pane instead of overflowing it, and
+/// never past the native measure on a wide pane.
+/// A non-finite caller width rests at the native
+/// measure, the communities panel rule.
+fn panel_width(width: f32) -> f32 {
+    if width.is_finite() {
+        width.clamp(0.0, WIDTH)
+    } else {
+        WIDTH
+    }
+}
+
+/// The dialog card width inside a panel of `width`:
+/// the native 392 pt card, yielding to the panel
+/// with a 16 pt scrim margin on each side so a
+/// narrow portrait pane never clips the card.
+fn sheet_card_width(width: f32) -> f32 {
+    (panel_width(width) - 32.0).clamp(0.0, 392.0)
+}
+
 /// History and favorite row height (the egui list row).
 pub const ROW_H: f32 = 64.0;
 /// Picker row height (the egui new-call picker).
@@ -4079,6 +4102,7 @@ fn radio_row<T: 'static>(
 /// opens at the top; a ring on the close control
 /// clears the landing.
 fn sheet<T: 'static>(
+    width: f32,
     theme: Theme,
     locale: Locale,
     title: String,
@@ -4097,7 +4121,7 @@ fn sheet<T: 'static>(
     let node = a11y::dialog(title.clone());
     let card = div()
         .id("calls-sheet-card")
-        .w(px(392.0))
+        .w(px(sheet_card_width(width)))
         .max_h(px(640.0))
         .flex()
         .flex_col()
@@ -4272,7 +4296,7 @@ pub fn render<T: 'static>(
     }
     let mut panel = div()
         .relative()
-        .w(px(WIDTH))
+        .w(px(panel_width(props.width)))
         .h_full()
         .flex()
         .flex_col()
@@ -5921,6 +5945,7 @@ fn kebab_sheet<T: 'static>(
         });
     }
     sheet(
+        props.width,
         theme,
         locale,
         s("conversation.more_options", locale).to_owned(),
@@ -5992,6 +6017,7 @@ fn picker_sheet<T: 'static>(
         }
     }
     sheet(
+        props.width,
         theme,
         locale,
         s("calls.new_call", locale).to_owned(),
@@ -6307,6 +6333,7 @@ fn dialpad_sheet<T: 'static>(
         .into_any_element()
     });
     sheet(
+        props.width,
         theme,
         locale,
         s("empty.calls_dial", locale).to_owned(),
@@ -6599,6 +6626,7 @@ fn link_create_sheet<T: 'static>(
         }
     }
     sheet(
+        props.width,
         theme,
         locale,
         s("call.create_link", locale).to_owned(),
@@ -6782,6 +6810,7 @@ fn link_join_sheet<T: 'static>(
         });
     }
     sheet(
+        props.width,
         theme,
         locale,
         s("call.join_link", locale).to_owned(),
@@ -6964,6 +6993,7 @@ fn link_send_sheet<T: 'static>(
         }
     }
     sheet(
+        props.width,
         theme,
         locale,
         s("call.send_link_via_whatsapp", locale).to_owned(),
@@ -7066,6 +7096,7 @@ fn invite_sheet<T: 'static>(
         }
     }
     sheet(
+        props.width,
         theme,
         locale,
         s("call.add_people", locale).to_owned(),
@@ -7198,6 +7229,7 @@ fn clear_history_sheet<T: 'static>(
                 .into_any_element()
     });
     sheet(
+        props.width,
         theme,
         locale,
         s("calls.clear_history", locale).to_owned(),
@@ -8375,6 +8407,27 @@ mod tests {
     }
 
     #[test]
+    fn panel_and_sheet_widths_yield_to_a_portrait_pane() {
+        // The native desktop measure stands whole, a
+        // 405 pt portrait pane paints at its own width
+        // instead of the fixed 440 pt panel overflowing
+        // it, a wide pane never stretches the panel past
+        // native, and a stray width rests at native.
+        assert_eq!(panel_width(WIDTH), WIDTH);
+        assert_eq!(panel_width(405.0), 405.0);
+        assert_eq!(panel_width(1440.0), WIDTH);
+        assert_eq!(panel_width(f32::NAN), WIDTH);
+        assert_eq!(panel_width(-10.0), 0.0);
+        // The dialog card keeps its native 392 pt on
+        // desktop and yields with a 16 pt scrim margin
+        // on each side in portrait, never clipping.
+        assert_eq!(sheet_card_width(WIDTH), 392.0);
+        assert_eq!(sheet_card_width(405.0), 373.0);
+        assert_eq!(sheet_card_width(320.0), 288.0);
+        assert_eq!(sheet_card_width(f32::NAN), 392.0);
+    }
+
+    #[test]
     fn durations_read_like_the_reference() {
         assert_eq!(format_duration_label(0), "0 s");
         assert_eq!(format_duration_label(45), "45 s");
@@ -9088,7 +9141,11 @@ mod tests {
     fn disc_gap_spreads_and_clamps_like_the_native_row() {
         assert_eq!(disc_gap(720.0, 1), 0.0);
         assert_eq!(disc_gap(720.0, 4), 32.0, "a wide stage caps the gap");
-        assert_eq!(disc_gap(280.0, 4), 12.0, "a narrow stage floors the gap");
+        assert_eq!(disc_gap(250.0, 4), 12.0, "a narrow stage floors the gap");
+        assert!(
+            (disc_gap(280.0, 4) - 56.0 / 3.0).abs() < f32::EPSILON,
+            "between floor and cap the spread is exact"
+        );
         // Four discs in 320 points: (320 - 224) / 3 = 32,
         // the cap; in 260 points the spread is exact.
         assert_eq!(disc_gap(260.0, 4), 12.0);

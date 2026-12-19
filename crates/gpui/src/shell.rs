@@ -31971,7 +31971,9 @@ impl Shell {
             Destination::Surface(Surface::Status) => self.status_element(theme, cx),
             Destination::Surface(Surface::Channels) => self.channels_element(theme, width, cx),
             Destination::Surface(Surface::Communities) => self.communities_element(list_theme, cx),
-            Destination::Surface(Surface::Calls) => self.calls_element(theme, width, cx),
+            Destination::Surface(Surface::Calls) => {
+                self.calls_element(theme, Some(paint_width.min(calls::WIDTH)), cx)
+            }
             // The search panel follows the painted panel
             // width like settings and communities, so
             // below the native width its Archived page

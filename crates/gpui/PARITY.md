@@ -47193,3 +47193,85 @@ statistics stand 110/110 touched, 6 VERIFIED, 77
 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop,
 light, GPU and touch variants stay the recorded
 separate gaps.
+
+## Batch 151: communities and calls items 61 to 66
+
+Items 61 to 66 audited on base 44ac0ea3e. Two real
+paint defects stood in the audit. The calls panel
+painted at a fixed 440 pt whatever width the shell
+handed it, so the portrait pane overflowed by the
+difference, and the shell passed no width at all on
+the portrait path. The panel now paints at the
+caller width clamped to the native measure, the
+shell hands it the painted panel width, and both
+the calls and communities dialog cards yield from
+their native 392 pt to the panel with a 16 pt scrim
+margin on each side instead of clipping in a narrow
+pane. One stale test expectation stood beside them:
+the stage disc gap test claimed the 12 pt floor at
+280 pt for four discs, where the spread is 56/3 pt;
+the floor now asserts at 250 pt and the exact
+spread at 280 pt. The capture set also painted the
+calls surfaces in the desktop construction at any
+framing; the mobile shot view now carries its
+portrait standing into the calls props, so the
+portrait header, chip strip and New call pill paint
+at phone width and the encryption footer rests, as
+the shell paints them.
+
+Proof on the worker box adequate-dodo-14135 only,
+no VM build: the lane patch, sha256 verified
+identical before applying, onto a clean clone with
+the base shots and shell sources restored hash
+identical, shared target repo-b138-integrate. The
+calls and communities suites pass 95 of 95, the
+community create and invite join settlement tests
+pass 2 of 2, and the batch 151 capture set passes
+1 of 1 ignored with all thirteen frames painted in
+English dark at 810x1440, no missing tiles: the
+community home, create page and join dialog, the
+calls list, full favorites page and one peer's
+history detail, the dialpad, the call-link create,
+join and send dialogs, and the stage incoming,
+ringing and active over the demo fixture call.
+
+Verdicts per item. Item 61 rises: the community
+home paints its groups, members, joinable groups
+and admin doors whole in the capture, and its
+actions dispatch live with settlement, subgroup
+create, join, link, unlink, member operations,
+invite fetch and reset, permissions, deactivate
+and exit. Item 62 rises: the create page and join
+dialog paint whole, create and the two-step invite
+preview then join dispatch on the wire and settle
+in test, and a failed dispatch states its line in
+place. Item 63 rises: the portrait list paints
+favorites over recent with the All and Missed
+chips, the full favorites page paints whole,
+favorite rows carry video and voice discs that
+dispatch a live call start, and recent folds,
+missed wording and search matching stand proven in
+the calls suite. Item 64 rises: the dialpad and
+the call-link create, join and send dialogs paint
+whole, the dial lookup and link create, preview,
+join and send dispatch on the wire with their
+guards proven in test. Item 65 stays unchecked:
+the stage paints incoming, ringing and active
+whole over the fixture, but live call media, the
+camera and OS audio behind a real call stand
+unproven, and that media is the item itself, not a
+variant gap. Item 66 rises: the history detail
+paints the peer identity, voice, video and message
+actions and that peer's entries newest first, its
+clear stands local for the session and never
+pretends to sync, and the history behind it files
+from live call reports. Checked parity stands at
+66 of 110 items, 60.0 percent, up from 61 of 110
+after batch 150 on items 61, 62, 63, 64 and 66.
+The pipeline statistics stand 110/110 touched, 6
+VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0
+BELUM. Desktop, light, GPU and touch variants stay
+the recorded separate gaps, and a real community
+on the paired account and a live call against the
+second number stay the recorded live gaps beside
+the checked cores.
