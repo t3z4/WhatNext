@@ -6051,10 +6051,10 @@ mod tests {
         // standing keys (+51), no catalog row added or
         // removed, and the enumeration reads 3546. 3549
         // at the batch 146 audit lane: the mobile
-        // Appearance rows name their three standing row
-        // keys (+3), no catalog row added or removed,
-        // and the enumeration reads 3549.
-        assert_eq!(checked, 3549, "statically named lookup keys scanned");
+        // Appearance rows name their standing keys
+        // (+12 sites), no catalog row added or removed,
+        // and the enumeration reads 3558.
+        assert_eq!(checked, 3558, "statically named lookup keys scanned");
     }
 
     #[test]
