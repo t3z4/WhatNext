@@ -45450,3 +45450,88 @@ regression: the poll and event card narrow pane
 test fails identically at the batch 142 head
 and at the merged tree, 320 against 324, and
 no batch 143 lane touched that file.
+
+## Shell actions, narrow reflow and draft row (batch 144)
+
+Base gpui 8d7c20001, checked parity 15 of 110. This
+lane re-audited item 6, the shell whole, and item 14,
+badge, pin, mute, tick, draft and reaction row state,
+and fixed the narrow-window clipping the audit and a
+new capture set proved. The emoji picker panel stood
+at its fixed 380 pt width anchored to the right edge
+and its scroll body at a fixed 320 pt, so at the
+320 by 480 window minimum the panel clipped past the
+left edge and its tab strip past the top; the
+reaction picker card stood at a fixed 352 pt and
+clipped at the same minimum; the message choice card
+and the media pickers kept a 280 pt floor under the
+same rule; and the toast card carried no width bound,
+so a long unavailable line clipped past both edges
+and pushed its action and close seats off screen.
+One overlay card width rule now yields every one of
+those cards to a 16 pt margin from each window edge,
+the picker scroll body yields under its standard
+measure on a short window, and the toast card caps
+at the padded bar width with the message wrapping
+inside it and its action and close seats held. At
+desktop widths every measure stands exactly as
+before. The shell action audit stands as batch 123
+left it, now guarded by a test: the business actions
+the module settles locally move their state in the
+shell and raise no unavailable toast, so the
+catch-all arm stands defensive only, and the
+remaining unavailable doors still name the wire
+commands that do not stand behind them (orders,
+catalog edit, greeting and away messages, payments,
+broadcast writes, backup and export, channel
+report). No new wording, so the i18n pins stand.
+
+The draft row stands proven in paint at narrow
+widths beside its standing tests: a parked draft
+paints its prefix and text in the first roster row
+through the real shell at 320, 480, 803 and 900 pt
+window widths, truncating inside the panel with the
+pin and badge legs whole, and the roster row state
+test carries badge, mention, pin, mute, draft and
+ticks on one row. The reaction row state has no
+painted form to prove: neither this shell nor the
+egui shell paints a reaction on the chat row, the
+core chat record carries no reaction preview field,
+and no frozen native row shows one, so inventing a
+preview form would be a guess, not parity.
+
+Proof on the worker box adequate-dodo-14135 only
+(patch sha256 verified identical before applying
+onto a fresh gpui checkout at 8d7c20001, target
+reused, no VM build): the targeted filters pass
+9 of 9 (overlay card yield sweep, business local
+actions without the unavailable toast, the seeded
+draft standing in the painted snapshot, roster row
+state, draft replacing the preview, typing ahead of
+the draft, row meta glyphs, primitive geometry and
+picker scroll height), capture_shell_row144 passes
+1 of 1 with six English demo surfaces painted at
+their declared framings and no missing tiles (the
+draft home at four widths, the emoji picker and a
+long toast at the window minimum, both inside the
+window after the fix), and the five English
+settings mobile surfaces capture byte identical to
+shots121-final, so no adopted anatomy moved.
+
+Verdicts per item. Item 6 stays unchecked: the
+default launch is live, the local shell actions
+settle without the unavailable toast, and narrow
+reflow now holds for the overlay cards, the picker
+and the toast at the window minimum, but the doors
+with no wire command behind them still end at the
+unavailable toast, and no frozen native shell frame
+proves the whole shell at desktop or light. Item 14
+stays unchecked: badge, pin, mute, tick and draft
+stand proven in rows, tokens, tests and the narrow
+draft captures, but the reaction row state has no
+frozen row diff and no painted form in either
+shell. Checked parity stands at 15 of 110 items,
+13.6 percent; the pipeline statistics stand 110/110
+touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED, 0
+UNVERIFIED, 0 BELUM. Desktop, light, GPU and touch
+variants stay the recorded separate gaps.

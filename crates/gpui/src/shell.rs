@@ -3099,6 +3099,20 @@ fn list_sheet_width(window_width: f32) -> f32 {
     (window_width - 32.0).clamp(0.0, 520.0)
 }
 
+/// An overlay card's painted width: its preferred measure,
+/// yielding so the card keeps a 16 pt margin from each
+/// window edge instead of clipping past it on a narrow
+/// window. The emoji picker, the reaction picker, the
+/// message choice card and the media pickers all stand
+/// on this one rule; a stray window measure rests at the
+/// preference, the dialog card rule.
+fn overlay_card_width(preferred: f32, window_width: f32) -> f32 {
+    if !window_width.is_finite() {
+        return preferred;
+    }
+    preferred.min((window_width - 32.0).max(0.0))
+}
+
 /// The list selection sheet's scroll cap: 60
 /// percent of the window height, at least 160,
 /// never past the window less 96, the egui sheet
@@ -5067,6 +5081,28 @@ impl Shell {
         }
         self.chat_selection = Some(selection);
         cx.notify();
+    }
+
+    /// Park one draft on one chat from outside the
+    /// shell: the parity shot of the draft row state
+    /// standing in the chat list.
+    pub fn seed_draft_for_shot(&mut self, id: ChatId, text: &str, cx: &mut Context<Self>) {
+        self.set_draft(id, text);
+        cx.notify();
+    }
+
+    /// Stand the emoji picker over the open
+    /// conversation from outside the shell: the parity
+    /// shot of the picker panel at a narrow window.
+    pub fn show_emoji_picker_for_shot(&mut self, cx: &mut Context<Self>) {
+        self.open_emoji_panel(PickerTab::Emoji, cx);
+    }
+
+    /// Raise one info toast from outside the shell:
+    /// the parity shot of the toast card at a narrow
+    /// window.
+    pub fn show_toast_for_shot(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.toast(ToastKind::Info, text.to_owned(), None, cx);
     }
 
     /// Stand Message info over one message from
@@ -33474,7 +33510,7 @@ impl Shell {
                 })),
         );
         let card = a11y::dialog(title.to_owned()).apply(div().id("shell-msg-choice-card"))
-            .w(px(300.0))
+            .w(px(overlay_card_width(300.0, self.platform.window.width)))
             .py(px(primitives::CONTEXT_PAD_Y))
             .flex()
             .flex_col()
@@ -34047,7 +34083,7 @@ impl Shell {
             .collect();
         let card = a11y::dialog(i18n::t("menu.react_more", self.locale))
             .apply(primitives::surface(theme).id("shell-reaction-picker-card"))
-            .w(px(352.0))
+            .w(px(overlay_card_width(352.0, self.platform.window.width)))
             .max_h(px(380.0))
             .overflow_y_scroll()
             .p(px(theme.spacing.s3))
@@ -34271,6 +34307,8 @@ impl Shell {
             // on the standing stop.
             let emojis = self.emoji_entries();
             let mut props = media::PickerProps::new(theme, &self.picker_state, &emojis, &[], &[]);
+            props.width = overlay_card_width(media::PICKER_W, self.platform.window.width);
+            props.max_height = Some(self.platform.window.height - 104.0);
             props.locale = self.locale;
             let (panel, stops) = media::collect_focus_stops(self.focus_stop.as_deref(), || {
                 media::render_picker(&props, cx, Self::on_media_action)
@@ -34303,6 +34341,8 @@ impl Shell {
             &self.sticker_packs,
             &self.gif_items,
         );
+        props.width = overlay_card_width(media::PICKER_W, self.platform.window.width);
+        props.max_height = Some(self.platform.window.height - 104.0);
         props.locale = self.locale;
         props.synced_favorites = &self.synced_sticker_favorites;
         props.synced_recents = &self.synced_sticker_recents;
@@ -34361,9 +34401,9 @@ impl Shell {
         // content, clamped narrow, the egui measure;
         // the pickers keep theirs.
         let width = if overlay == MediaOverlay::StickerPack {
-            400.0_f32.min((self.platform.window.width - 32.0).max(280.0))
+            overlay_card_width(400.0, self.platform.window.width)
         } else {
-            440.0_f32.min((self.platform.window.width - 32.0).max(280.0))
+            overlay_card_width(440.0, self.platform.window.width)
         };
         // The picker controls register their stops while
         // they paint, the channels sheet shape: without
@@ -36736,7 +36776,7 @@ impl Shell {
         // the Export and Cancel buttons stand in.
         let card = a11y::dialog("Export debug bundle")
             .apply(div().id("debug-export-dialog"))
-            .w(px(430.0_f32.min((self.platform.window.width - 32.0).max(280.0))))
+            .w(px(overlay_card_width(430.0, self.platform.window.width)))
             .flex()
             .flex_col()
             .gap(px(theme.spacing.s3))
@@ -42634,6 +42674,72 @@ mod tests {
             assert_eq!(shell.new_chat_state.contact.first_name, chat.name.trim());
             assert!(shell.new_chat_state.contact.phone_national.is_empty());
             assert!(!shell.new_chat_state.contact.saving);
+        });
+    }
+
+    /// The business actions the module settles locally
+    /// answer in the shell without the unavailable
+    /// toast: the catch-all arm stands defensive only,
+    /// so a painted tap on a local door moves its state
+    /// and raises nothing.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn business_local_actions_settle_without_the_unavailable_toast() {
+        with_headless_shell(|shell, cx| {
+            shell.go(Destination::Business, cx);
+            shell.business_state.catalog_query = "shoes".to_owned();
+            shell.on_business_action(
+                BusinessAction::ClearSearch(business::SearchTarget::Catalog),
+                cx,
+            );
+            assert!(shell.business_state.catalog_query.is_empty());
+            shell.on_business_action(BusinessAction::ToggleHoursExpanded, cx);
+            assert!(shell.business_state.hours_expanded);
+            let websites = shell.business_state.profile_draft.websites.len();
+            shell.on_business_action(BusinessAction::AddWebsiteBox, cx);
+            assert_eq!(shell.business_state.profile_draft.websites.len(), websites + 1);
+            shell.on_business_action(BusinessAction::SetLabelColor(3), cx);
+            assert_eq!(shell.business_state.label_draft.color, 3);
+            shell.on_business_action(BusinessAction::ToggleProductHidden, cx);
+            assert!(shell.business_state.product_draft.hidden);
+            shell.on_business_action(BusinessAction::OpenListsPicker, cx);
+            assert!(shell.business_state.lists_create.picker_open);
+            let chat = shell.model().chats()[0].id;
+            shell.on_business_action(BusinessAction::ToggleListsPick(chat), cx);
+            assert_eq!(shell.business_state.lists_create.picked, vec![chat]);
+            shell.on_business_action(BusinessAction::OpenProduct("7".to_owned()), cx);
+            assert_eq!(shell.business_state.open_product_id.as_deref(), Some("7"));
+            assert_eq!(shell.business_state.page, business::BusinessPage::ProductDetail);
+            assert!(shell.toasts.current().is_none(), "no unavailable toast stands");
+        });
+    }
+
+    /// A parked draft stands in the shell snapshot
+    /// the chat list paints from, the draft row leg
+    /// whole beside the preview it replaces.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn seeded_draft_stands_in_the_painted_snapshot() {
+        with_headless_shell(|shell, cx| {
+            shell.seed_draft_for_shot(ChatId(2), "Half typed weekend plans", cx);
+            assert_eq!(
+                shell.model().draft_preview(ChatId(2)),
+                Some("Half typed weekend plans")
+            );
+            shell.drain_backend_events();
+            shell.refresh_view();
+            assert_eq!(
+                shell.model().draft_preview(ChatId(2)),
+                Some("Half typed weekend plans"),
+                "the draft survives the snapshot rebuild"
+            );
+            // The open chat's draft stands the same:
+            // typing beside the list paints the draft
+            // row in two-pane, never only after a switch.
+            shell.seed_draft_for_shot(ChatId(1), "Half typed reply", cx);
+            shell.drain_backend_events();
+            shell.refresh_view();
+            assert_eq!(shell.model().draft_preview(ChatId(1)), Some("Half typed reply"));
         });
     }
 
@@ -51632,6 +51738,30 @@ mod tests {
         assert!(!chat_list_mobile_panel(LayoutMode::TwoPane, 1440.0));
         assert!(!chat_list_mobile_panel(LayoutMode::SinglePane, 600.0));
         assert!(!chat_list_mobile_panel(LayoutMode::Portrait, 440.0));
+    }
+
+    #[test]
+    fn overlay_cards_yield_inside_a_narrow_window() {
+        // Every overlay card the shell paints keeps a
+        // 16 pt margin from each edge at the window
+        // minimum and through the narrow band, and
+        // stands at its preferred measure once the
+        // window holds it: the emoji picker, the
+        // reaction picker, the message choice card and
+        // the media pickers never clip past an edge.
+        for preferred in [media::PICKER_W, 352.0, 300.0, 400.0, 440.0] {
+            let mut window = 320.0;
+            while window <= 1440.0 {
+                let width = overlay_card_width(preferred, window);
+                assert!(width <= window - 32.0, "{preferred} at {window}: {width}");
+                assert!(width <= preferred, "{preferred} at {window}: {width}");
+                window += 8.0;
+            }
+            assert_eq!(overlay_card_width(preferred, 1440.0), preferred);
+            assert_eq!(overlay_card_width(preferred, f32::NAN), preferred);
+        }
+        assert_eq!(overlay_card_width(media::PICKER_W, 320.0), 288.0);
+        assert_eq!(overlay_card_width(352.0, 405.0), 352.0);
     }
 
     #[test]
