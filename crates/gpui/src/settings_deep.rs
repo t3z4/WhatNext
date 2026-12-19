@@ -4871,11 +4871,22 @@ pub struct SettingsDeepState {
     pub render_scale: u32,
     /// Advanced: frame rate cap, 0 is unlimited.
     pub frame_cap: u32,
-    /// Advanced: animations switch.
+    /// Advanced: animations switch, the effective
+    /// value the shell resolved from the explicit
+    /// choice over the system reduced-motion setting.
     pub animations: bool,
-    /// Advanced: increase contrast switch, off at rest
-    /// so the native tokens paint unchanged.
+    /// Advanced: the explicit animations choice.
+    /// `None` follows the system; flipping the switch
+    /// records the choice so later saves never freeze
+    /// a system value the user never picked.
+    pub animations_choice: Option<bool>,
+    /// Advanced: increase contrast switch, the
+    /// effective value resolved the same way, off at
+    /// rest so the native tokens paint unchanged.
     pub high_contrast: bool,
+    /// Advanced: the explicit increase contrast
+    /// choice, `None` following the system.
+    pub high_contrast_choice: Option<bool>,
     /// Advanced: debug logging switch.
     pub debug_logging: bool,
     /// Advanced: media quality ceiling in pixels.
@@ -4959,7 +4970,9 @@ impl Default for SettingsDeepState {
             render_scale: 100,
             frame_cap: 0,
             animations: true,
+            animations_choice: None,
             high_contrast: false,
+            high_contrast_choice: None,
             debug_logging: false,
             media_quality_px: 1024,
             cache_scale: 100,
@@ -5079,6 +5092,16 @@ impl SettingsDeepState {
             SettingToggle::TrayResidence => &mut self.tray_residence,
         };
         *slot = !*slot;
+        // The accessibility switches record the flip
+        // as the explicit choice: from here the user,
+        // not the system setting, owns the value.
+        match toggle {
+            SettingToggle::Animations => self.animations_choice = Some(self.animations),
+            SettingToggle::HighContrast => {
+                self.high_contrast_choice = Some(self.high_contrast)
+            }
+            _ => {}
+        }
     }
 
     /// The standing auto-download choice for a media kind.
@@ -18062,13 +18085,17 @@ mod tests {
         assert!(!state.apply(SettingsAction::SetCacheScale(150)), "unoffered cache scale");
         assert_eq!(state.cache_scale, 200, "the standing cache scale keeps painting");
         assert!(state.animations);
+        assert_eq!(state.animations_choice, None, "untouched follows the system");
         assert!(state.apply(SettingsAction::Toggle(SettingToggle::Animations)));
         assert!(!state.animations);
+        assert_eq!(state.animations_choice, Some(false), "the flip is the explicit choice");
         // Increase contrast rests off, so the native
         // tokens paint until the user asks for more.
         assert!(!state.high_contrast);
+        assert_eq!(state.high_contrast_choice, None, "untouched follows the system");
         assert!(state.apply(SettingsAction::Toggle(SettingToggle::HighContrast)));
         assert!(state.high_contrast);
+        assert_eq!(state.high_contrast_choice, Some(true));
         assert!(state.toggle_value(SettingToggle::HighContrast));
         // A radius drag settles snapped to the step grid.
         assert!(state.apply(SettingsAction::RadiusDrag(137)));

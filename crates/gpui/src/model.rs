@@ -2699,16 +2699,21 @@ pub struct Settings {
     /// Frame rate cap, 0, 30, 60 or 120 (egui
     /// `advanced_frame_cap`; 0 is unlimited).
     pub advanced_frame_cap: u32,
-    /// Interface motion switch (egui
-    /// `advanced_animations`, default on).
-    pub advanced_animations: bool,
-    /// Increase contrast switch, the Accessibility
+    /// Interface motion choice (egui
+    /// `advanced_animations`). `None` follows the
+    /// system reduced-motion setting; an explicit
+    /// choice always wins over the system, in both
+    /// directions.
+    pub advanced_animations: Option<bool>,
+    /// Increase contrast choice, the Accessibility
     /// door's first promise: secondary and faint ink,
     /// borders and the focus ring step toward primary
     /// over the native tokens. GPUI-only document key
-    /// `advanced_high_contrast`, default off, so the
-    /// resting paint stays the native table.
-    pub advanced_high_contrast: bool,
+    /// `advanced_high_contrast`. `None` follows the
+    /// system high-contrast setting, so the resting
+    /// paint stays the native table until the user or
+    /// the system asks for more.
+    pub advanced_high_contrast: Option<bool>,
     /// Verbose local logs on the next launch (egui
     /// `advanced_debug`, default off).
     pub advanced_debug: bool,
@@ -2839,8 +2844,8 @@ impl Default for Settings {
             theme_system: true,
             advanced_render_scale: 100,
             advanced_frame_cap: 0,
-            advanced_animations: true,
-            advanced_high_contrast: false,
+            advanced_animations: None,
+            advanced_high_contrast: None,
             advanced_debug: false,
             advanced_media_cap: 1024,
             advanced_cache_scale: 100,

@@ -14293,8 +14293,11 @@ impl Shell {
         };
         settings.advanced_render_scale = state.render_scale;
         settings.advanced_frame_cap = state.frame_cap;
-        settings.advanced_animations = state.animations;
-        settings.advanced_high_contrast = state.high_contrast;
+        // Only the explicit choice persists: an
+        // untouched switch keeps following the system
+        // accessibility settings across saves.
+        settings.advanced_animations = state.animations_choice;
+        settings.advanced_high_contrast = state.high_contrast_choice;
         settings.advanced_debug = state.debug_logging;
         settings.advanced_media_cap = state.media_quality_px;
         settings.advanced_cache_scale = state.cache_scale;
@@ -38827,6 +38830,14 @@ fn seeded_locale(settings: &crate::model::Settings) -> Locale {
 
 fn settings_seed(model: &DemoModel) -> SettingsDeepState {
     let settings = &model.settings;
+    // The accessibility switches paint the effective
+    // value: the explicit choice where one stands,
+    // the system setting where none does.
+    let (animations, high_contrast) = crate::a11y::effective_switches(
+        settings.advanced_animations,
+        settings.advanced_high_contrast,
+        desktop::system_a11y_hints(),
+    );
     SettingsDeepState {
         theme_choice: if settings.theme_system {
             ThemeChoice::System
@@ -38865,8 +38876,10 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
         },
         render_scale: settings.advanced_render_scale,
         frame_cap: settings.advanced_frame_cap,
-        animations: settings.advanced_animations,
-        high_contrast: settings.advanced_high_contrast,
+        animations,
+        animations_choice: settings.advanced_animations,
+        high_contrast,
+        high_contrast_choice: settings.advanced_high_contrast,
         debug_logging: settings.advanced_debug,
         media_quality_px: settings.advanced_media_cap,
         cache_scale: settings.advanced_cache_scale,
@@ -50663,7 +50676,17 @@ mod tests {
         assert_eq!(reseeded.read_receipts, standing.settings.read_receipts);
         assert_eq!(reseeded.render_scale, standing.settings.advanced_render_scale);
         assert_eq!(reseeded.frame_cap, standing.settings.advanced_frame_cap);
-        assert_eq!(reseeded.animations, standing.settings.advanced_animations);
+        assert_eq!(reseeded.animations_choice, standing.settings.advanced_animations);
+        assert_eq!(
+            reseeded.animations,
+            crate::a11y::effective_switches(
+                standing.settings.advanced_animations,
+                standing.settings.advanced_high_contrast,
+                desktop::system_a11y_hints(),
+            )
+            .0,
+            "the effective switch resolves choice over system"
+        );
         assert_eq!(reseeded.media_quality_px, standing.settings.advanced_media_cap);
         assert_eq!(reseeded.theme_choice, ThemeChoice::Dark, "theme rolls back whole");
         assert_eq!(

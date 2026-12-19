@@ -1220,8 +1220,11 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
         Some(value @ (30 | 60 | 120)) => value as u32,
         _ => 0,
     };
-    settings.advanced_animations = doc["advanced_animations"].as_bool().unwrap_or(true);
-    settings.advanced_high_contrast = doc["advanced_high_contrast"].as_bool().unwrap_or(false);
+    // Absent or null follows the system accessibility
+    // settings; a stored boolean is the explicit choice
+    // and wins over the system in both directions.
+    settings.advanced_animations = doc["advanced_animations"].as_bool();
+    settings.advanced_high_contrast = doc["advanced_high_contrast"].as_bool();
     settings.advanced_debug = doc["advanced_debug"].as_bool().unwrap_or(false);
     settings.advanced_media_cap = match doc["advanced_media_cap"].as_u64() {
         Some(512) => 512,
@@ -34964,8 +34967,8 @@ mod tests {
         flipped.language = Some(crate::i18n::Locale::Id);
         flipped.advanced_render_scale = 125;
         flipped.advanced_frame_cap = 60;
-        flipped.advanced_animations = false;
-        flipped.advanced_high_contrast = true;
+        flipped.advanced_animations = Some(false);
+        flipped.advanced_high_contrast = Some(true);
         flipped.advanced_debug = true;
         flipped.advanced_media_cap = 2048;
         flipped.advanced_cache_scale = 200;
@@ -39785,7 +39788,8 @@ mod tests {
         assert_eq!(settings.language, Some(crate::i18n::Locale::Id));
         assert_eq!(settings.advanced_render_scale, 125);
         assert_eq!(settings.advanced_frame_cap, 60);
-        assert!(!settings.advanced_animations);
+        assert_eq!(settings.advanced_animations, Some(false));
+        assert_eq!(settings.advanced_high_contrast, None, "absent follows the system");
         assert!(settings.advanced_debug);
         assert_eq!(settings.advanced_media_cap, 2048);
         assert_eq!(settings.advanced_cache_scale, 200);
