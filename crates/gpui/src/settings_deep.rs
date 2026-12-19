@@ -5114,9 +5114,7 @@ impl SettingsDeepState {
                 // other page clears it, so a stale origin
                 // never reroutes a later Back.
                 self.page_origin = match page {
-                    SettingsPage::Wallpaper | SettingsPage::Storage
-                        if self.page != page =>
-                    {
+                    SettingsPage::Wallpaper | SettingsPage::Storage if self.page != page => {
                         Some(self.page)
                     }
                     _ => None,
@@ -14688,14 +14686,12 @@ mod tests {
         assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Storage)));
         assert!(state.apply(SettingsAction::Back));
         assert_eq!(state.page, SettingsPage::Chats);
-        let mut state =
-            SettingsDeepState { page: SettingsPage::Wallpaper, ..Default::default() };
+        let mut state = SettingsDeepState { page: SettingsPage::Wallpaper, ..Default::default() };
         assert!(state.apply(SettingsAction::Back));
         assert_eq!(state.page, SettingsPage::Appearance);
         // A stale door never reroutes a later page: the
         // origin clears on the next open and on Back.
-        let mut state =
-            SettingsDeepState { page: SettingsPage::CustomTheme, ..Default::default() };
+        let mut state = SettingsDeepState { page: SettingsPage::CustomTheme, ..Default::default() };
         assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Wallpaper)));
         assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Chats)));
         assert_eq!(state.page_origin, None);
@@ -14712,10 +14708,8 @@ mod tests {
         // body names one, and Advanced names no
         // WhatsApp account control in return.
         let whole = include_str!(concat!("settings_deep", ".rs"));
-        let src = whole
-            .split(concat!("#[cfg(test)]", "\nmod tests"))
-            .next()
-            .expect("production source");
+        let src =
+            whole.split(concat!("#[cfg(test)]", "\nmod tests")).next().expect("production source");
         let body_of = |start: &str, end: &str| {
             let from = src.find(start).expect("body start");
             let to = from + src[from..].find(end).expect("body end");
