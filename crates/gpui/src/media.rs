@@ -7328,6 +7328,12 @@ pub struct PickerProps<'a> {
     pub gifs: &'a [GifItem],
     /// Panel width; grids size off it.
     pub width: f32,
+    /// The height the panel may take, when the caller
+    /// anchors it inside a window: the scroll body
+    /// yields under its standard measure so the tabs
+    /// never clip past the window top on a short
+    /// window. `None` stands at the standard measure.
+    pub max_height: Option<f32>,
     /// Interface locale for the tab, search and empty
     /// words.
     pub locale: Locale,
@@ -7352,6 +7358,7 @@ impl<'a> PickerProps<'a> {
             synced_recents: &[],
             gifs,
             width: PICKER_W,
+            max_height: None,
             locale: Locale::default(),
         }
     }
@@ -10641,6 +10648,19 @@ pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
 /// order while the shell collects, so Tab traps inside the
 /// popover and Enter dispatches the standing stop, the
 /// modal pattern; outside a collection no ring paints.
+/// The picker scroll body's height: the standard
+/// 320 pt, yielding when the caller's available height
+/// cannot hold the tab strip, the search field and
+/// the body together, never under a usable floor. A
+/// stray measure rests at the standard height.
+#[must_use]
+pub fn picker_scroll_height(max_height: Option<f32>) -> f32 {
+    match max_height {
+        Some(height) if height.is_finite() => (height - 160.0).clamp(96.0, 320.0),
+        _ => 320.0,
+    }
+}
+
 pub fn render_picker<T: 'static>(
     props: &PickerProps<'_>,
     cx: &mut Context<T>,
@@ -10735,7 +10755,7 @@ pub fn render_picker<T: 'static>(
         .child(
             div()
                 .id("media-picker-scroll")
-                .h(px(320.0))
+                .h(px(picker_scroll_height(props.max_height)))
                 .overflow_y_scroll()
                 .track_scroll(state.scroll.handle())
                 .flex()
@@ -14191,6 +14211,20 @@ mod tests {
         assert_eq!(draft.validation_error(), Some("event.error_end"));
         draft.end_time = "21:00".to_string();
         assert_eq!(draft.validation_error(), None);
+    }
+
+    #[test]
+    fn picker_scroll_height_yields_on_a_short_window() {
+        // The standard body stands at desktop heights
+        // and with no caller bound; at the window
+        // minimum the body yields so the tab strip and
+        // search field stay inside the window, and a
+        // stray measure rests at the standard height.
+        assert_eq!(picker_scroll_height(None), 320.0);
+        assert_eq!(picker_scroll_height(Some(900.0)), 320.0);
+        assert_eq!(picker_scroll_height(Some(376.0)), 216.0);
+        assert_eq!(picker_scroll_height(Some(200.0)), 96.0);
+        assert_eq!(picker_scroll_height(Some(f32::NAN)), 320.0);
     }
 
     #[test]

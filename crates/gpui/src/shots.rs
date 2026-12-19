@@ -4624,6 +4624,59 @@ mod driver {
         Ok(reports)
     }
 
+    /// The shell and row state set at narrow windows:
+    /// the English demo home with a parked draft row
+    /// standing through the real shell at the window
+    /// minimum, the single-pane band, just under the
+    /// two-pane breakpoint and in the yielded two-pane
+    /// band, then the emoji picker and a long toast at
+    /// the window minimum. Paint proof for the narrow
+    /// reflow rule, no frozen native pair.
+    pub fn capture_shell_row144_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (name, width, height) in [
+            ("shell-draft-dark-320", 320.0, 480.0),
+            ("shell-draft-dark-480", 480.0, 600.0),
+            ("shell-draft-dark-803", 803.0, 600.0),
+            ("shell-draft-dark-900", 900.0, 700.0),
+        ] {
+            reports.push(capture_one(out_dir, name, width, height, |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.seed_draft_for_shot(crate::model::ChatId(2), "Half typed weekend plans", cx);
+                    shell
+                })
+            })?);
+        }
+        reports.push(capture_one(
+            out_dir,
+            "shell-emoji-picker-dark-320",
+            320.0,
+            480.0,
+            |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.show_conversation(crate::model::ChatId(1), None, cx);
+                    shell.show_emoji_picker_for_shot(cx);
+                    shell
+                })
+            },
+        )?);
+        reports.push(capture_one(out_dir, "shell-toast-dark-320", 320.0, 480.0, |window, cx| {
+            cx.new(|cx| {
+                let mut shell = shell::Shell::new(window, cx);
+                shell.show_toast_for_shot(
+                    "That action is not available in this session yet. \
+                     Try again after reconnecting.",
+                    cx,
+                );
+                shell
+            })
+        })?);
+        Ok(reports)
+    }
+
     /// CPU headless frame proxy for the mobile home
     /// surface: one shell window at the 405x720
     /// framing, warmed up, then repainted and
@@ -4861,7 +4914,7 @@ mod driver {
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
 pub use driver::{
     capture_business_home_shots, capture_core_shots, capture_mobile_frame_proxy,
-    capture_near143_shots, capture_settings_mobile_shots,
+    capture_near143_shots, capture_settings_mobile_shots, capture_shell_row144_shots,
 };
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
@@ -4870,8 +4923,8 @@ use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 mod capture_tests {
     use super::{
         capture_business_home_shots, capture_core_shots, capture_mobile_frame_proxy,
-        capture_near143_shots, capture_settings_mobile_shots, editor_painted_focus_stops,
-        tray_painted_focus_stops,
+        capture_near143_shots, capture_settings_mobile_shots, capture_shell_row144_shots,
+        editor_painted_focus_stops, tray_painted_focus_stops,
     };
 
     /// The editor's painted focus stops in painted
@@ -5044,6 +5097,42 @@ mod capture_tests {
             assert_eq!(
                 (report.pixels.width, report.pixels.height),
                 want,
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    /// The shell and draft row set at narrow windows.
+    /// Ignored by default for the same reason as the
+    /// core run; each shot must prove it painted at
+    /// twice its declared logical framing.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_shell_row144_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_shell_row144_shots(&out_dir).expect("shell row144 capture");
+        assert_eq!(reports.len(), 6);
+        let want = [
+            ("shell-draft-dark-320", 640, 960),
+            ("shell-draft-dark-480", 960, 1200),
+            ("shell-draft-dark-803", 1606, 1200),
+            ("shell-draft-dark-900", 1800, 1400),
+            ("shell-emoji-picker-dark-320", 640, 960),
+            ("shell-toast-dark-320", 640, 960),
+        ];
+        for (report, (name, width, height)) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (width, height),
                 "framing drifted: {}",
                 report.summary()
             );

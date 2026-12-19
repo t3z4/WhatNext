@@ -2914,6 +2914,13 @@ pub fn toast<T: 'static>(
     let colors = theme.colors;
     let mut card = toast_node(toast)
         .apply(surface(theme).id("toast"))
+        // The card yields to the bar's padded width on a
+        // narrow window and the message wraps inside it,
+        // so a long unavailable line never clips past
+        // either edge or pushes its action and close
+        // seats off screen.
+        .max_w_full()
+        .min_w(px(0.0))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s3))
         .flex()
@@ -2933,16 +2940,27 @@ pub fn toast<T: 'static>(
             );
         }
         ToastKind::Error => {
-            card = card.child(icons::element(Icon::Info, 20.0, colors.danger, false));
+            card = card.child(
+                div()
+                    .flex_none()
+                    .child(icons::element(Icon::Info, 20.0, colors.danger, false)),
+            );
         }
         ToastKind::Info => {}
     }
-    card = card.child(div().text_color(colors.text_primary.gpui()).child(toast.text.clone()));
+    card = card.child(
+        div()
+            .flex_1()
+            .min_w(px(0.0))
+            .text_color(colors.text_primary.gpui())
+            .child(toast.text.clone()),
+    );
     if let Some(action) = &toast.action_label {
         card = card.child(
             a11y::button(action.clone())
                 .with_accessibility_id("toast-action")
                 .apply(div().id("toast-action"))
+                .flex_none()
                 .px(px(theme.spacing.s2))
                 .py(px(theme.spacing.s1))
                 .rounded(px(theme.radius.small))
@@ -2979,7 +2997,13 @@ pub fn toast<T: 'static>(
                 })),
         );
     }
-    div().w_full().flex().justify_center().pb(px(theme.spacing.s5)).child(card)
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .px(px(theme.spacing.s4))
+        .pb(px(theme.spacing.s5))
+        .child(card)
 }
 
 #[cfg(test)]
