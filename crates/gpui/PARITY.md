@@ -46393,3 +46393,40 @@ core, as they do for the neighbouring home items.
 Checked parity stands at 17 of 110 items, 15.5 percent;
 the pipeline statistics stand 110/110 touched, 6
 VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM.
+
+## Batch 147 integrator: three lanes merged, item 14 checked
+
+The doors, chat theme and row state lanes merged onto
+223ab6c50 in order. The PARITY sections stand whole in
+lane order and the shots union keeps both capture
+functions and both capture tests, the row state test
+standing in the capture tests module beside the lane
+147 set. The two lane verdicts that read 16 of 110
+stand as their lanes left them; the row state lane
+raised item 14 in the same batch, so the checked
+count for the merged tree is the 17 of 110, 15.5
+percent, its section records, and OWNER-CAPTURE now
+reads the same count. Items 6, 44, 96 and 97 stay
+unchecked for the core reasons their sections name.
+
+Combined proof on the worker box adequate-dodo-14135
+only, no VM build: the merged patch applied onto a
+hardlinked clone of the batch 146 integrate tree at
+the 223ab6c50 tree, patch sha256 verified identical
+and the applied tree matching the local merged tree
+before the capture test placement fix, whose delta
+patch sha256 verified the same way. The targeted
+broadcast, appearance, notifications, icons, bottom
+bar, avatar, roster row, reaction, draft, mention,
+pinned and row meta filters pass 143 of 143 with 1
+ignored, the i18n suite passes 18 of 18 at the
+standing pins, and the settings mobile, lane 147
+and row state capture sets pass 3 of 3 ignored,
+thirteen frames at 810x1440 dark English with no
+missing tiles. The settings root, profile and
+scrolled captures stand byte identical to the
+shots121-final set. Checked parity stands at 17 of
+110 items, 15.5 percent; the pipeline statistics
+stand 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27
+FIXED, 0 UNVERIFIED, 0 BELUM. Desktop, light, GPU
+and touch variants stay the recorded separate gaps.

@@ -5085,33 +5085,6 @@ mod driver {
         Ok(reports)
     }
 
-    /// The batch 147 chat row state set, ignored by
-    /// default for the same reason as the core run;
-    /// every shot proves its 810x1440 framing,
-    /// painted, with no missing tiles.
-    #[test]
-    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
-    fn capture_rowstate147_surface_shots() {
-        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
-        let reports = capture_rowstate147_shots(&out_dir).expect("rowstate147 capture");
-        assert_eq!(reports.len(), 3);
-        for report in &reports {
-            println!("{}", report.summary());
-            assert_eq!(
-                (report.pixels.width, report.pixels.height),
-                (810, 1440),
-                "framing drifted: {}",
-                report.summary()
-            );
-            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
-            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
-            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
-            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
-        }
-    }
-
     /// The business tools home dark in English at the
     /// mobile 9:16 framing (405x720) and the desktop
     /// 440 pt panel (440x900): the frozen
@@ -5668,6 +5641,33 @@ mod capture_tests {
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_lane147_shots(&out_dir).expect("lane147 capture");
         assert_eq!(reports.len(), 6);
+        for report in &reports {
+            println!("{}", report.summary());
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (810, 1440),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    /// The batch 147 chat row state set, ignored by
+    /// default for the same reason as the core run;
+    /// every shot proves its 810x1440 framing,
+    /// painted, with no missing tiles.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_rowstate147_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_rowstate147_shots(&out_dir).expect("rowstate147 capture");
+        assert_eq!(reports.len(), 3);
         for report in &reports {
             println!("{}", report.summary());
             assert_eq!(
