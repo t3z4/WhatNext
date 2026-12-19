@@ -164,13 +164,9 @@ if [ "$do_package" -eq 1 ]; then
     cp "dist/whatnext_${version}_amd64.deb" "$out/release/"
     cp dist/whatnext-linux-x86_64.AppImage "$out/release/"
 fi
-# Legacy whatNext-* aliases, the release job's duplicates for
-# clients at 0.2.0 and older: one per staged whatnext-* asset.
-for f in "$out"/release/whatnext-*; do
-    [ -f "$f" ] || continue
-    base="$(basename "$f")"
-    cp "$f" "$out/release/whatNext-${base#whatnext-}"
-done
+# No legacy whatNext-* aliases: GitHub release asset names
+# are unique case-insensitively, so the release job stages
+# the lowercase names only, and so does this rehearsal.
 
 # SHA256SUMS in the canonical order, restricted to staged files.
 sums_order=""
@@ -187,10 +183,6 @@ while IFS= read -r name; do
             [ -f "$out/release/$name" ] && sums_order="$sums_order $name" ;;
         whatnext-Setup.exe|whatnext-macos-arm64*)
             : "not staged on this host" ;;
-        whatNext-Setup.exe|whatNext-macos-arm64*)
-            : "legacy alias, not staged on this host" ;;
-        whatNext-*)
-            [ -f "$out/release/$name" ] && sums_order="$sums_order $name" ;;
         *)
             sums_order="$sums_order $name" ;;
     esac
@@ -286,7 +278,7 @@ echo "negative controls pass: tampered sums and a wrong-key signature are both r
     echo "- Nothing was tagged, published, or dispatched by this rehearsal."
     if [ "$host_asset" = "whatnext-linux-arm64" ]; then
         echo "- Note: this host leg staged the Linux arm64 asset"
-        echo "  (whatnext-linux-arm64 plus its legacy alias), the"
+        echo "  (whatnext-linux-arm64), the"
         echo "  name the updater resolves for (linux, aarch64);"
         echo "  the x86_64 Linux assets are not staged here."
     fi

@@ -15,12 +15,10 @@ image (`whatnext-macos-arm64.dmg`) and a bare binary
 binary `whatnext-linux-arm64`, which is also the asset
 the in-app updater downloads on that platform. Arch
 Linux builds from the
-`PKGBUILD` in this repository. Each release also carries
-legacy `whatNext-*` aliases, byte-identical duplicates of
-the `whatnext-*` assets covered by the same `SHA256SUMS`,
-so clients on the previous release and older, whose updater
-looks up the legacy names, keep updating; new installs use
-the lowercase names above.
+`PKGBUILD` in this repository. Asset names are lowercase
+`whatnext-*` only; GitHub release asset names are unique
+case-insensitively, so no legacy `whatNext-*` aliases are
+published beside them.
 
 Since 0.3.0 the shipped app is the GPUI build: the interface
 migrated from egui to GPUI under the same `whatnext` name.
