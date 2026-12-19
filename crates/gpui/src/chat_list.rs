@@ -7021,6 +7021,43 @@ mod tests {
     }
 
     #[test]
+    fn reaction_on_the_last_message_paints_no_row_form() {
+        // The reaction row state has no painted form
+        // in either shell: the egui chat list paints
+        // ticks plus preview alone, the core chat
+        // record carries no reaction preview field,
+        // and no frozen native row shows an emoji or
+        // count chip on the snippet line. A reacted
+        // last message therefore keeps its preview,
+        // ticks and spoken description whole, with
+        // the tally standing on the bubble pill in
+        // the conversation alone.
+        let mut model = DemoModel::demo();
+        let id = model
+            .send_message_to(ChatId(3), "See you at seven")
+            .expect("the demo chat takes the send");
+        let message = model.message_mut(id).expect("the sent message stands");
+        message.reactions = vec![
+            ("\u{2764}\u{fe0f}".to_owned(), 2),
+            ("\u{1f44d}".to_owned(), 1),
+        ];
+        message.my_reaction = Some("\u{2764}\u{fe0f}".to_owned());
+        let rows = snapshot(&model, Locale::En, None, None, None);
+        let liam = rows.iter().find(|row| row.id == ChatId(3)).unwrap();
+        assert_eq!(liam.preview, "See you at seven", "the preview stands whole");
+        assert!(liam.ticks.is_some(), "the own rung still paints");
+        assert_eq!(
+            row_description(liam, Locale::En),
+            "See you at seven",
+            "no emoji or count joins the spoken row"
+        );
+        assert!(
+            !liam.preview.contains('\u{2764}') && !liam.preview.contains('\u{1f44d}'),
+            "no reaction glyph rides the snippet"
+        );
+    }
+
+    #[test]
     fn multiline_preview_flattens_to_one_snippet_line() {
         // The egui `flatten_preview` rule: a multi-line
         // last message paints and speaks as one snippet

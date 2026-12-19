@@ -5091,6 +5091,38 @@ impl Shell {
         cx.notify();
     }
 
+    /// Stand one mobile root door page from outside
+    /// the shell: the parity shot of the wired door
+    /// painted through the real shell, its rows read
+    /// from the backend the panel paints from.
+    pub fn show_settings_door_for_shot(
+        &mut self,
+        kind: settings_deep::RootDoorKind,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_state.page = SettingsPage::RootDoor(kind);
+        self.go(Destination::Surface(Surface::Settings), cx);
+    }
+
+    /// Stand a reacted last message on one chat from
+    /// outside the shell: the parity shot of the chat
+    /// row whose preview message carries a reaction
+    /// tally, painted through the real shell so the
+    /// snippet line stands exactly as the roster
+    /// paints it.
+    pub fn seed_reacted_row_for_shot(&mut self, id: ChatId, cx: &mut Context<Self>) {
+        if let Some(message_id) = self.view.send_message_to(id, "See you at seven") {
+            if let Some(message) = self.view.message_mut(message_id) {
+                message.reactions = vec![
+                    ("\u{2764}\u{fe0f}".to_owned(), 2),
+                    ("\u{1f44d}".to_owned(), 1),
+                ];
+                message.my_reaction = Some("\u{2764}\u{fe0f}".to_owned());
+            }
+        }
+        cx.notify();
+    }
+
     /// Stand the emoji picker over the open
     /// conversation from outside the shell: the parity
     /// shot of the picker panel at a narrow window.
@@ -15065,6 +15097,46 @@ impl Shell {
             }
             SettingsAction::BlockContact => {
                 self.open_new_chat(new_chat::NewChatPage::BlockPicker, cx);
+                return;
+            }
+            SettingsAction::CreateList => {
+                // The Lists door create row: the same
+                // lists create page the filter strip
+                // opens, settling through the backend
+                // label save path.
+                self.open_lists_create(cx);
+                return;
+            }
+            SettingsAction::OpenList(index) => {
+                // The Lists door row: the chats carrying
+                // that custom list, resolved against the
+                // backend labels the door painted from.
+                let id = self
+                    .backend
+                    .labels()
+                    .into_iter()
+                    .filter(|label| label.is_custom_list())
+                    .nth(index)
+                    .map(|label| label.id);
+                match id {
+                    Some(id) => self.open_new_chat(new_chat::NewChatPage::LabelChats(id), cx),
+                    None => self.unavailable("shell.action_new_chat", cx),
+                }
+                return;
+            }
+            SettingsAction::OpenBroadcasts => {
+                // The Broadcasts door: the broadcast
+                // lists page whole, where each list
+                // opens, edits and deletes through the
+                // backend contract.
+                self.open_new_chat(new_chat::NewChatPage::BroadcastLists, cx);
+                return;
+            }
+            SettingsAction::DoorNotice(key) => {
+                // One phone-managed Account row: its
+                // own specific reason, never the
+                // generic door line.
+                self.toast(ToastKind::Info, i18n::t(key, self.locale).to_owned(), None, cx);
                 return;
             }
             SettingsAction::CheckForUpdates => {
@@ -31478,6 +31550,57 @@ impl Shell {
         props.update_status = &update_status;
         props.update_failed =
             matches!(self.platform.update.phase, platform::UpdatePhase::Failed(_));
+        // The mobile door rows stand on the backend's
+        // own lists: custom lists with their chat
+        // counts, broadcast lists with their recipient
+        // counts when the contract knows them.
+        let custom_owned: Vec<(String, String)> = self
+            .backend
+            .labels()
+            .into_iter()
+            .filter(|label| label.is_custom_list())
+            .map(|label| {
+                let count = label.chat_ids.len();
+                let subtitle = if count == 1 {
+                    i18n::t("labels.chat_count_one", self.locale).to_owned()
+                } else {
+                    i18n::tf(
+                        "labels.chat_count_many",
+                        self.locale,
+                        &[("count", &count.to_string())],
+                    )
+                };
+                (label.name, subtitle)
+            })
+            .collect();
+        let custom_rows: Vec<settings_deep::ManageRow<'_>> = custom_owned
+            .iter()
+            .map(|(name, subtitle)| settings_deep::ManageRow { name, subtitle })
+            .collect();
+        props.custom_lists = &custom_rows;
+        let broadcast_owned: Vec<(String, String)> = self
+            .backend
+            .broadcast_lists()
+            .into_iter()
+            .map(|list| {
+                let subtitle = list
+                    .recipient_count
+                    .map(|count| {
+                        i18n::tf(
+                            "chats.broadcast_count",
+                            self.locale,
+                            &[("count", &count.to_string()), ("max", "256")],
+                        )
+                    })
+                    .unwrap_or_default();
+                (list.name, subtitle)
+            })
+            .collect();
+        let broadcast_rows: Vec<settings_deep::ManageRow<'_>> = broadcast_owned
+            .iter()
+            .map(|(name, subtitle)| settings_deep::ManageRow { name, subtitle })
+            .collect();
+        props.broadcast_lists = &broadcast_rows;
         let (element, stops) = settings_deep::collect_focus_stops(
             standing,
             self.focus_stop.as_ref(),
@@ -42770,6 +42893,53 @@ mod tests {
         });
     }
 
+    /// The wired mobile root doors route to their real
+    /// surfaces without the unavailable toast: a Lists
+    /// row opens that list's chats, the create row the
+    /// lists create page, Broadcasts the broadcast
+    /// lists page, and an Account row toasts its own
+    /// specific reason alone.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn wired_settings_doors_route_without_the_unavailable_toast() {
+        with_headless_shell(|shell, cx| {
+            shell.settings_state.page =
+                SettingsPage::RootDoor(settings_deep::RootDoorKind::Lists);
+            shell.go(Destination::Surface(Surface::Settings), cx);
+            shell.on_settings_action(SettingsAction::OpenList(0), cx);
+            assert_eq!(
+                shell.new_chat_state.page,
+                new_chat::NewChatPage::LabelChats("demo-label-family".to_owned()),
+                "the first custom list opens its chats"
+            );
+            assert!(shell.toasts.current().is_none(), "no unavailable toast stands");
+            shell.settings_state.page =
+                SettingsPage::RootDoor(settings_deep::RootDoorKind::Lists);
+            shell.go(Destination::Surface(Surface::Settings), cx);
+            shell.on_settings_action(SettingsAction::CreateList, cx);
+            assert_eq!(shell.business_state.page, business::BusinessPage::ListsCreate);
+            assert!(shell.toasts.current().is_none());
+            shell.settings_state.page =
+                SettingsPage::RootDoor(settings_deep::RootDoorKind::Broadcasts);
+            shell.go(Destination::Surface(Surface::Settings), cx);
+            shell.on_settings_action(SettingsAction::OpenBroadcasts, cx);
+            assert_eq!(shell.new_chat_state.page, new_chat::NewChatPage::BroadcastLists);
+            assert!(shell.toasts.current().is_none());
+            shell.settings_state.page =
+                SettingsPage::RootDoor(settings_deep::RootDoorKind::Account);
+            shell.go(Destination::Surface(Surface::Settings), cx);
+            shell.on_settings_action(
+                SettingsAction::DoorNotice("shell.settings_two_step_unavailable"),
+                cx,
+            );
+            assert_eq!(
+                shell.toasts.current().map(|toast| toast.text.as_str()),
+                Some(i18n::t("shell.settings_two_step_unavailable", shell.locale)),
+                "the Account row states its own reason"
+            );
+        });
+    }
+
     /// A parked draft stands in the shell snapshot
     /// the chat list paints from, the draft row leg
     /// whole beside the preview it replaces.
@@ -54035,7 +54205,7 @@ mod tests {
         // only on the mobile plain list.
         let list_chips = vec![
             (chat_list::list_chip_stop("demo-label-family"), "Family".to_owned()),
-            (chat_list::list_chip_stop("demo-label-work"), "Work".to_owned()),
+            (chat_list::list_chip_stop("demo-label-family"), "Work".to_owned()),
         ];
         let controls = Some(ChatListControls {
             archived: false,
@@ -54083,13 +54253,13 @@ mod tests {
                 chat_list::chip_focus_stop(ChatFilter::Favorites).unwrap(),
                 chat_list::chip_focus_stop(ChatFilter::Groups).unwrap(),
                 "chat-list-list-chip-demo-label-family",
-                "chat-list-list-chip-demo-label-work",
+                "chat-list-list-chip-demo-label-family",
                 chat_list::FOCUS_ARCHIVED_ENTRY,
             ]
         );
         assert!(!entries.iter().any(|entry| &*entry.id == chat_list::FOCUS_LABEL_CHIP));
         assert!(!entries.iter().any(|entry| &*entry.id == chat_list::FOCUS_FILTER_CHEVRON));
-        let stop = chat_list::list_chip_stop("demo-label-work");
+        let stop = chat_list::list_chip_stop("demo-label-family");
         assert!(chat_list_control_answers(&stop, false, true));
         assert!(!chat_list_control_answers(&stop, false, false));
         assert!(!chat_list_control_answers(&stop, true, true));
