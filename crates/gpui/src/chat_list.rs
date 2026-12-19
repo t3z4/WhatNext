@@ -6227,8 +6227,15 @@ fn empty_state<T: 'static>(
         .px(px(theme.spacing.s5))
         .child(artwork)
         .child(
+            // The title names the standing query or
+            // label, either of which can run unbroken
+            // past the panel: it ellipsizes in its seat
+            // instead of clipping at both edges.
             div()
-                .max_w_full()
+                .w_full()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_center()
                 .text_size(px(theme.type_scale.body))
                 .font_weight(FontWeight::MEDIUM)

@@ -5127,7 +5127,7 @@ mod driver {
     /// answers. The report frame paints its honest
     /// unavailable notice: no channel report stands
     /// in the backend contract.
-    pub fn capture_lane151_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+    pub fn capture_status151_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
         let mut reports = Vec::new();
         for (slug, surface) in [
@@ -5312,6 +5312,102 @@ mod driver {
             900.0,
             |_, cx| cx.new(|cx| ShotView::new(ShotKind::ShortcutsDialog, Scheme::Dark, cx)),
         )?);
+        Ok(reports)
+    }
+
+    /// Batch 151 business and shell proof: the whole
+    /// shell at desktop and narrow single-pane widths
+    /// with its rail, the chat row menu and the list
+    /// kebab standing over the list, a search matching
+    /// nothing naming its query in the empty state,
+    /// and the business tools, profile, catalog,
+    /// product, cart, hours, away message and quick
+    /// replies pages, English dark through the real
+    /// shell so each page paints the rows its backend
+    /// read answers.
+    pub fn capture_business151_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (slug, width) in [
+            ("shell151-dark-desktop", 1440.0),
+            ("shell151-dark-narrow", 700.0),
+        ] {
+            reports.push(capture_one(out_dir, slug, width, 900.0, |window, cx| {
+                cx.new(|cx| shell::Shell::new(window, cx))
+            })?);
+        }
+        reports.push(capture_one(
+            out_dir,
+            "row-menu151-dark-desktop",
+            1440.0,
+            900.0,
+            |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.open_row_menu_for_shot(crate::model::ChatId(1), cx);
+                    shell
+                })
+            },
+        )?);
+        reports.push(capture_one(
+            out_dir,
+            "kebab151-dark-desktop",
+            1440.0,
+            900.0,
+            |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.open_kebab_for_shot(cx);
+                    shell
+                })
+            },
+        )?);
+        reports.push(capture_one(
+            out_dir,
+            "empty-search151-dark-mobile",
+            405.0,
+            720.0,
+            |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.show_empty_search_for_shot("zzzz-no-match", cx);
+                    shell
+                })
+            },
+        )?);
+        for (slug, page) in [
+            ("business-tools151-dark-desktop", business::BusinessPage::Tools),
+            (
+                "business-profile151-dark-desktop",
+                business::BusinessPage::Profile,
+            ),
+            (
+                "business-catalog151-dark-desktop",
+                business::BusinessPage::Catalog,
+            ),
+            (
+                "business-product151-dark-desktop",
+                business::BusinessPage::ProductDetail,
+            ),
+            ("business-cart151-dark-desktop", business::BusinessPage::Cart),
+            ("business-hours151-dark-desktop", business::BusinessPage::Hours),
+            (
+                "business-away151-dark-desktop",
+                business::BusinessPage::AwayMessage,
+            ),
+            (
+                "business-quick151-dark-desktop",
+                business::BusinessPage::QuickReplies,
+            ),
+        ] {
+            reports.push(capture_one(out_dir, slug, 1440.0, 900.0, move |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.show_business_page_for_shot(page, cx);
+                    shell
+                })
+            })?);
+        }
         Ok(reports)
     }
 
@@ -5553,7 +5649,8 @@ mod driver {
 pub use driver::{
     capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
     capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
-    capture_lane148_shots, capture_lane149_shots, capture_lane151_shots,
+    capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
+    capture_status151_shots,
     capture_mobile_frame_proxy,
     capture_near143_shots, capture_near146_shots, capture_notif145_shots,
     capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots,
@@ -5567,8 +5664,8 @@ mod capture_tests {
     use super::{
         capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
         capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
-        capture_lane148_shots, capture_lane149_shots, capture_lane151_shots,
-    capture_mobile_frame_proxy,
+        capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
+        capture_status151_shots, capture_mobile_frame_proxy,
         capture_near143_shots, capture_near146_shots, capture_notif145_shots,
         capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots,
         capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
@@ -6053,11 +6150,11 @@ mod capture_tests {
 
     #[test]
     #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
-    fn capture_lane151_surface_shots() {
+    fn capture_status151_surface_shots() {
         let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
-        let reports = capture_lane151_shots(&out_dir).expect("lane151 capture");
+        let reports = capture_status151_shots(&out_dir).expect("lane151 capture");
         assert_eq!(reports.len(), 10);
         let want = [
             "status-list-dark-mobile",
@@ -6086,6 +6183,47 @@ mod capture_tests {
             assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
         }
     }
+
+
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_business151_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_business151_shots(&out_dir).expect("lane151 capture");
+        assert_eq!(reports.len(), 13);
+        let want = [
+            ("shell151-dark-desktop", 2880, 1800),
+            ("shell151-dark-narrow", 1400, 1800),
+            ("row-menu151-dark-desktop", 2880, 1800),
+            ("kebab151-dark-desktop", 2880, 1800),
+            ("empty-search151-dark-mobile", 810, 1440),
+            ("business-tools151-dark-desktop", 2880, 1800),
+            ("business-profile151-dark-desktop", 2880, 1800),
+            ("business-catalog151-dark-desktop", 2880, 1800),
+            ("business-product151-dark-desktop", 2880, 1800),
+            ("business-cart151-dark-desktop", 2880, 1800),
+            ("business-hours151-dark-desktop", 2880, 1800),
+            ("business-away151-dark-desktop", 2880, 1800),
+            ("business-quick151-dark-desktop", 2880, 1800),
+        ];
+        for (report, (name, width, height)) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (width, height),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
 
     #[test]
     #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]

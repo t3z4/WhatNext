@@ -5207,6 +5207,65 @@ impl Shell {
         self.open_row_menu(id, 84.0, 236.0, cx);
     }
 
+    /// Open the chat-list kebab from outside the shell:
+    /// the parity shot of the native menu standing over
+    /// the list, its business rows gated on the known
+    /// business account the demo backend carries.
+    pub fn open_kebab_for_shot(&mut self, cx: &mut Context<Self>) {
+        self.open_menu(MenuKind::ListKebab, cx);
+    }
+
+    /// Stand one business page from outside the shell:
+    /// the parity shot of the wired page painted
+    /// through the real shell, its rows read from the
+    /// backend the panel paints from. The product
+    /// detail and the cart stand on the first catalog
+    /// product the port answers, the way a tap on its
+    /// row and its add control land there.
+    pub fn show_business_page_for_shot(
+        &mut self,
+        page: business::BusinessPage,
+        cx: &mut Context<Self>,
+    ) {
+        self.business_browse_chat = None;
+        self.business_state.page = business::BusinessPage::Tools;
+        self.go(Destination::Business, cx);
+        match page {
+            business::BusinessPage::Tools => {}
+            business::BusinessPage::ProductDetail | business::BusinessPage::Cart => {
+                self.on_business_action(
+                    BusinessAction::OpenPage(business::BusinessPage::Catalog),
+                    cx,
+                );
+                if let Some(product) =
+                    self.backend.business_catalog(None).products.into_iter().next()
+                {
+                    let action = if page == business::BusinessPage::Cart {
+                        BusinessAction::AddToCart(product.id)
+                    } else {
+                        BusinessAction::OpenProduct(product.id)
+                    };
+                    self.on_business_action(action, cx);
+                }
+            }
+            page => {
+                self.on_business_action(BusinessAction::OpenPage(page), cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Stand a search that matches nothing from
+    /// outside the shell: the parity shot of the empty
+    /// state naming its query, painted through the
+    /// real shell over the demo roster.
+    pub fn show_empty_search_for_shot(&mut self, query: &str, cx: &mut Context<Self>) {
+        self.search_query = query.to_owned();
+        self.search_text = query.to_owned();
+        self.view.set_search_query(query);
+        cx.notify();
+    }
+
     /// Stand Select chats with two chats picked from
     /// outside the shell: the parity shot of the
     /// selection bar and check discs.
