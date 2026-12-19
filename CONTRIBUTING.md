@@ -112,9 +112,13 @@ images preinstall both, a bare machine does not have them.)
   them.
 - Then `cargo run -p gpui-app --features whatsapp` from a developer prompt.
 
-The MSVC build above is the release path; its OpenSSL comes from
-vcpkg (see the release workflow). A compile-only cross-check of
-the Windows target from a Linux host uses the GNU target instead:
+The MSVC build above is the release path. `crates/store` vendors
+the OpenSSL its SQLCipher build needs on every Windows target,
+so no vcpkg install or `OPENSSL_*` variables are needed locally
+or in the release workflow, and the vendored copy links
+statically so the shipped exe imports Windows system DLLs only.
+A compile-only cross-check of the Windows target from a Linux
+host uses the GNU target instead:
 
 ```bash
 sudo apt-get install -y gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 perl
@@ -125,10 +129,10 @@ export CXX_x86_64_pc_windows_gnu=x86_64-w64-mingw32-g++
 cargo check --workspace --target x86_64-pc-windows-gnu
 ```
 
-There is no system OpenSSL for that target on a Linux host, so
-`crates/store` vendors the OpenSSL its SQLCipher build needs for
-`cfg(all(windows, target_env = "gnu"))` only; the Linux build and
-the MSVC release build are unaffected.
+There is no system OpenSSL for that target on a Linux host, and
+none is needed: the same `cfg(windows)` vendored OpenSSL covers
+the GNU cross-check, the local MSVC build, and the MSVC release
+build. The Linux and macOS builds keep their system OpenSSL.
 
 ### macOS
 
