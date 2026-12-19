@@ -4753,6 +4753,54 @@ mod driver {
         Ok(reports)
     }
 
+    /// The batch 145 wired-door and reaction-row set
+    /// at the mobile 9:16 framing, dark, English
+    /// demo, painted through the real shell: the
+    /// Lists, Broadcasts, QR code and Account doors
+    /// behind their mobile root rows, and the home
+    /// roster whose reacted last message keeps its
+    /// preview line whole. Paint proof only; no
+    /// surface here carries a frozen pair and no
+    /// parity item ticks from it.
+    pub fn capture_doors145_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (kind, slug) in [
+            (settings_deep::RootDoorKind::Lists, "settings-lists-door"),
+            (settings_deep::RootDoorKind::Broadcasts, "settings-broadcasts-door"),
+            (settings_deep::RootDoorKind::QrCode, "settings-qr-door"),
+            (settings_deep::RootDoorKind::Account, "settings-account-door"),
+        ] {
+            reports.push(capture_one(
+                out_dir,
+                &format!("{slug}-dark-mobile"),
+                405.0,
+                720.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.show_settings_door_for_shot(kind, cx);
+                        shell
+                    })
+                },
+            )?);
+        }
+        reports.push(capture_one(
+            out_dir,
+            "home-reacted-row-dark-mobile",
+            405.0,
+            720.0,
+            |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.seed_reacted_row_for_shot(crate::model::ChatId(3), cx);
+                    shell
+                })
+            },
+        )?);
+        Ok(reports)
+    }
+
     /// CPU headless frame proxy for the mobile home
     /// surface: one shell window at the 405x720
     /// framing, warmed up, then repainted and
@@ -4990,6 +5038,7 @@ mod driver {
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
 pub use driver::{
     capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
+    capture_doors145_shots,
     capture_mobile_frame_proxy, capture_near143_shots, capture_settings_mobile_shots,
     capture_shell_row144_shots,
 };
@@ -5000,6 +5049,7 @@ use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 mod capture_tests {
     use super::{
         capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
+        capture_doors145_shots,
         capture_mobile_frame_proxy, capture_near143_shots,
         capture_settings_mobile_shots, capture_shell_row144_shots,
         editor_painted_focus_stops, tray_painted_focus_stops,
@@ -5244,6 +5294,34 @@ mod capture_tests {
             assert_eq!(
                 (report.pixels.width, report.pixels.height),
                 want,
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    /// The batch 145 wired-door and reaction-row
+    /// set, ignored by default for the same reason
+    /// as the core run; the five mobile shots prove
+    /// 810x1440, every shot painted with no missing
+    /// tiles.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_doors145_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_doors145_shots(&out_dir).expect("doors145 capture");
+        assert_eq!(reports.len(), 5);
+        for report in &reports {
+            println!("{}", report.summary());
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (810, 1440),
                 "framing drifted: {}",
                 report.summary()
             );

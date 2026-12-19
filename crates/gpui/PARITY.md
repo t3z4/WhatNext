@@ -45706,3 +45706,88 @@ and touch variants stay the recorded gaps.
 Statistics stay 110/110 touched, 6 VERIFIED, 77
 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM in the
 pipeline count; only the checked count moved.
+
+## Wired settings doors and the reaction row (batch 145)
+
+Base gpui c25b18ec4, checked parity 16 of 110. This
+lane re-audited item 6, the shell whole, door by
+door, and item 14, badge, pin, mute, tick, draft
+and reaction row state. The catch-all unavailable
+arms in the status, search, new-chat, business,
+communities and channels handlers stand defensive
+only: every action variant settles in its module or
+answers in the shell, and the remaining unavailable
+toasts name a missing record or a wire command that
+does not stand behind the door (payments and order
+writes, catalog edit, greeting and away messages,
+broadcast writes on a linked device, channel
+report, backup and export). Three mobile root doors
+that painted the generic unavailable line while the
+client already held their data now stand wired. The
+Lists door paints the account's custom lists from
+the backend labels with their chat counts, each row
+opening that list's chats and the create row the
+lists create page. The Broadcasts door paints the
+broadcast lists the backend reports with their
+recipient counts, opening the broadcast lists page
+where each list opens, edits and deletes through
+the backend contract. The QR code door encodes the
+own number as the native wa.me contact code on its
+white card when the account reports one, and keeps
+the honest phone-unavailable line in demo, where no
+number stands. The Account door paints the native
+row set, security notifications, two-step
+verification, change number, request account info
+and delete account, each tap stating that row's own
+specific reason instead of the generic door line.
+Subscription, Events and Parental controls carry no
+backing in this client yet and keep the generic
+line whole. No new wording, so the i18n pins stand.
+
+The reaction row state still has no painted form to
+prove, and this lane closes the question with
+evidence rather than a guess: the egui chat list
+paints ticks plus preview alone, the core chat
+record carries no reaction preview field, and no
+frozen native row shows an emoji or count chip on
+the snippet line. A reacted last message therefore
+keeps its preview, ticks and spoken description
+whole in the roster, with the tally standing on the
+bubble pill in the conversation alone, proven by
+test and by the English demo home capture whose
+reacted row paints its preview line unchanged.
+
+Proof on the worker box adequate-dodo-14135 only
+(patch sha256 verified identical before applying
+onto the gpui checkout at c25b18ec4, target reused,
+no VM build): the targeted filters pass, wired root
+doors, wired settings doors routing without the
+unavailable toast, reaction on the last message,
+roster row state and business local actions beside
+the settings_deep suite; capture_doors145 passes
+1 of 1 with five English demo surfaces at 810x1440
+and no missing tiles (the Lists, Broadcasts, QR
+code and Account doors and the reacted home row),
+and capture_settings_mobile passes 1 of 1 beside
+it. The box rustfmt diverges from the tree style on
+untouched files, so no format verdict is claimed
+from this box.
+
+Verdicts per item. Item 6 stays unchecked: the
+default launch is live, narrow reflow holds, the
+local shell actions settle without the unavailable
+toast, and the Lists, Broadcasts and QR doors now
+stand on real data with the Account rows stating
+their specific reasons, but the doors with no wire
+command behind them still end at an unavailable
+line, and no frozen native shell frame proves the
+whole shell at desktop or light. Item 14 stays
+unchecked: badge, pin, mute, tick and draft stand
+proven in rows, tokens, tests and captures, and
+the reaction row form is now evidenced as no row
+form in either shell, but no frozen row diff proves
+the state set whole. Checked parity stands at 16 of
+110 items, 14.5 percent; the pipeline statistics
+stand 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27
+FIXED, 0 UNVERIFIED, 0 BELUM. Desktop, light, GPU
+and touch variants stay the recorded separate gaps.

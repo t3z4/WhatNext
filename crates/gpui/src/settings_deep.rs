@@ -5349,6 +5349,10 @@ impl SettingsDeepState {
             | SettingsAction::LockNow
             | SettingsAction::TogglePrivacyContact { .. }
             | SettingsAction::ToggleStatusCrossPost { .. }
+            | SettingsAction::CreateList
+            | SettingsAction::OpenList(_)
+            | SettingsAction::OpenBroadcasts
+            | SettingsAction::DoorNotice(_)
             | SettingsAction::ChangeAppLockCode => false,
         }
     }
@@ -5377,6 +5381,22 @@ pub enum SettingsAction {
     /// No page stands behind the row, and the pick
     /// stages in the dialog until OK commits it.
     OpenThemeDialog,
+    /// Lists door: create one custom list through the
+    /// caller's lists create page, the same door the
+    /// chat list filter strip opens.
+    CreateList,
+    /// Lists door: open the chats of the custom list
+    /// at this index into the caller's door rows.
+    OpenList(usize),
+    /// Broadcasts door: open the caller's broadcast
+    /// lists page, where lists open, edit and delete
+    /// through the backend contract.
+    OpenBroadcasts,
+    /// Account door: one phone-managed row tapped;
+    /// the caller toasts the row's own specific
+    /// unavailable wording, never the generic door
+    /// line.
+    DoorNotice(&'static str),
     /// Root search clear control. The query text itself is
     /// caller-owned input, like the composer draft.
     ClearSearch,
@@ -5865,6 +5885,17 @@ pub struct SettingsDeepProps<'a> {
     /// or field on this page: that control paints its
     /// focus ring. `None` paints none.
     pub focused_stop: Option<&'a str>,
+    /// The account's custom lists for the mobile
+    /// Lists door, caller order, each subtitle the
+    /// caller-formatted chat count. Empty paints the
+    /// native empty line over the create row.
+    pub custom_lists: &'a [ManageRow<'a>],
+    /// The account's broadcast lists for the mobile
+    /// Broadcasts door, caller order, each subtitle
+    /// the caller-formatted recipient count when
+    /// known. Empty paints the native empty line
+    /// over the manage row.
+    pub broadcast_lists: &'a [ManageRow<'a>],
 }
 
 impl<'a> SettingsDeepProps<'a> {
@@ -5909,6 +5940,8 @@ impl<'a> SettingsDeepProps<'a> {
             spell_personal_focused: false,
             root_scroll_offset: 0.0,
             focused_stop: None,
+            custom_lists: &[],
+            broadcast_lists: &[],
         }
     }
 }
@@ -6332,7 +6365,7 @@ pub fn render<T: 'static>(
         SettingsPage::Advanced => advanced_body(props, cx, on_action).into_any_element(),
         SettingsPage::CustomTheme => custom_theme_body(props, cx, on_action).into_any_element(),
         SettingsPage::AppLockSetup => app_lock_body(props, cx, on_action).into_any_element(),
-        SettingsPage::RootDoor(kind) => root_door_body(props, kind),
+        SettingsPage::RootDoor(kind) => root_door_body(props, kind, cx, on_action),
         SettingsPage::ChatDoor(kind) => chat_door_body(props, kind),
         SettingsPage::FontSize => font_size_body(props, cx, on_action).into_any_element(),
     };
@@ -7040,28 +7073,312 @@ fn root_rows(theme: Theme) -> &'static [RootEntry] {
 /// that left every scrolled row 10 to 11.5 pt low.
 pub const MOBILE_ROOT_SCROLLED_OFFSET: f32 = 536.5;
 
-/// One unbacked mobile root door page: the row subtitle
-/// and the honest unavailable line. No control stands
-/// here, because none of these settings has a backing
-/// in this client yet.
-fn root_door_body(props: &SettingsDeepProps<'_>, kind: RootDoorKind) -> AnyElement {
+/// The contact QR payload for one own phone number:
+/// the native `wa.me` link over the number's digits
+/// alone, so a formatted number encodes the same code
+/// the phone paints. `None` when no digit stands, so
+/// the door paints its honest pending line instead of
+/// a code that reaches nobody.
+#[must_use]
+pub fn contact_qr_payload(phone: &str) -> Option<String> {
+    let digits: String = phone.chars().filter(char::is_ascii_digit).collect();
+    (!digits.is_empty()).then(|| format!("https://wa.me/{digits}"))
+}
+
+/// One mobile root door page. Lists, Broadcasts and
+/// the contact QR code stand on data this client
+/// really holds: the custom lists and broadcast lists
+/// the backend reports, each row opening its chats
+/// or the broadcast page, and the own number encoded
+/// as the native contact code. The Account rows are
+/// phone-managed on a linked device, so each states
+/// its own specific reason on tap instead of the
+/// generic door line. Subscription, Events and
+/// Parental controls carry no backing in this client
+/// yet and keep the honest unavailable line whole.
+fn root_door_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    kind: RootDoorKind,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
     let theme = props.theme;
-    div()
+    let locale = props.locale;
+    let mut children: Vec<AnyElement> = Vec::new();
+    match kind {
+        RootDoorKind::Lists => {
+            if props.custom_lists.is_empty() {
+                children.push(
+                    empty_state(
+                        theme,
+                        label("labels.empty", "No labels yet", locale),
+                        label(
+                            "lists.intro_filters",
+                            "Any list you create becomes a filter at the top of your Chats tab.",
+                            locale,
+                        ),
+                    )
+                    .into_any_element(),
+                );
+            }
+            for (index, list) in props.custom_lists.iter().enumerate() {
+                if index > 0 {
+                    children.push(divider(theme).into_any_element());
+                }
+                children.push(row(
+                    props,
+                    ("settings-door-list", index).into(),
+                    Some(Icon::SwitchAccount.into()),
+                    list.name.to_owned(),
+                    list.subtitle.to_owned(),
+                    Trailing::Chevron,
+                    false,
+                    SettingsAction::OpenList(index),
+                    cx,
+                    on_action,
+                ));
+            }
+            children.push(divider(theme).into_any_element());
+            children.push(nav_row(
+                props,
+                "settings-door-list-create",
+                Icon::ChatPlus,
+                label("lists.new_entry", "New list", locale),
+                label(
+                    "lists.intro_private",
+                    "Only you can see your lists.",
+                    locale,
+                )
+                .to_owned(),
+                SettingsAction::CreateList,
+                cx,
+                on_action,
+            ));
+        }
+        RootDoorKind::Broadcasts => {
+            if props.broadcast_lists.is_empty() {
+                children.push(
+                    empty_state(
+                        theme,
+                        label("chats.broadcast_empty", "No broadcast lists yet", locale),
+                        label(
+                            "chats.broadcast_empty_caption",
+                            "Send a message to many people at once. Only people who have saved your number will receive it.",
+                            locale,
+                        ),
+                    )
+                    .into_any_element(),
+                );
+            }
+            for (index, list) in props.broadcast_lists.iter().enumerate() {
+                if index > 0 {
+                    children.push(divider(theme).into_any_element());
+                }
+                children.push(row(
+                    props,
+                    ("settings-door-broadcast", index).into(),
+                    Some(Icon::BroadcastMessage.into()),
+                    list.name.to_owned(),
+                    list.subtitle.to_owned(),
+                    Trailing::Chevron,
+                    false,
+                    SettingsAction::OpenBroadcasts,
+                    cx,
+                    on_action,
+                ));
+            }
+            children.push(divider(theme).into_any_element());
+            children.push(nav_row(
+                props,
+                "settings-door-broadcast-manage",
+                Icon::BroadcastMessage,
+                label("chats.broadcast_lists", "Broadcast lists", locale),
+                label(kind.subtitle_key(), kind.subtitle(), locale).to_owned(),
+                SettingsAction::OpenBroadcasts,
+                cx,
+                on_action,
+            ));
+        }
+        RootDoorKind::QrCode => {
+            let matrix = props
+                .phone
+                .and_then(contact_qr_payload)
+                .and_then(|payload| crate::connect::qr_matrix_for_payload(&payload));
+            match matrix {
+                Some(matrix) => {
+                    children.push(contact_qr_card(props, &matrix).into_any_element());
+                }
+                None => {
+                    children.push(
+                        prose(
+                            theme,
+                            label(kind.subtitle_key(), kind.subtitle(), locale),
+                        )
+                        .into_any_element(),
+                    );
+                    children.push(
+                        prose(
+                            theme,
+                            label(
+                                "profile.my_phone_unavailable",
+                                "Phone number unavailable",
+                                locale,
+                            ),
+                        )
+                        .into_any_element(),
+                    );
+                }
+            }
+        }
+        RootDoorKind::Account => {
+            // The native Account row set in its order.
+            // A linked device answers none of these
+            // writes, so each row's tap states that
+            // row's own reason, the specific wording
+            // the catalog already carries.
+            for (index, (id, icon, title_key, title, caption_key, caption, notice_key)) in [
+                (
+                    "settings-door-account-security",
+                    Icon::Lock,
+                    "settings.security_notifications",
+                    "Security notifications",
+                    "settings.security_notifications_caption",
+                    "Get notified when a contact's security code changes",
+                    "settings.security_notifications_unavailable",
+                ),
+                (
+                    "settings-door-account-two-step",
+                    Icon::Key,
+                    "settings.two_step",
+                    "Two-step verification",
+                    "settings.two_step_caption",
+                    "Add an extra layer of security",
+                    "shell.settings_two_step_unavailable",
+                ),
+                (
+                    "settings-door-account-change-number",
+                    Icon::Person,
+                    "settings.change_number",
+                    "Change number",
+                    "settings.change_number_caption",
+                    "Move your account to a new phone number",
+                    "shell.settings_change_number_unavailable",
+                ),
+                (
+                    "settings-door-account-info",
+                    Icon::Document,
+                    "settings.request_account_info",
+                    "Request account info",
+                    "settings.request_account_info_caption",
+                    "Create a report of your account information",
+                    "shell.settings_account_info_unavailable",
+                ),
+                (
+                    "settings-door-account-delete",
+                    Icon::Block,
+                    "settings.delete_account",
+                    "Delete my account",
+                    "",
+                    "",
+                    "shell.settings_delete_account_unavailable",
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if index > 0 {
+                    children.push(divider(theme).into_any_element());
+                }
+                children.push(row(
+                    props,
+                    id.into(),
+                    Some(icon.into()),
+                    label(title_key, title, locale).to_owned(),
+                    label(caption_key, caption, locale).to_owned(),
+                    Trailing::Chevron,
+                    false,
+                    SettingsAction::DoorNotice(notice_key),
+                    cx,
+                    on_action,
+                ));
+            }
+        }
+        RootDoorKind::Subscription | RootDoorKind::Events | RootDoorKind::ParentalControls => {
+            children.push(
+                prose(theme, label(kind.subtitle_key(), kind.subtitle(), locale))
+                    .into_any_element(),
+            );
+            children.push(
+                prose(
+                    theme,
+                    label(
+                        "settings.door_unavailable",
+                        "This setting is not available in WhatNext yet.",
+                        locale,
+                    ),
+                )
+                .into_any_element(),
+            );
+        }
+    }
+    div().flex().flex_col().children(children).into_any_element()
+}
+
+/// The own contact code on its white card, the native
+/// QR page construction: the matrix over a quiet
+/// margin, the profile name and number under it. The
+/// card stays white in both schemes, as a code must.
+fn contact_qr_card(props: &SettingsDeepProps<'_>, matrix: &crate::connect::QrMatrix) -> Div {
+    let theme = props.theme;
+    let side = 232.0_f32;
+    let cell = side / matrix.width.max(1) as f32;
+    let mut code = div().flex().flex_col().size(px(side));
+    for row_index in 0..matrix.width.min(256) {
+        let mut line = div().flex().h(px(cell)).w(px(side));
+        let mut cursor = 0usize;
+        for (start, length) in matrix.row_runs(row_index) {
+            if start > cursor {
+                line = line.child(div().w(px(cell * (start - cursor) as f32)).h(px(cell)));
+            }
+            line = line.child(
+                div()
+                    .w(px(cell * length as f32))
+                    .h(px(cell))
+                    .bg(Color::opaque(0x111b21).gpui()),
+            );
+            cursor = start + length;
+        }
+        code = code.child(line);
+    }
+    let mut card = div()
+        .mx(px(theme.spacing.s4))
+        .my(px(theme.spacing.s4))
+        .p(px(theme.spacing.s5))
+        .rounded(px(theme.radius.panel))
+        .bg(Color::opaque(0xffffff).gpui())
         .flex()
         .flex_col()
-        .child(prose(
-            theme,
-            label(kind.subtitle_key(), kind.subtitle(), props.locale),
-        ))
-        .child(prose(
-            theme,
-            label(
-                "settings.door_unavailable",
-                "This setting is not available in WhatNext yet.",
-                props.locale,
-            ),
-        ))
-        .into_any_element()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .child(code);
+    if !props.profile_name.is_empty() {
+        card = card.child(
+            div()
+                .text_size(px(theme.type_scale.heading))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(Color::opaque(0x111b21).gpui())
+                .child(props.profile_name.to_owned()),
+        );
+    }
+    if let Some(phone) = props.phone {
+        card = card.child(
+            div()
+                .text_size(px(theme.type_scale.body2))
+                .text_color(Color::opaque(0x54656f).gpui())
+                .child(phone.to_owned()),
+        );
+    }
+    card
 }
 
 /// Whether a root entry survives the panel search: every
@@ -14134,6 +14451,43 @@ mod tests {
         // subtitle sliver over Lists.
         assert!(MOBILE_ROOT_SCROLLED_OFFSET > 4.0 * MOBILE_PANEL_ROW_H);
         assert!(MOBILE_ROOT_SCROLLED_OFFSET < 5.0 * MOBILE_PANEL_ROW_H + 239.5);
+    }
+
+    #[test]
+    fn wired_root_doors_stand_on_real_data() {
+        // The Lists, Broadcasts and QR doors paint the
+        // backend's own rows and code, the Account rows
+        // state their specific reasons, and only
+        // Subscription, Events and Parental controls
+        // keep the generic unavailable line.
+        assert_eq!(
+            contact_qr_payload("+1 000-000-0000").as_deref(),
+            Some("https://wa.me/10000000000"),
+            "the contact code encodes the digits alone"
+        );
+        assert_eq!(contact_qr_payload(""), None, "no number, no code");
+        assert_eq!(contact_qr_payload("no digits"), None);
+        let src = include_str!("settings_deep.rs");
+        let start = src.find("fn root_door_body").expect("root door body");
+        let end = start + src[start..].find("fn contact_qr_card").expect("qr card");
+        let body = &src[start..end];
+        for paint in [
+            "props.custom_lists",
+            "SettingsAction::OpenList(index)",
+            "SettingsAction::CreateList",
+            "props.broadcast_lists",
+            "SettingsAction::OpenBroadcasts",
+            "contact_qr_payload",
+            "SettingsAction::DoorNotice(notice_key)",
+            "shell.settings_two_step_unavailable",
+        ] {
+            assert!(body.contains(paint), "{paint} stands on its door page");
+        }
+        assert_eq!(
+            body.matches("settings.door_unavailable").count(),
+            1,
+            "the generic line stands only on the unbacked doors"
+        );
     }
 
     #[test]
