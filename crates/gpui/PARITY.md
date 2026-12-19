@@ -44634,3 +44634,57 @@ live window archive and unarchive restart, 42 on
 a paired profile frame with desktop and light, and
 60 on a real community. Checked parity stays 6 of
 110.
+## Invite kind identity (batch 140)
+
+The kind audit after batch 139 read the remaining
+kinds whole: contact card, location and live
+location, document, order, invoice and payment,
+group invite, channel invite, the edited marker and
+view-once. The real defect stood in the invite
+family. A group invite filed its group name as the
+typed summary label, so the stream chip and the chat
+preview painted a bare group name as a system notice
+and the sender's caption was dropped whole; a
+channel admin invite filed its channel name the same
+way; and a channel follower invite fell through to
+the unsupported placeholder, losing the channel it
+named and the caption alike. An invite now keeps its
+fixed kind label on the kind and its own words, the
+name it invites to and then the sender's caption, as
+the body, recovered beside the other structured
+payloads. Both shells compose the display body
+through one backend door, so the chip, the preview
+and a quote of the loaded original state the kind
+beside the name and caption, and the label localizes
+through the typed summary door the audio format
+already used, with no new catalog row and the i18n
+pins standing. Every other typed summary keeps its
+own words bare. No join door stands on the summary:
+the invite code and expiration are not carried, and
+joining stays with the invite link surfaces. Rows
+archived before this lane keep the name as their
+label and paint bare until a re-sync rewrites them.
+Stated remainders from the same audit: a location
+comment and a live location caption still drop, the
+payment family keeps its parity-excluded typed
+placeholder, an invoice states only its label, a
+contact or order preview still states its name or
+words bare, and an invite name is not searchable,
+the standing summary rule. A live invite watched on
+the paired account stays UNVERIFIED.
+
+Proof on the worker box at this lane's head (patch
+sha256 verified identical before applying): the
+backend typed summary test passes 1 of 1, covering
+the group invite, channel admin invite and channel
+follower invite labels with their name and caption
+bodies; the structured text and unhandled filters
+pass 1 and 2; the GPUI typed summary tests pass 2
+of 2 and the model filter passes 57 with 1 ignored;
+the egui convert filter passes 6 of 6; and the five
+settings mobile surfaces capture at 810 by 1440
+dark English byte identical to the batch 121 final
+set, archived, settings, settings scrolled, chat
+settings and the profile editor, so no adopted
+anatomy moved. No parity item rises on this lane;
+checked parity stays 6 of 110.
