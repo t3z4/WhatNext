@@ -4,6 +4,37 @@ All notable changes to WhatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [0.3.2] - 2026-12-19
+
+### Fixed
+
+- Pairing no longer spins forever when no QR payload
+  arrives: a watchdog respawns the session after 35
+  seconds without a payload, at most twice with
+  backoff, then settles on the failed phase with a
+  visible retry. An expired QR respawns a fresh
+  pairing session under the same budget instead of
+  ending the attempt, and a disconnect during pairing
+  schedules the same respawn
+- Logging out removes only the session store
+  (`session.db` and its sidecars), verified gone
+  before the fresh pairing starts; the archive and
+  settings document are no longer deleted with it,
+  and a store that cannot be cleared refuses visibly
+  instead of pairing over a stale identity
+- The connect screen no longer crops in fullscreen
+  or short windows: height tiers compact the card,
+  QR slot and padding below 820 and 680 points, the
+  card caps at a share of the available height and
+  scrolls inside itself, and toasts stand 20 points
+  off the bottom edge with scroll reserve under the
+  footer
+- Windows: whatnext.exe now embeds the application
+  icon and version metadata (ProductName and
+  FileDescription WhatNext, CompanyName t3z4), and
+  the release workflow verifies the icon resource
+  and version fields before packaging
+
 ## [0.3.1] - 2026-12-19
 
 ### Fixed

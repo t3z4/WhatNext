@@ -314,6 +314,40 @@ pub fn remove_archive_files(slot_dir: &Path) {
     }
 }
 
+/// The session store files inside the slot: the
+/// database and the sidecars SQLite keeps beside it.
+const SESSION_STORE_FILES: [&str; 4] =
+    ["session.db", "session.db-wal", "session.db-shm", "session.db-journal"];
+
+/// Removes only the session store from its slot and
+/// verifies every file of the family is gone. A log
+/// out unlinks the device identity, so the store must
+/// not survive into the fresh pairing; the archive
+/// and the settings document are separate stores the
+/// logout does not own and stand untouched here (the
+/// host removes the archive on a relink under its own
+/// rule). A file already gone is success. Any removal
+/// failure, or a file still standing after removal,
+/// is an error the caller surfaces instead of
+/// spawning a fresh session over a stale identity.
+pub fn remove_session_store_files(slot_dir: &Path) -> Result<(), String> {
+    for name in SESSION_STORE_FILES {
+        match std::fs::remove_file(slot_dir.join(name)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!("the old session store could not be removed: {error}"));
+            }
+        }
+    }
+    for name in SESSION_STORE_FILES {
+        if slot_dir.join(name).exists() {
+            return Err("the old session store is still on disk".to_owned());
+        }
+    }
+    Ok(())
+}
+
 /// Splits the slot directory into archive bytes and
 /// everything else, walking subdirectories without
 /// following symlinks.
@@ -542,6 +576,36 @@ mod tests {
         assert!(roots.slot_dir.join("settings.json").exists());
         // Already gone is success, not an error path.
         remove_archive_files(&roots.slot_dir);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn removing_the_session_store_takes_only_the_store_files() {
+        let (root, roots) = roots("logout");
+        for name in ["session.db", "session.db-wal", "session.db-shm", "session.db-journal"] {
+            std::fs::write(roots.slot_dir.join(name), b"x").unwrap();
+        }
+        std::fs::write(roots.slot_dir.join("archive.db"), b"x").unwrap();
+        std::fs::write(roots.slot_dir.join("settings.json"), b"x").unwrap();
+        remove_session_store_files(&roots.slot_dir).expect("store removed and verified gone");
+        for name in ["session.db", "session.db-wal", "session.db-shm", "session.db-journal"] {
+            assert!(!roots.slot_dir.join(name).exists(), "{name} removed");
+        }
+        assert!(roots.slot_dir.join("archive.db").exists(), "archive stands");
+        assert!(roots.slot_dir.join("settings.json").exists(), "settings stand");
+        // Already gone is success, not an error path.
+        remove_session_store_files(&roots.slot_dir).expect("second removal succeeds");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_session_store_that_cannot_leave_is_an_error() {
+        let (root, roots) = roots("logout-stuck");
+        // A directory wearing the store's name cannot be
+        // removed as a file: the failure must surface
+        // instead of a fresh spawn over a stale store.
+        std::fs::create_dir_all(roots.slot_dir.join("session.db")).unwrap();
+        assert!(remove_session_store_files(&roots.slot_dir).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 

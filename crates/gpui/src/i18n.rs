@@ -5468,9 +5468,11 @@ mod tests {
         // compiler resolves them; a dynamic include or
         // cfg_attr path fails. The manifest surface
         // is pinned too (target discovery off, the one
-        // binary target, no build script declared or
-        // present, no workspace, patch or replace
-        // table, no build-dependencies, and path
+        // binary target, exactly the one Windows
+        // resource build script declared and present
+        // under its content hash, no workspace, patch
+        // or replace table, exactly the one pinned
+        // Windows build dependency, and path
         // dependencies only the seven workspace crates
         // already named, whose dependency direction
         // forbids them naming this crate's lookup;
@@ -5560,9 +5562,21 @@ mod tests {
                 assert!(!build_rs.exists(), "the {name} path dependency carries a build script");
             }
         }
-        assert!(
-            !std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/build.rs")).exists(),
-            "a build.rs compiles unscanned by the lookup guards"
+        // This crate's own build script stands pinned
+        // by content hash like core's: it embeds the
+        // Windows icon and version resources and
+        // generates no code, and any edit fails here
+        // until it is reviewed against that claim.
+        let own_build = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/build.rs"))
+            .expect("the gpui build script reads");
+        let mut own_hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for byte in &own_build {
+            own_hash ^= u64::from(*byte);
+            own_hash = own_hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        assert_eq!(
+            own_hash, 0xd366_31e8_0640_d670,
+            "the gpui build script changed; review it against the resource-only claim"
         );
         for config in [
             "/.cargo/config.toml",
@@ -6644,13 +6658,38 @@ mod tests {
         );
         assert!(
             check_manifest(concat!(
-                "[package]\nbuild = \"build.rs\"\n",
+                "[package]\nbuild = \"probe_build.rs\"\n",
                 "autobins = false\nautoexamples = false\n",
                 "autotests = false\nautobenches = false\n",
                 "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
             ))
             .is_err(),
-            "a declared build script is rejected"
+            "another declared build script is rejected"
+        );
+        // The one standing surface passes: the pinned
+        // build script with exactly winresource under
+        // the Windows target.
+        assert!(
+            check_manifest(concat!(
+                "[package]\nbuild = \"build.rs\"\n",
+                "autobins = false\nautoexamples = false\n",
+                "autotests = false\nautobenches = false\n",
+                "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
+                "[target.'cfg(windows)'.build-dependencies]\nwinresource = \"0.1\"\n",
+            ))
+            .is_ok(),
+            "the pinned resource build surface stands"
+        );
+        assert!(
+            check_manifest(concat!(
+                "[package]\nbuild = \"build.rs\"\n",
+                "autobins = false\nautoexamples = false\n",
+                "autotests = false\nautobenches = false\n",
+                "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
+                "[target.'cfg(windows)'.build-dependencies]\nwinresource = \"0.2\"\n",
+            ))
+            .is_err(),
+            "another winresource version is rejected"
         );
         // The manifest pin parses TOML, so every
         // spelling Cargo accepts for an extra target or
@@ -17656,10 +17695,13 @@ mod tests {
     }
 
     /// The manifest surface the guard stands on: target
-    /// discovery off, exactly the one binary target, no
-    /// build script declared. An explicit extra target
-    /// or a build key fails here until the guard scans
-    /// what it compiles, in whatever TOML spelling.
+    /// discovery off, exactly the one binary target,
+    /// exactly the one Windows resource build script
+    /// and its one pinned build dependency. An explicit
+    /// extra target, another build script or another
+    /// build dependency fails here until the guard
+    /// scans what it compiles, in whatever TOML
+    /// spelling.
     fn check_manifest(manifest: &str) -> Result<(), String> {
         // Parsed as TOML, never text-matched: a spaced
         // `[[ bin ]]`, a quoted `"build"` key, a dotted
@@ -17677,10 +17719,11 @@ mod tests {
         // dependency's source for unscanned code,
         // which a proc-macro dependency turns into
         // generated lookup code in this crate; a
-        // build-dependencies table only serves a
-        // build script, which stands rejected above
-        // and absent on disk, so it has no standing
-        // use here. Path dependencies are the seven
+        // build-dependencies table serves only the
+        // one pinned Windows resource build script,
+        // so exactly winresource under the Windows
+        // target stands and every other build
+        // dependency fails. Path dependencies are the seven
         // workspace crates this manifest already
         // names: they compile unscanned, but the
         // dependency direction forbids them naming
@@ -17828,17 +17871,30 @@ mod tests {
             }
         }
         if table.contains_key("build-dependencies") {
-            return Err("a build-dependencies table stands without a build script".into());
+            return Err("a top-level build-dependencies table stands unpinned".into());
         }
         if let Some(targets) = table.get("target").and_then(toml::Value::as_table) {
             for (target, value) in targets {
                 let Some(value) = value.as_table() else {
                     continue;
                 };
-                if value.contains_key("build-dependencies") {
-                    return Err(format!(
-                        "a build-dependencies table for {target} stands without a build script"
-                    ));
+                if let Some(build_deps) =
+                    value.get("build-dependencies").and_then(toml::Value::as_table)
+                {
+                    // The one standing build dependency:
+                    // winresource 0.1 under the Windows
+                    // target, for the pinned resource
+                    // build script. Any other target,
+                    // name, version or spec key fails.
+                    let pinned = target == "cfg(windows)"
+                        && build_deps.len() == 1
+                        && build_deps.get("winresource").and_then(toml::Value::as_str)
+                            == Some("0.1");
+                    if !pinned {
+                        return Err(format!(
+                            "a build-dependencies table for {target} stands outside the pinned winresource"
+                        ));
+                    }
                 }
                 for section in ["dependencies", "dev-dependencies"] {
                     if let Some(deps) = value.get(section).and_then(toml::Value::as_table) {
@@ -17879,9 +17935,10 @@ mod tests {
             }
         }
         match package.get("build") {
-            None => {}
-            Some(toml::Value::Boolean(false)) => {}
-            Some(_) => return Err("a build script stands declared".into()),
+            // The one standing build script, pinned by
+            // content hash where it is read from disk.
+            Some(toml::Value::String(path)) if path == "build.rs" => {}
+            _ => return Err("the build script stands outside the pinned build.rs".into()),
         }
         if package.contains_key("links") {
             return Err("a links build script stands declared".into());

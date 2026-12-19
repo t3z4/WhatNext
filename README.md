@@ -33,7 +33,7 @@ newest build.
 
 ## WhatNext has migrated from egui to GPUI
 
-Version 0.3.1 is the current release, a Windows hotfix on
+Version 0.3.2 is the current release, a Windows hotfix on
 the migration release: the interface has
 moved from egui to [GPUI](https://www.gpui.rs/), the GPU
 accelerated UI framework from the Zed editor, and the GPUI

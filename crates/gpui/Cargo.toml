@@ -22,6 +22,11 @@ autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
+# The one build script: Windows icon and version
+# resources only, no generated code. It is pinned by
+# content hash in the i18n lookup guard, and its one
+# build dependency is pinned there too.
+build = "build.rs"
 
 [[bin]]
 name = "whatnext"
@@ -230,6 +235,14 @@ directories = "6"
 [target.'cfg(windows)'.dependencies]
 tray-icon = "0.27"
 winreg = "0.55"
+
+# The Windows resource compiler for build.rs: embeds
+# packaging/windows/whatnext.ico and the ProductName,
+# FileDescription and CompanyName version metadata.
+# Windows targets only; other platforms compile the
+# build script as a no-op without it.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
 
 # System tray residence (NSStatusItem via AppKit): the
 # same tray-icon and muda menu the Windows section

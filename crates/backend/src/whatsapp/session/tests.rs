@@ -12,28 +12,38 @@ fn run_test(future: impl std::future::Future<Output = ()>) {
         .block_on(future);
 }
 
-/// The post-logout wipe: the account's
-/// session directory, device identity included, is removed,
-/// and the chat archive at the data-dir root, a separate
-/// local store the logout does not own, is untouched.
+/// The post-logout wipe: only the session store
+/// family is removed and verified gone; the chat
+/// archive and the settings document in the same slot
+/// directory are separate stores and stand.
 #[test]
-fn logout_wipe_removes_the_session_dir_and_keeps_the_archive() {
+fn logout_wipe_removes_only_the_session_store() {
     let root =
         std::env::temp_dir().join(format!("whatnext-logout-wipe-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let account = root.join("accounts").join("default");
     std::fs::create_dir_all(&account).expect("account dir");
-    std::fs::write(account.join("session.db"), b"device identity").expect("session store");
-    std::fs::write(root.join("archive.db"), b"chat archive").expect("archive");
-    remove_account_dir_after_logout(&account);
-    assert!(!account.exists(), "the session directory is gone after logout");
+    for name in ["session.db", "session.db-wal", "session.db-shm", "session.db-journal"] {
+        std::fs::write(account.join(name), b"device identity").expect("session store");
+    }
+    std::fs::write(account.join("archive.db"), b"chat archive").expect("archive");
+    std::fs::write(account.join("settings.json"), b"{}").expect("settings");
+    remove_session_store_after_logout(&account).expect("store removed and verified gone");
+    for name in ["session.db", "session.db-wal", "session.db-shm", "session.db-journal"] {
+        assert!(!account.join(name).exists(), "{name} is gone after logout");
+    }
     assert_eq!(
-        std::fs::read(root.join("archive.db")).expect("archive survives"),
+        std::fs::read(account.join("archive.db")).expect("archive survives"),
         b"chat archive",
         "the archive is a separate store and stays"
     );
-    // A second wipe over a missing directory is not an error.
-    remove_account_dir_after_logout(&account);
+    assert!(account.join("settings.json").exists(), "settings stand");
+    // A second wipe over a missing store is not an error.
+    remove_session_store_after_logout(&account).expect("second wipe succeeds");
+    // A store that cannot leave is an error, never a
+    // silent fresh spawn over a stale identity.
+    std::fs::create_dir_all(account.join("session.db")).expect("stuck store");
+    assert!(remove_session_store_after_logout(&account).is_err());
     let _ = std::fs::remove_dir_all(&root);
 }
 

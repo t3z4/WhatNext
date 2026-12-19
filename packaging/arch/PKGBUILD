@@ -1,6 +1,6 @@
 # Maintainer: t3z4 <334409533+t3z4@users.noreply.github.com>
 pkgname=whatnext
-pkgver=0.3.1
+pkgver=0.3.2
 pkgrel=1
 pkgdesc="WhatNext, a fast native WhatsApp client"
 arch=('x86_64' 'aarch64')

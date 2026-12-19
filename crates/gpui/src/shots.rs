@@ -1837,6 +1837,8 @@ mod driver {
         photo_editor: photo_editor::PhotoEditor,
         settings_scroll_offset: f32,
         portrait: bool,
+        window_width: f32,
+        window_height: f32,
     }
 
     impl ShotView {
@@ -2890,6 +2892,8 @@ mod driver {
                 photo_editor,
                 settings_scroll_offset: 0.0,
                 portrait: false,
+                window_width: 1440.0,
+                window_height: 900.0,
             }
         }
 
@@ -3829,7 +3833,8 @@ mod driver {
                         // stored account paints it, so the
                         // surface carries visual proof.
                         has_other_accounts: self.kind == ShotKind::ConnectAccounts,
-                        window_width: 1440.0,
+                        window_width: self.window_width,
+                        window_height: self.window_height,
                     };
                     connect::connect_screen(theme, &view, &strings, cx, ignore_connect)
                         .into_any_element()
@@ -4632,6 +4637,29 @@ mod driver {
     /// hands the panel in portrait mode, the portrait
     /// ground under the 405 pt list measure, never the
     /// desktop panel theme in a phone-sized window.
+    /// The connect screen at the fullscreen and laptop
+    /// matrix the Windows crop report named, light
+    /// scheme, so each height tier paints at its real
+    /// framing instead of the 1440x900 desktop shot.
+    pub fn capture_connect_matrix_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (width, height) in
+            [(1920.0, 1080.0), (1536.0, 864.0), (1280.0, 720.0), (1366.0, 768.0), (800.0, 600.0)]
+        {
+            let name = format!("connect-{}x{}", width as u32, height as u32);
+            reports.push(capture_one(out_dir, &name, width, height, move |_, cx| {
+                cx.new(|cx| {
+                    let mut view = ShotView::new(ShotKind::Connect, Scheme::Light, cx);
+                    view.window_width = width;
+                    view.window_height = height;
+                    view
+                })
+            })?);
+        }
+        Ok(reports)
+    }
+
     pub fn capture_settings_mobile_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
         std::fs::create_dir_all(out_dir)?;
         let mut reports = Vec::new();
@@ -7119,6 +7147,25 @@ mod capture_tests {
             assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
             assert!(report.scene.quads > 0, "no quads: {}", report.summary());
             assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    /// The connect matrix capture: the five fullscreen
+    /// and laptop sizes, each painted, for the layout
+    /// tier proof. Ignored like the core run.
+    #[test]
+    #[ignore = "writes connect matrix PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_connect_matrix() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_connect_matrix_shots(&out_dir).expect("connect matrix capture");
+        assert_eq!(reports.len(), 5);
+        for report in &reports {
+            println!("{}", report.summary());
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
             assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
         }
     }

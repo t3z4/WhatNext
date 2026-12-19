@@ -117,7 +117,17 @@ impl Backend for WhatsappBackend {
             // Only now, with the runtime down and every session
             // connection closed, is the removal safe from being
             // recreated behind our back.
-            session::remove_account_dir_after_logout(&config.account_dir());
+            if let Err(error) =
+                session::remove_session_store_after_logout(&config.account_dir())
+            {
+                // The event sink already moved into the
+                // session, so this cannot speak as a
+                // backend event; the host verifies the
+                // store is gone before the fresh spawn
+                // and refuses visibly there instead of
+                // pairing over a stale identity.
+                tracing::warn!("post-logout session store removal failed: {error}");
+            }
         }
         result
     }
