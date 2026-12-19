@@ -5523,6 +5523,9 @@ mod driver {
             900.0,
             |window, cx| cx.new(|cx| shell::Shell::new(window, cx)),
         )?);
+        Ok(reports)
+    }
+
     /// Batch 152 platform proof, items 86 to 99:
     /// the whole shell at desktop and mobile widths
     /// (the light scheme, the doodle ground, the
