@@ -16,6 +16,14 @@ The modularization program (steps 0 to 10) is complete. This
 document stands as the official ownership record for the
 codebase structure it produced.
 
+Scope note (0.3.0): the shipped interface is GPUI
+(`crates/gpui`, package `gpui-app`, binary `whatnext`), a
+default workspace member. The egui shell in `crates/app`
+(binary `whatnext-egui`) is retired: it stays in the tree for
+reference, outside the default members, and takes no new
+surfaces. The egui module map below is that reference record,
+not the shipped stack; the GPUI module map stands above it.
+
 ## Layers and dependency direction
 
 Imports flow downward only. A module may use `core`, `ui-kit`,
@@ -28,17 +36,35 @@ never imports another feature module.
 | 1 | `crates/store` (schema, messages, chats, search, media, settings_kv) | `core` |
 | 2 | `crates/backend` contract (`contract/`) | `core` |
 | 2 | `crates/backend` whatsapp + fake implementations | contract, `core`, the vendored library |
-| 3 | `crates/ui-kit` (widgets, icons, doodle, emoji font, anim, motion, theme helpers) | `core`, egui, plus the support crates listed in `scripts/module-fences.conf` |
+| 3 | `crates/ui-kit` (widgets, icons, doodle, emoji font, anim, motion, theme helpers for the retired egui shell; `crates/gpui` does not depend on it) | `core`, egui, plus the support crates listed in `scripts/module-fences.conf` |
 | 2 | `crates/passkey` (passkey link ceremony: request parsing, authenticator engine, assertion assembly) | `backend` (the hybrid transport QR matrix it encodes) |
-| 4 | `crates/app` feature modules (below) | all of the above, via contract |
+| 4 | `crates/app` feature modules (below; retired egui shell, reference only) | all of the above, via contract |
 | 5 | `crates/features/*` (stickers) | `core` |
-| 4 | `crates/gpui` (GPUI rewrite app, branch `gpui` only, not a default member) | `core` (incl. `countries`), `backend` contract + fake (real session behind the `whatsapp` feature), `passkey`, `camera`, `video`, `store` behind the `archive` feature |
+| 4 | `crates/gpui` (the shipped GPUI app since 0.3.0, package `gpui-app`, binary `whatnext`, a default member) | `core` (incl. `countries`), `backend` contract + fake (real session behind the `whatsapp` feature), `passkey`, `camera`, `video`, `spell`, `store` behind the `archive` feature |
 
 `ui-kit` is pure drawing: functions take a painter/ui, the theme
 tokens, and plain view data, and return an optional action. It never
 sees `App`, session state, or the backend.
 
-## App feature modules (layer 4)
+## GPUI modules (layer 4, shipped)
+
+One file per surface or concern under `crates/gpui/src/`;
+`crates/gpui/ARCHITECTURE.md` is the detailed map and
+`crates/gpui/PARITY.md` the parity ledger. Gate:
+`cargo test -p gpui-app`.
+
+| Module | Owns |
+|---|---|
+| `shell.rs`, `model.rs`, `surfaces.rs` | shell layout and routing, view model, surface composition |
+| `chat_list.rs`, `conversation.rs`, `composer.rs`, `composer_view.rs`, `search.rs`, `new_chat.rs`, `info_dock.rs` | chat list, conversation stream, composer, search, new chat, info drawer |
+| `status.rs`, `channels.rs`, `communities.rs`, `calls.rs`, `business.rs` | Updates, channels, communities, calls, business surfaces |
+| `settings_deep.rs`, `app_lock.rs`, `connect.rs` | settings pages, app lock, connect and pairing |
+| `live.rs`, `backend.rs`, `storage.rs`, `platform.rs`, `desktop.rs`, `update.rs` | live session adapter over the backend contract, account slots and storage, platform and desktop glue, updater |
+| `primitives.rs`, `theme.rs`, `icons.rs`, `i18n.rs`, `a11y.rs`, `virtual.rs` | shared controls, theme tokens, vector icons, locale tables, accessibility, virtualization |
+| `media.rs`, `photo_editor.rs`, `video_stage.rs`, `voice.rs`, `rich_text.rs`, `latex.rs`, `msginfo.rs`, `msgmenu.rs`, `rowmenu.rs`, `avatar.rs`, `emoji_font.rs`, `text_font.rs`, `asset_cache.rs` | media and message rendering helpers |
+| `diagnostics.rs`, `frame_probe.rs`, `harness.rs`, `shots.rs` | diagnostics, frame probe, test harness, headless screenshots |
+
+## Retired egui feature modules (layer 4, reference only)
 
 | Module | Owns (surface) | State partition | Gate command |
 |---|---|---|---|
@@ -304,7 +330,7 @@ domain handler takes the context plus the command and either
 handles it or hands it back unclaimed.
 
 Split plans for successor files still over 1,500 lines (rule
-6): `contract/events.rs` (2,299) and `contract/types.rs` (1,910) are flat enum/type catalogs; if they grow past their
+6): `contract/events.rs` (2,315) and `contract/types.rs` (1,911) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
 the `commands.rs` grouping. `fake/messages.rs` (3,111) splits
 per fixture family (scripted chats, stress, friend threads) if it

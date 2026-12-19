@@ -1,5 +1,12 @@
 # App state field partition map
 
+> Scope note (0.3.0): this is the retired egui shell's
+> (`crates/app`) partition map, kept as a reference record.
+> The shipped GPUI shell (`crates/gpui`) keeps its state in
+> the surface modules, `model.rs`, `shell.rs` and
+> `surfaces.rs`; see `MODULES.md`. Nothing below describes
+> the shipped stack.
+
 Where every root `App` field lives after modularization step 3.
 Parked branches rebase mechanically with this table: an access
 `app.<field>` (or `self.<field>`) becomes the path in the right

@@ -146,7 +146,8 @@ building it.
   results on the previous stable (`rustup toolchain install
   <version>`) before assuming the tree regressed.
 - Declared MSRV floors: the workspace floor is 1.85 (workspace
-  `Cargo.toml`), and `crates/app` raises its floor to 1.89 (for
+  `Cargo.toml`), and the shipped `crates/gpui` raises its floor
+  to 1.89, as does the retired egui crate `crates/app` (for
   `File::try_lock`). In practice the locked dependencies require a
   newer rustc than either floor, and cargo enforces that itself.
   Use current stable for development, and do not rely on language
@@ -161,7 +162,7 @@ never touches the target directory the full checks and release
 builds use.
 
 ```bash
-scripts/dev.sh check [crate]          # cargo check -p <crate> --all-targets (default: app)
+scripts/dev.sh check [crate]          # cargo check -p <crate> --all-targets (default: gpui-app)
 scripts/dev.sh check-all              # cargo check --workspace --all-targets
 scripts/dev.sh run -- --demo          # cargo run -p gpui-app, args after --
 scripts/dev.sh test <filter> [crate]  # cargo test -p <crate> -- <filter>

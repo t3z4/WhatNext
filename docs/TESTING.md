@@ -15,6 +15,12 @@ leg (fmt, check, clippy, the standalone backend and store checks,
 the module fences), and it never ignores, deletes, or loosens a
 test.
 
+Scope note (0.3.0): in this document "the app suite" is the
+retired egui shell's suite (`cargo test -p app`), which the
+runner still chunks as described below. The shipped GPUI
+suite (`gpui-app`) runs in the runner's non-app leg, with the
+rest of the default workspace members.
+
 ## Why not plain `cargo test --workspace`
 
 The non-app suites are stable in a single process. The app suite

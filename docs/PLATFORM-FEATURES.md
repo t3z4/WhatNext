@@ -30,7 +30,7 @@ stated here, this document is the record.
 | Fake backend | the passkey fixture in `crates/backend/src/fake/mod.rs`, toggles in `crates/backend/src/fake/env.rs` |
 | App adoption | egui: `crates/app/src/live/events/sync.rs`, `crates/app/src/live/session/passkey_link.rs`; GPUI: the live adapter and shell ceremony slot in `crates/gpui/src/live.rs` and `crates/gpui/src/shell.rs`, settling through `ConnectState` in `crates/gpui/src/platform.rs` |
 | UI | egui: `crates/app/src/connect_passkey.rs`, swapped into the connect card by `crates/app/src/connect.rs`; GPUI: the passkey presentation in `crates/gpui/src/connect.rs` |
-| Locales | the `connect.` keys in `crates/app/locales/shell.toml` |
+| Locales | the `connect.` keys in `crates/app/locales/shell.toml`, copied into the GPUI tables in `crates/gpui/src/i18n.rs` |
 | Tests | named per layer in the test section below |
 | Demo reachability | the `connect-passkey-gate` scenario in `scripts/shots.toml` |
 

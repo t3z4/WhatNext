@@ -1,9 +1,15 @@
 # GPUI rewrite plan
 
-Branch `gpui` only. Backend, core, and store stay. The egui app crate
-is replaced surface by surface behind the same state contracts, so no
-surface ships until it passes the adopted anatomy gate against the
-native reference (see FINAL-AUDIT.md phase 3) with its backing proven.
+Status note: since 0.3.0 the GPUI app is the shipped
+WhatNext and the egui shell is retired (see `RELEASE.md`).
+The migration shipped before parity is complete, so this
+plan and `PARITY.md` remain the record of what is still open;
+nothing here claims the rewrite is finished. Backend, core,
+and store stay. The egui app crate was replaced surface by
+surface behind the same state contracts, and a surface is
+checked only when it passes the adopted anatomy gate against
+the native reference (see FINAL-AUDIT.md phase 3) with its
+backing proven.
 
 ## Order
 

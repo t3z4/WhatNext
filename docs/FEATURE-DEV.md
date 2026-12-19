@@ -13,6 +13,14 @@ document owns the details, this one links to it instead of
 restating it. If a step here ever conflicts with `MODULES.md`,
 `MODULES.md` wins.
 
+Scope note (0.3.0): the shipped interface is GPUI
+(`crates/gpui`, package `gpui-app`, binary `whatnext`); the
+egui shell in `crates/app` is retired and takes no new
+surfaces. Layers 4 to 6 and 10 below name the GPUI homes.
+The worked examples at the end were traced in the egui shell
+before the migration and stand as the reference record of
+those slices, not as paths to copy for new work.
+
 ## The workflow, in one view
 
 1. Branch one short-lived branch off `staging`, one job per
@@ -133,67 +141,59 @@ is a decision the pull request states, not an oversight.
 
 ### 4. App adoption
 
-- The app consumes the new event in `crates/app/src/live/`:
-  outbound commands are sent from the domain module that owns
-  the surface (`crates/app/src/live/business.rs` for business
-  surfaces, `crates/app/src/live/actions.rs` for chat actions),
-  and inbound events are applied in
-  `crates/app/src/live/events/` (one module per domain, for
-  example `messages.rs`, `profile.rs`, `groups.rs`,
-  `calls.rs`, with `mod.rs` routing each `BackendEvent` to its
-  handler).
-- Apply functions mutate app state and nothing else: they do
-  not draw, and they do not call the protocol. Optimistic UI
-  updates pair with a rollback on the failure event (the chat
-  action rollback lives in
-  `crates/app/src/live/changed/`, with the chat-state appliers).
+- The GPUI shell consumes the new event in
+  `crates/gpui/src/live.rs`: outbound commands are sent from
+  the surface module that owns the feature (for example
+  `crates/gpui/src/business.rs`, `crates/gpui/src/chat_list.rs`),
+  and inbound wire events are applied by
+  `live::apply_wire_event` and its per-domain appliers in the
+  same file.
+- Apply functions mutate shell and model state and nothing
+  else: they do not draw, and they do not call the protocol.
+  Optimistic UI updates pair with a rollback on the failure
+  event, in the same applier family.
 - Session lifecycle concerns (starting, restoring, tearing
-  down) belong to `crates/app/src/live/session/`, not to the
-  feature's event handler.
+  down) belong to the live adapter and `crates/gpui/src/backend.rs`,
+  not to the feature's event handler. The retired egui homes
+  (`crates/app/src/live/`) are reference only.
 
 ### 5. UI surface and state
 
-- Draw the surface in its owning module: panels in
-  `crates/app/src/panels/`, the chat list in
-  `crates/app/src/chatlist/`, the open conversation in
-  `crates/app/src/conversation/`, rich message surfaces in
-  `crates/app/src/rich_ui/`, settings in
-  `crates/app/src/settings/`. Pure drawing helpers that need no
-  app state belong in `crates/ui-kit`.
-- New state goes into the owning domain partition under
-  `crates/app/src/state/` (one file per domain: `chatlist.rs`,
-  `panels.rs`, `session.rs`, and their siblings; the partition
-  map is `docs/STATE-FIELDS.md`). Root `App` fields are frozen.
-- A new field in a partitioned struct needs a `statefield`
-  manifest entry in `scripts/module-fences-manifest.txt`. Do
-  not guess the format: run the preflight
-  (`scripts/check-change.sh`) and the fence prints the exact
-  line to append, once the field is approved in review. The
-  manifest only ever shrinks or swaps under the successor rule
-  in `MODULES.md`; ceilings are never raised.
-- Colors, fonts, and spacing come only from theme tokens, and
-  every new screen is reachable in demo mode and selectable
-  with `--screen <name>` (the `Screen` enum in
-  `crates/app/src/state/layout.rs`, parsed in
-  `crates/app/src/state/args.rs`), so screenshots stay
-  reproducible. CONTRIBUTING.md sections 6 and 7 hold the full
-  UI and design-note rules; a new Settings row is a design-note
-  surface and registers its title and keywords as locale keys.
+- Draw the surface in its owning GPUI module under
+  `crates/gpui/src/`: the chat list in `chat_list.rs`, the
+  open conversation in `conversation.rs`, Updates, channels,
+  communities, calls and business in `status.rs`,
+  `channels.rs`, `communities.rs`, `calls.rs` and
+  `business.rs`, settings in `settings_deep.rs`. Shared
+  controls belong in `primitives.rs`; the GPUI shell does not
+  use `crates/ui-kit`, which serves the retired egui shell.
+- New state goes into the owning surface module or the view
+  model in `crates/gpui/src/model.rs`, composed by
+  `shell.rs` and `surfaces.rs`. (`docs/STATE-FIELDS.md` is
+  the retired egui partition map, kept as a record.)
+- Colors, fonts, and spacing come only from theme tokens
+  (`crates/gpui/src/theme.rs`), and every new screen is
+  reachable in demo mode (`cargo run -p gpui-app -- --demo`,
+  English sample data behind the explicit flag only), so
+  screenshots stay reproducible through the headless shots
+  in `crates/gpui/src/shots.rs`. CONTRIBUTING.md sections 6
+  and 7 hold the full UI and design-note rules; a new
+  Settings row is a design-note surface and registers its
+  title and keywords as locale keys.
 
 ### 6. Locale keys
 
-- Every new user-facing string is a key in the owning domain
-  file under `crates/app/locales/` (the seven files:
-  `common.toml`, `shell.toml`, `chatlist.toml`,
-  `conversation.toml`, `calls.toml`, `panels.toml`,
-  `settings.toml`), looked up with `t()` or `tf()` from
-  `crates/app/src/i18n.rs`. The key's first segment names its
-  domain and must match the file it sits in; the fences enforce
-  ownership, no duplicates, and that every looked-up key exists.
-- Indonesian mirrors the same split under
-  `crates/app/locales/id/` for the domains it covers;
-  `docs/I18N.md` states which surfaces must stay fully
-  translated. Never hardcode a user-facing string in draw code.
+- Every new user-facing string is a key in the GPUI locale
+  tables in `crates/gpui/src/i18n.rs` (plus the module tables
+  in `calls`, `channels`, `communities` and `status`),
+  looked up with `t(key, locale)` or `tf(...)`. A key the
+  egui catalogs already carry is copied verbatim, English and
+  Indonesian, from the owning domain file under
+  `crates/app/locales/`; a GPUI-only key is authored in both
+  locales in the catalogs' style. The parity tests in
+  `i18n.rs` keep the two tables key-identical and pin the
+  counts. `docs/I18N.md` is the full procedure.
+- Never hardcode a user-facing string in draw code.
 
 ### 7. Store, only if the feature persists
 
@@ -244,16 +244,16 @@ is a decision the pull request states, not an oversight.
 ### 10. Demo reachability and screenshots
 
 - The feature must be reachable in demo mode
-  (`cargo run -p app -- --demo`) and in scripted live mode
-  (`cargo run -p app -- --live --fake-backend --fake-linked`),
-  driven by the fake from layer 3. A surface that only a real
-  account can reach cannot be screenshot or reviewed.
+  (`cargo run -p gpui-app -- --demo`, English sample data),
+  driven by the fake from layer 3 where it needs a backend.
+  A surface that only a real account can reach cannot be
+  screenshot or reviewed.
 - UI changes ship before and after screenshots at identical
-  framing, taken with the demo screen flags, for example
-  `cargo run -p app -- --demo --screen <name>` (the pull
-  request template carries the same instruction). The extra
-  QA flags that open a specific panel or dialog are catalogued
-  in `crates/app/src/state/args.rs`.
+  framing, taken with the GPUI headless shots
+  (`crates/gpui/src/shots.rs`; the command stands in
+  `crates/gpui/README.md`). The egui-era rig in
+  `docs/SCREENSHOTS.md` captures the retired shell and is
+  not proof for a GPUI surface.
 
 ## Worked example A: a chat action, end to end
 
