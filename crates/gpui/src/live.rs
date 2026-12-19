@@ -22824,6 +22824,17 @@ impl BackendPort for LiveBackend {
             cursor: cursor.clone(),
         }) {
             Ok(()) => {
+                // A first-page ask retires the standing
+                // cursor with the query it belonged to:
+                // the rows stay while the page flies, but
+                // no load-more may pair the new query
+                // with the old query's cursor, and the
+                // footer stops offering a next page the
+                // replaced list never earned.
+                if cursor.is_none() {
+                    self.directory_cursor = None;
+                    self.channel_directory.has_more = false;
+                }
                 self.directory_pending = Some((query, cursor));
                 self.channel_directory.loading = true;
                 self.channel_directory.failed = None;
@@ -35772,6 +35783,42 @@ mod tests {
         assert_eq!(directory.entries.len(), 3, "the standing rows survive");
         assert_eq!(directory.failed.as_deref(), Some("directory failed"));
         assert!(!directory.loading);
+        // A landed page earns its cursor; the next
+        // first-page ask retires that cursor with its
+        // query, so a load-more behind the new search
+        // text asks nothing instead of pairing the new
+        // query with the old query's cursor.
+        live.request_channel_directory(None, false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchChannelDirectory { query: None, cursor: None })
+        ));
+        live.apply_wire_event(WireEvent::ChannelDirectoryFetched {
+            query: None,
+            cursor: None,
+            entries: vec![guest(CHANNEL, "City News")],
+            next_cursor: Some("cursor-9".to_owned()),
+        });
+        assert!(live.channel_directory().has_more);
+        live.request_channel_directory(Some("trail"), false).unwrap();
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::FetchChannelDirectory { query: Some(ref query), cursor: None })
+                if query == "trail"
+        ));
+        assert!(!live.channel_directory().has_more, "the old cursor retires");
+        live.request_channel_directory(Some("trail"), true).unwrap();
+        assert!(cmd_rx.try_recv().is_err(), "no load-more over a retired cursor");
+        live.apply_wire_event(WireEvent::ChannelDirectoryFetched {
+            query: Some("trail".to_owned()),
+            cursor: None,
+            entries: vec![guest("120207333333333333@newsletter", "Trail Notes")],
+            next_cursor: None,
+        });
+        let directory = live.channel_directory();
+        assert_eq!(directory.entries.len(), 1);
+        assert_eq!(directory.entries[0].name, "Trail Notes");
+        assert!(!directory.has_more);
     }
 
     #[test]
