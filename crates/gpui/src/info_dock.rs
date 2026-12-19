@@ -987,7 +987,9 @@ pub struct InfoDockProps<'a> {
     pub own_profile_name: &'a str,
     /// Current page inside the dock.
     pub subpage: InfoSubpage,
-    /// Contact About text, when the contact carries one.
+    /// Contact About override; `None` paints the chat
+    /// record's own About, the one source the live
+    /// adapter fills.
     pub about: Option<&'a str>,
     /// Group description; `None` prints the native
     /// "No description yet." line.
@@ -2962,6 +2964,25 @@ fn username_line(chat: &Chat) -> Option<String> {
         .map(|name| format!("@{name}"))
 }
 
+/// The contact dock's About line: the caller's override
+/// when one stands, else the chat record's own About the
+/// live adapter filled from ContactAbout, direct chats
+/// alone and a blank one painting nothing, the egui user
+/// body whole. Deriving from the chat keeps every caller
+/// painting the fetched About; a props copy alone left
+/// the shell drawer without the section while the record
+/// already carried the text.
+fn about_line<'a>(props: &InfoDockProps<'a>) -> Option<&'a str> {
+    if props.chat.kind != ChatKind::Direct {
+        return None;
+    }
+    props
+        .about
+        .or(props.chat.about.as_deref())
+        .map(str::trim)
+        .filter(|about| !about.is_empty())
+}
+
 /// Whether the verified badge stands beside the identity
 /// name: the chat record's own verified standing whole,
 /// the egui profile header read, which badges every kind
@@ -3192,7 +3213,7 @@ fn contact_sections<T: 'static>(
             business_section(props, section, cx, on_action, sections, focused_child);
         }
     }
-    if let Some(about) = props.about {
+    if let Some(about) = about_line(props) {
         push_standing_piece(sections, focused_child, || {
             section_label(theme, tr(props, "profile.about")).into_any_element()
         });
@@ -6761,6 +6782,41 @@ mod tests {
         chat.kind = ChatKind::Group;
         chat.username = Some("sarah_miller".to_owned());
         assert_eq!(username_line(&chat), None, "a group dock carries no line");
+    }
+
+    /// The About line paints from the chat record the
+    /// live adapter fills, with no caller copy standing:
+    /// a fetched About shows, an unknown or blank one
+    /// paints nothing, a group or channel dock borrowing
+    /// the contact anatomy carries no line, and a caller
+    /// override still wins for fixtures.
+    #[test]
+    fn about_line_paints_from_the_chat_record() {
+        let model = crate::model::DemoModel::demo();
+        let mut chat = model
+            .chats()
+            .iter()
+            .find(|chat| chat.kind == ChatKind::Direct)
+            .expect("demo model carries a direct chat")
+            .clone();
+        chat.about = Some("Coffee first, then the garden.".to_owned());
+        let props = InfoDockProps::new(Theme::dark(), &chat);
+        assert_eq!(about_line(&props), Some("Coffee first, then the garden."));
+        chat.about = None;
+        let props = InfoDockProps::new(Theme::dark(), &chat);
+        assert_eq!(about_line(&props), None, "unknown paints nothing");
+        chat.about = Some("  ".to_owned());
+        let props = InfoDockProps::new(Theme::dark(), &chat);
+        assert_eq!(about_line(&props), None, "blank paints nothing");
+        chat.about = Some("Coffee first, then the garden.".to_owned());
+        let mut props = InfoDockProps::new(Theme::dark(), &chat);
+        props.about = Some("Fixture override");
+        assert_eq!(about_line(&props), Some("Fixture override"));
+        for kind in [ChatKind::Group, ChatKind::Channel, ChatKind::Broadcast] {
+            chat.kind = kind;
+            let props = InfoDockProps::new(Theme::dark(), &chat);
+            assert_eq!(about_line(&props), None, "a {kind:?} dock carries no line");
+        }
     }
 
     /// The verified badge stands beside the identity
