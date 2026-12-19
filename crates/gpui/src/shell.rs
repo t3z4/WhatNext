@@ -483,6 +483,7 @@ fn lists_roster_rows(chats: &[crate::model::Chat]) -> Vec<business::ListsRosterR
             group: chat.is_group(),
             avatar_seed: chat.avatar_seed,
             photo: chat_photo_source(chat),
+            photo_loading: chat.photo_loading,
         })
         .collect()
 }
@@ -20899,6 +20900,7 @@ impl Shell {
                 channel: matches!(chat.kind, ChatKind::Channel | ChatKind::Broadcast),
                 avatar_seed: chat.avatar_seed,
                 avatar: chat_photo_source(chat),
+                avatar_loading: chat.photo_loading,
             })
             .collect();
         // Each call's peer chat resolves through one
@@ -42509,6 +42511,25 @@ mod tests {
             "only people and groups stand in the picker"
         );
         assert!(roster.len() < chats.len(), "the demo archived chat never reaches the picker");
+        // A roster chat mid-fetch carries its loading
+        // fact into the picker row, so the seat paints
+        // the loading disc the chat list paints instead
+        // of the silhouette standing in.
+        let loading_id = roster[0].chat_id;
+        for chat in &mut chats {
+            if chat.id == loading_id {
+                chat.photo = None;
+                chat.photo_loading = true;
+            }
+        }
+        let roster = lists_roster_rows(&chats);
+        assert!(
+            roster
+                .iter()
+                .find(|row| row.chat_id == loading_id)
+                .is_some_and(|row| row.photo.is_none() && row.photo_loading),
+            "the loading fact rides the picker row whole"
+        );
         // Locking and channel-kind rows leave too, order
         // otherwise standing.
         let first = roster[0].chat_id;

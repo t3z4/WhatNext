@@ -42,6 +42,29 @@ fn a_channel_picture_path_cannot_leave_the_media_host() {
 }
 
 #[test]
+fn a_non_image_download_never_settles_as_the_picture() {
+    // The contact, group and community lookup shares
+    // the channel rule: image bytes land with their
+    // server ID, and an error page, an empty body or a
+    // failed download stays retryable instead of
+    // caching as the picture behind the silhouette.
+    let id = Some("pic-1".to_owned());
+    match avatar_outcome_from_download(id.clone(), Some(vec![0xFF, 0xD8, 0xFF, 0xE0])) {
+        AvatarOutcome::Bytes { picture_id, bytes } => {
+            assert_eq!(picture_id, id);
+            assert_eq!(bytes, [0xFF, 0xD8, 0xFF, 0xE0]);
+        }
+        _ => panic!("image bytes land as the picture"),
+    }
+    for downloaded in [Some(b"<html>error</html>".to_vec()), Some(Vec::new()), None] {
+        assert!(matches!(
+            avatar_outcome_from_download(id.clone(), downloaded),
+            AvatarOutcome::Unavailable
+        ));
+    }
+}
+
+#[test]
 fn only_image_bytes_count_as_a_channel_picture() {
     assert!(is_image_bytes(&[0xFF, 0xD8, 0xFF, 0xE0]));
     assert!(is_image_bytes(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]));

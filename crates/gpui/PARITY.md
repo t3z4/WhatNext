@@ -48399,3 +48399,116 @@ REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop
 light, GPU, touch, the paired frozen account,
 report and business frames, and the missing
 contracts above stay the recorded separate gaps.
+
+## Batch 154 lane: live avatar download and loading seats, phone glyph slot guard
+
+Items 97 and 96 re-audited on base 7e6a1ac53, the
+avatar path whole from the wire download to the
+painted seat, and the phone glyph slots from the
+asset contract to the bottom bar paint. Three real
+gaps stood in the code and all three now close in
+source; the proof standing is recorded below as
+static only, on the owner's instruction that no
+build or test runs in this lane.
+
+Item 97 first, the download. The channel picture
+path already refused a download that is not an
+image, but the contact, group and community lookup
+filed whatever the CDN answered as Bytes: an error
+page with a 200 or an empty body cached as the
+picture for the session, the facade sniff refused
+it, the silhouette painted for a contact who has a
+picture, and the asked mark suppressed every
+refetch behind it. The lookup now settles through
+one outcome rule with the channel path: image
+bytes land with their server picture ID, and a
+non-image, an empty body or a failed download
+stays Unavailable, retryable under the standing
+five minute gate and never cached as a negative.
+The own picture read-back reads the same rule, so
+a non-image download stands as no picture this
+read-back instead of bytes the rail and profile
+hero sniff-refuse into the silhouette while a real
+picture stands. The rest of the live path audited
+whole and stood: fetch once per identity with the
+negative cached for the session, the retry gate,
+generation stamps retiring stale answers whole,
+picture ID change and AvatarChanged retiring the
+cached bytes into one refetch, the sender funnel
+adopting into the roster row, and the loading disc
+painting while a fetch stands with the silhouette
+only for an identity known to have no picture.
+
+The seats next. Two roster surfaces still dropped
+the loading fact their chat carried: the lists
+member picker rows and every calls seat (favorites,
+history row and detail, both pickers, the stage
+identity and stage frame) painted through the
+Option seat, so a chat mid-fetch wore the
+silhouette there while the chat list painted the
+loading disc for the same identity. Both row types
+now carry the roster chat's loading fact beside
+the sniffed source, stamped in the shell and the
+shots driver alike, and paint through the new
+source-seat dispatch in the avatar facade: a
+landed source wins over a stale loading flag, no
+source mid-fetch loads, and no source with no
+fetch standing is the known-absent default form.
+The status author, communities and channels rows
+still carry a source alone behind their snapshot
+keys; that remainder stands recorded here, not
+claimed closed.
+
+Item 96 last, the slot contract. The phone glyph
+slots stood empty over the measured WDS fallback,
+but a landed asset painted whatever it carried:
+bytes that were not UTF-8 SVG, an SVG with no path
+outline, an outline the parser refuses, or a
+960-grid export nobody rescaled would have painted
+a blank or forty times too large tab instead of
+the fallback. A slot asset now paints only when it
+stands the slot whole, verbatim SVG on the shared
+24 grid with every outline parsing, and anything
+else keeps the measured fallback whole, so a bad
+asset drop degrades to the standing ink. The SVG
+splitter under it reads the shapes verbatim WDS
+and Material exports arrive in: a path tag split
+across lines, either quote form, spaces around
+the equals sign, an id attribute never answering
+for d, and stroke none carrying no stroke. No
+glyph changed and none was traced: the updates
+tail and resting communities outline phone forms
+still have no repo, frozen WDS or official
+Material asset, and the slots still stand empty
+over the batch 154 measured fallback. The device
+checklist row W4 now names the calls and lists
+seats beside the standing avatar seats.
+
+Proof in this lane is static audit only, no build,
+no test and no cargo run on the owner's
+instruction; Rifan builds. The new tests stand
+written but UNVERIFIED: the download outcome test
+in the backend profile tests, the source-seat
+dispatch asserts in the avatar facade test, the
+lists roster loading stamp in the shell lists
+test, and the slot guard and attribute read
+asserts in the phone glyph slot test. No capture
+and no live sitting stand behind this lane.
+
+Verdicts per item. Item 97 stays unchecked: the
+download can no longer cache a non-image as the
+picture and the calls and lists seats now paint
+the three states whole, but a live profile photo
+end to end and the tint slot assignment against
+native stay unproven until the device sitting
+runs, and the status, communities and channels
+rows still drop the loading fact. Item 96 stays
+unchecked: the slot now refuses an asset that
+cannot paint the tab, but the phone forms still
+paint the WDS fallback and the full set has no per
+icon native diff. Checked parity stands at 94 of
+110 items, 85.5 percent, unchanged in this lane;
+the pipeline statistics stand 110/110 touched, 6
+VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0
+BELUM. Desktop light, GPU, touch and the paired
+frozen frames stay the recorded separate gaps.

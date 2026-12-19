@@ -236,6 +236,28 @@ impl<'a> From<Option<&'a ImageSource>> for AvatarPhoto<'a> {
     }
 }
 
+/// The picture state whole from a surface row's facts,
+/// the [`avatar_photo_state`] dispatch for rows that
+/// carry a sniffed source instead of bytes: a landed
+/// source wins over a stale loading flag, no source
+/// with the fetch in flight is loading, and no source
+/// with no fetch standing is known-absent. A row that
+/// drops the loading fact paints the silhouette while
+/// the chat list paints the loading disc for the same
+/// identity, so a surface whose roster chat can stand
+/// mid-fetch carries both facts and reads them here.
+#[must_use]
+pub fn avatar_photo_source_state(
+    photo: Option<&ImageSource>,
+    photo_loading: bool,
+) -> AvatarPhoto<'_> {
+    match photo {
+        Some(source) => AvatarPhoto::Photo(source),
+        None if photo_loading => AvatarPhoto::Loading,
+        None => AvatarPhoto::Absent,
+    }
+}
+
 /// [`element`] with an explicit identity seed, for callers
 /// whose model already carries the backend `avatar_seed`.
 /// `None` reads as known-absent; a caller whose fetch may
@@ -1197,6 +1219,16 @@ mod tests {
         }
         assert!(matches!(paint_of(AvatarPhoto::from(None::<&ImageSource>)), Paint::Default));
         assert!(matches!(paint_of(AvatarPhoto::from(Some(&source))), Paint::Photo(_)));
+        // The source-seat dispatch whole: a landed
+        // source wins over a stale loading flag, no
+        // source mid-fetch loads, and no source with no
+        // fetch standing is the known-absent default.
+        assert!(matches!(
+            paint_of(avatar_photo_source_state(Some(&source), true)),
+            Paint::Photo(_)
+        ));
+        assert!(matches!(paint_of(avatar_photo_source_state(None, true)), Paint::Loading));
+        assert!(matches!(paint_of(avatar_photo_source_state(None, false)), Paint::Default));
     }
 
     #[test]

@@ -255,10 +255,8 @@ pub(super) async fn fetch_avatar(client: &Client, jid_str: &str, community: bool
         Ok(ProfilePictureLookup::Found(picture)) => {
             let picture_id = Some(picture.id.clone());
             let url = picture.url.clone();
-            match tokio::task::spawn_blocking(move || download_picture(&url)).await {
-                Ok(Some(bytes)) => AvatarOutcome::Bytes { picture_id, bytes },
-                _ => AvatarOutcome::Unavailable,
-            }
+            let downloaded = tokio::task::spawn_blocking(move || download_picture(&url)).await;
+            avatar_outcome_from_download(picture_id, downloaded.ok().flatten())
         }
         Ok(ProfilePictureLookup::NotFound | ProfilePictureLookup::NotAuthorized) => {
             AvatarOutcome::Missing
@@ -337,6 +335,27 @@ fn channel_picture_url(host: &str, direct_path: &str) -> Option<String> {
     Some(format!("https://{host}{direct_path}"))
 }
 
+/// The outcome a finished picture download settles as:
+/// image bytes land as the picture with its server ID,
+/// and anything else (no download, an empty body, a CDN
+/// error page with a 200) stays Unavailable, retryable
+/// under the caller's rate limit. Filing a non-image as
+/// Bytes would cache it as the picture for the session:
+/// the facade sniff refuses it, the silhouette paints
+/// for a contact who has a picture, and the asked mark
+/// suppresses every refetch. The channel path already
+/// reads its download this way; the contact, group and
+/// community lookup shares the rule here.
+fn avatar_outcome_from_download(
+    picture_id: Option<String>,
+    downloaded: Option<Vec<u8>>,
+) -> AvatarOutcome {
+    match downloaded {
+        Some(bytes) if is_image_bytes(&bytes) => AvatarOutcome::Bytes { picture_id, bytes },
+        _ => AvatarOutcome::Unavailable,
+    }
+}
+
 /// Whether downloaded bytes start as an image WhatsApp
 /// serves profile pictures as (JPEG, PNG or WebP). A CDN
 /// answer that is not an image (an error page with a 200)
@@ -356,7 +375,16 @@ pub(super) async fn fetch_own_picture(client: &Client, jid: &Jid) -> Option<Vec<
         ProfilePictureRequest::new(ProfilePictureTarget::Contact(jid), ProfilePictureType::Preview);
     let found = client.pictures().lookup(request).await.ok()?.into_found()?;
     let url = found.url;
-    tokio::task::spawn_blocking(move || download_picture(&url)).await.ok().flatten()
+    // A download that is not an image reads as no
+    // picture this read-back, never as bytes the hero
+    // and rail would sniff-refuse into the silhouette
+    // while a real picture stands: the next read-back
+    // asks again, the contact rule whole.
+    tokio::task::spawn_blocking(move || download_picture(&url))
+        .await
+        .ok()
+        .flatten()
+        .filter(|bytes| is_image_bytes(bytes))
 }
 
 /// Downloads a profile picture from its CDN URL. The URL passes
