@@ -44,11 +44,15 @@
 //! The one exception is [`chat_row_label`]: unread count, mute,
 //! and pin have no AccessKit state, so they ride in the label.
 //!
-//! Still UNVERIFIED: OS preference detection. GPUI exposes no
-//! reduced-motion or high-contrast query in the docs read, so
-//! [`OsHints`] is fed by the platform layer when it learns
-//! one; until then the in-app override is the only source and
-//! defaults are off.
+//! OS preference detection stands in the desktop layer:
+//! the XDG appearance portal and the GTK settings file on
+//! Linux, the accessibility registry values on Windows,
+//! and the universal access defaults on macOS feed
+//! [`OsHints`], each probe stating only what the desktop
+//! said and unknown staying unknown. Still UNVERIFIED: a
+//! screen reader run and a full focus order audit on a
+//! real device; the nodes, registry and keyboard rules
+//! stand tested, the announcement itself does not.
 //!
 //! Wiring: the shell routes icon buttons and rows through
 //! the constructors and rebuilds a [`FocusRegistry`] from
@@ -56,9 +60,10 @@
 //! in-app choices follow the user through settings: the
 //! Advanced animations switch gates motion, and the
 //! increase contrast switch beside it paints
-//! [`high_contrast_theme`] over the composed theme. The
-//! [`A11yPrefs`] resolution itself still waits on an OS
-//! hint source, so no system preference is followed yet.
+//! [`high_contrast_theme`] over the composed theme. An
+//! untouched switch follows the system setting through
+//! [`effective_switches`]; flipping it records the
+//! explicit choice, which then wins in both directions.
 
 use std::time::Duration;
 
@@ -2787,6 +2792,32 @@ impl A11yPrefs {
     }
 }
 
+/// The effective Advanced switch values the shell
+/// paints: animations on unless the explicit choice or
+/// the system reduced-motion setting says otherwise,
+/// increase contrast off unless the explicit choice or
+/// the system high-contrast setting asks for it. The
+/// choices are the persisted overrides; `None` follows
+/// the system, and an explicit choice always wins.
+#[must_use]
+pub const fn effective_switches(
+    animations_choice: Option<bool>,
+    high_contrast_choice: Option<bool>,
+    os: OsHints,
+) -> (bool, bool) {
+    let prefs = A11yPrefs::resolve(
+        A11yOverrides {
+            reduced_motion: match animations_choice {
+                Some(on) => Some(!on),
+                None => None,
+            },
+            high_contrast: high_contrast_choice,
+        },
+        os,
+    );
+    (!prefs.reduced_motion, prefs.high_contrast)
+}
+
 const fn pick(override_value: Option<bool>, os_value: Option<bool>) -> bool {
     match override_value {
         Some(value) => value,
@@ -3968,6 +3999,16 @@ mod tests {
 
         let prefs = A11yPrefs::resolve(A11yOverrides::default(), OsHints::default());
         assert_eq!(prefs, A11yPrefs::default());
+
+        // The Advanced switches: untouched follows the
+        // system, an explicit choice wins both ways, and
+        // no opinion anywhere rests animations on and
+        // increase contrast off.
+        let calm = OsHints { reduced_motion: Some(true), high_contrast: Some(true) };
+        assert_eq!(effective_switches(None, None, calm), (false, true));
+        assert_eq!(effective_switches(Some(true), Some(false), calm), (true, false));
+        assert_eq!(effective_switches(Some(false), Some(true), OsHints::default()), (false, true));
+        assert_eq!(effective_switches(None, None, OsHints::default()), (true, false));
     }
 
     #[test]

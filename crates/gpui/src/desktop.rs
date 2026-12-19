@@ -1320,6 +1320,230 @@ fn probe_system_scheme() -> Option<crate::theme::Scheme> {
     None
 }
 
+// ---------------------------------------------------------------------------
+// System accessibility preferences
+// ---------------------------------------------------------------------------
+
+static SYSTEM_A11Y_HINTS: std::sync::Mutex<
+    Option<(std::time::Instant, crate::a11y::OsHints)>,
+> = std::sync::Mutex::new(None);
+
+/// The desktop's standing accessibility preferences,
+/// for the Advanced animations and increase contrast
+/// switches while the user has made no explicit
+/// choice: the XDG appearance portal on Linux (the
+/// GTK settings file behind it), the accessibility
+/// registry values on Windows, and the universal
+/// access defaults on macOS. Each field is `None`
+/// when the desktop states no opinion or no probe
+/// answers; unknown is never read as off, the
+/// [`crate::a11y::OsHints`] rule.
+#[must_use]
+pub fn system_a11y_hints() -> crate::a11y::OsHints {
+    if let Ok(cache) = SYSTEM_A11Y_HINTS.lock() {
+        if let Some((probed, hints)) = *cache {
+            if probed.elapsed() < SYSTEM_SCHEME_TTL {
+                return hints;
+            }
+        }
+    }
+    let hints = probe_system_a11y_hints();
+    if let Ok(mut cache) = SYSTEM_A11Y_HINTS.lock() {
+        *cache = Some((std::time::Instant::now(), hints));
+    }
+    hints
+}
+
+/// The portal appearance values for contrast and
+/// reduced motion: 1 asks for the stronger setting,
+/// 0 states no preference. Anything else is a value
+/// this client does not know and states nothing.
+fn hint_from_portal_value(value: u32) -> Option<bool> {
+    match value {
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+/// The GTK settings file's accessibility words:
+/// `gtk-enable-animations` off is reduced motion
+/// stated, on is motion stated, and a high contrast
+/// theme name is high contrast stated. A theme name
+/// without the words states nothing, because the
+/// file naming an ordinary theme never promised the
+/// user wants no contrast.
+fn hints_from_gtk_settings(text: &str) -> crate::a11y::OsHints {
+    let mut hints = crate::a11y::OsHints::default();
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else { continue };
+        match key.trim() {
+            "gtk-enable-animations" => {
+                hints.reduced_motion = match value.trim() {
+                    "0" | "false" | "False" | "FALSE" => Some(true),
+                    "1" | "true" | "True" | "TRUE" => Some(false),
+                    _ => None,
+                };
+            }
+            "gtk-theme-name" => {
+                let name = value.trim().trim_matches(['"', '\'']);
+                if name.to_ascii_lowercase().contains("highcontrast")
+                    || name.to_ascii_lowercase().contains("high-contrast")
+                {
+                    hints.high_contrast = Some(true);
+                }
+            }
+            _ => {}
+        }
+    }
+    hints
+}
+
+/// The Windows high contrast flags word: bit 0
+/// (HCF_HIGHCONTRASTON) standing is high contrast
+/// on, the word standing without it is off stated,
+/// and an unparseable word states nothing.
+#[cfg(any(windows, test))]
+fn high_contrast_from_windows_flags(flags: &str) -> Option<bool> {
+    let value = u32::from_str_radix(flags.trim(), 10).ok()?;
+    Some(value & 0x1 != 0)
+}
+
+/// The Windows window animation word: `0` is
+/// minimize and maximize animation off, reduced
+/// motion stated; `1` is animation on stated.
+#[cfg(any(windows, test))]
+fn reduced_motion_from_windows_min_animate(value: &str) -> Option<bool> {
+    match value.trim() {
+        "0" => Some(true),
+        "1" => Some(false),
+        _ => None,
+    }
+}
+
+/// One macOS universal access word: `1` is the
+/// setting on, `0` is it off stated, and the key
+/// standing absent or unreadable states nothing.
+#[cfg(any(target_os = "macos", test))]
+fn hint_from_macos_word(word: Option<&str>) -> Option<bool> {
+    match word.map(str::trim) {
+        Some("1") => Some(true),
+        Some("0") => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn probe_system_a11y_hints() -> crate::a11y::OsHints {
+    let portal = portal_a11y_hints();
+    let gtk = gtk_a11y_hints();
+    crate::a11y::OsHints {
+        reduced_motion: portal.reduced_motion.or(gtk.reduced_motion),
+        high_contrast: portal.high_contrast.or(gtk.high_contrast),
+    }
+}
+
+/// Both portal appearance reads on one worker thread
+/// with a deadline, the color scheme probe's rule: a
+/// wedged session bus stalls the worker, never the
+/// shell, and a portal too old to carry the keys
+/// answers an error that states nothing.
+#[cfg(target_os = "linux")]
+fn portal_a11y_hints() -> crate::a11y::OsHints {
+    let (tell_tx, tell_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let hints = std::panic::catch_unwind(|| {
+            let mut hints = crate::a11y::OsHints::default();
+            let Ok(connection) = zbus::blocking::Connection::session() else {
+                return hints;
+            };
+            let proxy: zbus::blocking::Proxy = match zbus::blocking::ProxyBuilder::new(&connection)
+                .destination("org.freedesktop.portal.Desktop")
+                .and_then(|builder| builder.path("/org/freedesktop/portal/desktop"))
+                .and_then(|builder| builder.interface("org.freedesktop.portal.Settings"))
+                .and_then(|builder| builder.build())
+            {
+                Ok(proxy) => proxy,
+                Err(_) => return hints,
+            };
+            let read = |key: &str| -> Option<bool> {
+                let reply: zbus::zvariant::OwnedValue =
+                    proxy.call("Read", &("org.freedesktop.appearance", key)).ok()?;
+                let value: zbus::zvariant::Value = reply.into();
+                let number = match value {
+                    zbus::zvariant::Value::U32(number) => number,
+                    zbus::zvariant::Value::Value(inner) => match *inner {
+                        zbus::zvariant::Value::U32(number) => number,
+                        _ => return None,
+                    },
+                    _ => return None,
+                };
+                hint_from_portal_value(number)
+            };
+            hints.reduced_motion = read("reduced-motion");
+            hints.high_contrast = read("contrast");
+            hints
+        })
+        .unwrap_or_default();
+        let _ = tell_tx.send(hints);
+    });
+    tell_rx.recv_timeout(std::time::Duration::from_millis(300)).unwrap_or_default()
+}
+
+#[cfg(target_os = "linux")]
+fn gtk_a11y_hints() -> crate::a11y::OsHints {
+    let mut hints = crate::a11y::OsHints::default();
+    let Some(dirs) = directories::BaseDirs::new() else { return hints };
+    for name in ["gtk-4.0/settings.ini", "gtk-3.0/settings.ini"] {
+        if let Ok(text) = std::fs::read_to_string(dirs.config_dir().join(name)) {
+            let found = hints_from_gtk_settings(&text);
+            hints.reduced_motion = hints.reduced_motion.or(found.reduced_motion);
+            hints.high_contrast = hints.high_contrast.or(found.high_contrast);
+        }
+    }
+    hints
+}
+
+#[cfg(windows)]
+fn probe_system_a11y_hints() -> crate::a11y::OsHints {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ};
+    let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
+    let high_contrast = hkcu
+        .open_subkey_with_flags(r"Control Panel\Accessibility\HighContrast", KEY_READ)
+        .ok()
+        .and_then(|key| key.get_value::<String, _>("Flags").ok())
+        .and_then(|flags| high_contrast_from_windows_flags(&flags));
+    let reduced_motion = hkcu
+        .open_subkey_with_flags(r"Control Panel\Desktop\WindowMetrics", KEY_READ)
+        .ok()
+        .and_then(|key| key.get_value::<String, _>("MinAnimate").ok())
+        .and_then(|value| reduced_motion_from_windows_min_animate(&value));
+    crate::a11y::OsHints { reduced_motion, high_contrast }
+}
+
+#[cfg(target_os = "macos")]
+fn probe_system_a11y_hints() -> crate::a11y::OsHints {
+    let read = |key: &str| -> Option<bool> {
+        let output = std::process::Command::new("defaults")
+            .args(["read", "com.apple.universalaccess", key])
+            .output()
+            .ok()?;
+        if output.status.success() {
+            hint_from_macos_word(Some(&String::from_utf8_lossy(&output.stdout)))
+        } else {
+            hint_from_macos_word(None)
+        }
+    };
+    crate::a11y::OsHints {
+        reduced_motion: read("reduceMotion"),
+        high_contrast: read("increaseContrast"),
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+fn probe_system_a11y_hints() -> crate::a11y::OsHints {
+    crate::a11y::OsHints::default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1344,6 +1568,35 @@ mod tests {
         assert_eq!(scheme_from_windows_value(7), None);
         assert_eq!(scheme_from_macos_style(Some("Dark")), Some(Scheme::Dark));
         assert_eq!(scheme_from_macos_style(None), Some(Scheme::Light));
+    }
+
+    #[test]
+    fn system_a11y_parsers_state_only_what_the_desktop_said() {
+        assert_eq!(hint_from_portal_value(1), Some(true));
+        assert_eq!(hint_from_portal_value(0), None, "no preference stated");
+        assert_eq!(hint_from_portal_value(7), None);
+
+        let calm = hints_from_gtk_settings(
+            "[Settings]\ngtk-enable-animations=0\ngtk-theme-name=HighContrast\n",
+        );
+        assert_eq!(calm.reduced_motion, Some(true));
+        assert_eq!(calm.high_contrast, Some(true));
+        let lively = hints_from_gtk_settings("gtk-enable-animations = true\n");
+        assert_eq!(lively.reduced_motion, Some(false));
+        assert_eq!(lively.high_contrast, None, "no theme word, no opinion");
+        let ordinary = hints_from_gtk_settings("gtk-theme-name=Adwaita-dark\n");
+        assert_eq!(ordinary, crate::a11y::OsHints::default());
+
+        assert_eq!(high_contrast_from_windows_flags("127"), Some(true));
+        assert_eq!(high_contrast_from_windows_flags("126"), Some(false));
+        assert_eq!(high_contrast_from_windows_flags("on"), None);
+        assert_eq!(reduced_motion_from_windows_min_animate("0"), Some(true));
+        assert_eq!(reduced_motion_from_windows_min_animate("1"), Some(false));
+        assert_eq!(reduced_motion_from_windows_min_animate(""), None);
+
+        assert_eq!(hint_from_macos_word(Some("1\n")), Some(true));
+        assert_eq!(hint_from_macos_word(Some("0")), Some(false));
+        assert_eq!(hint_from_macos_word(None), None, "absent states nothing");
     }
 
     #[test]

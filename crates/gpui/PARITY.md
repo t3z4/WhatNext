@@ -47919,3 +47919,78 @@ still holds the contract items 43, 58 and 83 and the
 asset item 96 beside the device, live and release
 items, so a finished sitting alone does not finish
 parity.
+## Batch 153 lane A: account doors item 43 and accessibility item 101
+
+Items 43 and 101 audited on base 8b032d404. The
+account doors stand exactly as batch 152 left them:
+security notifications, two-step verification,
+change number, request account info and delete
+account paint in the native row order with button
+nodes carrying their captions as descriptions, and
+each tap states that row's own phone-managed
+reason as a status toast. No backend contract for
+any of the five exists in the port, the live
+adapter or the egui shell, so no wiring was
+invented for them in this lane.
+
+The accessibility defect that stood was the one
+batch 152 named: no OS preference detection fed
+the resolution, so a system reduced-motion or
+high-contrast setting settled nothing here. The
+desktop layer now probes it beside the system
+scheme, with the same discipline: the XDG
+appearance portal contrast and reduced-motion
+values on Linux with the GTK settings file behind
+them, the high contrast flags and window animation
+words on Windows, and the universal access
+reduceMotion and increaseContrast defaults on
+macOS. Each parser states only what the desktop
+said; unknown stays unknown, never read as off.
+The persisted animations and increase contrast
+values become explicit choices: absent or null
+follows the system, flipping a switch records the
+choice, and an explicit choice wins over the
+system in both directions. A document written
+before this batch carries stored booleans, which
+stand as explicit choices; only a switch the user
+flips from here, or a fresh document, follows the
+system. The shell seeds the effective switch
+values through the same resolution the
+accessibility module already tested.
+
+Proof on the worker box adequate-dodo-14135 only,
+no VM build: a depth one clone of the lane branch
+at 6a29ad501, shared target repo-b138-integrate.
+The five targeted tests (system a11y parsers,
+preference resolution with the effective switches,
+advanced choices, the settings document round
+trip and the refused write reseed) pass 5 of 5.
+The a11y, desktop and settings_deep module
+filters pass 88 of 88. The batch 152 settings
+capture set passes 1 of 1 ignored in 65.37
+seconds, the account and Advanced frames painting
+whole in English dark with no surface change,
+because the box states no system preference and
+the resting paint stands byte for byte.
+
+Verdicts per item. Item 43 stays unchecked: the
+five account doors still end at their specific
+unavailable lines, and that missing backing is
+the item itself, not a variant gap. The exact gap
+is a backend contract for security notification
+state, two-step management, change number,
+account info request and account deletion, none
+of which the linked-device port carries today;
+the owner account frames in OWNER-CAPTURE close
+only the anatomy half. Item 101 stays unchecked:
+role, label and state constructors, the focus
+registry, the keyboard rules, the animations gate,
+the increase contrast switch and now the system
+preference detection all stand wired and tested,
+but no screen reader run or full focus order audit
+on a real device proves the announcement end to
+end, and that device proof is the item itself.
+Lane-local checked parity stands at 94 of 110
+items, 85.5 percent, unchanged. The pipeline
+statistics stand 110/110 touched, 6 VERIFIED,
+77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM.
