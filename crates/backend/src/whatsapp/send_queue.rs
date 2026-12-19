@@ -82,7 +82,7 @@ impl OwnSends {
     pub(super) fn register(&self, chat_jid: &str, message_id: &str) {
         let mut inner = self.lock();
         match inner.sends.get(message_id) {
-            Some(existing) if !existing.failure_emitted => return,
+            Some(existing) if !existing.failure_emitted => (),
             Some(_) => {
                 inner.sends.insert(
                     message_id.to_owned(),

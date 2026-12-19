@@ -16,6 +16,22 @@ repository.workspace = true
 # unsafe surface lives here, behind a safe API, the same
 # arrangement as crates/camera.
 
+# The workspace lint table restated, not inherited: inheriting
+# it would forbid the unsafe surface above, so this crate
+# states its own table with the same clippy allowances and
+# ceilings and unsafe explicitly allowed. Stating the table
+# also answers cargo's missing-lints-inheritance warning,
+# which fires on a package with no [lints] at all.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+too_many_lines = "deny"
+cognitive_complexity = "deny"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # Direct NSAppleEventManager registration (lib.rs): the objc2
 # family of generated framework bindings, the same versions

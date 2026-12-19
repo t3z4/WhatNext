@@ -4,10 +4,12 @@ version.workspace = true
 publish = false
 description = "WhatNext application: the native WhatsApp interface on GPUI, behind the shared backend and store contracts. Ships the whatnext binary."
 edition.workspace = true
-# The GPUI crate floor is 1.89, above the workspace 1.85: the
-# surface code uses integer `is_multiple_of` (stable 1.87) and the
-# GPUI dependency tree tracks a current stable toolchain.
-rust-version = "1.89"
+# The GPUI crate floor is 1.95, above the workspace 1.85: the
+# surface code uses the atomic `try_update` (stable 1.95, the
+# rename `fetch_update` was deprecated for in 1.99) and integer
+# `is_multiple_of` (stable 1.87), and the GPUI dependency tree
+# tracks a current stable toolchain.
+rust-version = "1.95"
 license.workspace = true
 authors.workspace = true
 repository.workspace = true

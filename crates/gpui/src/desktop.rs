@@ -1249,6 +1249,7 @@ pub fn system_scheme() -> Option<crate::theme::Scheme> {
 
 /// The portal color-scheme value: 1 prefers dark, 2
 /// prefers light, 0 states no preference.
+#[cfg(any(target_os = "linux", test))]
 fn scheme_from_portal_value(value: u32) -> Option<crate::theme::Scheme> {
     match value {
         1 => Some(crate::theme::Scheme::Dark),
@@ -1259,6 +1260,7 @@ fn scheme_from_portal_value(value: u32) -> Option<crate::theme::Scheme> {
 
 /// The GTK settings file's dark preference, when it
 /// states one.
+#[cfg(any(target_os = "linux", test))]
 fn scheme_from_gtk_settings(text: &str) -> Option<crate::theme::Scheme> {
     for line in text.lines() {
         let Some((key, value)) = line.split_once('=') else { continue };
@@ -1421,6 +1423,7 @@ pub fn system_a11y_hints() -> crate::a11y::OsHints {
 /// reduced motion: 1 asks for the stronger setting,
 /// 0 states no preference. Anything else is a value
 /// this client does not know and states nothing.
+#[cfg(any(target_os = "linux", test))]
 fn hint_from_portal_value(value: u32) -> Option<bool> {
     match value {
         1 => Some(true),
@@ -1435,6 +1438,7 @@ fn hint_from_portal_value(value: u32) -> Option<bool> {
 /// without the words states nothing, because the
 /// file naming an ordinary theme never promised the
 /// user wants no contrast.
+#[cfg(any(target_os = "linux", test))]
 fn hints_from_gtk_settings(text: &str) -> crate::a11y::OsHints {
     let mut hints = crate::a11y::OsHints::default();
     for line in text.lines() {

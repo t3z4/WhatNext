@@ -9108,7 +9108,7 @@ mod tests {
     #[test]
     fn ringing_discs_answer_and_the_pending_latch_rests_every_control() {
         let mut state = CallsState::new();
-        let mut call = ActiveCall::fresh(
+        let call = ActiveCall::fresh(
             "1",
             "a",
             "Emma",

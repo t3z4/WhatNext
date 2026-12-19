@@ -1890,7 +1890,7 @@ fn spawn_notify_worker() -> std::sync::mpsc::SyncSender<(String, String, bool, O
                     // before any of them counts itself.
                     let reserved = chat_id.is_some()
                         && waiters
-                            .fetch_update(
+                            .try_update(
                                 std::sync::atomic::Ordering::Relaxed,
                                 std::sync::atomic::Ordering::Relaxed,
                                 |count| {

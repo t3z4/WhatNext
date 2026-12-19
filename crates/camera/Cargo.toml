@@ -15,7 +15,27 @@ repository.workspace = true
 # calls) behind a safe API.
 # Every unsafe block inside carries its own safety note.
 
-[dependencies]
+# The workspace lint table restated, not inherited: inheriting
+# it would forbid the unsafe surface above, so this crate
+# states its own table with the same clippy allowances and
+# ceilings and unsafe explicitly allowed. Stating the table
+# also answers cargo's missing-lints-inheritance warning,
+# which fires on a package with no [lints] at all.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+too_many_lines = "deny"
+cognitive_complexity = "deny"
+
+# libc is the V4L2 surface (ioctls, mmap, poll) and the fd
+# fields it types, Linux only: Windows capture is Media
+# Foundation and macOS is AVFoundation, neither names libc,
+# and an unconditional dependency warns as unused there.
+[target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]

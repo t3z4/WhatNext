@@ -1912,7 +1912,7 @@ fn register_root_item_stops(locale: Locale, chrome: &RootChrome, item: &RootItem
                         || stop == format!("info-member-remove-{}", member.index)
                 })
         }
-        RootItem::SeeAll(_, label) => register_see_all_stop(label),
+        RootItem::SeeAll(label) => register_see_all_stop(label),
         RootItem::IdentityCircles => register_identity_circle_stops(locale),
         RootItem::MemberLabelEditor => register_member_label_editor_stops(
             locale,
@@ -2033,7 +2033,7 @@ fn root_harvest_item(chrome: &RootChrome, item: &RootItem) -> RootHarvestItem {
             admin: member.admin,
             is_self: member.is_self,
         },
-        RootItem::SeeAll(_, label) => RootHarvestItem::SeeAll { label: label.clone() },
+        RootItem::SeeAll(label) => RootHarvestItem::SeeAll { label: label.clone() },
         RootItem::IdentityCircles => RootHarvestItem::IdentityCircles,
         RootItem::MemberLabelEditor => RootHarvestItem::MemberLabelEditor {
             save_stands: member_label_save_stands(
@@ -2106,7 +2106,7 @@ fn root_harvest_item_cheap(
                 && name.len() == member.name.len()
                 && subtitle.len() == member.subtitle.len()
         }
-        (RootHarvestItem::SeeAll { label }, RootItem::SeeAll(_, standing)) => {
+        (RootHarvestItem::SeeAll { label }, RootItem::SeeAll(standing)) => {
             label.len() == standing.len()
         }
         _ => false,
@@ -2125,7 +2125,7 @@ fn root_harvest_item_content(cached: &RootHarvestItem, item: &RootItem) -> bool 
         (RootHarvestItem::Member { name, subtitle, .. }, RootItem::Member(member)) => {
             *name == member.name && *subtitle == member.subtitle
         }
-        (RootHarvestItem::SeeAll { label }, RootItem::SeeAll(_, standing)) => {
+        (RootHarvestItem::SeeAll { label }, RootItem::SeeAll(standing)) => {
             *label == *standing
         }
         _ => true,
@@ -2509,7 +2509,7 @@ enum RootItem {
     MemberSearch,
     EmptyMembers,
     Member(MemberOwned),
-    SeeAll(usize, String),
+    SeeAll(String),
     MemberLabelEditor,
 }
 
@@ -2623,7 +2623,7 @@ fn root_items(props: &InfoDockProps<'_>) -> Vec<RootItem> {
             props.locale,
             &[("count", &more.to_string())],
         );
-        items.push(RootItem::SeeAll(more, label));
+        items.push(RootItem::SeeAll(label));
     }
     if props.group.is_some_and(|group| group.member_label_open) {
         items.push(RootItem::MemberLabelEditor);
@@ -2766,7 +2766,7 @@ fn root_item_paint<T: 'static>(
         RootItem::Member(member) => {
             member_row_weak(theme, locale, chrome.own_admin, member, weak, on_action)
         }
-        RootItem::SeeAll(_, label) => {
+        RootItem::SeeAll(label) => {
             let focused = register_see_all_stop(label);
             let node = a11y::button(label.clone());
             node.apply(
@@ -7151,7 +7151,7 @@ mod tests {
                 photo: crate::avatar::AvatarPhotoBytes::Absent,
                 avatar_seed: crate::avatar::seed_for("Sofia"),
             }),
-            RootItem::SeeAll(12, "See all (12 more)".to_owned()),
+            RootItem::SeeAll("See all (12 more)".to_owned()),
             RootItem::MemberLabelEditor,
             RootItem::Separator,
         ];
@@ -7197,16 +7197,14 @@ mod tests {
         assert_eq!(builds.get(), 9);
         // Paint-only legs move no stop: a separator
         // swapping for a section label, the row
-        // subtitle and trailing value, the header
-        // count wording and the See all count behind
-        // its standing label all replay.
+        // subtitle and trailing value and the header
+        // count wording all replay.
         items[8] = RootItem::Label("Description".to_owned());
         if let RootItem::Row(spec) = &mut items[2] {
             spec.subtitle = Some("Photos and videos".to_owned());
             spec.trailing = Trailing::ValueChevron("13".to_owned());
         }
         items[3] = RootItem::MembersHeader("Members (9)".to_owned());
-        items[6] = RootItem::SeeAll(13, "See all (12 more)".to_owned());
         assert_eq!(harvest(&chrome, &items, Locale::En), first);
         assert_eq!(builds.get(), 9);
         // The identity circles stand as their own

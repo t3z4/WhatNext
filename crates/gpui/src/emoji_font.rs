@@ -101,7 +101,9 @@
 //! Windows and macOS, remain UNVERIFIED.
 
 use std::borrow::Cow;
-use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "linux", test))]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use gpui::{App, FontFallbacks, HighlightStyle, SharedString, StyledText};
@@ -486,6 +488,7 @@ fn fc_match_emoji() -> Option<(PathBuf, Option<String>)> {
 /// decoration; anything empty or not an absolute path is
 /// rejected. Kept platform-independent so its tests run
 /// everywhere, even though only Linux calls it.
+#[cfg(any(target_os = "linux", test))]
 fn parse_fc_match(text: &str) -> Option<PathBuf> {
     let path = text.lines().next().unwrap_or("").trim();
     if path.is_empty() || !path.starts_with('/') {
@@ -1045,16 +1048,20 @@ fn register_linux(cx: &App, before: &[String]) -> Option<EmojiFontStatus> {
 /// subset's own name table carries, so the fallback list
 /// and the emoji run family name the face that stands.
 fn register_bundled_reactions(cx: &App) -> EmojiFontStatus {
-    let mut bytes = BUNDLED_REACTION_EMOJI.to_vec();
+    let bytes = BUNDLED_REACTION_EMOJI.to_vec();
     #[cfg(target_os = "linux")]
-    if ensure_m_mapped(&mut bytes) == CmapM::Unpatchable {
-        eprintln!(
-            "whatnext: the bundled reaction emoji subset carries no m glyph \
-             and its cmap cannot be extended in place; the Linux text backend \
-             would drop the face, so it is not registered"
-        );
-        return EmojiFontStatus::NotFound;
-    }
+    let bytes = {
+        let mut bytes = bytes;
+        if ensure_m_mapped(&mut bytes) == CmapM::Unpatchable {
+            eprintln!(
+                "whatnext: the bundled reaction emoji subset carries no m glyph \
+                 and its cmap cannot be extended in place; the Linux text backend \
+                 would drop the face, so it is not registered"
+            );
+            return EmojiFontStatus::NotFound;
+        }
+        bytes
+    };
     match cx.text_system().add_fonts(vec![Cow::Owned(bytes)]) {
         Ok(()) => {
             remember_device_family("Noto Color Emoji");

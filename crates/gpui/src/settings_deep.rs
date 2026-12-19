@@ -7811,6 +7811,7 @@ fn about_with_emoji(props: &SettingsDeepProps<'_>) -> String {
 /// over the Profile, Privacy and Chats rows below, the
 /// bubble invisible and only its tail dots standing
 /// in flow.
+#[cfg(test)]
 fn account_block_height(bottom_pad: f32) -> f32 {
     account_block_height_for(ROOT_AVATAR_D, bottom_pad, 0.0)
 }
