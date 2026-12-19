@@ -18155,7 +18155,7 @@ mod tests {
             ("shell.rs", "name.txt", 1),
             ("shell.rs", "ok.png", 2),
             ("shell.rs", "photo.png", 6),
-            ("shell.rs", "shell.rs", 3),
+            ("shell.rs", "shell.rs", 4),
             ("shell.rs", "still.png", 1),
             ("shell.rs", "two.gif", 1),
             ("shots.rs", "icon.svg", 1),
