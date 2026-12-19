@@ -850,9 +850,17 @@ pub struct InvitePreview {
     /// Who created it, when the server reported a
     /// creator.
     pub creator_label: Option<String>,
-    /// The target's photo once fetched; `None` keeps
-    /// the native default form.
-    pub photo: Option<ImageSource>,
+    /// The target's picture state whole: landed bytes
+    /// paint, a fetch in flight paints the loading
+    /// disc, and only a target known to have no picture
+    /// keeps the native default form.
+    pub photo: crate::avatar::AvatarPhotoBytes,
+    /// The target's avatar tint seed, derived from its
+    /// wire identity by the caller.
+    pub avatar_seed: u8,
+    /// The target's wire address, so a landing picture
+    /// restamps this preview; never painted.
+    pub target_jid: String,
     /// The target is a community rather than a plain
     /// group: the tile wears the rounded square.
     pub community: bool,
@@ -5836,18 +5844,18 @@ fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> D
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
-    let leading: AnyElement = if preview.community {
-        community_tile(theme, &preview.title, crate::avatar::seed_for(&preview.title), preview.photo.as_ref(), 44.0)
-    } else {
-        avatar_kind(
-            theme,
-            &preview.title,
-            crate::avatar::AvatarKind::Group,
-            crate::avatar::seed_for(&preview.title),
-            preview.photo.as_ref(),
-            44.0,
-        )
-    };
+    let leading: AnyElement = crate::avatar::seeded_bytes_state(
+        theme,
+        &preview.title,
+        if preview.community {
+            crate::avatar::AvatarKind::Community
+        } else {
+            crate::avatar::AvatarKind::Group
+        },
+        &preview.photo,
+        44.0,
+        preview.avatar_seed,
+    );
     let title = preview.title.trim();
     let mut card = div()
         .w_full()
@@ -7224,7 +7232,9 @@ mod tests {
             member_count: 42,
             description: None,
             creator_label: None,
-            photo: None,
+            photo: crate::avatar::AvatarPhotoBytes::Absent,
+            avatar_seed: 0,
+            target_jid: String::new(),
             community: true,
         });
         assert!(state.join_preview_showing());
@@ -7267,7 +7277,9 @@ mod tests {
             member_count: 1,
             description: None,
             creator_label: None,
-            photo: None,
+            photo: crate::avatar::AvatarPhotoBytes::Absent,
+            avatar_seed: 0,
+            target_jid: String::new(),
             community: false,
         });
         assert!(!state.join_preview_showing());
@@ -7281,7 +7293,9 @@ mod tests {
             member_count: 2,
             description: None,
             creator_label: None,
-            photo: None,
+            photo: crate::avatar::AvatarPhotoBytes::Absent,
+            avatar_seed: 0,
+            target_jid: String::new(),
             community: false,
         });
         assert!(state.join_preview_showing());
@@ -7321,7 +7335,9 @@ mod tests {
             member_count: 42,
             description: None,
             creator_label: None,
-            photo: None,
+            photo: crate::avatar::AvatarPhotoBytes::Absent,
+            avatar_seed: 0,
+            target_jid: String::new(),
             community: true,
         });
         assert!(state.join_preview.is_none(), "a late preview never lands");
@@ -7334,7 +7350,9 @@ mod tests {
             member_count: 1,
             description: None,
             creator_label: None,
-            photo: None,
+            photo: crate::avatar::AvatarPhotoBytes::Absent,
+            avatar_seed: 0,
+            target_jid: String::new(),
             community: false,
         });
         state.join_preview_pending = Some("https://chat.whatsapp.com/abc".to_owned());

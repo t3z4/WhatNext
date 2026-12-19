@@ -4813,6 +4813,45 @@ mod driver {
         Ok(reports)
     }
 
+    /// The batch 146 near-item set at the mobile 9:16
+    /// framing, dark, English demo: the communities
+    /// home, and the home whose reacted
+    /// last message keeps its preview line whole, the
+    /// reaction row form. Paint proof beside the unit
+    /// tests; no surface here ticks a parity item by
+    /// itself.
+    pub fn capture_near146_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        reports.push(capture_one(
+            out_dir,
+            "communities-dark-mobile",
+            405.0,
+            720.0,
+            |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.show_communities_for_shot(cx);
+                    shell
+                })
+            },
+        )?);
+        reports.push(capture_one(
+            out_dir,
+            "home-reacted-row-dark-mobile",
+            405.0,
+            720.0,
+            |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.seed_reacted_row_for_shot(crate::model::ChatId(3), cx);
+                    shell
+                })
+            },
+        )?);
+        Ok(reports)
+    }
+
     /// The batch 145 notifications and navbar glyph
     /// set at the mobile 9:16 framing, dark, English
     /// demo: the notifications page in its mobile row
@@ -5092,7 +5131,8 @@ mod driver {
 pub use driver::{
     capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
     capture_doors145_shots, capture_mobile_frame_proxy, capture_near143_shots,
-    capture_notif145_shots, capture_settings_mobile_shots, capture_shell_row144_shots,
+    capture_near146_shots, capture_notif145_shots, capture_settings_mobile_shots,
+    capture_shell_row144_shots,
 };
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
@@ -5102,7 +5142,8 @@ mod capture_tests {
     use super::{
         capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
         capture_doors145_shots, capture_mobile_frame_proxy, capture_near143_shots,
-        capture_notif145_shots, capture_settings_mobile_shots, capture_shell_row144_shots,
+        capture_near146_shots, capture_notif145_shots, capture_settings_mobile_shots,
+        capture_shell_row144_shots,
         editor_painted_focus_stops, tray_painted_focus_stops,
     };
 
@@ -5368,6 +5409,33 @@ mod capture_tests {
             .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
         let reports = capture_doors145_shots(&out_dir).expect("doors145 capture");
         assert_eq!(reports.len(), 5);
+        for report in &reports {
+            println!("{}", report.summary());
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (810, 1440),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    /// The batch 146 near-item set, ignored by
+    /// default for the same reason as the core run;
+    /// both mobile shots prove 810x1440, painted,
+    /// with no missing tiles.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_near146_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_near146_shots(&out_dir).expect("near146 capture");
+        assert_eq!(reports.len(), 2);
         for report in &reports {
             println!("{}", report.summary());
             assert_eq!(

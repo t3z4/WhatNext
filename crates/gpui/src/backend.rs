@@ -1184,6 +1184,14 @@ pub struct InvitePreview {
     /// The target is a community rather than a plain
     /// group: the tile wears the rounded square.
     pub community: bool,
+    /// The target's avatar tint seed, derived from its
+    /// wire identity so the preview tile wears the tint
+    /// its roster chat will wear once joined.
+    pub avatar_seed: u8,
+    /// The target's wire address, so the shell can ask
+    /// the sender-avatar funnel for its picture; never
+    /// painted.
+    pub target_jid: String,
 }
 
 /// One global-search hit: the matched message plus the chat context

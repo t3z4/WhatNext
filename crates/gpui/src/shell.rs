@@ -6272,7 +6272,24 @@ impl Shell {
                     // selected against.
                     roster_moved = true;
                 }
-                BackendEvent::SenderAvatarChanged { .. } => {
+                BackendEvent::SenderAvatarChanged { jid } => {
+                    // A standing invite preview for this
+                    // target restamps its picture state
+                    // from the same funnel, so a landing
+                    // photo replaces the loading disc in
+                    // the join dialog instead of waiting
+                    // for the next preview.
+                    if self
+                        .communities_state
+                        .join_preview
+                        .as_ref()
+                        .is_some_and(|preview| preview.target_jid == jid)
+                    {
+                        let photo = self.backend.ensure_sender_avatar(&jid);
+                        if let Some(preview) = &mut self.communities_state.join_preview {
+                            preview.photo = photo;
+                        }
+                    }
                     // The seat stamp is the paint the
                     // roster snapshot cannot move, whether
                     // the facts stand behind the address
@@ -6437,13 +6454,23 @@ impl Shell {
                     ));
                 }
                 BackendEvent::InvitePreviewReady(preview) => {
+                    // The preview target's picture rides
+                    // the sender-avatar funnel by its wire
+                    // address, fetch-once in the adapter:
+                    // landed bytes paint, a fetch in flight
+                    // paints the loading disc, and only a
+                    // target known to have no picture keeps
+                    // the default form in its identity tint.
+                    let photo = self.backend.ensure_sender_avatar(&preview.target_jid);
                     self.communities_state.note_join_preview(communities::InvitePreview {
                         link: preview.link,
                         title: preview.title,
                         member_count: u64::from(preview.member_count),
                         description: preview.description,
                         creator_label: preview.creator_label,
-                        photo: None,
+                        photo,
+                        avatar_seed: preview.avatar_seed,
+                        target_jid: preview.target_jid,
                         community: preview.community,
                     });
                 }
@@ -18842,7 +18869,7 @@ impl Shell {
                             pinned: false,
                             archived: false,
                             member_count: group.member_count.map(u64::from),
-                            avatar_seed: crate::avatar::seed_for(&group.name),
+                            avatar_seed: group.avatar_seed,
                             photo: None,
                         })
                         .collect(),
