@@ -6006,27 +6006,21 @@ fn group_invite_body<T: 'static>(
 }
 
 /// The invite QR at the egui 208 pt measure: white
-/// ground in both schemes, the four-module quiet
-/// zone, runs merged per row, and the centre disc
-/// the native code carries.
+/// ground in both schemes, pure black modules at an
+/// integer cell inside the four-module quiet zone,
+/// and the centre disc the native code carries, sized
+/// by the shared QR geometry so it stays inside the
+/// error-correction budget.
 fn invite_qr(theme: Theme, matrix: &crate::connect::QrMatrix) -> Div {
     const SIDE: f32 = 208.0;
-    let modules = matrix.width.saturating_add(8).max(1);
-    let cell = SIDE / modules as f32;
-    let ink = crate::theme::Color::opaque(0x19_3234);
-    let mut rows = div().flex().flex_col().size(px(SIDE)).pt(px(cell * 4.0));
-    for row in 0..matrix.width.min(256) {
-        let mut line = div().flex().h(px(cell)).w(px(SIDE)).pl(px(cell * 4.0));
-        let mut cursor = 0usize;
-        for (start, length) in matrix.row_runs(row) {
-            if start > cursor {
-                line = line.child(div().w(px(cell * (start - cursor) as f32)).h(px(cell)));
-            }
-            line = line.child(div().w(px(cell * length as f32)).h(px(cell)).bg(ink.gpui()));
-            cursor = start.saturating_add(length);
-        }
-        rows = rows.child(line);
-    }
+    let (cell, offset) = crate::connect::qr_paint_geometry(SIDE, matrix.width);
+    let ink = crate::theme::Color::opaque(0x000000);
+    let rows = div()
+        .absolute()
+        .left(px(offset))
+        .top(px(offset))
+        .child(crate::connect::qr_matrix_rows(matrix, cell, ink));
+    let (disc, mark) = crate::connect::qr_center_geometry(SIDE, matrix.width);
     div()
         .size(px(SIDE))
         .relative()
@@ -6037,9 +6031,9 @@ fn invite_qr(theme: Theme, matrix: &crate::connect::QrMatrix) -> Div {
         .child(
             div()
                 .absolute()
-                .left(px(SIDE / 2.0 - 22.0))
-                .top(px(SIDE / 2.0 - 22.0))
-                .size(px(44.0))
+                .left(px(SIDE / 2.0 - disc / 2.0))
+                .top(px(SIDE / 2.0 - disc / 2.0))
+                .size(px(disc))
                 .rounded_full()
                 .flex()
                 .items_center()
@@ -6047,7 +6041,7 @@ fn invite_qr(theme: Theme, matrix: &crate::connect::QrMatrix) -> Div {
                 .bg(crate::theme::Color::opaque(0xffffff).gpui())
                 .child(icons::element_resting(
                     Icon::ChatLines,
-                    icons::SIZE_MENU,
+                    mark,
                     theme.colors.accent,
                 )),
         )

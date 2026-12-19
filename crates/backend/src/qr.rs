@@ -4,8 +4,11 @@
 //! dependencies: it receives a [`QrMatrix`] and paints squares.
 
 /// A QR code as a square matrix of modules, row-major.
-/// `true` = dark module. The matrix has **no** quiet zone; painters
-/// should add a margin (the app's connect screen does).
+/// `true` = dark module. The matrix has **no** quiet zone;
+/// every painter must add the standard four-module quiet
+/// zone on all sides (the GPUI painters do, through
+/// `connect::qr_paint_geometry`), or scanners refuse the
+/// code where the finder patterns touch the plate edge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QrMatrix {
     /// Width and height in modules.

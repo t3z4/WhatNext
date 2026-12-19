@@ -325,7 +325,10 @@ pub struct ConnectPalette {
     pub button_green: Color,
     /// Link underline green.
     pub link_green: Color,
-    /// QR module ink, a deep teal-charcoal, not pure black.
+    /// QR module ink: pure black on the white plate, the
+    /// maximum contrast a scanner can be given. The old
+    /// deep teal-charcoal read as dark green and spent
+    /// contrast the code needs at small module sizes.
     pub qr_ink: Color,
     /// Whether this is the dark palette.
     pub dark: bool,
@@ -348,7 +351,7 @@ impl ConnectPalette {
                 hairline: colors.bg_tile_alt,
                 button_green: colors.accent,
                 link_green: colors.accent,
-                qr_ink: Color::opaque(0x19_3234),
+                qr_ink: Color::opaque(0x000000),
                 dark: true,
             }
         } else {
@@ -361,7 +364,7 @@ impl ConnectPalette {
                 hairline: Color::opaque(0xd1_d7db),
                 button_green: Color::opaque(0x22_a861),
                 link_green: Color::opaque(0x25_d366),
-                qr_ink: Color::opaque(0x19_3234),
+                qr_ink: Color::opaque(0x000000),
                 dark: false,
             }
         }
@@ -2154,13 +2157,90 @@ fn brand_mark(dark: bool, size: f32) -> AnyElement {
     }
 }
 
-/// The QR centre's measures for one slot side: the white
-/// disc's diameter and the brand mark's square inside it,
-/// the egui `paint_qr_center` proportions (disc about 27
-/// percent of the code, mark about 21 percent).
-fn qr_center_geometry(side: f32) -> (f32, f32) {
+/// The quiet zone a QR code needs on every side, in
+/// modules. The backend matrix carries none, so every
+/// painter adds it; without it the finder patterns touch
+/// the plate edge and phone scanners refuse the code.
+pub(crate) const QR_QUIET_MODULES: usize = 4;
+
+/// How one QR matrix seats in a square slot: the module
+/// cell and the plate offset the painted code (matrix
+/// plus quiet zone) starts at, the same on both axes.
+///
+/// The cell is a whole number of points, floored from
+/// the slot, so every module edge lands on an integer
+/// coordinate and no row or run is resampled into grey
+/// hairlines. The offset is floored too, for the same
+/// reason; the far quiet zone then differs from the
+/// near one by at most the one leftover point, never
+/// by a white strip pooled at the bottom. A slot too
+/// small for a one-point cell keeps the fractional
+/// cell rather than painting nothing, quiet zone and
+/// all.
+pub(crate) fn qr_paint_geometry(side: f32, width: usize) -> (f32, f32) {
     let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
-    (side * 0.27, side * 0.21)
+    let modules = width.saturating_add(2 * QR_QUIET_MODULES).max(1) as f32;
+    let cell = (side / modules).floor();
+    if cell < 1.0 {
+        return (side / modules, 0.0);
+    }
+    let offset = ((side - cell * modules) / 2.0).floor().max(0.0);
+    (cell, offset)
+}
+
+/// The QR centre's measures for one slot and matrix:
+/// the white disc's diameter and the brand mark's
+/// square inside it. The disc spans about a fifth of
+/// the code's own width, the proportion WhatsApp's
+/// link page gives its centre logo, not the old 27
+/// percent of the whole slot: at pairing density that
+/// disc covered roughly seven percent of all modules,
+/// most of the error-correction budget spent before a
+/// camera adds blur of its own. A fifth of the code
+/// covers about three percent, well inside what the
+/// encoder's correction level repairs, and the mark
+/// keeps the old mark-to-disc ratio inside it. Both
+/// measures land on even points so the disc seats on
+/// integer coordinates in the even-sided slots.
+pub(crate) fn qr_center_geometry(side: f32, width: usize) -> (f32, f32) {
+    let (cell, _) = qr_paint_geometry(side, width);
+    let code = cell * width as f32;
+    let disc = (code * 0.10).round() * 2.0;
+    let mark = (disc * 0.39).round() * 2.0;
+    (disc, mark)
+}
+
+/// The QR matrix as painted rows: the quiet zone as
+/// explicit spacers on all four sides, dark runs merged
+/// per row, every measure a whole multiple of the
+/// integer cell and every piece `flex_none`, so layout
+/// can neither shrink a module nor pool the leftover
+/// points at one edge. The caller seats the rows at
+/// the [`qr_paint_geometry`] offset on a white plate.
+pub(crate) fn qr_matrix_rows(matrix: &QrMatrix, cell: f32, ink: Color) -> Div {
+    let quiet = cell * QR_QUIET_MODULES as f32;
+    let painted = cell * (matrix.width + 2 * QR_QUIET_MODULES) as f32;
+    let spacer = |w: f32, h: f32| div().w(px(w)).h(px(h)).flex_none();
+    let mut rows = div().flex().flex_col().flex_none().child(spacer(painted, quiet));
+    for row in 0..matrix.width.min(256) {
+        let mut line = div().flex().flex_none().h(px(cell)).w(px(painted));
+        line = line.child(spacer(quiet, cell));
+        let mut cursor = 0usize;
+        for (start, length) in matrix.row_runs(row) {
+            if start > cursor {
+                line = line.child(spacer(cell * (start - cursor) as f32, cell));
+            }
+            line = line
+                .child(div().w(px(cell * length as f32)).h(px(cell)).flex_none().bg(ink.gpui()));
+            cursor = start.saturating_add(length);
+        }
+        if cursor < matrix.width {
+            line = line.child(spacer(cell * (matrix.width - cursor) as f32, cell));
+        }
+        line = line.child(spacer(quiet, cell));
+        rows = rows.child(line);
+    }
+    rows.child(spacer(painted, quiet))
 }
 
 /// The eight code tiles in two rows of four: 52 pt tiles at
@@ -2196,34 +2276,23 @@ fn code_tiles(theme: Theme, tiles: [Option<char>; 8]) -> Div {
 }
 
 /// The QR matrix in its slot: white ground in both schemes
-/// (the code must scan), module ink from the palette, runs
-/// merged per row, and the white centre disc carrying the
-/// app's own brand mark in its black variant, the egui
-/// `paint_qr_center` seat on the white disc in both schemes.
-/// The caller guarantees the gate; this paints what it is
-/// handed and nothing code-shaped otherwise.
+/// (the code must scan), pure black modules at an integer
+/// cell inside a four-module quiet zone on every side,
+/// and the white centre disc carrying the app's own
+/// brand mark in its black variant. The caller
+/// guarantees the gate; this paints what it is handed
+/// and nothing code-shaped otherwise.
 fn qr_slot(pal: ConnectPalette, matrix: &QrMatrix, side: f32) -> Div {
     // A stray slot side rests empty instead of painting
     // a negative or non-finite code.
     let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
-    let cell = side / matrix.width.max(1) as f32;
-    let mut rows = div().flex().flex_col().size(px(side));
-    for row in 0..matrix.width.min(256) {
-        let mut line = div().flex().h(px(cell)).w(px(side));
-        let mut cursor = 0usize;
-        for (start, length) in matrix.row_runs(row) {
-            if start > cursor {
-                line = line.child(div().w(px(cell * (start - cursor) as f32)).h(px(cell)));
-            }
-            line = line.child(div().w(px(cell * length as f32)).h(px(cell)).bg(pal.qr_ink.gpui()));
-            cursor = start.saturating_add(length);
-        }
-        if cursor < matrix.width {
-            line = line.child(div().w(px(cell * (matrix.width - cursor) as f32)).h(px(cell)));
-        }
-        rows = rows.child(line);
-    }
-    let (disc, mark) = qr_center_geometry(side);
+    let (cell, offset) = qr_paint_geometry(side, matrix.width);
+    let rows = div()
+        .absolute()
+        .left(px(offset))
+        .top(px(offset))
+        .child(qr_matrix_rows(matrix, cell, pal.qr_ink));
+    let (disc, mark) = qr_center_geometry(side, matrix.width);
     div()
         .size(px(side))
         .relative()
@@ -5213,15 +5282,19 @@ mod tests {
     #[test]
     fn brand_seats_paint_the_packaged_raster_at_the_egui_measures() {
         // The brand bar seat is the egui 30 pt square, and
-        // the QR centre keeps the egui proportions of the
-        // 264 pt slot: a disc near 27 percent of the code
-        // with the mark near 21 percent inside it.
+        // the QR centre disc spans about a fifth of the
+        // code's own width at pairing density (57 modules
+        // in the 264 pt slot: a 4 pt cell, a 228 pt code),
+        // the WhatsApp link-page proportion, with the mark
+        // inside it. The old disc, 27 percent of the whole
+        // slot, spent most of the error-correction budget
+        // before a camera added blur of its own.
         assert_eq!(BRAND_MARK, 30.0);
-        let (disc, mark) = qr_center_geometry(QR_SLOT);
-        assert!((disc - 71.28).abs() < 0.01, "{disc}");
-        assert!((mark - 55.44).abs() < 0.01, "{mark}");
+        let (disc, mark) = qr_center_geometry(QR_SLOT, 57);
+        assert_eq!((disc, mark), (46.0, 36.0));
+        assert!(disc <= 228.0 * 0.21, "{disc} of a 228 pt code");
         assert!(mark < disc);
-        assert_eq!(qr_center_geometry(f32::NAN), (0.0, 0.0));
+        assert_eq!(qr_center_geometry(f32::NAN, 57), (0.0, 0.0));
         // Both grounds name a packaged raster the paint can
         // sniff, and the two variants are not one file
         // standing in for both.
@@ -5256,8 +5329,9 @@ mod tests {
         assert_eq!(light.wash.hex, 0xfc_f5eb);
         assert_eq!(light.card.hex, 0xffffff);
         assert_eq!(light.button_green.hex, 0x22_a861);
-        assert_eq!(light.qr_ink.hex, 0x19_3234);
+        assert_eq!(light.qr_ink.hex, 0x000000, "pure black modules");
         let dark = ConnectPalette::for_theme(Theme::dark());
+        assert_eq!(dark.qr_ink.hex, 0x000000, "pure black in both schemes");
         assert_eq!(dark.wash, Theme::dark().colors.bg_panel);
         assert_eq!(dark.card, Theme::dark().colors.bg_panel_alt);
         assert_eq!(dark.button_green, Theme::dark().colors.accent);
@@ -5500,6 +5574,67 @@ mod tests {
         assert!(matrix.modules[0], "finder pattern starts dark");
         assert_eq!(matrix, QrMatrix::from_backend(backend::qr_matrix(payload).unwrap()));
         assert!(qr_matrix_for_payload(&"x".repeat(10_000)).is_none());
+    }
+
+    #[test]
+    fn qr_paint_geometry_is_integer_celled_with_a_symmetric_quiet_zone() {
+        // Every slot the connect tiers and the other QR
+        // painters use, at pairing and invite densities:
+        // a whole-point cell, a whole-point offset, at
+        // least four quiet modules on every side, and
+        // the far quiet zone within the one leftover
+        // point of the near one, so no white strip pools
+        // at the bottom or the right.
+        for (side, width) in [
+            (QR_SLOT, 53),
+            (QR_SLOT, 57),
+            (QR_SLOT, 61),
+            (QR_SLOT, 65),
+            (220.0, 57),
+            (176.0, 57),
+            (208.0, 41),
+            (232.0, 33),
+        ] {
+            let (cell, offset) = qr_paint_geometry(side, width);
+            assert_eq!(cell.fract(), 0.0, "{side}x{width} cell {cell}");
+            assert!(cell >= 1.0, "{side}x{width} cell {cell}");
+            assert_eq!(offset.fract(), 0.0, "{side}x{width} offset {offset}");
+            let near = offset + cell * QR_QUIET_MODULES as f32;
+            let far = side - near - cell * width as f32;
+            assert!(near >= cell * 4.0, "{side}x{width} near quiet {near}");
+            assert!(far >= cell * 4.0, "{side}x{width} far quiet {far}");
+            assert!(
+                (far - near).abs() <= 1.0,
+                "{side}x{width} quiet {near} against {far}"
+            );
+        }
+        // The native slot at pairing density seats the
+        // code at the largest whole cell that fits.
+        assert_eq!(qr_paint_geometry(QR_SLOT, 57), (4.0, 2.0));
+        assert_eq!(qr_paint_geometry(QR_SLOT, 61), (3.0, 28.0));
+        // A stray side paints nothing, never a negative
+        // or non-finite code.
+        assert_eq!(qr_paint_geometry(f32::NAN, 57), (0.0, 0.0));
+    }
+
+    #[test]
+    fn qr_centre_disc_stays_inside_the_correction_budget() {
+        // The disc's covered share of all modules stays
+        // near three percent at every density the slot
+        // paints, far under the encoder's correction
+        // level, and it never reaches the finder, timing
+        // or format modules at the code's edges.
+        for width in [33usize, 41, 53, 57, 61, 65] {
+            let (cell, _) = qr_paint_geometry(QR_SLOT, width);
+            let (disc, mark) = qr_center_geometry(QR_SLOT, width);
+            let disc_modules = disc / cell;
+            let covered =
+                std::f32::consts::PI * (disc_modules / 2.0).powi(2) / (width * width) as f32;
+            assert!(covered < 0.05, "width {width} covers {covered}");
+            assert!(disc_modules < width as f32 - 16.0, "width {width} disc");
+            assert!(mark < disc, "width {width} mark {mark} disc {disc}");
+            assert_eq!(disc % 2.0, 0.0, "width {width} disc seats integer");
+        }
     }
 
     #[test]

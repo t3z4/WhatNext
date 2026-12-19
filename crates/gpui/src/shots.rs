@@ -2869,6 +2869,23 @@ mod driver {
                     // never a real link.
                     let mut state = ConnectState::default();
                     match kind {
+                        ShotKind::Connect => {
+                            // A labelled fixture payload at
+                            // pairing density, seeded the way
+                            // the wire event seeds it, so the
+                            // shot paints the real QR matrix
+                            // (integer modules, quiet zone,
+                            // centre disc) instead of the
+                            // waiting placeholder. It links
+                            // nothing.
+                            state.qr_received(
+                                "2@FIXTUREQRCODE000000000000000000000000000000000001,\
+                                 odJFCrnl2edlBDdz1C5Jau2RJtBRnlWmTSHf6pWkLUy=,\
+                                 ifDLkDmWJ6UuVTAIjvFu7WICPhDeOZIiBOB/Y6sHrFH=,\
+                                 2ZUCr/lgotu2iXW7GboIRoL3u6aHwnMztVuaP+coUNE=,1"
+                                    .to_owned(),
+                            );
+                        }
                         ShotKind::ConnectCode => {
                             state.code_ready("ABCD-1234".to_owned());
                         }
