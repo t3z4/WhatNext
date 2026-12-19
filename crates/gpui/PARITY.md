@@ -19,8 +19,8 @@ proof covers only the code at that entry. Later hardening
 entries marked UNVERIFIED, and the hardening commits after
 the last ledger entry (recorded at the end of the log), have
 no gate or capture proof in this ledger. "Coded" is not a
-1:1 verdict. Checked parity stands at 17 of 110 items after
-the batch 147 chat row state lane: a core surface passing the adopted
+1:1 verdict. Checked parity stands at 21 of 110 items after
+the batch 148 no-mock lane: a core surface passing the adopted
 anatomy gate plus existing test or live proof of its
 behaviour. That recount does not claim a real GPU window, a
 desktop or light pair, or a linked account path where the
@@ -44,7 +44,7 @@ it.
 | Custom theme, app lock rotary PIN, advanced, shortcuts, about | Coded, headless-proven |
 | Search in chat, global search, starred, labels, blocked | Coded; archive reads bind behind the archive feature, session-only scope labelled without it |
 | Media gallery viewer, profile gallery, business catalog hours | Coded; business payments and order placement or update have no contract command and state so up front |
-| Connect QR passkey account menu, crash, bug center, update | Coded end to end; live pairing UNVERIFIED, no QR scan yet |
+| Connect QR passkey account menu, crash, bug center, update | Coded end to end; QR pairing proven live 13 Dec 2026, passkey UNVERIFIED |
 | Tray, notifications, deep link, autostart, desktop install | Coded; Windows and macOS runtime UNVERIFIED |
 | Menu, context menu, popover, dialog, combobox, slider | Coded, headless-proven; menu containers stamp their role, slider drags |
 | Toast, tooltip, switch, checkbox, radio, text field | Coded, headless-proven |
@@ -46430,3 +46430,81 @@ shots121-final set. Checked parity stands at 17 of
 stand 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27
 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop, light, GPU
 and touch variants stay the recorded separate gaps.
+
+## No mock on the main path, live items recounted (batch 148)
+
+The main path stands audited again over the batch 122
+demo opt-in audit, and one stale door stood open in the
+dev protocol. The mutating dev actions gated on demo
+mode or a live shell in a build without the `whatsapp`
+feature, on the old reading that such a build runs a
+fake backend. Since batch 122 it runs no session at
+all: the launch refuses on the failed-start panel. The
+gate now answers demo mode only, `send_text` refuses
+by name because no fake-backend live session stands
+behind this shell, the state dump reports
+`fake_backend` false on every shell instead of
+claiming a fake on a failed start, and the refusal
+names `--demo` alone, never the egui `--fake-backend`
+spelling this binary does not parse. The rest of the
+audit found no other door: a plain launch is the live
+shell, the exact `--demo` flag is the only demo entry
+(no environment spelling, no `--demo=1`, no
+`--fake-backend`), a build without the real session
+refuses honestly, the connect demo pill and
+`enter_demo` stay inside a demo session, and demo
+seed data reaches only the demo shell, tests, and
+headless shots.
+
+Four items rise under the batch 142 logical criteria,
+each on proof already recorded, with the neighbouring
+gaps kept beside them instead of blocking the core:
+
+- Item 108, no mock or dummy on the main path. The
+  batch 122 audit plus this lane's gate fix and tests
+  prove the core whole: default launch live, demo
+  only behind the explicit flag, honest refusal
+  without the session feature, and no fake claim in
+  the dump or the dev protocol. Variant gaps: a real
+  GPU window over the live shell, desktop and light
+  pairs of the connect surface.
+- Item 85, QR pairing. The first live pairing
+  succeeded on 13 Dec 2026 and the 193 chat roster
+  landed behind it; restore runs since then connect
+  with no QR at all. The full roster painting after
+  a restart stays item 103, pair code and passkey
+  stay item 86, and the desktop, light, and GPU
+  connect variants stay open.
+- Item 104, send and receive text live. Sending text
+  to the second number stands proven with
+  `MessageSent` and delivered receipts across the
+  13 to 19 Dec live runs, and receiving stands
+  proven the same way, text arriving over the LID
+  address from the first night and in volume in the
+  offline queues since. The LID rather than phone
+  JID mapping stays the item 103 roster gap, media
+  stays item 105, and read receipts and typing stay
+  item 106.
+- Item 107, reconnect and session persistence.
+  Restore without QR and reconnect after a process
+  restart stand proven across the 15 to 19 Dec live
+  runs, connected again with no QR and no log out.
+  The full roster painting from the archive after a
+  restart stays item 103, and a current-head live
+  rerun stays open, the recorded runs standing on
+  the f9d60f5 harness binary.
+
+Proof on the worker box adequate-dodo-14135 only, no
+VM build: a shallow clone of the gpui branch at base
+8a821a189, the lane patch sha256 verified identical
+before applying and the changed file hashes matching
+the lane tree. The dev protocol test passes 1 of 1
+with the new live refusal and dump assertions, the
+demo opt-in and live launch decision tests pass
+2 of 2, and the i18n tests pass 18 of 18 at
+the standing pins, no catalog row moving. Checked
+parity stands at 21 of 110 items, 19.1 percent; the
+pipeline statistics stand 110/110 touched, 6
+VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0
+BELUM. Desktop, light, GPU, and touch variants stay
+the recorded separate gaps.
