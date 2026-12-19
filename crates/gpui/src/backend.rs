@@ -349,6 +349,14 @@ pub enum BackendEvent {
     /// A chat appeared or any of its rendered fields changed: flags,
     /// unread count, preview activity, archive or mute state.
     ChatUpserted(Chat),
+    /// The connect-time bot directory answer landed:
+    /// the Meta AI chat this account is offered, or
+    /// `None` when the server offers none and any
+    /// earlier offer clears, the wire `MetaAiOffered`
+    /// whole. The rail entry opens the named chat,
+    /// through the detached slot while no roster row
+    /// stands for it.
+    MetaAiOffered { chat_id: Option<ChatId> },
     /// A group sender's avatar facts moved: bytes
     /// landed, a known-absent answer settled, an
     /// unavailable answer released the loading mark, a
@@ -2132,6 +2140,40 @@ pub trait BackendPort {
     /// JIDs), the live adapter answers from its roster.
     fn chat_id_for_jid(&self, _jid: &str) -> Option<ChatId> {
         None
+    }
+
+    /// The detached slot standing, when one does: a
+    /// chat the conversation opens while the roster
+    /// never renders it, the egui `detached_chat`. The
+    /// live adapter files the offered Meta AI chat
+    /// here on its first rail open; a backend with no
+    /// offer stands none.
+    fn detached_chat(&self) -> Option<Chat> {
+        None
+    }
+
+    /// The Meta AI chat the rail entry opens and reads
+    /// selected against, the egui `meta_ai_chat_id`:
+    /// the bot the directory offered this account, or
+    /// a bot chat already standing in the roster. The
+    /// default answers the roster half alone, which
+    /// is the whole answer for a backend no directory
+    /// ever offers a bot to; the live adapter answers
+    /// the offer first.
+    fn meta_ai_chat_id(&self) -> Option<ChatId> {
+        self.roster_chats().iter().find(|chat| chat.meta_ai).map(|chat| chat.id)
+    }
+
+    /// Opens the Meta AI chat from the rail entry and
+    /// answers its id, the egui `open_meta_ai_chat`:
+    /// a roster bot opens in place, an offered chat
+    /// never opened takes the detached slot until its
+    /// first messages land it in the roster, and no
+    /// offer beside no roster bot answers `None` so
+    /// the click is an honest no-op. The default is
+    /// the roster answer whole.
+    fn open_meta_ai_chat(&mut self) -> Option<ChatId> {
+        self.meta_ai_chat_id()
     }
 
     /// Rail badge count: unread outside the archive, muted excluded.
@@ -4691,7 +4733,18 @@ pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(
     now: Option<i64>,
 ) -> DemoModel {
     let chats = backend.roster_chats();
-    let messages: Vec<Message> = backend.all_messages(&chats);
+    let detached_chat = backend.detached_chat();
+    let mut messages: Vec<Message> = backend.all_messages(&chats);
+    // The detached slot's messages ride the snapshot
+    // beside the roster's: `all_messages` answers the
+    // roster alone, so a send filed into the slot
+    // before its first wire landing would otherwise
+    // vanish from the conversation it was typed in.
+    if let Some(detached) = &detached_chat {
+        if !chats.iter().any(|chat| chat.id == detached.id) {
+            messages.extend(backend.messages(detached.id).unwrap_or_default());
+        }
+    }
     let statuses = backend.statuses();
     let channels = backend.channels();
     let communities = backend.communities();
@@ -4706,7 +4759,7 @@ pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(
             .max()
             .unwrap_or(0)
     });
-    DemoModel::from_parts(
+    let mut model = DemoModel::from_parts(
         chats,
         messages,
         statuses,
@@ -4718,7 +4771,10 @@ pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(
         backend.settings(),
         backend.drafts(),
         now,
-    )
+    );
+    model.set_detached_chat(detached_chat);
+    model.set_meta_ai_chat_id(backend.meta_ai_chat_id());
+    model
 }
 
 /// The label editor's name rule, shared by both shipped

@@ -2834,6 +2834,27 @@ pub struct LiveBackend {
     /// when nothing is live.
     connected_at: Option<i64>,
     account: Option<String>,
+    /// The Meta AI bot chat the server offers this
+    /// account, as reported by the backend's
+    /// connect-time bot directory read (the wire
+    /// `MetaAiOffered`), the egui `meta_ai_jid` whole:
+    /// the rail's Meta AI entry opens it, and a
+    /// directory answer offering no bot clears it so a
+    /// reconnect against a changed directory never
+    /// leaves a stale entry standing. `None` until a
+    /// directory read reports.
+    meta_ai_jid: Option<String>,
+    /// The detached slot: the offered Meta AI chat
+    /// opened from the rail before any roster row
+    /// stands for it, with its address beside it, the
+    /// egui `detached_chat`. It stands outside the
+    /// roster map whole, so the chat list, search,
+    /// badge and archive seed never see it; its first
+    /// messages land it in the roster and retire the
+    /// slot. An offer clearing or changing leaves a
+    /// standing slot alone, the egui rule; log-out
+    /// and the chat's own deletion clear it.
+    detached_chat: Option<(String, Chat)>,
     /// A confirmed log out was dispatched and not yet
     /// settled by its `LoggedOut`: the latch that keeps
     /// the wire `Disconnect` exactly once, the egui
@@ -3497,6 +3518,8 @@ impl LiveBackend {
             connected: false,
             connected_at: None,
             account: None,
+            meta_ai_jid: None,
+            detached_chat: None,
             logout_requested: false,
             logged_out: false,
             events_closed: false,
@@ -5585,7 +5608,20 @@ impl LiveBackend {
     /// restart re-syncs over them; only the pending
     /// waits those events strand release there.
     fn reset_roster_messages(&mut self) {
-        let deleted: Vec<ChatId> = self.chats.values().map(|entry| entry.chat.id).collect();
+        let mut deleted: Vec<ChatId> = self.chats.values().map(|entry| entry.chat.id).collect();
+        // The offer and the detached slot belong to
+        // the ended account whole: the next session
+        // earns its own directory answer, and a slot
+        // left standing would paint the previous
+        // account's bot under it. The slot's id joins
+        // the deletions so an open conversation over
+        // it closes with the roster's.
+        self.meta_ai_jid = None;
+        if let Some((_, detached)) = self.detached_chat.take() {
+            if !deleted.contains(&detached.id) {
+                deleted.push(detached.id);
+            }
+        }
         self.chats.clear();
         self.channels.clear();
         self.communities.clear();
@@ -6126,6 +6162,26 @@ impl LiveBackend {
             | WireEvent::EventRespondFailed { .. }
             | WireEvent::EventEditFailed { .. }
                 if self.logged_out => {}
+            // A stray directory answer behind the
+            // `LoggedOut` names the ended account: it
+            // drops whole, the stray answer rule, so
+            // the relinked account never inherits the
+            // previous account's offer.
+            WireEvent::MetaAiOffered { .. } if self.logged_out => {}
+            WireEvent::MetaAiOffered { chat_jid } => {
+                // The connect-time bot directory answer:
+                // the offered chat is kept for the
+                // rail's Meta AI entry, its address
+                // interned so the entry, the detached
+                // slot and the first send all name one
+                // id, and a "no bot" answer clears any
+                // earlier offer, the egui arm whole. A
+                // standing detached slot is left alone
+                // either way.
+                let chat_id = chat_jid.as_ref().map(|jid| self.ids().chat(jid));
+                self.meta_ai_jid = chat_jid;
+                self.pending.push(PortEvent::MetaAiOffered { chat_id });
+            }
             WireEvent::PairCode { code } => {
                 self.pending.push(PortEvent::PairCodeReady(code));
             }
@@ -6302,6 +6358,13 @@ impl LiveBackend {
                     }
                 }
                 self.chats.remove(&chat_jid);
+                // The detached slot leaves with its
+                // chat, the egui deletion rule; the
+                // offer stands, so the rail can open a
+                // fresh slot for the bot again.
+                if self.detached_chat.as_ref().is_some_and(|(jid, _)| jid == &chat_jid) {
+                    self.detached_chat = None;
+                }
                 // The chat's messages leave the mirror
                 // whole, receipt histories with them, the
                 // egui forget rule.
@@ -12057,7 +12120,17 @@ impl LiveBackend {
             previous
                 .map(|entry| entry.chat.name.clone())
                 .filter(|standing| !title_is_unresolved(standing, &live.jid))
-                .unwrap_or_else(|| chat_address_label(&live.jid))
+                .unwrap_or_else(|| {
+                    // The bot address names the assistant
+                    // itself, the detached slot's name
+                    // whole, never a masked identifier
+                    // standing in for it.
+                    if is_meta_ai_jid(&live.jid) {
+                        "Meta AI".to_owned()
+                    } else {
+                        chat_address_label(&live.jid)
+                    }
+                })
         } else {
             live.title.clone()
         };
@@ -12123,6 +12196,15 @@ impl LiveBackend {
         entry.refresh_subtitle();
         let jid = live.jid.clone();
         self.chats.insert(live.jid, entry);
+        // The roster row landing retires the detached
+        // slot for the same chat: the first messages
+        // have landed it in the roster, and a stale
+        // slot beside the row would paint the empty
+        // preview over the real one wherever the slot
+        // is read.
+        if self.detached_chat.as_ref().is_some_and(|(detached, _)| detached == &jid) {
+            self.detached_chat = None;
+        }
         // A sender entry filed before this row landed
         // retires into it whole, so the seat and the
         // list read one entry and neither funnel asks
@@ -12244,7 +12326,13 @@ impl LiveBackend {
             let entry = ChatEntry {
                 chat: Chat {
                     id: chat_id,
-                    name: chat_address_label(&live.chat_jid),
+                    // The bot address names the assistant
+                    // itself, never a masked identifier.
+                    name: if is_meta_ai_jid(&live.chat_jid) {
+                        "Meta AI".to_owned()
+                    } else {
+                        chat_address_label(&live.chat_jid)
+                    },
                     // No roster row yet: the kind reads off
                     // the address server alone, the one
                     // fact the JID itself states.
@@ -12300,6 +12388,17 @@ impl LiveBackend {
                 picture_id: None,
             };
             self.chats.insert(live.chat_jid.clone(), entry);
+            // The placeholder row landing retires the
+            // detached slot for the same chat, the
+            // roster upsert's rule: its first message
+            // has landed it in the roster.
+            if self
+                .detached_chat
+                .as_ref()
+                .is_some_and(|(detached, _)| detached == &live.chat_jid)
+            {
+                self.detached_chat = None;
+            }
             // The placeholder row is a roster landing
             // like any other: sender facts filed behind
             // the address retire into it instead of
@@ -14383,7 +14482,7 @@ impl LiveBackend {
     /// non-group in the management writes' words.
     fn group_jid(&self, chat_id: ChatId) -> BackendResult<String> {
         let jid = self.chat_jid(chat_id)?;
-        if !self.chats[&jid].chat.is_group() {
+        if !self.chats.get(&jid).is_some_and(|entry| entry.chat.is_group()) {
             return Err(BackendError::Invalid("backend.group_settings_only_group"));
         }
         Ok(jid)
@@ -14439,7 +14538,7 @@ impl LiveBackend {
         kind: GroupActionKind,
     ) -> BackendResult<()> {
         let jid = self.chat_jid(chat_id)?;
-        if !self.chats[&jid].chat.is_group() {
+        if !self.chats.get(&jid).is_some_and(|entry| entry.chat.is_group()) {
             return Err(BackendError::Invalid("backend.group_participants_only_group"));
         }
         self.send(WireCommand::GroupParticipants { chat_jid: jid.clone(), participants, op })?;
@@ -15401,7 +15500,10 @@ impl LiveBackend {
             .chat_wire
             .get(&id)
             .cloned()
-            .filter(|jid| self.chats.contains_key(jid))
+            .filter(|jid| {
+                self.chats.contains_key(jid)
+                    || self.detached_chat.as_ref().is_some_and(|(detached, _)| detached == jid)
+            })
             .ok_or(BackendError::UnknownChat(id))
     }
 
@@ -16088,7 +16190,87 @@ impl BackendPort for LiveBackend {
 
     fn chat(&self, id: ChatId) -> BackendResult<Chat> {
         let jid = self.chat_jid(id)?;
-        Ok(self.chats[&jid].chat.clone())
+        if let Some(entry) = self.chats.get(&jid) {
+            return Ok(entry.chat.clone());
+        }
+        // The detached slot answers its own chat, so
+        // the conversation and its sends resolve
+        // before any roster row stands.
+        self.detached_chat
+            .as_ref()
+            .filter(|(detached, _)| detached == &jid)
+            .map(|(_, chat)| chat.clone())
+            .ok_or(BackendError::UnknownChat(id))
+    }
+
+    fn detached_chat(&self) -> Option<Chat> {
+        self.detached_chat.as_ref().map(|(_, chat)| chat.clone())
+    }
+
+    fn meta_ai_chat_id(&self) -> Option<ChatId> {
+        // The offer first, then a bot chat already
+        // standing in the roster, the egui
+        // `meta_ai_chat_id` whole: an account with
+        // history with the assistant keeps its entry
+        // even before a fresh directory answer lands.
+        if let Some(jid) = &self.meta_ai_jid {
+            return self.ids().known_chat(jid);
+        }
+        self.chats.values().find(|entry| entry.chat.meta_ai).map(|entry| entry.chat.id)
+    }
+
+    fn open_meta_ai_chat(&mut self) -> Option<ChatId> {
+        self.poll();
+        let id = self.meta_ai_chat_id()?;
+        // A roster bot opens in place. An offered chat
+        // never opened stands in the detached slot
+        // until its first messages land it in the
+        // roster, the egui construction whole: the
+        // bot's own name, verified, no preview, no
+        // badge, nothing invented beside it. A slot
+        // already standing for this chat stands; a
+        // slot for another chat gives way, as the egui
+        // open replaces it.
+        let offered = self.meta_ai_jid.clone();
+        if let Some(jid) = offered {
+            if !self.chats.contains_key(&jid)
+                && self.detached_chat.as_ref().is_none_or(|(detached, _)| detached != &jid)
+            {
+                self.detached_chat = Some((
+                    jid.clone(),
+                    Chat {
+                        id,
+                        name: "Meta AI".to_owned(),
+                        kind: ChatKind::Direct,
+                        subtitle: String::new(),
+                        preview: String::new(),
+                        preview_sender: None,
+                        preview_delivery: None,
+                        typing: false,
+                        about: None,
+                        username: None,
+                        avatar_seed: avatar_seed(&jid),
+                        photo: None,
+                        photo_loading: false,
+                        meta_ai: true,
+                        verified: true,
+                        unread_count: 0,
+                        mention_count: 0,
+                        pinned: false,
+                        archived: false,
+                        muted: false,
+                        favorite: false,
+                        locked: false,
+                        blocked: false,
+                        saved: false,
+                        own: false,
+                        disappearing_secs: 0,
+                        last_activity: 0,
+                    },
+                ));
+            }
+        }
+        Some(id)
     }
 
     fn chat_id_for_jid(&self, jid: &str) -> Option<ChatId> {
@@ -20186,7 +20368,7 @@ impl BackendPort for LiveBackend {
         let mut addresses = Vec::new();
         for id in participants {
             let jid = self.chat_jid(*id)?;
-            if self.chats[&jid].chat.kind != ChatKind::Direct {
+            if self.chats.get(&jid).is_none_or(|entry| entry.chat.kind != ChatKind::Direct) {
                 return Err(BackendError::Invalid("backend.participant_not_contact_chat"));
             }
             addresses.push(jid);
@@ -20322,7 +20504,7 @@ impl BackendPort for LiveBackend {
             return Ok(());
         }
         let jid = self.chat_jid(chat_id)?;
-        if !self.chats[&jid].chat.is_group() {
+        if !self.chats.get(&jid).is_some_and(|entry| entry.chat.is_group()) {
             return Err(BackendError::Invalid("backend.group_settings_only_group"));
         }
         if !self.group_members_requested.contains(&jid) {
@@ -20341,7 +20523,7 @@ impl BackendPort for LiveBackend {
         self.poll();
         self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
-        if !self.chats[&jid].chat.is_group() {
+        if !self.chats.get(&jid).is_some_and(|entry| entry.chat.is_group()) {
             return Err(BackendError::Invalid("backend.group_settings_only_group"));
         }
         if subject.is_some_and(|subject| subject.trim().is_empty()) {
@@ -20381,7 +20563,7 @@ impl BackendPort for LiveBackend {
         let mut addresses = Vec::new();
         for id in participants {
             let jid = self.chat_jid(*id)?;
-            if self.chats[&jid].chat.kind != ChatKind::Direct {
+            if self.chats.get(&jid).is_none_or(|entry| entry.chat.kind != ChatKind::Direct) {
                 return Err(BackendError::Invalid("backend.participant_not_contact_chat"));
             }
             addresses.push(jid);
@@ -20426,7 +20608,7 @@ impl BackendPort for LiveBackend {
         self.poll();
         self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
-        if !self.chats[&jid].chat.is_group() {
+        if !self.chats.get(&jid).is_some_and(|entry| entry.chat.is_group()) {
             return Err(BackendError::Invalid("backend.group_invite_link_only_group"));
         }
         self.send(WireCommand::FetchGroupInviteLink { chat_jid: jid.clone(), reset })?;
@@ -20532,7 +20714,7 @@ impl BackendPort for LiveBackend {
         let mut addresses = Vec::new();
         for id in participants {
             let participant = self.chat_jid(*id)?;
-            if self.chats[&participant].chat.kind != ChatKind::Direct {
+            if self.chats.get(&participant).is_none_or(|entry| entry.chat.kind != ChatKind::Direct) {
                 return Err(BackendError::Invalid("backend.participant_not_contact_chat"));
             }
             addresses.push(participant);
@@ -20662,7 +20844,7 @@ impl BackendPort for LiveBackend {
         self.poll();
         self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
-        if !self.chats[&jid].chat.is_group() {
+        if !self.chats.get(&jid).is_some_and(|entry| entry.chat.is_group()) {
             return Err(BackendError::Invalid("backend.group_photo_only_group"));
         }
         if image.is_empty() {
@@ -20678,7 +20860,7 @@ impl BackendPort for LiveBackend {
         self.poll();
         self.refuse_group_action_while_logged_out()?;
         let jid = self.chat_jid(chat_id)?;
-        if !self.chats[&jid].chat.is_group() {
+        if !self.chats.get(&jid).is_some_and(|entry| entry.chat.is_group()) {
             return Err(BackendError::Invalid("backend.group_photo_only_group"));
         }
         self.send(WireCommand::SetGroupPicture { chat_jid: jid, image: None })
@@ -32083,6 +32265,118 @@ mod tests {
         let flagged: Vec<&str> =
             chats.iter().filter(|chat| chat.meta_ai).map(|chat| chat.name.as_str()).collect();
         assert_eq!(flagged, vec!["Meta AI", "Renamed Bot"]);
+    }
+
+    #[test]
+    fn offered_meta_ai_opens_in_the_detached_slot_until_messages_land() {
+        let (mut live, cmd_rx) = manual();
+        let bot = "867051314767696@bot";
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+        // No offer and no roster bot: the rail entry
+        // names nothing and its click invents nothing.
+        assert_eq!(live.meta_ai_chat_id(), None);
+        assert_eq!(live.open_meta_ai_chat(), None);
+        assert_eq!(live.detached_chat(), None);
+
+        // The directory answer stands the offer alone:
+        // no roster row, no slot until the rail opens
+        // it, and the snapshot stamps the entry's chat.
+        live.apply_wire_event(WireEvent::MetaAiOffered { chat_jid: Some(bot.to_owned()) });
+        let id = live.meta_ai_chat_id().expect("the offer names the entry chat");
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::MetaAiOffered { chat_id: Some(id) }));
+        assert!(live.roster_chats().is_empty(), "the offer files no roster row");
+        assert_eq!(live.detached_chat(), None, "no slot before the open");
+        let snapshot = live.snapshot();
+        assert_eq!(snapshot.meta_ai_chat_id(), Some(id));
+        assert!(snapshot.chats().is_empty());
+
+        // The rail open files the detached slot whole,
+        // off the roster, and a second open stands it.
+        assert_eq!(live.open_meta_ai_chat(), Some(id));
+        assert_eq!(live.open_meta_ai_chat(), Some(id));
+        let detached = live.detached_chat().expect("the slot stands");
+        assert_eq!(detached.id, id);
+        assert_eq!(detached.name, "Meta AI");
+        assert!(detached.meta_ai && detached.verified);
+        assert_eq!(detached.unread_count, 0);
+        assert!(live.roster_chats().is_empty(), "the slot never joins the roster");
+        assert!(live.chats(ChatFilter::All, "Meta").is_empty(), "search never sees the slot");
+        assert_eq!(live.unread_badge_count(), 0);
+        assert_eq!(live.chat(id).expect("the slot answers its chat").name, "Meta AI");
+        let snapshot = live.snapshot();
+        assert!(snapshot.chats().is_empty());
+        assert_eq!(snapshot.detached_chat().map(|chat| chat.id), Some(id));
+        assert!(snapshot.chat(id).is_some_and(|chat| chat.meta_ai));
+
+        // A send from the slot leaves on the bot
+        // address and its echo paints in the snapshot
+        // conversation while the roster still stands
+        // empty.
+        live.send_message(id, "Hello Meta AI", None, &[]).expect("the slot sends");
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SendText { chat_jid, body, .. })
+                if chat_jid == bot && body == "Hello Meta AI"
+        ));
+        let snapshot = live.snapshot();
+        let bodies: Vec<&str> =
+            snapshot.messages_for(id).iter().map(|message| message.body.as_str()).collect();
+        assert_eq!(bodies, vec!["Hello Meta AI"]);
+        assert!(snapshot.chats().is_empty(), "the echo alone files no roster row");
+
+        // The first wire message lands the chat in the
+        // roster under the bot's own name and retires
+        // the slot.
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "m-bot-1",
+            bot,
+            Some("Meta AI".to_owned()),
+            "Hello, how can I help?",
+            1_700_000_900,
+            false,
+        )));
+        live.drain_events();
+        assert_eq!(live.detached_chat(), None, "the roster landing retires the slot");
+        let roster = live.chat(id).expect("the roster row stands");
+        assert_eq!(roster.name, "Meta AI");
+        assert!(roster.meta_ai);
+        let snapshot = live.snapshot();
+        assert_eq!(snapshot.chats().len(), 1);
+        assert_eq!(snapshot.messages_for(id).len(), 2);
+
+        // A directory answer offering no bot clears
+        // the offer; the roster bot keeps the entry,
+        // the egui fallback whole.
+        live.apply_wire_event(WireEvent::MetaAiOffered { chat_jid: None });
+        assert!(live
+            .drain_events()
+            .contains(&PortEvent::MetaAiOffered { chat_id: None }));
+        assert_eq!(live.meta_ai_chat_id(), Some(id), "the roster bot keeps the entry");
+
+        // Deleting the chat takes the entry with it.
+        live.apply_wire_event(WireEvent::ChatDeleted { chat_jid: bot.to_owned() });
+        live.drain_events();
+        assert_eq!(live.meta_ai_chat_id(), None);
+        assert_eq!(live.open_meta_ai_chat(), None);
+
+        // A fresh offer opens a fresh slot, and
+        // log-out takes offer and slot whole; a stray
+        // directory answer behind it drops.
+        live.apply_wire_event(WireEvent::MetaAiOffered { chat_jid: Some(bot.to_owned()) });
+        live.drain_events();
+        assert_eq!(live.open_meta_ai_chat(), Some(id));
+        assert!(live.detached_chat().is_some());
+        live.apply_wire_event(WireEvent::LoggedOut);
+        let events = live.drain_events();
+        assert!(events.contains(&PortEvent::ChatDeleted(id)), "the open slot closes: {events:?}");
+        assert_eq!(live.detached_chat(), None);
+        assert_eq!(live.meta_ai_chat_id(), None);
+        live.apply_wire_event(WireEvent::MetaAiOffered { chat_jid: Some(bot.to_owned()) });
+        assert_eq!(live.meta_ai_chat_id(), None, "the stray offer drops whole");
+        assert!(live.drain_events().is_empty());
     }
 
     #[test]

@@ -2348,15 +2348,14 @@ fn nav_marker(
     }
 }
 
-/// The Meta AI bot chat standing in the roster, by the
-/// model's `meta_ai` flag (the live adapter sets it from
-/// the bot address, never the display name). The backend
-/// port carries no offered-but-never-opened bot yet, so a
-/// roster without the bot answers `None` and the rail
-/// flower's click is an honest no-op, the egui rule when
-/// no bot is offered and no chat stands.
-fn meta_ai_chat_id(chats: &[crate::model::Chat]) -> Option<ChatId> {
-    chats.iter().find(|chat| chat.meta_ai).map(|chat| chat.id)
+/// The Meta AI chat the rail entry opens, as the
+/// snapshot stamps it from the port: the bot the
+/// directory offered this account, or a bot chat
+/// already standing in the roster, the egui
+/// `meta_ai_chat_id` whole. Neither standing answers
+/// `None` and the flower's click is an honest no-op.
+fn meta_ai_chat_id(model: &DemoModel) -> Option<ChatId> {
+    model.meta_ai_chat_id()
 }
 
 /// Whether the Meta AI stop reads selected: the chats
@@ -6177,6 +6176,13 @@ impl Shell {
                     }
                 }
                 BackendEvent::ChatUpserted(_) => {
+                    roster_moved = true;
+                }
+                BackendEvent::MetaAiOffered { .. } => {
+                    // The rail entry's standing moved:
+                    // the snapshot restamps the offered
+                    // chat the flower opens and reads
+                    // selected against.
                     roster_moved = true;
                 }
                 BackendEvent::SenderAvatarChanged { .. } => {
@@ -30364,11 +30370,9 @@ impl Shell {
     fn nav_active(&self, target: NavTarget) -> bool {
         match target {
             NavTarget::Destination(destination) => self.destination == destination,
-            NavTarget::MetaAi => meta_ai_selected(
-                self.destination,
-                self.open_chat,
-                meta_ai_chat_id(self.model().chats()),
-            ),
+            NavTarget::MetaAi => {
+                meta_ai_selected(self.destination, self.open_chat, meta_ai_chat_id(self.model()))
+            }
             NavTarget::Update => false,
             NavTarget::BugCenter => self.bug_open,
         }
@@ -30432,16 +30436,24 @@ impl Shell {
         }
     }
 
-    /// Open the Meta AI bot chat from the rail flower. A
-    /// bot chat in the roster opens in place, with the
-    /// chat-list filter back at All so the selected row
-    /// stands in the list (the egui transition); no bot in
-    /// the roster is a no-op and nothing is invented.
-    /// Returns whether a chat opened.
+    /// Open the Meta AI bot chat from the rail flower,
+    /// the egui `open_meta_ai_chat` whole: a roster bot
+    /// opens in place, an offered chat never opened
+    /// takes the detached slot the list never renders
+    /// until its first messages land it in the roster,
+    /// and no offer beside no roster bot is a no-op
+    /// with nothing invented. The filter returns to
+    /// All so a roster row stands selected in the list
+    /// (the egui transition). Returns whether a chat
+    /// opened.
     fn open_meta_ai_chat(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(id) = meta_ai_chat_id(self.model().chats()) else {
+        let Some(id) = self.backend.open_meta_ai_chat() else {
             return false;
         };
+        // The slot the open just filed rides the
+        // snapshot before activation reads the chat
+        // from it.
+        self.refresh_view();
         self.filter = ChatFilter::All;
         self.focus_stop = Some("nav-meta-ai".into());
         self.activate_chat(id, cx);
@@ -55251,13 +55263,25 @@ mod tests {
     #[test]
     fn meta_ai_stop_opens_the_roster_bot_and_no_ops_without_one() {
         let model = DemoModel::demo();
-        let bot = meta_ai_chat_id(model.chats()).expect("demo roster carries the bot");
+        let bot = meta_ai_chat_id(&model).expect("demo roster carries the bot");
         assert!(model.chat(bot).is_some_and(|chat| chat.meta_ai));
-        // A roster with no bot chat: no id, so the click is
-        // a no-op and no chat is invented.
-        let plain: Vec<_> = model.chats().iter().filter(|chat| !chat.meta_ai).cloned().collect();
-        assert_eq!(meta_ai_chat_id(&plain), None);
-        assert_eq!(meta_ai_chat_id(&[]), None);
+        // No offer and no roster bot: no id, so the click
+        // is a no-op and no chat is invented.
+        assert_eq!(meta_ai_chat_id(&DemoModel::empty()), None);
+        // An offered chat standing in the detached slot
+        // alone, off the roster whole, is the entry's
+        // chat and opens through the slot lookup.
+        let mut offered = DemoModel::empty();
+        let mut detached = model.chat(bot).expect("demo bot").clone();
+        detached.id = ChatId(41);
+        offered.set_detached_chat(Some(detached));
+        offered.set_meta_ai_chat_id(Some(ChatId(41)));
+        assert_eq!(meta_ai_chat_id(&offered), Some(ChatId(41)));
+        assert!(offered.chats().is_empty(), "the slot never joins the roster");
+        assert!(
+            offered.chat(ChatId(41)).is_some_and(|chat| chat.meta_ai),
+            "the conversation lookup reads the slot"
+        );
         // Selected only while the bot chat stands open on
         // the chats destination.
         assert!(meta_ai_selected(Destination::Chats, Some(bot), Some(bot)));
