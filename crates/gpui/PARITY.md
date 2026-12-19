@@ -45706,3 +45706,91 @@ and touch variants stay the recorded gaps.
 Statistics stay 110/110 touched, 6 VERIFIED, 77
 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM in the
 pipeline count; only the checked count moved.
+## Batch 145: mobile notifications anatomy and the unmasked navbar glyphs
+
+Item 44 first. The notifications page painted the
+desktop row anatomy at the mobile framing: category
+text at the 52 pt desktop seat, switch rows at the
+16 pt inset with the desktop switch, chevrons on
+the drill rows. The mobile panel now paints the
+same row set and the same backing state in the
+mobile row anatomy the frozen chat settings frame
+stands: the 46 pt glyph seat, the 78 pt text seat,
+the mobile switch, the full width group divider,
+no chevron. The four category rows (Messages,
+Groups, Status, Calls, state word under the title)
+drill into one-switch category pages painted the
+same way; preview, notification sound and outgoing
+sound ride the mobile switch; the test row keeps
+its Send button and the permission footnote stands.
+Every row settles on state the delivery gates read
+and the shell sync persists (category, preview,
+sound and outgoing toggles in the settings document,
+the platform notify gates per category), so no row
+flips a value nothing reads. The mobile row title
+wraps where it outgrows the text column instead of
+ellipsizing mid-word, which the outgoing sound
+title did. The desktop panel keeps the egui row
+set whole.
+
+Item 96 next. The navbar glyph zones stand unmasked
+in manifest-145-navbar: kind seat instead of glyph,
+so the icon pixels count in the anatomy diff and
+each mark is measured per path beside its seat.
+Read against the frozen frames, every glyph seat
+stands within 1 pt and the seat checks pass 11 of
+11 on both bottom navigation surfaces, but the
+per-path diffs name the form gaps the mask hid:
+chats 25.5, updates 44.2, communities 30.3 and
+calls 16.8 percent of their zones on the home
+surface. The updates mark is the WDS concentric
+status glyph where the phone frame stands the
+bubble-tailed mark, and the communities mark is
+the filled WDS people where the frame stands the
+outline people; no asset in the repo carries the
+phone forms, and tracing them is not slicing. The
+one deviating glyph with a repo asset behind it
+was the active chats bubble: the cutout
+construction landed only its first line at capture
+scale, the second line subpath painting no ink
+alone, winding-normalized, or under a whole-path
+overlay. The bubble now paints its filled asset
+whole, both lines standing as even-odd holes at
+the frame bands (660 to 661 and 665 to 666 pt
+against the frame 661 to 662 and 665 to 666), with
+faint facet seams across the fill. Its zone diff
+reads 27.9 percent after, up from 25.5 with the
+missing line, because the WDS bubble silhouette
+itself differs from the phone bubble; the two-line
+form is the frame form and stands.
+
+Proof on the worker box adequate-dodo-14135 only
+(patch sha256 verified identical before applying
+onto a fresh checkout at c25b18ec4, no VM build):
+the icons and settings deep filters pass 58 of 58,
+the batch 145 capture set and the settings mobile
+set pass 2 of 2 with every shot painted at
+810x1440 and no missing tiles, and the settings
+root, profile and scrolled captures stand byte
+identical to the shots121-final set. The unmasked
+manifest read: the six standing surfaces PASS
+unchanged, bottom navigation home anatomy 2.97
+with worst band 9.24 and communities 3.05 with
+worst band 9.24, both FAIL on anatomy alone, seat
+11 of 11 on both, mask 20.75.
+
+Verdicts per item. Item 44 stays unchecked: chat
+settings stands PASS and the notifications page
+now stands the mobile anatomy with real backing,
+but the notifications and appearance pages still
+have no paired frozen surface, so no anatomy gate
+reads them. Item 96 stays unchecked: the navbar
+glyphs stand unmasked and seat-measured per path
+now, and the chats bubble stands its two lines,
+but the updates and communities phone forms have
+no repo asset and the unmasked anatomy FAILs, and
+the full icon set has no per icon native diff.
+Checked parity stands at 16 of 110 items, 14.5
+percent; the pipeline statistics stand 110/110
+touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED, 0
+UNVERIFIED, 0 BELUM.

@@ -31201,31 +31201,27 @@ impl Shell {
                                         .border_color(colors.focus_ring.gpui()),
                                 )
                             })
-                            .child(if active && item.icon == Icon::ChatLines {
-                                // The active chats bubble stands
-                                // solid with its lines cut out in
-                                // the pill fill, the frame
-                                // construction; the whole even-odd
-                                // glyph paints facet seams across
-                                // the fill and reads as an envelope
-                                // flap at capture scale.
-                                icons::element_cutout(
-                                    item.icon,
-                                    bottom_icon_size(item.icon),
-                                    ink,
-                                    colors.chip_active,
-                                    active,
-                                    bottom_glyph_seat(item.icon),
-                                )
-                            } else {
-                                icons::element_seated(
-                                    item.icon,
-                                    bottom_icon_size(item.icon),
-                                    ink,
-                                    active,
-                                    bottom_glyph_seat(item.icon),
-                                )
-                            })
+                            // Every tab glyph paints its asset
+                            // whole, the active chats bubble
+                            // included: its two lines stand as
+                            // even-odd holes in the filled
+                            // asset. The cutout construction
+                            // landed only the first line at
+                            // capture scale, the second line
+                            // subpath painting no ink alone or
+                            // under a whole-path overlay, so
+                            // the bubble read one line against
+                            // the frozen frame's two (batch
+                            // 145 unmasked navbar diff). The
+                            // whole glyph's facet seams stand
+                            // faint against that missing line.
+                            .child(icons::element_seated(
+                                item.icon,
+                                bottom_icon_size(item.icon),
+                                ink,
+                                active,
+                                bottom_glyph_seat(item.icon),
+                            ))
                             .when(matches!(marker, NavMarker::Count(_)), |pill| {
                                 let NavMarker::Count(count) = marker else { return pill };
                                 pill.child(

@@ -10838,6 +10838,9 @@ fn notifications_body<T: 'static>(
     // global, so its switch lives here once and never on
     // a category page, where it would read as a
     // per-category choice.
+    if mobile_panel(props.theme) {
+        return mobile_notifications_body(props, cx, on_action);
+    }
     let theme = props.theme;
     let mut children: Vec<AnyElement> = Vec::new();
     for kind in NotifyCategory::ALL {
@@ -10920,16 +10923,129 @@ fn notifications_body<T: 'static>(
     div().flex().flex_col().children(children)
 }
 
+/// The mobile notifications body: the same row set
+/// and the same backing state as the desktop page
+/// above, painted in the mobile row anatomy the
+/// frozen chat settings frame stands (the 46 pt
+/// glyph seat, the 78 pt text seat, the mobile
+/// switch, the full width group divider, no
+/// chevron on a drill row). Every row settles on
+/// the standing state the delivery gates read:
+/// the four category switches, preview, sound and
+/// outgoing sound persist through the shell sync,
+/// and the test row fires the standing action.
+/// No row here flips a value nothing reads.
+fn mobile_notifications_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let locale = props.locale;
+    let mut children: Vec<AnyElement> = Vec::new();
+    for kind in NotifyCategory::ALL {
+        let on = props.state.toggle_value(kind.toggle());
+        children.push(mobile_chat_row(
+            props,
+            kind.row_id(),
+            Some(kind.icon().into()),
+            label(kind.title_key(), kind.title(), locale),
+            label(
+                if on { "notifications.on" } else { "notifications.off" },
+                if on { "On" } else { "Off" },
+                locale,
+            ),
+            Trailing::None,
+            SettingsAction::OpenPage(SettingsPage::NotificationCategory(kind)),
+            cx,
+            on_action,
+        ));
+    }
+    children.push(mobile_divider(theme).into_any_element());
+    for (id, title_key, title, caption_key, caption, toggle) in [
+        (
+            "settings-notifications-preview",
+            "notifications.preview",
+            "Show preview",
+            "notifications.preview_caption",
+            "Show message text in notifications",
+            SettingToggle::NotificationPreview,
+        ),
+        (
+            "settings-notifications-sound",
+            "notifications.sound",
+            "Notification sound",
+            "notifications.sound_caption",
+            "Play a sound for every notification category",
+            SettingToggle::NotificationSound,
+        ),
+        (
+            "settings-notifications-outgoing",
+            "notifications.outgoing_sound",
+            "Play sound for outgoing messages",
+            "notifications.outgoing_sound_caption",
+            "Play a short sound when your message is sent",
+            SettingToggle::OutgoingSound,
+        ),
+    ] {
+        children.push(mobile_chat_row(
+            props,
+            id,
+            None,
+            label(title_key, title, locale),
+            label(caption_key, caption, locale),
+            Trailing::MobileSwitch(props.state.toggle_value(toggle)),
+            SettingsAction::Toggle(toggle),
+            cx,
+            on_action,
+        ));
+    }
+    children.push(mobile_divider(theme).into_any_element());
+    children.push(mobile_chat_row(
+        props,
+        "settings-notifications-test",
+        None,
+        label("notifications.test", "Send a test notification", locale),
+        "",
+        Trailing::Button(label("notifications.test_send", "Send", locale)),
+        SettingsAction::SendTestNotification,
+        cx,
+        on_action,
+    ));
+    children.push(
+        prose(
+            theme,
+            label("notifications.permission_note", "If notifications do not appear, check that WhatNext is allowed to send notifications in your device settings.", locale),
+        )
+        .into_any_element(),
+    );
+    div().flex().flex_col().children(children)
+}
+
 /// One category page: the category switch alone, titled
 /// Show notifications over its caption, the egui page.
 /// The switch is the same state the row state word
-/// reads.
+/// reads. The mobile panel paints the same switch
+/// in the mobile row anatomy.
 fn notification_category_body<T: 'static>(
     props: &SettingsDeepProps<'_>,
     kind: NotifyCategory,
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> Div {
+    if mobile_panel(props.theme) {
+        return div().flex().flex_col().child(mobile_chat_row(
+            props,
+            kind.switch_id(),
+            None,
+            label("notifications.show", "Show notifications", props.locale),
+            label(kind.caption_key(), kind.caption(), props.locale),
+            Trailing::MobileSwitch(props.state.toggle_value(kind.toggle())),
+            SettingsAction::Toggle(kind.toggle()),
+            cx,
+            on_action,
+        ));
+    }
     div().flex().flex_col().child(switch_row(
         props,
         kind.switch_id(),
@@ -13073,9 +13189,14 @@ fn row_inner<T: 'static>(
             .flex_col()
             .gap(px(if mobile { 0.0 } else { theme.spacing.half }))
             .child(
+                // The mobile title wraps onto a second
+                // line where it outgrows the text column,
+                // the phone construction; the desktop
+                // panel title ellipsizes in its fixed
+                // measure. Truncating on mobile cut the
+                // outgoing sound title mid-word.
                 div()
-                    .overflow_hidden()
-                    .truncate()
+                    .when(!mobile, |title| title.overflow_hidden().truncate())
                     .text_color(ink.gpui())
                     .text_size(px(if mobile { 17.0 } else { theme.type_scale.body }))
                     .line_height(px(if mobile {
@@ -16273,7 +16394,10 @@ mod tests {
         let positions: Vec<usize> =
             order.iter().map(|id| home.find(id).expect("row stands")).collect();
         assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "egui row order");
-        assert_eq!(src.matches(concat!("notifications", ".sound\"")).count(), 1);
+        // The sound switch stands once per page
+        // construction, desktop and mobile, and never
+        // on a category page.
+        assert_eq!(src.matches(concat!("notifications", ".sound\"")).count(), 2);
         // The test row runs an action, it drills nowhere:
         // the egui row paints its title beside the quiet
         // Send button, with no bell seat and no chevron
@@ -16282,6 +16406,48 @@ mod tests {
         assert!(home.contains(concat!("notifications", ".test_send\"")), "the Send button label");
         assert!(home.contains(concat!("Trailing::", "Button")), "the button trailing");
         assert_eq!(home.matches("nav_row(").count(), 1, "only the category rows drill");
+        // The mobile body stands the same row set in
+        // the mobile row anatomy behind the mobile
+        // panel gate: category rows drill with the
+        // state word under the title and no chevron,
+        // the three switches ride the mobile switch
+        // on the standing toggles, and the test row
+        // keeps its Send button. The category page
+        // paints its one switch the same way.
+        assert!(home.contains("mobile_panel(props.theme)"), "mobile gate stands");
+        let mstart = src.find("fn mobile_notifications_body").expect("mobile body");
+        let mend = mstart
+            + src[mstart..]
+                .find("fn notification_category_body")
+                .expect("category body");
+        let mobile = &src[mstart..mend];
+        let mobile_order = [
+            "settings-notifications-preview",
+            "settings-notifications-sound",
+            "settings-notifications-outgoing",
+            "settings-notifications-test",
+        ];
+        let positions: Vec<usize> =
+            mobile_order.iter().map(|id| mobile.find(id).expect("mobile row stands")).collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "mobile row order");
+        assert!(mobile.contains("mobile_chat_row("), "mobile rows stand");
+        assert!(mobile.contains("Trailing::MobileSwitch"), "the mobile switch stands");
+        assert!(mobile.contains("Trailing::None"), "no chevron on the drill rows");
+        assert!(!mobile.contains("nav_row("), "no desktop nav row on mobile");
+        assert!(!mobile.contains("switch_row("), "no desktop switch row on mobile");
+        for toggle in [
+            "SettingToggle::NotificationPreview",
+            "SettingToggle::NotificationSound",
+            "SettingToggle::OutgoingSound",
+        ] {
+            assert!(mobile.contains(toggle), "{toggle} settles on mobile");
+        }
+        let cstart = mend;
+        let cend = cstart
+            + src[cstart..].find("fn storage_bar_widths").expect("storage body");
+        let category = &src[cstart..cend];
+        assert!(category.contains("mobile_panel(props.theme)"), "category mobile gate");
+        assert!(category.contains("Trailing::MobileSwitch"), "category mobile switch");
         // Storage keeps its drill: manage stands under
         // Storage and data, never at the root.
         assert_eq!(SettingsPage::ManageStorage.parent(), Some(SettingsPage::Storage));
