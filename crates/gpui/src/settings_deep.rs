@@ -3016,11 +3016,24 @@ pub enum SettingsPage {
     DefaultTimer,
     /// Chats list, the egui Chat settings panel.
     Chats,
-    /// Chat wallpaper picker, drilled from Custom theme
-    /// where the egui shell keeps the wallpaper row.
+    /// Chat wallpaper picker, drilled from the native
+    /// Appearance chat theme row. The WhatNext Custom
+    /// theme page keeps its own wallpaper row into the
+    /// same picker.
     Wallpaper,
     /// Notifications page.
     Notifications,
+    /// Appearance page, the native door behind the
+    /// mobile root Appearance row: chat theme, app
+    /// icon and app theme in the root subtitle order.
+    /// Never the WhatNext Custom theme page, which
+    /// drills inside Advanced alone.
+    Appearance,
+    /// App icon page, drilled inside Appearance. No
+    /// backing in this client yet, so the page states
+    /// the gap instead of painting an icon picker
+    /// that settles nothing.
+    AppIcon,
     /// Linked devices page: the device status list,
     /// drilled from its root row, the native Settings
     /// door for this linked device.
@@ -3273,6 +3286,8 @@ impl SettingsPage {
             Self::Chats => "Chat",
             Self::Wallpaper => "Chat wallpaper",
             Self::Notifications => "Notifications",
+            Self::Appearance => "Appearance",
+            Self::AppIcon => "App icon",
             Self::LinkedDevices => "Linked devices",
             Self::NotificationCategory(kind) => kind.title(),
             Self::Storage => "Storage and data",
@@ -3302,6 +3317,8 @@ impl SettingsPage {
             Self::Chats => "chats_page.title",
             Self::Wallpaper => "chats_page.wallpaper",
             Self::Notifications => "settings.notifications",
+            Self::Appearance => "settings.mobile_appearance",
+            Self::AppIcon => "appearance.app_icon",
             Self::LinkedDevices => "connect.linked_devices",
             Self::NotificationCategory(kind) => kind.title_key(),
             Self::Storage => "settings.storage_data",
@@ -3320,8 +3337,8 @@ impl SettingsPage {
     /// Where the header back arrow leads; `None` at the root,
     /// whose header carries no back control. Audience, blocked,
     /// locked and timer pages drill inside Privacy and the
-    /// wallpaper picker drills inside Custom theme, the
-    /// egui steps. Storage drills inside Chats, the page
+    /// wallpaper picker drills inside Appearance, its
+    /// native home. Storage drills inside Chats, the page
     /// whose row
     /// opens it; Custom theme and App lock
     /// drill inside Advanced, their egui home.
@@ -3336,7 +3353,7 @@ impl SettingsPage {
             | Self::DefaultTimer => Some(Self::Privacy),
             Self::Storage | Self::ChatDoor(_) | Self::FontSize => Some(Self::Chats),
             Self::CustomTheme | Self::AppLockSetup => Some(Self::Advanced),
-            Self::Wallpaper => Some(Self::CustomTheme),
+            Self::Wallpaper | Self::AppIcon => Some(Self::Appearance),
             Self::ManageStorage => Some(Self::Storage),
             Self::NotificationCategory(_) => Some(Self::Notifications),
             Self::HelpSub(_) => Some(Self::Help),
@@ -6287,6 +6304,8 @@ pub fn render<T: 'static>(
         SettingsPage::Chats => chats_body(props, cx, on_action).into_any_element(),
         SettingsPage::Wallpaper => wallpaper_body(props, cx, on_action).into_any_element(),
         SettingsPage::Notifications => notifications_body(props, cx, on_action).into_any_element(),
+        SettingsPage::Appearance => appearance_body(props, cx, on_action).into_any_element(),
+        SettingsPage::AppIcon => app_icon_body(props),
         SettingsPage::LinkedDevices => linked_devices_body(props, cx, on_action).into_any_element(),
         SettingsPage::NotificationCategory(kind) => {
             notification_category_body(props, kind, cx, on_action).into_any_element()
@@ -6832,7 +6851,9 @@ const ROOT_ROWS: &[RootEntry] = &[
 /// closing the list so no desktop door is lost at phone
 /// width. Profile stands behind the header edit seat and
 /// the account block, and Keyboard shortcuts stays a
-/// desktop row. Appearance opens the Custom theme page,
+/// desktop row. Appearance opens the native Appearance
+/// page (chat theme, app icon, app theme), never the
+/// WhatNext Custom theme page under Advanced,
 /// Accessibility and App language open Advanced where
 /// those choices stand, and the six doors with no
 /// backing yet open their honest unavailable page.
@@ -6893,7 +6914,7 @@ const MOBILE_ROOT_ROWS: &[RootEntry] = &[
     },
     RootEntry {
         id: "settings-root-appearance",
-        action: SettingsAction::OpenPage(SettingsPage::CustomTheme),
+        action: SettingsAction::OpenPage(SettingsPage::Appearance),
         icon: Icon::Palette,
         title_key: "settings.mobile_appearance",
         title: "Appearance",
@@ -10709,6 +10730,82 @@ fn wallpaper_body<T: 'static>(
 }
 
 // ----------------------------------------------------------------
+// Appearance
+// ----------------------------------------------------------------
+
+/// The native Appearance page whole, in the mobile
+/// root subtitle order: chat theme, app icon, app
+/// theme. Chat theme drills into the wallpaper picker
+/// the conversation ground already reads, app theme
+/// opens the standing theme dialog over the persisted
+/// choice, and app icon drills into its honest
+/// unavailable page. No custom color, gradient or
+/// radius control stands here; those stay on the
+/// WhatNext Custom theme page inside Advanced, so the
+/// native door never paints a WhatNext setting as a
+/// WhatsApp one.
+fn appearance_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let state = props.state;
+    div().flex().flex_col().children(vec![
+        nav_row(
+            props,
+            "settings-appearance-chat-theme",
+            Icon::Palette,
+            label("appearance.chat_theme", "Chat theme", props.locale),
+            label(state.wallpaper.label_key(), state.wallpaper.label(), props.locale)
+                .to_string(),
+            SettingsAction::OpenPage(SettingsPage::Wallpaper),
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-appearance-app-icon",
+            Icon::GridView,
+            label("appearance.app_icon", "App icon", props.locale),
+            String::new(),
+            SettingsAction::OpenPage(SettingsPage::AppIcon),
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-appearance-app-theme",
+            Icon::Contrast,
+            label("appearance.app_theme", "App theme", props.locale),
+            label(state.theme_choice.label_key(), state.theme_choice.label(), props.locale)
+                .to_string(),
+            SettingsAction::OpenThemeDialog,
+            cx,
+            on_action,
+        ),
+    ])
+}
+
+/// The app icon page: the honest unavailable line
+/// alone, the root door construction. This client
+/// cannot change its launcher icon yet, so no picker
+/// stands here.
+fn app_icon_body(props: &SettingsDeepProps<'_>) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .child(prose(
+            props.theme,
+            label(
+                "settings.door_unavailable",
+                "This setting is not available in WhatNext yet.",
+                props.locale,
+            ),
+        ))
+        .into_any_element()
+}
+
+// ----------------------------------------------------------------
 // Notifications
 // ----------------------------------------------------------------
 
@@ -12261,8 +12358,10 @@ fn custom_theme_body<T: 'static>(
             .into_any_element(),
     );
     children.push(divider(theme).into_any_element());
-    // The wallpaper row stands here, the egui custom
-    // theme home, never under the native Chat panel.
+    // The wallpaper row stands here too, the egui
+    // custom theme home; the native home is the
+    // Appearance chat theme row, and back from the
+    // picker lands there.
     children.push(nav_row(
         props,
         "settings-custom-wallpaper",
@@ -13916,7 +14015,7 @@ mod tests {
             SettingsPage::PrivacyAudience(AudienceKind::Status).parent(),
             Some(SettingsPage::Privacy)
         );
-        assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::CustomTheme));
+        assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::Appearance));
         assert_eq!(SettingsPage::Storage.parent(), Some(SettingsPage::Chats));
         assert_eq!(SettingsPage::CustomTheme.parent(), Some(SettingsPage::Advanced));
         assert_eq!(SettingsPage::AppLockSetup.parent(), Some(SettingsPage::Advanced));
@@ -13924,7 +14023,14 @@ mod tests {
         {
             assert!(page.is_whatnext(), "{page:?} is a WhatNext page");
         }
-        for page in [SettingsPage::Profile, SettingsPage::Privacy, SettingsPage::Chats] {
+        for page in [
+            SettingsPage::Profile,
+            SettingsPage::Privacy,
+            SettingsPage::Chats,
+            SettingsPage::Appearance,
+            SettingsPage::AppIcon,
+            SettingsPage::Wallpaper,
+        ] {
             assert!(!page.is_whatnext(), "{page:?} is a WhatsApp page");
         }
         // The root rows stand in the egui panel order
@@ -14003,6 +14109,118 @@ mod tests {
         // subtitle sliver over Lists.
         assert!(MOBILE_ROOT_SCROLLED_OFFSET > 4.0 * MOBILE_PANEL_ROW_H);
         assert!(MOBILE_ROOT_SCROLLED_OFFSET < 5.0 * MOBILE_PANEL_ROW_H + 239.5);
+    }
+
+    #[test]
+    fn appearance_door_opens_the_native_page_not_custom_theme() {
+        // The mobile root Appearance row opens the
+        // native page, never the WhatNext Custom theme
+        // page inside Advanced.
+        let entry = MOBILE_ROOT_ROWS
+            .iter()
+            .find(|entry| entry.id == "settings-root-appearance")
+            .expect("appearance root row");
+        assert_eq!(
+            entry.action,
+            SettingsAction::OpenPage(SettingsPage::Appearance)
+        );
+        assert_eq!(SettingsPage::Appearance.parent(), Some(SettingsPage::Root));
+        assert_eq!(SettingsPage::Appearance.title(), "Appearance");
+        assert_eq!(
+            SettingsPage::Appearance.title_key(),
+            "settings.mobile_appearance"
+        );
+        assert_eq!(SettingsPage::AppIcon.parent(), Some(SettingsPage::Appearance));
+        assert_eq!(SettingsPage::AppIcon.title(), "App icon");
+        // The page stands the root subtitle order whole
+        // (chat theme, app icon, app theme) over the
+        // standing levers, and no custom theme control
+        // rides it.
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let start = src.find("fn appearance_body").expect("appearance body");
+        let end = start + src[start..].find("fn app_icon_body").expect("app icon body");
+        let body = &src[start..end];
+        let order = [
+            "settings-appearance-chat-theme",
+            "settings-appearance-app-icon",
+            "settings-appearance-app-theme",
+        ];
+        let positions: Vec<usize> =
+            order.iter().map(|id| body.find(id).expect("row stands")).collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "subtitle order");
+        assert!(body.contains("SettingsPage::Wallpaper"), "chat theme drills");
+        assert!(body.contains("SettingsPage::AppIcon"), "app icon drills");
+        assert!(body.contains("OpenThemeDialog"), "app theme opens the dialog");
+        for gone in ["CustomTheme", "Gradient", "AccentChoice", "RadiusPreset"] {
+            assert!(!body.contains(gone), "{gone} stays off the native page");
+        }
+        // Back walks Wallpaper to Appearance to Root,
+        // and the theme dialog ask settles nothing here.
+        let mut state =
+            SettingsDeepState { page: SettingsPage::Wallpaper, ..Default::default() };
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Appearance);
+        assert!(!state.apply(SettingsAction::OpenThemeDialog));
+        assert_eq!(state.page, SettingsPage::Appearance);
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Root);
+    }
+
+    #[test]
+    fn mobile_root_glyph_subset_paints_real_paths_at_the_frame_seats() {
+        // Every mobile root row mark paints real
+        // registry paths in both states, ink inside the
+        // shared grid: the WDS marks read their verbatim
+        // SVG files and the rest read the extracted
+        // Material outlines, no traced path and no glyph
+        // fallback. The measured rows land their ink on
+        // the frozen frame widths the seat table names.
+        let measured = [
+            (Icon::Diamond, 20.5),
+            (Icon::Devices, 21.5),
+            (Icon::Key, 24.5),
+            (Icon::Lock, 17.5),
+            (Icon::SwitchAccount, 22.0),
+            (Icon::ChatLines, 23.0),
+            (Icon::Palette, 21.5),
+            (Icon::BroadcastMessage, 22.5),
+            (Icon::CalendarMonth, 19.5),
+            (Icon::Bell, 17.5),
+            (Icon::DataUsage, 21.5),
+            (Icon::ShieldPerson, 17.5),
+            (Icon::AccessibilityNew, 19.0),
+            (Icon::Language, 22.0),
+        ];
+        for entry in MOBILE_ROOT_ROWS {
+            let icon = entry.icon;
+            for selected in [false, true] {
+                let paths = icon.paths(selected);
+                assert!(!paths.is_empty(), "{icon:?} paths stand");
+                assert!(
+                    paths.iter().all(|path| !path.data.is_empty()),
+                    "{icon:?} path data stands"
+                );
+                let (min_x, min_y, max_x, max_y) =
+                    icons::ink_bounds(icon, selected).expect("ink bounds stand");
+                assert!(
+                    min_x >= 0.0 && min_y >= 0.0 && max_x <= icons::VIEW_BOX
+                        && max_y <= icons::VIEW_BOX && max_x > min_x && max_y > min_y,
+                    "{icon:?} ink inside the grid"
+                );
+            }
+            if icon.is_wds() {
+                let bytes = icon.svg_bytes(false).expect("WDS svg bytes stand");
+                let stem = icon.svg_stem(false).expect("WDS stem stands");
+                let text = std::str::from_utf8(bytes).expect("WDS svg is text");
+                assert!(text.contains(stem), "{icon:?} file names its stem");
+            }
+        }
+        for (icon, ink_w) in measured {
+            let (min_x, _, max_x, _) = icons::ink_bounds(icon, false).expect("ink");
+            let painted =
+                mobile_root_row_glyph(icon) * icon.optical() * (max_x - min_x) / icons::VIEW_BOX;
+            assert!((painted - ink_w).abs() < 0.01, "{icon:?} ink {painted}");
+        }
     }
 
     #[test]
@@ -15881,7 +16099,7 @@ mod tests {
         // order, and no wallpaper, font size, backup or
         // history row stands on the page. The theme set
         // is the egui dialog order, and the wallpaper
-        // drills from Custom theme, its egui home.
+        // drills from Appearance, its native home.
         assert_eq!(SettingsPage::Chats.title(), "Chat");
         assert_eq!(SettingsPage::Chats.title_key(), "chats_page.title");
         assert_eq!(ThemeChoice::ALL, [ThemeChoice::Light, ThemeChoice::Dark, ThemeChoice::System]);
@@ -15895,7 +16113,7 @@ mod tests {
         assert_eq!(state.page, SettingsPage::Chats);
         assert_eq!(theme_dialog_width(1440.0), 320.0);
         assert_eq!(theme_dialog_width(320.0), 288.0);
-        assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::CustomTheme));
+        assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::Appearance));
         // The wallpaper swatch grid wraps inside the panel
         // and each label ellipsizes in its tile column, so
         // no choice clips off the page edge.

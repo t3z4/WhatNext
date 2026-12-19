@@ -1382,6 +1382,8 @@ mod driver {
         SettingsProfile,
         SettingsWallpaper,
         SettingsCustomTheme,
+        SettingsAppearance,
+        SettingsAppIcon,
         LockDial,
         StagedTray,
         PickerPoll,
@@ -1566,6 +1568,8 @@ mod driver {
                     | Self::SettingsProfile
                     | Self::SettingsWallpaper
                     | Self::SettingsCustomTheme
+                    | Self::SettingsAppearance
+                    | Self::SettingsAppIcon
                     | Self::ChannelAdmin
                     | Self::CallLinkCreate
                     | Self::CallLinkJoin
@@ -2201,6 +2205,8 @@ mod driver {
                     ShotKind::SettingsProfile => SettingsPage::Profile,
                     ShotKind::SettingsWallpaper => SettingsPage::Wallpaper,
                     ShotKind::SettingsCustomTheme => SettingsPage::CustomTheme,
+                    ShotKind::SettingsAppearance => SettingsPage::Appearance,
+                    ShotKind::SettingsAppIcon => SettingsPage::AppIcon,
                     _ => SettingsPage::Root,
                 },
                 // The chats shot stands the frozen
@@ -3417,7 +3423,9 @@ mod driver {
                 | ShotKind::SettingsAdvanced
                 | ShotKind::SettingsProfile
                 | ShotKind::SettingsWallpaper
-                | ShotKind::SettingsCustomTheme => {
+                | ShotKind::SettingsCustomTheme
+                | ShotKind::SettingsAppearance
+                | ShotKind::SettingsAppIcon => {
                     let mut props = SettingsDeepProps::new(theme, &self.settings_state);
                     props.locale = self.locale;
                     props.profile_name = &self.model.settings.profile_name;
@@ -4674,6 +4682,48 @@ mod driver {
                 shell
             })
         })?);
+    /// The batch 144 appearance and glyph set at the
+    /// mobile 9:16 framing, dark, English demo: the
+    /// native Appearance page behind its root door, the
+    /// app icon door page and the notifications page,
+    /// none of which carries a frozen pair, plus the
+    /// settings root and scrolled root whose row glyph
+    /// ink stands unmasked against the frozen frames,
+    /// and the scrolled root at a taller framing so the
+    /// accessibility, language, help and advanced row
+    /// glyphs past the 720 pt fold paint too. Paint
+    /// proof only; no surface here ticks a parity item.
+    pub fn capture_appearance144_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (kind, slug) in [
+            (ShotKind::SettingsAppearance, "settings-appearance"),
+            (ShotKind::SettingsAppIcon, "settings-app-icon"),
+            (ShotKind::SettingsNotifications, "settings-notifications"),
+            (ShotKind::Settings, "settings"),
+        ] {
+            reports.push(capture_one(
+                out_dir,
+                &format!("{slug}-dark-mobile"),
+                405.0,
+                720.0,
+                move |_, cx| cx.new(|cx| ShotView::mobile(kind, Scheme::Dark, cx)),
+            )?);
+        }
+        reports.push(capture_one(
+            out_dir,
+            "settings-scrolled-dark-mobile",
+            405.0,
+            720.0,
+            |_, cx| cx.new(|cx| ShotView::mobile_settings_scrolled(Scheme::Dark, cx)),
+        )?);
+        reports.push(capture_one(
+            out_dir,
+            "settings-scrolled-tall-dark-mobile",
+            405.0,
+            1080.0,
+            |_, cx| cx.new(|cx| ShotView::mobile_settings_scrolled(Scheme::Dark, cx)),
+        )?);
         Ok(reports)
     }
 
@@ -4913,8 +4963,9 @@ mod driver {
 
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
 pub use driver::{
-    capture_business_home_shots, capture_core_shots, capture_mobile_frame_proxy,
-    capture_near143_shots, capture_settings_mobile_shots, capture_shell_row144_shots,
+    capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
+    capture_mobile_frame_proxy, capture_near143_shots, capture_settings_mobile_shots,
+    capture_shell_row144_shots,
 };
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
@@ -4922,8 +4973,9 @@ use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 mod capture_tests {
     use super::{
-        capture_business_home_shots, capture_core_shots, capture_mobile_frame_proxy,
-        capture_near143_shots, capture_settings_mobile_shots, capture_shell_row144_shots,
+        capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
+        capture_mobile_frame_proxy, capture_near143_shots,
+        capture_settings_mobile_shots, capture_shell_row144_shots,
         editor_painted_focus_stops, tray_painted_focus_stops,
     };
 
@@ -5133,6 +5185,29 @@ mod capture_tests {
             assert_eq!(
                 (report.pixels.width, report.pixels.height),
                 (width, height),
+    /// The batch 144 appearance and glyph set, ignored
+    /// by default for the same reason as the core run;
+    /// the mobile shots prove 810x1440 and the tall
+    /// scrolled root its 810x2160 framing, every shot
+    /// painted with no missing tiles.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_appearance144_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_appearance144_shots(&out_dir).expect("appearance144 capture");
+        assert_eq!(reports.len(), 6);
+        for report in &reports {
+            println!("{}", report.summary());
+            let want = if report.name == "settings-scrolled-tall-dark-mobile" {
+                (810, 2160)
+            } else {
+                (810, 1440)
+            };
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                want,
                 "framing drifted: {}",
                 report.summary()
             );

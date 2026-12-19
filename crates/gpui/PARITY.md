@@ -45535,3 +45535,74 @@ shell. Checked parity stands at 15 of 110 items,
 touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED, 0
 UNVERIFIED, 0 BELUM. Desktop, light, GPU and touch
 variants stay the recorded separate gaps.
+## Batch 144 appearance door and settings glyph proof
+
+The mobile root Appearance row opens the native
+Appearance page now, not the WhatNext Custom theme
+page. The page stands the root subtitle order
+whole: chat theme drills into the wallpaper picker
+the conversation ground reads, with the standing
+wallpaper word under it; app icon drills into its
+honest unavailable page, since this client cannot
+change its launcher icon yet; app theme opens the
+standing theme dialog over the persisted choice,
+with the standing choice word under it. No custom
+color, gradient, accent or radius control rides
+the native page. Custom theme and app lock stay
+inside Advanced, and back from the wallpaper
+picker lands on Appearance, its native home, then
+the root. Three catalog rows stand added in both
+locales (chat theme, app icon, app theme, the
+frozen subtitle wording in Indonesian), and the
+i18n pins stand recounted at the new tree: central
+catalog 2094 keys, lookup guard 3495, dotted-key
+guard 8728, table snapshot pin moved with the
+three deliberate rows.
+
+The settings root glyph subset stands proven per
+mark, not masked: a test walks every mobile root
+row icon and asserts real registry paths in both
+states with ink inside the shared grid, the WDS
+marks (lists, chats, broadcasts) reading their
+verbatim SVG files and the rest reading the
+extracted Material outlines, no traced path and no
+glyph fallback, and the fourteen measured rows
+landing their ink on the frozen frame widths.
+Against the frozen frames themselves, the row
+glyph ink boxes in the settings and scrolled
+captures stand within 1.5 pt of the reference ink
+for the thirteen rows the 720 pt scope carries,
+and the taller scrolled capture paints the
+accessibility and language glyphs within 2.5 pt,
+following the same row drift their text carries
+past the fold. Help and Advanced paint past the
+reference scope and stay paint proof only.
+
+Proof on the worker box adequate-dodo-14135 only,
+no VM build: the settings deep filter passes 48
+of 48, the appearance door and glyph subset tests
+inside it, and the batch 144 capture set paints
+six surfaces in English dark at the mobile
+framing (appearance, app icon, notifications,
+settings root, scrolled root, and the scrolled
+root tall at 810x2160), every shot painted with
+no missing tiles. The settings root and scrolled
+root captures stand byte identical to the
+shots121-final set and notifications byte
+identical to the batch 143 capture, so no adopted
+anatomy moved. The appearance, app icon and
+notifications pages carry no frozen pair and
+stand paint proof only.
+
+Item 44 stays unchecked: chat settings stands
+PASS and the appearance door is native now, but
+the notifications and appearance pages still have
+no paired frozen surface, so no anatomy gate
+reads them. Item 96 stays unchecked: the settings
+subset glyphs stand proven per mark above, but
+the navbar glyphs still stand masked like text in
+their PASS seats and the full 140 icon set has no
+per icon native diff. Checked parity stands at
+15 of 110 items, 13.6 percent; the pipeline
+statistics stand 110/110 touched, 6 VERIFIED, 77
+REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM.

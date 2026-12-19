@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (2091 keys) and the module tables in
+//! this central catalog (2094 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1483 egui
-//! keys resolves in both locales, plus 844 keys only
+//! keys resolves in both locales, plus 847 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -594,6 +594,9 @@ pub const EN: &[(&str, &str)] = &[
     ("app_lock.use_password", "Use password instead"),
     ("app_lock.use_pin", "Use PIN instead"),
     ("app_lock.wrong", "That code does not match. Failed attempts: {count}."),
+    ("appearance.app_icon", "App icon"),
+    ("appearance.app_theme", "App theme"),
+    ("appearance.chat_theme", "Chat theme"),
     ("appearance.custom_colors_note", "Custom colors live in Custom theme under the WhatNext section of the settings panel, separate from the native theme."),
     ("appearance.doodle", "Chat doodle background"),
     ("appearance.doodle_caption", "A faint doodle pattern behind the messages in every chat."),
@@ -2709,6 +2712,9 @@ pub const ID: &[(&str, &str)] = &[
     ("app_lock.use_password", "Gunakan kata sandi"),
     ("app_lock.use_pin", "Gunakan PIN"),
     ("app_lock.wrong", "Kode tidak cocok. Percobaan gagal: {count}."),
+    ("appearance.app_icon", "Ikon aplikasi"),
+    ("appearance.app_theme", "Tema aplikasi"),
+    ("appearance.chat_theme", "Tema obrolan"),
     ("appearance.custom_colors_note", "Warna kustom ada di Tema Kustom pada bagian WhatNext di panel pengaturan, terpisah dari tema native."),
     ("appearance.doodle", "Latar belakang doodle chat"),
     ("appearance.doodle_caption", "Pola doodle samar di belakang pesan di setiap chat."),
@@ -4678,7 +4684,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2091, "central catalog key count");
+            assert_eq!(table.len(), 2094, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4720,7 +4726,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1483) and the GPUI-only keys
-        // (844), with no key in two tables: a duplicate would
+        // (847), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4740,7 +4746,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2327, "1483 egui keys plus 844 GPUI-only");
+        assert_eq!(seen.len(), 2330, "1483 egui keys plus 847 GPUI-only");
     }
 
     #[test]
@@ -6035,8 +6041,12 @@ mod tests {
         // the batch 143 audit lane: the labelled summary
         // prefix table names the standing live location
         // key (+1), no catalog row added or removed, and
-        // the enumeration reads 3480.
-        assert_eq!(checked, 3480, "statically named lookup keys scanned");
+        // the enumeration reads 3480. 3495 at the batch
+        // 144 appearance lane: the native Appearance page
+        // names its three row keys and its title keys,
+        // three catalog rows added, and the enumeration
+        // reads 3495.
+        assert_eq!(checked, 3495, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18694,8 +18704,12 @@ mod tests {
         // batch 143 audit lane: the labelled summary
         // prefix table names the standing live location
         // key (+1), no catalog row added or removed, and
-        // the combined scan reads 8715.
-        assert_eq!(checked, 8715, "key-shaped literal sites scanned");
+        // the combined scan reads 8715. 8728 at the batch
+        // 144 appearance lane: the three new catalog rows
+        // stand in both tables (+6) and the Appearance
+        // page and its tests name their keys (+7), and
+        // the combined scan reads 8728.
+        assert_eq!(checked, 8728, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -19310,7 +19324,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1483 copied
-        // keys; the 844 GPUI-only keys have no file to lock
+        // keys; the 847 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -19334,6 +19348,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xe358_73d1_b3aa_9dcc, "a table value changed; see the test note");
+        assert_eq!(hash, 0x9790_d22f_5a28_6ddc, "a table value changed; see the test note");
     }
 }
