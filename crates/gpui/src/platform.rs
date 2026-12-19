@@ -18,9 +18,14 @@
 //! GPUI touchpoints are only the ones the official GPUI-CE
 //! documentation (docs.rs/gpui-ce) describes:
 //!
-//! * windows: [`WindowOptions`] with `window_bounds` and
-//!   `window_min_size`, [`WindowBounds::Windowed`] over
-//!   [`Bounds::new`], opened through `App::open_window`;
+//! * windows: [`WindowOptions`] with `window_bounds`,
+//!   `window_min_size`, a `titlebar` carrying the
+//!   [`APP_NAME`] title and the [`APP_ID`] grouping id,
+//!   [`WindowBounds::Windowed`] over [`Bounds::new`],
+//!   opened through `App::open_window`; the placement is
+//!   clamped to the primary display's visible area in
+//!   logical pixels before it opens, so a scaled display
+//!   never crops the first window;
 //! * commands: unit actions declared with `actions!`, bound
 //!   with [`KeyBinding::new`] (keystroke, action, optional key
 //!   context predicate) and registered through
@@ -72,7 +77,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::{
     actions, point, px, size, App, Bounds, ExternalPaths, KeyBinding, PathPromptOptions,
-    WindowBounds, WindowOptions,
+    TitlebarOptions, WindowBounds, WindowOptions,
 };
 
 // ---------------------------------------------------------------------------
@@ -112,7 +117,28 @@ pub const DRAWER_WIDTH: f32 = 408.0;
 /// The drawer's share cap of the zone beside the chat list.
 pub const DRAWER_ZONE_SHARE: f32 = 0.55;
 
-/// Default window size on first launch, in points.
+/// The name every window carries: the titlebar and taskbar
+/// text on Windows, the toplevel title on Linux, and the
+/// titlebar title on macOS. The egui shell set the same
+/// title; the GPUI window opened with the platform default
+/// (no title at all), so the taskbar and titlebar showed
+/// no app name.
+pub const APP_NAME: &str = "WhatNext";
+/// The application id desktop environments group the window
+/// by. It must match the installed desktop entry basename
+/// (`whatNext.desktop`, `StartupWMClass=whatNext`) so
+/// Wayland and X11 resolve the running window's icon and
+/// grouping through that entry, exactly as the egui
+/// shell's `with_app_id` did. Other platforms ignore it.
+pub const APP_ID: &str = "whatNext";
+/// Default window size on first launch, in points. A
+/// first-launch wish, never a promise: the placement is
+/// clamped to the display it opens on (see
+/// [`WindowPlacement::clamped_to_display`]), because a
+/// scaled display's logical size is smaller than its
+/// physical pixels (1920x1080 at 150 percent is a
+/// 1280x720 logical display, which a raw 1440x900 window
+/// would overflow and crop on every side).
 pub const DEFAULT_WINDOW_WIDTH: f32 = 1440.0;
 /// Default window height on first launch, in points.
 pub const DEFAULT_WINDOW_HEIGHT: f32 = 900.0;
@@ -263,6 +289,40 @@ impl WindowSize {
         }
     }
 
+    /// The live viewport size the platform reports, in
+    /// logical pixels: GPUI has already divided the
+    /// physical size by the display scale factor, so this
+    /// is the exact size the root element paints at in
+    /// windowed, maximized and fullscreen alike, and it
+    /// must never be scaled again. Unlike
+    /// [`Self::sanitized`] (a stored size being reopened)
+    /// there is no minimum clamp here: a window the
+    /// platform made shorter than the resize minimum
+    /// (a scaled display, a tiling window manager, a
+    /// fullscreen phone shape) still paints at its real
+    /// height, and layout math fed the clamped 480 would
+    /// plan panes taller than the window and crop the
+    /// bottom. Only a non-finite or non-positive report,
+    /// which no real window produces, falls back to the
+    /// defaults, and a stray huge report caps at the same
+    /// bound a stored size does.
+    #[must_use]
+    pub fn viewport(width: f32, height: f32) -> Self {
+        let fallback = Self::default();
+        Self {
+            width: if width.is_finite() && width > 0.0 {
+                width.min(MAX_WINDOW_WIDTH)
+            } else {
+                fallback.width
+            },
+            height: if height.is_finite() && height > 0.0 {
+                height.min(MAX_WINDOW_HEIGHT)
+            } else {
+                fallback.height
+            },
+        }
+    }
+
     /// The layout mode this size arranges into.
     #[must_use]
     pub fn layout_mode(self) -> LayoutMode {
@@ -301,6 +361,72 @@ impl WindowPlacement {
         }
     }
 
+    /// This placement fitted inside one display's visible
+    /// area, all in logical pixels (the display rectangle
+    /// GPUI reports is already scale-adjusted, like the
+    /// placement): the size shrinks to the display when it
+    /// would overflow, even below the resize minimums
+    /// when the display itself is smaller than them, and
+    /// the origin moves only as far as keeping the whole
+    /// window on that display takes. A placement that
+    /// already fits is returned untouched, so a remembered
+    /// position on a second display survives. An invalid
+    /// display rectangle (non-finite or empty) clamps
+    /// nothing; the sanitized placement stands and the
+    /// platform places it.
+    #[must_use]
+    pub fn clamped_to_display(
+        self,
+        display_x: f32,
+        display_y: f32,
+        display_width: f32,
+        display_height: f32,
+    ) -> Self {
+        let placement =
+            Self::sanitized(self.x, self.y, self.size.width, self.size.height, self.maximized);
+        if !display_x.is_finite()
+            || !display_y.is_finite()
+            || !display_width.is_finite()
+            || !display_height.is_finite()
+            || display_width <= 0.0
+            || display_height <= 0.0
+        {
+            return placement;
+        }
+        let width = placement.size.width.min(display_width);
+        let height = placement.size.height.min(display_height);
+        Self {
+            x: placement.x.clamp(display_x, display_x + display_width - width),
+            y: placement.y.clamp(display_y, display_y + display_height - height),
+            size: WindowSize { width, height },
+            maximized: placement.maximized,
+        }
+    }
+
+    /// The first-launch placement on one display: the
+    /// default size clamped to the display's visible area
+    /// and centered in what remains, so the window opens
+    /// whole on screen at any scale factor instead of at
+    /// the top-left corner overflowing a scaled display.
+    #[must_use]
+    pub fn centered_in_display(
+        display_x: f32,
+        display_y: f32,
+        display_width: f32,
+        display_height: f32,
+    ) -> Self {
+        let placement =
+            Self::default().clamped_to_display(display_x, display_y, display_width, display_height);
+        if !display_x.is_finite() || !display_y.is_finite() {
+            return placement;
+        }
+        Self {
+            x: display_x + (display_width - placement.size.width).max(0.0) / 2.0,
+            y: display_y + (display_height - placement.size.height).max(0.0) / 2.0,
+            ..placement
+        }
+    }
+
     fn bounds(self) -> Bounds<gpui::Pixels> {
         Bounds::new(point(px(self.x), px(self.y)), size(px(self.size.width), px(self.size.height)))
     }
@@ -308,11 +434,59 @@ impl WindowPlacement {
 
 /// The main window's GPUI options for a remembered
 /// placement: the placement as windowed or maximized bounds
-/// (the size is the restore size when maximized) plus the
-/// resize minimums. Everything else stays at the platform
-/// defaults (focused, shown, resizable, titlebar present).
+/// (the size is the restore size when maximized), the
+/// resize minimums, the [`APP_NAME`] titlebar title (the
+/// titlebar, taskbar and alt-tab text) and the [`APP_ID`]
+/// desktop grouping id. Everything else stays at the
+/// platform defaults (focused, shown, resizable, movable,
+/// native titlebar with its own drag and controls; the
+/// title rides that titlebar, it does not replace it).
 #[must_use]
 pub fn main_window_options(placement: WindowPlacement) -> WindowOptions {
+    main_window_options_for_display(placement, None)
+}
+
+/// [`main_window_options`] with the display the window
+/// opens on, as its visible rectangle in logical pixels:
+/// the placement is clamped inside that display (see
+/// [`WindowPlacement::clamped_to_display`]) and the resize
+/// minimums shrink to the display too, so a display whose
+/// logical size is under a minimum (heavy scaling on a
+/// small panel) can still hold the whole window windowed,
+/// maximized and fullscreen instead of the minimum
+/// forcing it past the screen edge.
+#[must_use]
+pub fn main_window_options_for_display(
+    placement: WindowPlacement,
+    display: Option<(f32, f32, f32, f32)>,
+) -> WindowOptions {
+    let (placement, min_width, min_height) = match display {
+        Some((x, y, width, height))
+            if x.is_finite()
+                && y.is_finite()
+                && width.is_finite()
+                && height.is_finite()
+                && width > 0.0
+                && height > 0.0 =>
+        {
+            (
+                placement.clamped_to_display(x, y, width, height),
+                MIN_WINDOW_WIDTH.min(width),
+                MIN_WINDOW_HEIGHT.min(height),
+            )
+        }
+        _ => (
+            WindowPlacement::sanitized(
+                placement.x,
+                placement.y,
+                placement.size.width,
+                placement.size.height,
+                placement.maximized,
+            ),
+            MIN_WINDOW_WIDTH,
+            MIN_WINDOW_HEIGHT,
+        ),
+    };
     let bounds = placement.bounds();
     WindowOptions {
         window_bounds: Some(if placement.maximized {
@@ -320,7 +494,12 @@ pub fn main_window_options(placement: WindowPlacement) -> WindowOptions {
         } else {
             WindowBounds::Windowed(bounds)
         }),
-        window_min_size: Some(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT))),
+        titlebar: Some(TitlebarOptions {
+            title: Some(APP_NAME.into()),
+            ..TitlebarOptions::default()
+        }),
+        app_id: Some(APP_ID.to_owned()),
+        window_min_size: Some(size(px(min_width), px(min_height))),
         ..WindowOptions::default()
     }
 }
@@ -2063,14 +2242,14 @@ pub fn linux_desktop_entry(exec_path: &Path) -> String {
     format!(
         "[Desktop Entry]\n\
          Type=Application\n\
-         Name=WhatNext\n\
+         Name={APP_NAME}\n\
          Comment=A fast, native WhatsApp client\n\
          Exec={} %u\n\
-         Icon=whatNext\n\
-         MimeType=x-scheme-handler/whatNext;\n\
+         Icon={APP_ID}\n\
+         MimeType=x-scheme-handler/{APP_ID};\n\
          Terminal=false\n\
          Categories=Network;InstantMessaging;Chat;\n\
-         StartupWMClass=whatNext\n",
+         StartupWMClass={APP_ID}\n",
         desktop_entry_exec(exec_path)
     )
 }
@@ -4311,7 +4490,13 @@ impl Platform {
     /// A resize landed: the mode follows the size, and the
     /// drawer placement derives from both on demand.
     pub fn on_resize(&mut self, width: f32, height: f32) {
-        self.window = WindowSize::sanitized(width, height);
+        // The live viewport, never the stored-size
+        // sanitizer: layout must plan for the exact
+        // logical size the platform gave the window
+        // (maximized and fullscreen included), or panes
+        // crop and leave empty bands at sizes the
+        // sanitizer would have clamped away.
+        self.window = WindowSize::viewport(width, height);
         self.mode = self.window.layout_mode();
     }
 
@@ -4474,6 +4659,105 @@ mod tests {
         assert!(options.window_min_size.is_some());
         let windowed = main_window_options(WindowPlacement::default());
         assert!(matches!(windowed.window_bounds, Some(WindowBounds::Windowed(_))));
+        // The window carries the app name and grouping id
+        // on every launch shape, never the platform
+        // defaults (no title, no app id): the titlebar,
+        // taskbar and dock name the app from these.
+        for options in [&options, &windowed] {
+            let titlebar = options.titlebar.as_ref().expect("a titlebar stands");
+            assert_eq!(titlebar.title.as_deref(), Some(APP_NAME));
+            assert_eq!(options.app_id.as_deref(), Some(APP_ID));
+            assert!(
+                options.is_resizable && options.is_minimizable && options.focus && options.show
+            );
+        }
+    }
+
+    #[test]
+    fn placement_clamps_to_the_scaled_display() {
+        // 1920x1080 at 150 percent scaling is a 1280x720
+        // logical display: the 1440x900 default shrinks to
+        // fit it whole instead of cropping on every side.
+        let fitted = WindowPlacement::default().clamped_to_display(0.0, 0.0, 1280.0, 720.0);
+        assert_eq!(fitted.size, WindowSize { width: 1280.0, height: 720.0 });
+        assert_eq!((fitted.x, fitted.y), (0.0, 0.0));
+        // A remembered origin past a second display's far
+        // edge (1920x1080 at 125 percent, offset by the
+        // first display) pulls back only until the whole
+        // window stands on that display.
+        let pulled = WindowPlacement::sanitized(3400.0, 800.0, 1440.0, 900.0, false)
+            .clamped_to_display(1920.0, 0.0, 1536.0, 864.0);
+        assert_eq!(pulled.size, WindowSize { width: 1440.0, height: 864.0 });
+        assert_eq!((pulled.x, pulled.y), (2016.0, 0.0));
+        // A placement that already fits is untouched.
+        let standing = WindowPlacement::sanitized(100.0, 50.0, 1200.0, 800.0, false);
+        assert_eq!(standing.clamped_to_display(0.0, 0.0, 1920.0, 1080.0), standing);
+        // First launch centers the clamped default.
+        let centered = WindowPlacement::centered_in_display(0.0, 0.0, 1536.0, 864.0);
+        assert_eq!(centered.size, WindowSize { width: 1440.0, height: 864.0 });
+        assert_eq!((centered.x, centered.y), (48.0, 0.0));
+        let roomy = WindowPlacement::centered_in_display(0.0, 0.0, 2560.0, 1440.0);
+        assert_eq!(roomy.size, WindowSize::default());
+        assert_eq!((roomy.x, roomy.y), (560.0, 270.0));
+        // An invalid display rectangle clamps nothing.
+        assert_eq!(
+            WindowPlacement::default().clamped_to_display(f32::NAN, 0.0, 0.0, 720.0),
+            WindowPlacement::default()
+        );
+    }
+
+    #[test]
+    fn window_options_fit_a_display_under_the_minimums() {
+        // A logical display shorter than the resize
+        // minimum height: the bounds and the minimum both
+        // shrink to it, so maximize and fullscreen can
+        // still fill exactly the screen.
+        let options = main_window_options_for_display(
+            WindowPlacement::default(),
+            Some((0.0, 0.0, 780.0, 439.0)),
+        );
+        let Some(WindowBounds::Windowed(bounds)) = options.window_bounds else {
+            panic!("windowed bounds stand");
+        };
+        assert_eq!(f32::from(bounds.size.width), 780.0);
+        assert_eq!(f32::from(bounds.size.height), 439.0);
+        let min = options.window_min_size.expect("a minimum stands");
+        assert_eq!(f32::from(min.width), MIN_WINDOW_WIDTH);
+        assert_eq!(f32::from(min.height), 439.0);
+        // Maximized keeps the clamped restore bounds.
+        let maximized = main_window_options_for_display(
+            WindowPlacement::sanitized(0.0, 0.0, 1440.0, 900.0, true),
+            Some((0.0, 0.0, 1280.0, 720.0)),
+        );
+        let Some(WindowBounds::Maximized(bounds)) = maximized.window_bounds else {
+            panic!("maximized bounds stand");
+        };
+        assert_eq!(f32::from(bounds.size.width), 1280.0);
+        assert_eq!(f32::from(bounds.size.height), 720.0);
+    }
+
+    #[test]
+    fn viewport_is_the_exact_logical_size() {
+        // Below the resize minimums the live viewport
+        // stands as reported; only the stored-size
+        // sanitizer clamps up.
+        assert_eq!(WindowSize::viewport(405.0, 400.0), WindowSize { width: 405.0, height: 400.0 });
+        assert_eq!(WindowSize::sanitized(405.0, 400.0).height, MIN_WINDOW_HEIGHT);
+        // A maximized or fullscreen logical size passes
+        // through unscaled, whatever the display scale
+        // factor behind it was.
+        assert_eq!(
+            WindowSize::viewport(1536.0, 864.0),
+            WindowSize { width: 1536.0, height: 864.0 }
+        );
+        assert_eq!(WindowSize::viewport(f32::NAN, 0.0), WindowSize::default());
+        let mut platform = Platform::new(WindowSize::default());
+        platform.on_resize(405.0, 400.0);
+        assert_eq!(platform.window.height, 400.0);
+        assert_eq!(platform.mode, LayoutMode::SinglePane);
+        platform.on_resize(1920.0, 1080.0);
+        assert_eq!(platform.window, WindowSize { width: 1920.0, height: 1080.0 });
+        assert_eq!(platform.mode, LayoutMode::TwoPane);
     }
 
     #[test]

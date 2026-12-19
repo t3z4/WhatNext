@@ -255,11 +255,46 @@ fn drop_wash(accent: Color) -> Color {
     Color::with_alpha(accent.hex, 36)
 }
 
-/// The main window's options for a first launch: the platform
-/// default placement, sanitized, with the resize minimums.
+/// The bundled window icon, decoded once at launch. Linux
+/// reads it from the window options (Wayland through the
+/// toplevel-icon protocol, X11 as the window icon);
+/// Windows takes the executable resource and macOS the
+/// bundle icon, and both ignore this. A decode failure is
+/// not fatal: the window opens with the platform default
+/// icon rather than not opening, the egui shell's rule.
+fn window_icon() -> Option<Arc<image::RgbaImage>> {
+    const BYTES: &[u8] = include_bytes!("../../../packaging/icons/whatnext-plate-256.png");
+    Some(Arc::new(image::load_from_memory(BYTES).ok()?.to_rgba8()))
+}
+
+/// The main window's options for a first launch: the
+/// default placement centered in and clamped to the
+/// primary display's visible area (taskbar and dock
+/// excluded), in the logical pixels GPUI reports, so the
+/// window opens whole on screen at any display scale
+/// instead of a raw 1440x900 at the corner overflowing a
+/// scaled display; the WhatNext title, app id and icon
+/// ride along (see `platform::main_window_options`). With
+/// no display reported (headless), the sanitized default
+/// placement stands and the platform places it.
 #[must_use]
-pub fn window_options() -> WindowOptions {
-    platform::main_window_options(WindowPlacement::default())
+pub fn window_options(cx: &App) -> WindowOptions {
+    let display = cx.primary_display().map(|display| {
+        let visible = display.visible_bounds();
+        (
+            f32::from(visible.origin.x),
+            f32::from(visible.origin.y),
+            f32::from(visible.size.width),
+            f32::from(visible.size.height),
+        )
+    });
+    let placement = match display {
+        Some((x, y, width, height)) => WindowPlacement::centered_in_display(x, y, width, height),
+        None => WindowPlacement::default(),
+    };
+    let mut options = platform::main_window_options_for_display(placement, display);
+    options.icon = window_icon();
+    options
 }
 
 /// Encoded profile-photo bytes as a GPUI image source, or
@@ -4551,7 +4586,7 @@ impl Shell {
             }),
             cx.observe_window_bounds(window, |this, window, cx| {
                 let size = window.viewport_size();
-                let before = this.platform.mode;
+                let before = this.platform.window;
                 this.platform.on_resize(f32::from(size.width), f32::from(size.height));
                 // Fullscreen truth comes from the platform,
                 // whoever asked for it (a viewer toggle, the
@@ -4564,7 +4599,13 @@ impl Shell {
                 if let Some(viewer) = &mut this.gallery_state.viewer {
                     viewer.fullscreen = fullscreen;
                 }
-                if this.platform.mode != before || fullscreen_changed {
+                // Any size change repaints, not only a mode
+                // or fullscreen flip: maximize and fullscreen
+                // usually keep the two-pane mode, and without
+                // a notify the tree planned for the old
+                // viewport stands in the new window, cropped
+                // or leaving an empty band beside it.
+                if this.platform.window != before || fullscreen_changed {
                     cx.notify();
                 }
             }),
@@ -4623,7 +4664,16 @@ impl Shell {
             scheme,
             locale,
             window_active: window.is_window_active(),
-            platform: Platform::new(WindowSize::default()),
+            // The window's real logical viewport from the
+            // first frame, not the 1440x900 default: a
+            // window the platform opened clamped, maximized
+            // or fullscreen lays out for its own size at
+            // once, with no default-sized first paint to
+            // crop or leave empty.
+            platform: Platform::new(WindowSize::viewport(
+                f32::from(window.viewport_size().width),
+                f32::from(window.viewport_size().height),
+            )),
             window_handle: window.window_handle(),
             window_fullscreen: window.is_fullscreen(),
             fullscreen_exit: FullscreenExitLatch::default(),
@@ -52825,6 +52875,15 @@ mod tests {
         assert_eq!(parse_chat_id("7"), Some(ChatId(7)));
         assert_eq!(parse_chat_id("community-1-announcement"), None);
         assert_eq!(parse_chat_id(""), None);
+    }
+
+    #[test]
+    fn window_icon_is_the_bundled_mark_at_full_size() {
+        // The window options carry this icon, so a decode
+        // failure would silently fall back to the platform
+        // default mark in the taskbar and dock.
+        let icon = window_icon().expect("the bundled icon decodes");
+        assert_eq!(icon.dimensions(), (256, 256));
     }
 
     #[test]

@@ -123,6 +123,7 @@ cargo run --release -p gpui-app -- --demo
 | W16 | Capture the app window at desktop size in dark and in light, chat list plus open conversation, then the narrow window in both schemes | Four original PNGs, named `device-windows-desktop-{dark,light}.png` and `device-windows-narrow-{dark,light}.png` | variant record for 96, 97, 98, 99 |
 | W17 | Sleep the machine for five minutes with the app open, wake it, send a message | The session reconnects by itself and the message lands | 90, 109 |
 | W18 | Use the GPUI build as the only client for the rest of the day | Every fall back to the shipping app is written down with its reason; an empty list is the result item 109 needs | 109 |
+| W19 | Window name and fit: read the titlebar, taskbar button and Alt-Tab entry, then maximize, restore, and fullscreen a status or video viewer and back, at the recorded scale | Every surface names the app WhatNext with its icon; the first window opens whole on screen; maximized and fullscreen layouts fill the screen exactly with no cropped pane and no empty band, and restore returns the earlier size | 91, 92 |
 
 ## Fedora pass
 
@@ -164,6 +165,7 @@ WHATNEXT_GPUI_FRAME_PROBE_SECS=10 cargo run --release -p gpui-app -- --demo
 | F6 | Accessibility: Orca through the chat list and one conversation, system contrast and reduced motion settings | Same pass shape as W14, or the gap recorded plainly | 101 |
 | F7 | Capture the app window at desktop size in dark and light, then narrow in both | Four original PNGs, named `device-fedora-desktop-{dark,light}.png` and `device-fedora-narrow-{dark,light}.png` | variant record for 96, 97, 98, 99 |
 | F8 | Suspend and resume with the app open, then send | Same pass shape as W17 | 90, 109 |
+| F9 | Window name and fit: read the titlebar and the dock or taskbar entry, then maximize, restore, and fullscreen a status or video viewer and back, at the recorded scale | The window names the app WhatNext and groups under its own icon; the first window opens whole on screen; maximized and fullscreen layouts fill the screen exactly with no cropped pane and no empty band, and restore returns the earlier size | 91, 92 |
 
 ## Recording the results
 
