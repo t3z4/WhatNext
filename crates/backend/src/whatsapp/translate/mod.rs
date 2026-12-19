@@ -22,7 +22,7 @@ pub(super) use profile::*;
 
 use crate::{
     BackendEvent, EventSink, LiveChatKind, LiveMessage, LiveMessageKind, LiveNoticeKind,
-    ReceiptKind,
+    ReceiptKind, SendFailure, SendFailureKind, SendFailureStage,
 };
 
 use whatsapp_rust::wacore::types::events::Event;
@@ -74,6 +74,45 @@ pub(super) fn pairing_error_message(
     }
 }
 
+/// The user-facing wording for a connect failure, by reason: the
+/// library stops auto-reconnecting for every reason except the two
+/// transient server ones, and its disconnect for these is expected,
+/// so no `Disconnected` event follows to speak for it. This wording
+/// is therefore the only signal the app gets, and it must say
+/// whether a reconnect is coming or the session is over. The raw
+/// server message never reaches the banner, the pairing-error rule.
+pub(super) fn connect_failure_message(
+    reason: whatsapp_rust::wacore::types::events::ConnectFailureReason,
+) -> String {
+    use whatsapp_rust::wacore::types::events::ConnectFailureReason as Reason;
+    match reason {
+        Reason::ServiceUnavailable | Reason::InternalServerError => {
+            "WhatsApp's server is unavailable right now. The client will reconnect.".to_owned()
+        }
+        Reason::TempBanned => {
+            "WhatsApp has temporarily restricted this account. The client will not reconnect."
+                .to_owned()
+        }
+        Reason::ClientOutdated | Reason::BadUserAgent | Reason::ClientUnknown => {
+            "WhatsApp no longer accepts this version of WhatNext. Update WhatNext, then restart \
+             it to reconnect."
+                .to_owned()
+        }
+        Reason::LoggedOut | Reason::AccountLocked | Reason::UnknownLogout => {
+            "This device was logged out by WhatsApp. Link it again to reconnect.".to_owned()
+        }
+        Reason::CatExpired | Reason::CatInvalid | Reason::NotFound => {
+            "WhatsApp refused this session's credentials. Link the device again to reconnect."
+                .to_owned()
+        }
+        Reason::Generic | Reason::Experimental | Reason::Unknown(_) => {
+            "WhatsApp refused the connection. The client will not reconnect; restart WhatNext \
+             to try again."
+                .to_owned()
+        }
+    }
+}
+
 pub(super) fn translate_event(
     event: &Event,
     sink: &EventSink,
@@ -86,14 +125,54 @@ pub(super) fn translate_event(
     match event {
         Event::Receipt(receipt) => {
             use whatsapp_rust::wacore::types::presence::ReceiptType;
-            let kind = match receipt.r#type {
-                ReceiptType::Delivered => Some(ReceiptKind::Delivered),
-                ReceiptType::Sent => Some(ReceiptKind::Sent),
+            // Every wire kind is named here, so none drops
+            // silently. Two fold into the rung they prove:
+            // `sender` (a copy of an own send reached another
+            // own device) proves only server acceptance, and
+            // `inactive` (the recipient device received while
+            // passive) is a delivery like any other. A
+            // `server-error` receipt is the server reporting
+            // it could not deliver an accepted message, so
+            // each named send fails by name instead of
+            // sitting at one tick. The rest are internal
+            // sync signals with no chat meaning (retry and
+            // rekey are the library's own resend machinery,
+            // peer and history-sync acknowledge self-synced
+            // traffic); they are logged, never surfaced.
+            let kind = match &receipt.r#type {
+                ReceiptType::Delivered | ReceiptType::Inactive => Some(ReceiptKind::Delivered),
+                ReceiptType::Sent | ReceiptType::Sender => Some(ReceiptKind::Sent),
                 ReceiptType::Read => Some(ReceiptKind::Read),
                 ReceiptType::ReadSelf => Some(ReceiptKind::ReadSelf),
                 ReceiptType::Played => Some(ReceiptKind::Played),
                 ReceiptType::PlayedSelf => Some(ReceiptKind::PlayedSelf),
-                _ => None,
+                ReceiptType::ServerError => {
+                    let chat_jid = receipt.source.chat.to_string();
+                    if chat_jid == STATUS_BROADCAST_JID {
+                        tracing::debug!(
+                            "server-error receipt for a status post; no chat send to fail"
+                        );
+                    } else {
+                        for message_id in &receipt.message_ids {
+                            sink.emit(BackendEvent::MessageSendFailed {
+                                chat_jid: chat_jid.clone(),
+                                message_id: message_id.to_string(),
+                                failure: SendFailure {
+                                    kind: SendFailureKind::Rejected,
+                                    stage: SendFailureStage::Other,
+                                },
+                            });
+                        }
+                    }
+                    None
+                }
+                other => {
+                    tracing::debug!(
+                        receipt_type = other.as_wire_str(),
+                        "receipt kind has no chat meaning; not surfaced"
+                    );
+                    None
+                }
             };
             if let Some(kind) = kind {
                 sink.emit(BackendEvent::Receipt {
@@ -299,14 +378,28 @@ pub(super) fn translate_event(
         }
         Event::Presence(update) => {
             use whatsapp_rust::wacore::types::presence::PresenceStatus;
-            // The library only delivers these for contacts this
+            // The library delivers these for contacts this
             // client subscribed to (plus its own resubscribes
-            // after a reconnect), so every report is live data
+            // after a reconnect), so a report is live data
             // about a watched contact, never a cached guess.
+            // A report can still land after the app
+            // unsubscribed (it was already in flight), so the
+            // contract does not promise the contact is the
+            // one currently watched. The wire may carry a
+            // last-seen stamp beside an available report;
+            // online now supersedes it, and the contract
+            // states `last_seen` is `None` while online, so
+            // the stamp is dropped here rather than leaking
+            // a stale instant beside the online flag.
+            let online = matches!(update.status, PresenceStatus::Available);
             sink.emit(BackendEvent::PresenceReceived {
                 chat_jid: update.from.to_string(),
-                online: matches!(update.status, PresenceStatus::Available),
-                last_seen: update.last_seen.map(|at| at.as_secs()),
+                online,
+                last_seen: if online {
+                    None
+                } else {
+                    update.last_seen.map(|at| at.as_secs())
+                },
             });
         }
         Event::TemporaryBan(ban) => {
@@ -317,6 +410,91 @@ pub(super) fn translate_event(
         Event::Disconnected(_) => {
             sink.emit(BackendEvent::ConnectionLost {
                 reason: "Connection lost, the client will reconnect.".to_owned(),
+            });
+        }
+        Event::ConnectFailure(failure) => {
+            // The server refused the connection itself. The
+            // library splits the logged-out, temporary-ban
+            // and outdated reasons into their own events and
+            // stops auto-reconnecting for the rest except
+            // the transient server reasons; its disconnect
+            // here is expected, so no `Disconnected` follows.
+            // Without this arm the refusal vanished and the
+            // app sat believing a dead session was online.
+            tracing::warn!(
+                reason = ?failure.reason,
+                "connect failure reported to the app as a lost connection"
+            );
+            sink.emit(BackendEvent::ConnectionLost {
+                reason: connect_failure_message(failure.reason),
+            });
+        }
+        Event::StreamReplaced(_) => {
+            // Another session took this device's place (the
+            // conflict the library stops auto-reconnecting
+            // for, permanently, so the two sessions do not
+            // fight). Its disconnect is expected, so no
+            // `Disconnected` follows; without this arm the
+            // app sat believing a replaced session was
+            // online. The roster stands: the account is not
+            // logged out, and a restart takes the session
+            // back.
+            sink.emit(BackendEvent::ConnectionLost {
+                reason: "WhatsApp was opened in another session, so this one was replaced and \
+                         will not reconnect. Restart WhatNext to take it back."
+                    .to_owned(),
+            });
+        }
+        Event::StreamError(error) => {
+            // A stream error the library does not settle
+            // itself: a rate limit (429, reconnect follows
+            // after a longer backoff) or an unclassified
+            // stream error, after which the server recycles
+            // the stream. The code is the one fact worth
+            // naming; the raw stanza never reaches the
+            // banner. Without this arm both vanished and
+            // the app kept painting a throttled or dying
+            // session as online.
+            let reason = if error.code == "429" {
+                "WhatsApp is rate limiting this session. The client will reconnect after a \
+                 longer wait."
+                    .to_owned()
+            } else if error.code.is_empty() {
+                "WhatsApp reported a stream error. The client will reconnect.".to_owned()
+            } else {
+                format!(
+                    "WhatsApp reported a stream error ({}). The client will reconnect.",
+                    error.code
+                )
+            };
+            sink.emit(BackendEvent::ConnectionLost { reason });
+        }
+        Event::ClientOutdated(_) => {
+            // The server rejected this client's version and
+            // the library stops auto-reconnecting; its
+            // disconnect is expected, so no `Disconnected`
+            // follows. Without this arm the rejection
+            // vanished and the app sat on a pairing code or
+            // a roster that could never come online.
+            sink.emit(BackendEvent::ConnectionLost {
+                reason: "WhatsApp no longer accepts this version of WhatNext. Update WhatNext, \
+                         then restart it to reconnect."
+                    .to_owned(),
+            });
+        }
+        Event::PairError(error) => {
+            // Pairing reached the server but the identity
+            // verification failed, so no link was made. The
+            // raw error (crypto detail, the account's own
+            // addresses) stays in the log; the banner gets
+            // the one fact the user can act on. Without this
+            // arm the failure vanished and the scanned code
+            // sat on screen as if it might still work.
+            tracing::warn!(error = %error.error, "pairing verification failed");
+            sink.emit(BackendEvent::Error {
+                message: "Pairing failed: WhatsApp could not verify this device. Request a \
+                          new code and try again."
+                    .to_owned(),
             });
         }
         Event::PairingCodeError(err) => {
@@ -624,7 +802,18 @@ pub(super) fn translate_event(
                 });
             }
         }
-        _ => {}
+        // Kinds with no arm here are handled by the typed
+        // callbacks (connected, logged out, pairing codes,
+        // messages), by the call funnel, or are internal
+        // library signals with no app meaning. They are
+        // logged by kind so a kind that should surface is
+        // visible in the log instead of dropping silently.
+        other => {
+            tracing::debug!(
+                kind = ?other.kind(),
+                "library event has no backend translation"
+            );
+        }
     }
     // Every book mutation in this funnel that changes what
     // the saved-contacts report carries (a history payload's
@@ -747,6 +936,9 @@ mod bot_reply_tests;
 #[cfg(test)]
 #[path = "tests/clear_chat_action_tests.rs"]
 mod clear_chat_action_tests;
+#[cfg(test)]
+#[path = "tests/connection_failure_translate_tests.rs"]
+mod connection_failure_translate_tests;
 #[cfg(test)]
 #[path = "tests/contact_identity_tests.rs"]
 mod contact_identity_tests;
