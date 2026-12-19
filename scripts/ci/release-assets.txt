@@ -1,9 +1,8 @@
-# Canonical release assets in publish order, then the legacy
-# whatNext-* aliases: byte-identical duplicates of the
-# whatnext-* assets above them, published so clients at
-# 0.2.0 and older, whose updater looks up the legacy names,
-# keep updating. The .deb name never changed, so it has no
-# alias. SHA256SUMS covers every line below.
+# Canonical release assets in publish order. Lowercase
+# whatnext-* names only: GitHub release asset names are
+# unique case-insensitively, so legacy whatNext-* aliases
+# cannot be published beside them. SHA256SUMS covers
+# every line below.
 install.sh
 whatnext-linux-x86_64
 whatnext-linux-x86_64.rpm
@@ -13,10 +12,3 @@ whatnext-linux-arm64
 whatnext-Setup.exe
 whatnext-macos-arm64
 whatnext-macos-arm64.dmg
-whatNext-linux-x86_64
-whatNext-linux-x86_64.rpm
-whatNext-linux-x86_64.AppImage
-whatNext-linux-arm64
-whatNext-Setup.exe
-whatNext-macos-arm64
-whatNext-macos-arm64.dmg
