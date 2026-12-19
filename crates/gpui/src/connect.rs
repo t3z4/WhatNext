@@ -1953,7 +1953,7 @@ fn pressable<T: 'static>(
             .when_some(ring, |control, ring| {
                 control.border_2().border_color(ring.gpui())
             })
-            .on_click(cx.listener(move |this, _event, _window, cx| {
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _event, _window, cx| {
                 on_action(this, action.clone(), cx);
             })),
     )
@@ -2264,15 +2264,12 @@ pub fn connect_screen<T: 'static>(
     let layout = connect_layout(view.window_height);
     let card_w = card_width(view.window_width);
     let pad_x = if card_w < 560.0 { CARD_PAD_X_NARROW } else { CARD_PAD_X };
-    // The card caps at a share of the available height
-    // and scrolls inside itself past the cap; min_h_0
-    // lets it shrink instead of cropping the window.
+    // One scroll seat only, the outer connect-scroll:
+    // a nested card scroll clipped the form hitboxes
+    // to its cap and left controls below its fold
+    // unpressable while painted.
     let card = div()
-        .id("connect-card-scroll")
         .w(px(card_w))
-        .max_h(px(layout.card_max_h))
-        .min_h(px(0.0))
-        .overflow_y_scroll()
         .px(px(pad_x))
         .py(px(layout.card_pad_y))
         .flex()
@@ -3021,7 +3018,7 @@ fn country_picker<T: 'static>(
                     .rounded(px(theme.radius.micro))
                     .cursor_pointer()
                     .hover(move |style| style.bg(pal.hairline.mix(pal.card, 0.6).gpui()))
-                    .on_click(cx.listener({
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener({
                         let iso = country.iso.clone();
                         move |this, _event, _window, cx| {
                             on_action(this, ConnectAction::PickCountry(iso.clone()), cx);
@@ -3540,7 +3537,7 @@ fn account_switch_row<T: 'static>(
             .rounded(px(theme.radius.small))
             .cursor_pointer()
             .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
-            .on_click(cx.listener({
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener({
                 let id = slot.id.clone();
                 move |this, _event, _window, cx| {
                     on_action(this, ConnectAction::SwitchAccount(id.clone()), cx);
@@ -4291,7 +4288,7 @@ fn text_action<T: 'static>(
                 if accent { theme.colors.accent } else { theme.colors.text_secondary }.gpui(),
             )
             .hover(move |style| style.text_color(theme.colors.text_primary.gpui()))
-            .on_click(cx.listener(move |this, _event, _window, cx| {
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _event, _window, cx| {
                 on_action(this, action.clone(), cx);
             }))
     } else {
@@ -4702,7 +4699,7 @@ fn bug_filter_chips<T: 'static>(
                     .text_color(colors.text_primary.gpui())
                     .text_size(px(theme.type_scale.caption))
                     .font_weight(if selected { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _event, _window, cx| {
                         on_action(this, ConnectAction::SetBugFilter(filter), cx);
                     }))
                     .child(format!("{label} {count}")),
@@ -4883,7 +4880,7 @@ fn bug_entry_row<T: 'static>(
                                 .text_color(severity_ink.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .font_weight(FontWeight::MEDIUM)
-                                .on_click(cx.listener(move |this, _event, _window, cx| {
+                                .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _event, _window, cx| {
                                     on_action(this, ConnectAction::CycleBugSeverity(index), cx);
                                 }))
                                 .child(severity_label),
@@ -4919,7 +4916,7 @@ fn bug_entry_row<T: 'static>(
                             .justify_center()
                             .cursor_pointer()
                             .hover(move |style| style.bg(colors.bg_search.gpui()))
-                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _event, _window, cx| {
                                 on_action(this, ConnectAction::DismissBug(index), cx);
                             }))
                             .child(icons::element_resting(
@@ -5097,7 +5094,7 @@ fn bug_row_action<T: 'static>(
             )
             .text_size(px(theme.type_scale.caption))
             .hover(move |style| style.text_color(theme.colors.text_primary.gpui()))
-            .on_click(cx.listener(move |this, _event, _window, cx| {
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _event, _window, cx| {
                 on_action(this, action.clone(), cx);
             }))
             .child(label.to_owned()),
