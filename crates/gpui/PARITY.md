@@ -46241,4 +46241,86 @@ desktop or light. Checked parity stands at 16 of 110
 items, 14.5 percent; the pipeline statistics stand
 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED,
 0 UNVERIFIED, 0 BELUM. Desktop, light, GPU and touch
+## Batch 147: chat theme mobile rows, glyph and avatar audit
+
+Item 44 first. Chat settings stands PASS and the
+notifications and Appearance pages stand the mobile
+row anatomy since batches 145 and 146, but the chat
+theme page drilled from Appearance still painted its
+two rows under the swatches in the desktop anatomy
+at the mobile framing: the desktop switch on the
+doodle row, the 52 pt text seat and a chevron on the
+choose a photo row. The mobile panel now paints the
+same two rows with the same standing words and the
+same backing in the mobile row anatomy the frozen
+chat settings frame stands, the 46 pt glyph seat,
+the 78 pt text seat, the mobile switch and no
+chevron. The desktop panel keeps its switch and nav
+rows whole, and the words resolve once above the
+branch, so no lookup site doubles and the i18n pins
+stand. The frozen corpus was re-read whole for a
+paired surface: the seven phone frames carry no
+notifications, Appearance or chat theme page, so
+OWNER-CAPTURE now asks for those three frames in
+dark and light beside the standing list, and its
+checked parity line stands at the current 16 of 110.
+
+Item 96 next, audited against every frozen asset in
+the repo. The eleven WDS files in packaging/wds, the
+egui WDS font slots and the Material outlines carry
+no phone form for the updates tail or the resting
+communities outline people, and the frozen WhatsApp
+Web icon manifest beside them carries neither
+either: its people pair is the two person group
+mark, not the three person phone mark. Composing
+the tail from the channels bubble subpath would
+paint a full outer ring where the frame stands
+separate arcs, and tracing either form is not
+slicing, so no glyph changed in this lane. The
+navbar glyphs stand seat measured per path and
+unmasked since batch 145, and this lane recaptures
+both bottom navigation surfaces as paint proof.
+
+Item 97 last, as far as the standing evidence
+reaches. The avatar filter in this lane's targeted
+run passes whole, sender, member, subgroup, invite
+and picker seats agree with the chat list on photo
+state and identity tint since batches 145 and 146,
+and the own photo refresh retires and refetches
+whole. No paired account run stands in this lane,
+so a live profile photo end to end and the tint
+slot assignment against native stay UNVERIFIED.
+
+Proof on the worker box adequate-dodo-14135 only
+(patch sha256 verified identical before applying
+onto a fresh checkout at 223ab6c50, shared target,
+no VM build): the targeted appearance,
+notifications, icons, bottom bar and avatar
+filters pass 58 of 58, the i18n suite passes 18 of
+18 at the standing pins, and the batch 147 capture
+set and the settings mobile set pass 2 of 2 with
+every shot painted at 810x1440 in English dark and
+no missing tiles. The settings root, profile and
+scrolled captures stand byte identical to the
+shots121-final set, so no adopted anatomy moved;
+the chat theme capture alone changed, its doodle
+and choose a photo titles landing on the 78 pt
+seat with the mobile switch and no chevron.
+
+Verdicts per item. Item 44 stays unchecked: chat
+settings stands PASS, and notifications, Appearance
+and now the drilled chat theme page all stand the
+mobile anatomy with real backing, but none of the
+three carries a paired frozen surface, so no
+anatomy gate reads them. Item 96 stays unchecked:
+every icon path stands proven on the grid and the
+navbar glyphs stand unmasked and seat measured per
+path, but the updates tail and resting communities
+outline phone forms have no repo or frozen asset
+and the full icon set has no per icon native diff.
+Item 97 stays unchecked on its core gap above.
+Checked parity stands at 16 of 110 items, 14.5
+percent; the pipeline statistics stand 110/110
+touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED, 0
+UNVERIFIED, 0 BELUM. Desktop, light, GPU and touch
 variants stay the recorded separate gaps.

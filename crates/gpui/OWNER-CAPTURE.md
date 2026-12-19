@@ -2,7 +2,7 @@
 
 One sitting, owner device only. These native frames unlock the
 anatomy gate for surfaces that have no frozen reference pair yet.
-Checked parity stands at 15/110 after the batch 143 near-item lane;
+Checked parity stands at 16/110 after the batch 146 lanes;
 these frames close variant and unpaired surface gaps, and a
 capture alone never checks an item.
 
@@ -37,6 +37,9 @@ capture alone never checks an item.
 | `new-chat-dark-mobile.png` | New chat contact list at top: New group, New contact, alphabetical contacts | 70, 71 |
 | `profile-editor-dark-mobile.png` | Profile editor from settings root, disc and all rows in one screen | 42 |
 | `profile-editor-scrolled-dark-mobile.png` | Only if phone or username rows sit below the fold: scrolled to the last row | 42 |
+| `settings-notifications-dark-mobile.png` | Settings, Notifications page at top: category rows and switches settled | 44 |
+| `settings-appearance-dark-mobile.png` | Settings, Appearance page at top: chat theme, app icon, app theme rows | 44 |
+| `settings-chat-theme-dark-mobile.png` | Appearance, Chat theme page at top: preview, swatches and rows settled | 44 |
 
 Note for the profile editor: state whether the disc shows a photo
 or the camera placeholder. Do not delete a photo to force the
@@ -47,10 +50,12 @@ placeholder; the disc interior is masked either way.
 Switch the app to light theme and repeat the same surfaces, same
 scroll positions, with `light` in place of `dark`:
 `status-list`, `calls-list`, `channels-list`, `search-empty`,
-`search-results`, `new-chat`, `profile-editor` (plus
-`profile-editor-scrolled` only if it was needed in pass 1).
-That is 7 or 8 frames. Opens the light half of items 42, 50, 54,
-63, 68, and 70.
+`search-results`, `new-chat`, `profile-editor`,
+`settings-notifications`, `settings-appearance`,
+`settings-chat-theme` (plus `profile-editor-scrolled` only if it
+was needed in pass 1).
+That is 10 or 11 frames. Opens the light half of items 42, 44,
+50, 54, 63, 68, and 70.
 
 ## Pass 3: desktop, dark then light
 
