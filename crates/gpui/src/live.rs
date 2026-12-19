@@ -15010,8 +15010,21 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
         // message: filing the pin, album or channel
         // comment label as Text painted it as a bubble
         // the sender typed, the egui conversion whole.
-        LiveMessageKind::Other(label) => (MessageKind::System, label.clone()),
-        LiveMessageKind::Unsupported(label) => (MessageKind::Unsupported, label.clone()),
+        // Its body is the words the backend recovered
+        // (a poll result snapshot's name and counts, a
+        // sticker pack's name, a music share's title),
+        // the label only when no words stood: filing the
+        // label alone painted "Poll results" over the
+        // results themselves and dropped them from the
+        // chip and the preview alike.
+        LiveMessageKind::Other(label) => (
+            MessageKind::System,
+            if live.body.trim().is_empty() { label.clone() } else { live.body.clone() },
+        ),
+        LiveMessageKind::Unsupported(label) => (
+            MessageKind::Unsupported,
+            if live.body.trim().is_empty() { label.clone() } else { live.body.clone() },
+        ),
         LiveMessageKind::Notice(_) => (MessageKind::Notice, live.body.clone()),
         LiveMessageKind::Order { .. } => (MessageKind::Order, live.body.clone()),
         // The title is the body previews, quotes and
@@ -34799,6 +34812,40 @@ mod tests {
             assert!(!row.is_outgoing(), "{label} is not an outgoing bubble");
             assert!(row.search_text().is_none(), "{label} is not searchable content");
         }
+        // A summary carrying its own words keeps them:
+        // the backend recovers a poll result snapshot's
+        // name and counts as the body under its typed
+        // label, and filing the label alone dropped the
+        // results from the chip and the preview. An
+        // unsupported payload with recovered words keeps
+        // them for preview and search the same way, and
+        // a wordless one still stands on its label.
+        let mut results = LiveMessage::text(
+            "r1",
+            DM,
+            None,
+            "Lunch where?\nPizza: 3\nSushi: 1",
+            1_700_000_500,
+            false,
+        );
+        results.kind = LiveMessageKind::Other("Poll results".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(results));
+        let mut template =
+            LiveMessage::text("t1", DM, None, "Your order has shipped", 1_700_000_600, false);
+        template.kind = LiveMessageKind::Unsupported("Template message".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(template));
+        let messages = live.messages(chat_id).unwrap();
+        let row = messages.iter().find(|m| m.body.contains("Pizza")).expect("the results stand");
+        assert_eq!(row.kind, MessageKind::System);
+        assert_eq!(row.preview(), "Lunch where?\nPizza: 3\nSushi: 1");
+        assert_eq!(row.system_chip_label(crate::i18n::Locale::Id), None);
+        let row = messages
+            .iter()
+            .find(|m| m.body == "Your order has shipped")
+            .expect("the recovered words stand");
+        assert_eq!(row.kind, MessageKind::Unsupported);
+        assert_eq!(row.preview(), "Your order has shipped");
+        assert!(row.matches_search("shipped"));
     }
 
     #[test]
