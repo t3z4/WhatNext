@@ -2996,13 +2996,7 @@ pub fn toast<T: 'static>(
                 })),
         );
     }
-    div()
-        .w_full()
-        .flex()
-        .justify_center()
-        .px(px(theme.spacing.s4))
-        .pb(px(theme.spacing.s5))
-        .child(card)
+    div().w_full().flex().justify_center().px(px(theme.spacing.s4)).child(card)
 }
 
 #[cfg(test)]

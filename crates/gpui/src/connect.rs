@@ -183,6 +183,91 @@ pub fn two_column(card_w: f32) -> bool {
     card_w >= 880.0
 }
 
+/// The connect screen's height tier. Fullscreen and tall
+/// windows keep the native link-page measures; shorter
+/// windows compact the card instead of cropping it, so
+/// the QR, the mode switch and the footer stay reachable
+/// without relying on scroll alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectHeightTier {
+    /// Window height at least 820 pt: native measures.
+    Native,
+    /// Window height 680 to 820 pt: compact measures.
+    Compact,
+    /// Window height below 680 pt: small measures.
+    Small,
+}
+
+/// The connect layout for one window size: every measure
+/// the screen paints from, decided in one place so the
+/// geometry is testable without a window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ConnectLayout {
+    /// The height tier the window stands in.
+    pub tier: ConnectHeightTier,
+    /// Card vertical padding.
+    pub card_pad_y: f32,
+    /// The QR slot's side.
+    pub qr_slot: f32,
+    /// Brand bar height.
+    pub brand_bar_h: f32,
+    /// Scroll area vertical padding at the top.
+    pub scroll_pad_top: f32,
+    /// Scroll area bottom padding: the top padding plus
+    /// the toast reserve, so the footer can always scroll
+    /// clear of a standing toast.
+    pub scroll_pad_bottom: f32,
+    /// Footer row gaps, top to bottom.
+    pub footer_gaps: [f32; 3],
+    /// One step row's minimum height.
+    pub step_min_h: f32,
+    /// Gap under the card title.
+    pub title_gap: f32,
+    /// The card's height cap: a share of the height the
+    /// brand bar and scroll padding leave, so the card
+    /// scrolls inside itself instead of cropping.
+    pub card_max_h: f32,
+}
+
+/// Bottom inset a toast stands off the window edge.
+pub const TOAST_BOTTOM_INSET: f32 = 20.0;
+/// Scroll reserve under connect content: a toast's
+/// height plus its bottom inset and a margin, so no
+/// footer line hides behind a standing toast.
+pub const TOAST_RESERVE: f32 = 88.0;
+
+/// The [`ConnectLayout`] for a window height. A stray
+/// height rests at the native tier, the card_width rule.
+#[must_use]
+pub fn connect_layout(window_height: f32) -> ConnectLayout {
+    let height = if window_height.is_finite() && window_height > 0.0 {
+        window_height.clamp(0.0, 16_384.0)
+    } else {
+        900.0
+    };
+    let (tier, card_pad_y, qr_slot, brand_bar_h, scroll_pad_top, footer_gaps, step_min_h, title_gap) =
+        if height >= 820.0 {
+            (ConnectHeightTier::Native, CARD_PAD_Y, QR_SLOT, BRAND_BAR_H, 24.0, FOOTER_GAPS, 54.0, 26.0)
+        } else if height >= 680.0 {
+            (ConnectHeightTier::Compact, 28.0, 220.0, 56.0, 16.0, [10.0, 8.0, 6.0], 46.0, 18.0)
+        } else {
+            (ConnectHeightTier::Small, 20.0, 176.0, 52.0, 12.0, [8.0, 6.0, 4.0], 40.0, 14.0)
+        };
+    let available = (height - brand_bar_h - 2.0 * scroll_pad_top).max(0.0);
+    ConnectLayout {
+        tier,
+        card_pad_y,
+        qr_slot,
+        brand_bar_h,
+        scroll_pad_top,
+        scroll_pad_bottom: scroll_pad_top + TOAST_RESERVE,
+        footer_gaps,
+        step_min_h,
+        title_gap,
+        card_max_h: (available * 0.92).max(240.0),
+    }
+}
+
 /// The account popup's height: one row per other stored
 /// account plus the session rows, capped at the window so the
 /// rows scroll inside it. The egui formula, unchanged.
@@ -1098,6 +1183,8 @@ pub struct ConnectView<'a> {
     pub has_other_accounts: bool,
     /// Window width in points, for the card geometry.
     pub window_width: f32,
+    /// Window height in points, for the height tier.
+    pub window_height: f32,
 }
 
 /// What owns the connect card this frame. One state owns the
@@ -2174,26 +2261,35 @@ pub fn connect_screen<T: 'static>(
     on_action: ConnectHandler<T>,
 ) -> Div {
     let pal = ConnectPalette::for_theme(theme);
+    let layout = connect_layout(view.window_height);
     let card_w = card_width(view.window_width);
     let pad_x = if card_w < 560.0 { CARD_PAD_X_NARROW } else { CARD_PAD_X };
+    // The card caps at a share of the available height
+    // and scrolls inside itself past the cap; min_h_0
+    // lets it shrink instead of cropping the window.
     let card = div()
+        .id("connect-card-scroll")
         .w(px(card_w))
+        .max_h(px(layout.card_max_h))
+        .min_h(px(0.0))
+        .overflow_y_scroll()
         .px(px(pad_x))
-        .py(px(CARD_PAD_Y))
+        .py(px(layout.card_pad_y))
         .flex()
         .flex_col()
         .rounded(px(theme.radius.sheet))
         .bg(pal.card.gpui())
         .shadow_lg()
-        .child(connect_card(theme, pal, view, strings, card_w, pad_x, cx, on_action));
+        .child(connect_card(theme, pal, view, strings, card_w, pad_x, layout, cx, on_action));
     let column = div()
         .w(px(card_w))
+        .flex_none()
         .flex()
         .flex_col()
         .items_center()
         .child(card)
         .child(div().h(px(theme.spacing.s6)))
-        .child(connect_footer(pal, strings, cx, on_action))
+        .child(connect_footer(pal, strings, layout.footer_gaps, cx, on_action))
         .when(view.demo, |column| {
             column
                 .child(div().h(px(theme.spacing.s2)))
@@ -2204,17 +2300,19 @@ pub fn connect_screen<T: 'static>(
         .flex()
         .flex_col()
         .bg(pal.wash.gpui())
-        .child(brand_bar(theme, pal, view, strings, cx, on_action))
+        .child(brand_bar(theme, pal, view, strings, layout.brand_bar_h, cx, on_action))
         .child(
             div()
                 .id("connect-scroll")
                 .flex_1()
+                .min_h(px(0.0))
                 .overflow_y_scroll()
                 .flex()
                 .flex_col()
                 .items_center()
                 .px(px(theme.spacing.s6))
-                .py(px(theme.spacing.s6))
+                .pt(px(layout.scroll_pad_top))
+                .pb(px(layout.scroll_pad_bottom))
                 .child(column),
         )
 }
@@ -2227,11 +2325,12 @@ fn brand_bar<T: 'static>(
     pal: ConnectPalette,
     view: &ConnectView<'_>,
     strings: &ConnectStrings,
+    brand_bar_h: f32,
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Div {
     let bar = div()
-        .h(px(BRAND_BAR_H))
+        .h(px(brand_bar_h))
         .flex_none()
         .px(px(28.0))
         .flex()
@@ -2286,6 +2385,7 @@ fn connect_card<T: 'static>(
     strings: &ConnectStrings,
     card_w: f32,
     pad_x: f32,
+    layout: ConnectLayout,
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Div {
@@ -2300,7 +2400,9 @@ fn connect_card<T: 'static>(
             .flex_col()
             .items_center()
             .child(code_panel(theme, pal, view, strings, cx, on_action)),
-        ConnectPresentation::Qr => qr_card(theme, pal, view, strings, card_w, pad_x, cx, on_action),
+        ConnectPresentation::Qr => {
+            qr_card(theme, pal, view, strings, card_w, pad_x, layout, cx, on_action)
+        }
     }
 }
 
@@ -2315,6 +2417,7 @@ fn qr_card<T: 'static>(
     strings: &ConnectStrings,
     card_w: f32,
     pad_x: f32,
+    layout: ConnectLayout,
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Div {
@@ -2338,7 +2441,7 @@ fn qr_card<T: 'static>(
         // painting the steps column at NaN geometry.
         let card_w = if card_w.is_finite() { card_w.clamp(0.0, 16_384.0) } else { 0.0 };
         let pad_x = if pad_x.is_finite() { pad_x.clamp(0.0, 16_384.0) } else { 0.0 };
-        let left_w = (card_w - 2.0 * pad_x - QR_SLOT - 48.0).max(0.0);
+        let left_w = (card_w - 2.0 * pad_x - layout.qr_slot - 48.0).max(0.0);
         div()
             .flex()
             .gap(px(48.0))
@@ -2349,18 +2452,18 @@ fn qr_card<T: 'static>(
                     .flex_col()
                     .items_start()
                     .child(title)
-                    .child(div().h(px(26.0)))
-                    .child(steps(pal, strings, complete))
+                    .child(div().h(px(layout.title_gap)))
+                    .child(steps(pal, strings, complete, layout.step_min_h))
                     .child(div().h(px(theme.spacing.s4)))
                     .child(help),
             )
             .child(
                 div()
-                    .w(px(QR_SLOT))
+                    .w(px(layout.qr_slot))
                     .flex()
                     .flex_col()
                     .items_center()
-                    .child(qr_main(theme, pal, view, strings, cx, on_action)),
+                    .child(qr_main(theme, pal, view, strings, layout.qr_slot, cx, on_action)),
             )
     } else {
         div()
@@ -2368,10 +2471,10 @@ fn qr_card<T: 'static>(
             .flex_col()
             .items_center()
             .child(title)
-            .child(div().h(px(22.0)))
-            .child(steps(pal, strings, complete))
+            .child(div().h(px(layout.title_gap)))
+            .child(steps(pal, strings, complete, layout.step_min_h))
             .child(div().h(px(theme.spacing.s4)))
-            .child(qr_main(theme, pal, view, strings, cx, on_action))
+            .child(qr_main(theme, pal, view, strings, layout.qr_slot, cx, on_action))
             .child(div().h(px(14.0)))
             .child(help)
     };
@@ -2393,7 +2496,7 @@ fn qr_card<T: 'static>(
 /// Checks only once linked, which proves the whole sequence;
 /// while pairing every step stays numbered, because this
 /// screen cannot observe the phone actions one by one.
-fn steps(pal: ConnectPalette, strings: &ConnectStrings, complete: bool) -> Div {
+fn steps(pal: ConnectPalette, strings: &ConnectStrings, complete: bool, step_min_h: f32) -> Div {
     let items = [strings.step_open_phone, strings.step_linked_devices, strings.step_point_phone];
     let mut column = div().flex().flex_col().w_full();
     for (index, text) in items.iter().enumerate() {
@@ -2437,7 +2540,7 @@ fn steps(pal: ConnectPalette, strings: &ConnectStrings, complete: bool) -> Div {
                 rail.child(div().w(px(1.0)).flex_1().bg(pal.hairline.gpui()))
             });
         column = column.child(
-            div().min_h(px(54.0)).flex().gap(px(16.0)).child(rail).child(
+            div().min_h(px(step_min_h)).flex().gap(px(16.0)).child(rail).child(
                 div()
                     .flex_1()
                     .flex()
@@ -2460,12 +2563,13 @@ fn qr_main<T: 'static>(
     pal: ConnectPalette,
     view: &ConnectView<'_>,
     strings: &ConnectStrings,
+    qr_slot_side: f32,
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Div {
     if view.state.can_show_qr() {
         if let Some(matrix) = view.qr.filter(|matrix| matrix.is_valid()) {
-            return qr_slot(pal, matrix, QR_SLOT);
+            return qr_slot(pal, matrix, qr_slot_side);
         }
         // No pre-encoded matrix handed over: encode the
         // standing payload the gate just approved. The
@@ -2473,11 +2577,11 @@ fn qr_main<T: 'static>(
         // adapter cached from the wire QrCode event, never
         // a demo or stale code (can_show_qr is the gate).
         if let Some(matrix) = view.state.qr_payload.as_deref().and_then(qr_matrix_for_payload) {
-            return qr_slot(pal, &matrix, QR_SLOT);
+            return qr_slot(pal, &matrix, qr_slot_side);
         }
     }
     let slot = div()
-        .size(px(QR_SLOT))
+        .size(px(qr_slot_side))
         .flex()
         .flex_col()
         .items_center()
@@ -2508,7 +2612,7 @@ fn qr_main<T: 'static>(
         ConnectPhase::Starting | ConnectPhase::WaitingQr => slot
             .child(
                 div()
-                    .size(px(QR_SLOT - 56.0))
+                    .size(px((qr_slot_side - 56.0).max(0.0)))
                     .rounded(px(theme.radius.micro))
                     .bg(pal.hairline.mix(pal.card, 0.55).gpui()),
             )
@@ -2585,6 +2689,7 @@ fn start_retry_prompt<T: 'static>(
 fn connect_footer<T: 'static>(
     pal: ConnectPalette,
     strings: &ConnectStrings,
+    footer_gaps: [f32; 3],
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Div {
@@ -2610,7 +2715,7 @@ fn connect_footer<T: 'static>(
                     on_action,
                 )),
         )
-        .child(div().h(px(FOOTER_GAPS[0])))
+        .child(div().h(px(footer_gaps[0])))
         .child(
             div()
                 .flex()
@@ -2624,7 +2729,7 @@ fn connect_footer<T: 'static>(
                         .child(strings.footer_encrypted),
                 ),
         )
-        .child(div().h(px(FOOTER_GAPS[1])))
+        .child(div().h(px(footer_gaps[1])))
         .child(
             pressable(
                 "connect-terms",
@@ -2637,7 +2742,7 @@ fn connect_footer<T: 'static>(
             .text_size(px(TypeScale::NATIVE.caption))
             .child(strings.terms_privacy),
         )
-        .child(div().h(px(FOOTER_GAPS[2])))
+        .child(div().h(px(footer_gaps[2])))
         .child(div().text_color(pal.ink_faint.gpui()).text_size(px(TypeScale::NATIVE.caption)).child(strings.disclaimer))
 }
 
@@ -4000,7 +4105,7 @@ pub fn update_toast<T: 'static>(
             .child(label),
         );
     }
-    Some(div().w_full().flex().justify_center().pb(px(theme.spacing.s5)).child(card))
+    Some(div().w_full().flex().justify_center().child(card))
 }
 
 // ----------------------------------------------------------------
@@ -5023,6 +5128,7 @@ mod tests {
             can_go_back: false,
             has_other_accounts: false,
             window_width: 1440.0,
+            window_height: 900.0,
         }
     }
 
@@ -5065,6 +5171,43 @@ mod tests {
         assert!(!two_column(879.0));
         assert_eq!(account_menu_height(true, 12, true, true, 480.0), 464.0);
         assert_eq!(account_menu_height(false, 1, false, false, 900.0), 384.0);
+    }
+
+    #[test]
+    fn connect_layout_matrix_compacts_instead_of_cropping() {
+        // The fullscreen and laptop matrix the Windows
+        // crop report named: tall windows keep the native
+        // measures, shorter ones compact the QR and the
+        // padding, and every tier caps the card at a share
+        // of the available height with the toast reserve
+        // under the footer.
+        let matrix = [
+            (1920.0, 1080.0, ConnectHeightTier::Native, QR_SLOT, CARD_PAD_Y),
+            (1536.0, 864.0, ConnectHeightTier::Native, QR_SLOT, CARD_PAD_Y),
+            (1280.0, 720.0, ConnectHeightTier::Compact, 220.0, 28.0),
+            (1366.0, 768.0, ConnectHeightTier::Compact, 220.0, 28.0),
+            (800.0, 600.0, ConnectHeightTier::Small, 176.0, 20.0),
+        ];
+        for (width, height, tier, qr_slot, card_pad_y) in matrix {
+            let layout = connect_layout(height);
+            assert_eq!(layout.tier, tier, "{width}x{height}");
+            assert_eq!(layout.qr_slot, qr_slot, "{width}x{height}");
+            assert_eq!(layout.card_pad_y, card_pad_y, "{width}x{height}");
+            assert!(layout.card_max_h < height, "{width}x{height} card cap");
+            assert!(layout.card_max_h > layout.qr_slot, "{width}x{height} QR fits the cap");
+            assert_eq!(
+                layout.scroll_pad_bottom,
+                layout.scroll_pad_top + TOAST_RESERVE,
+                "{width}x{height} toast reserve"
+            );
+            assert!(card_width(width) <= width, "{width}x{height} card width");
+        }
+        assert_eq!(TOAST_BOTTOM_INSET, 20.0);
+        assert_eq!(connect_layout(820.0).tier, ConnectHeightTier::Native);
+        assert_eq!(connect_layout(819.0).tier, ConnectHeightTier::Compact);
+        assert_eq!(connect_layout(680.0).tier, ConnectHeightTier::Compact);
+        assert_eq!(connect_layout(679.0).tier, ConnectHeightTier::Small);
+        assert_eq!(connect_layout(f32::NAN).tier, ConnectHeightTier::Native);
     }
 
     #[test]
