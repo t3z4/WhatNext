@@ -5555,6 +5555,13 @@ impl Shell {
                 radius.bubble *= scale;
             }
         }
+        // The Accessibility increase contrast choice
+        // strengthens ink and structure over whatever
+        // stands below it, custom accent included; off
+        // leaves the composed theme byte for byte.
+        if state.high_contrast {
+            theme = crate::a11y::high_contrast_theme(theme);
+        }
         theme
     }
 
@@ -14287,6 +14294,7 @@ impl Shell {
         settings.advanced_render_scale = state.render_scale;
         settings.advanced_frame_cap = state.frame_cap;
         settings.advanced_animations = state.animations;
+        settings.advanced_high_contrast = state.high_contrast;
         settings.advanced_debug = state.debug_logging;
         settings.advanced_media_cap = state.media_quality_px;
         settings.advanced_cache_scale = state.cache_scale;
@@ -38858,6 +38866,7 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
         render_scale: settings.advanced_render_scale,
         frame_cap: settings.advanced_frame_cap,
         animations: settings.advanced_animations,
+        high_contrast: settings.advanced_high_contrast,
         debug_logging: settings.advanced_debug,
         media_quality_px: settings.advanced_media_cap,
         cache_scale: settings.advanced_cache_scale,

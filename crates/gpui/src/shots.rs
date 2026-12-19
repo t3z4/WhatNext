@@ -5319,6 +5319,72 @@ mod driver {
         Ok(reports)
     }
 
+    /// The batch 152 settings set, items 43 to 45
+    /// and 101, dark English demo: the account,
+    /// privacy and blocked pages, notifications,
+    /// appearance and the chat theme wallpaper page
+    /// the batch 150 set never stood, storage and
+    /// help, each at the mobile 9:16 framing and the
+    /// desktop 440 pt panel, the shortcuts dialog at
+    /// its desktop framing, and the Advanced page
+    /// with increase contrast standing, the theme
+    /// strengthened the way the shell paints it when
+    /// the switch stands on.
+    pub fn capture_settings152_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (kind, slug) in [
+            (ShotKind::SettingsAccount, "settings-account152"),
+            (ShotKind::SettingsPrivacy, "settings-privacy152"),
+            (ShotKind::Blocked, "settings-blocked152"),
+            (ShotKind::SettingsNotifications, "settings-notifications152"),
+            (ShotKind::SettingsAppearance, "settings-appearance152"),
+            (ShotKind::SettingsWallpaper, "settings-chat-theme152"),
+            (ShotKind::SettingsStorage, "settings-storage152"),
+            (ShotKind::SettingsHelp, "settings-help152"),
+        ] {
+            reports.push(capture_one(
+                out_dir,
+                &format!("{slug}-dark-mobile"),
+                405.0,
+                720.0,
+                move |_, cx| cx.new(|cx| ShotView::mobile(kind, Scheme::Dark, cx)),
+            )?);
+            reports.push(capture_one(
+                out_dir,
+                &format!("{slug}-dark-desktop"),
+                440.0,
+                900.0,
+                move |_, cx| cx.new(|cx| ShotView::new(kind, Scheme::Dark, cx)),
+            )?);
+        }
+        reports.push(capture_one(
+            out_dir,
+            "settings-shortcuts152-dark-desktop",
+            1000.0,
+            900.0,
+            |_, cx| cx.new(|cx| ShotView::new(ShotKind::ShortcutsDialog, Scheme::Dark, cx)),
+        )?);
+        for (slug, width, height, mobile) in [
+            ("settings-advanced-contrast152-dark-mobile", 405.0, 720.0, true),
+            ("settings-advanced-contrast152-dark-desktop", 440.0, 900.0, false),
+        ] {
+            reports.push(capture_one(out_dir, slug, width, height, move |_, cx| {
+                cx.new(|cx| {
+                    let mut view = if mobile {
+                        ShotView::mobile(ShotKind::SettingsAdvanced, Scheme::Dark, cx)
+                    } else {
+                        ShotView::new(ShotKind::SettingsAdvanced, Scheme::Dark, cx)
+                    };
+                    view.settings_state.high_contrast = true;
+                    view.theme = crate::a11y::high_contrast_theme(view.theme);
+                    view
+                })
+            })?);
+        }
+        Ok(reports)
+    }
+
     /// Batch 151 business and shell proof: the whole
     /// shell at desktop and narrow single-pane widths
     /// with its rail, the chat row menu and the list
@@ -5770,7 +5836,7 @@ pub use driver::{
     capture_status151_shots,
     capture_community151_shots, capture_mobile_frame_proxy,
     capture_near143_shots, capture_near146_shots, capture_notif145_shots,
-    capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots,
+    capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots, capture_settings152_shots,
     capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
 };
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
@@ -5785,7 +5851,7 @@ mod capture_tests {
         capture_status151_shots, capture_mobile_frame_proxy,
         capture_community151_shots,
         capture_near143_shots, capture_near146_shots, capture_notif145_shots,
-        capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots,
+        capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots, capture_settings152_shots,
         capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
         editor_painted_focus_stops, tray_painted_focus_stops,
     };
@@ -6432,6 +6498,65 @@ mod capture_tests {
             ("settings-help-dark-mobile", 810, 1440),
             ("settings-shortcuts-dark-desktop", 2000, 1800),
         ];
+        for (report, (name, width, height)) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (width, height),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    /// The batch 152 settings surfaces, items 43
+    /// to 45 and 101, dark English: account,
+    /// privacy, blocked, notifications, appearance,
+    /// chat theme, storage and help at the mobile
+    /// and desktop panel framings, the shortcuts
+    /// dialog on desktop, and Advanced with
+    /// increase contrast standing at both framings.
+    /// Ignored by default for the same reason as
+    /// the core run; each shot must prove it
+    /// painted at its declared device pixels.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_settings152_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_settings152_shots(&out_dir).expect("settings152 capture");
+        assert_eq!(reports.len(), 19);
+        let mut want: Vec<(String, u32, u32)> = Vec::new();
+        for slug in [
+            "settings-account152",
+            "settings-privacy152",
+            "settings-blocked152",
+            "settings-notifications152",
+            "settings-appearance152",
+            "settings-chat-theme152",
+            "settings-storage152",
+            "settings-help152",
+        ] {
+            want.push((format!("{slug}-dark-mobile"), 810, 1440));
+            want.push((format!("{slug}-dark-desktop"), 880, 1800));
+        }
+        want.push(("settings-shortcuts152-dark-desktop".to_owned(), 2000, 1800));
+        want.push((
+            "settings-advanced-contrast152-dark-mobile".to_owned(),
+            810,
+            1440,
+        ));
+        want.push((
+            "settings-advanced-contrast152-dark-desktop".to_owned(),
+            880,
+            1800,
+        ));
         for (report, (name, width, height)) in reports.iter().zip(want) {
             println!("{}", report.summary());
             assert_eq!(report.name, name);

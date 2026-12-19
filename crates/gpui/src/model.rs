@@ -2702,6 +2702,13 @@ pub struct Settings {
     /// Interface motion switch (egui
     /// `advanced_animations`, default on).
     pub advanced_animations: bool,
+    /// Increase contrast switch, the Accessibility
+    /// door's first promise: secondary and faint ink,
+    /// borders and the focus ring step toward primary
+    /// over the native tokens. GPUI-only document key
+    /// `advanced_high_contrast`, default off, so the
+    /// resting paint stays the native table.
+    pub advanced_high_contrast: bool,
     /// Verbose local logs on the next launch (egui
     /// `advanced_debug`, default off).
     pub advanced_debug: bool,
@@ -2833,6 +2840,7 @@ impl Default for Settings {
             advanced_render_scale: 100,
             advanced_frame_cap: 0,
             advanced_animations: true,
+            advanced_high_contrast: false,
             advanced_debug: false,
             advanced_media_cap: 1024,
             advanced_cache_scale: 100,

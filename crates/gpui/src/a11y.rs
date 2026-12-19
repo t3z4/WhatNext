@@ -52,10 +52,13 @@
 //!
 //! Wiring: the shell routes icon buttons and rows through
 //! the constructors and rebuilds a [`FocusRegistry`] from
-//! the painted destinations and overlays each frame. What
-//! it does not do yet is read [`A11yPrefs`] from the
-//! settings entity, so motion and contrast do not follow
-//! the user until that lands.
+//! the painted destinations and overlays each frame. The
+//! in-app choices follow the user through settings: the
+//! Advanced animations switch gates motion, and the
+//! increase contrast switch beside it paints
+//! [`high_contrast_theme`] over the composed theme. The
+//! [`A11yPrefs`] resolution itself still waits on an OS
+//! hint source, so no system preference is followed yet.
 
 use std::time::Duration;
 
@@ -2918,6 +2921,9 @@ mod tests {
         assert_eq!(node.validate(), vec![A11yIssue::HeadingLevelOutOfRange(9)]);
 
         node = tab("Calls", false, 5, 4);
+        assert_eq!(node.position_in_set, Some(4), "constructor clamps the position");
+        assert!(node.validate().is_empty(), "constructor clamps the position");
+        node.position_in_set = Some(5);
         assert_eq!(node.validate(), vec![A11yIssue::PositionOutOfSet { position: 5, size: 4 }]);
 
         // The constructors hold a value inside its range
