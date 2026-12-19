@@ -372,6 +372,7 @@ impl App {
         let mode = self.my_profile_mode();
         let phone = self.own_phone_number();
         let username = self.own_username();
+        let username_reserved = self.own_username_reserved();
         // The own business profile section rides the same panel under the
         // personal form (live mode only: the own-profile fetch needs a live
         // session, and in demo mode there is no account business profile to
@@ -398,6 +399,7 @@ impl App {
             mode,
             crate::profile::MyProfileRows {
                 username: if username.is_empty() { None } else { Some(username.as_str()) },
+                username_reserved,
                 phone: phone.as_deref(),
                 about_visibility: about_visibility.as_deref(),
             },

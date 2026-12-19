@@ -3,14 +3,14 @@
 //!
 //! The strings are copied verbatim from the shipping locale
 //! catalogs (`crates/app/locales/<domain>.toml` for English,
-//! `crates/app/locales/id/<domain>.toml` for Indonesian, 1483
+//! `crates/app/locales/id/<domain>.toml` for Indonesian, 1484
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (2096 keys) and the module tables in
-//! `calls`, `channels`, `communities` and `status` (236
-//! keys, no key in two tables), every one of the 1483 egui
-//! keys resolves in both locales, plus 849 keys only
+//! this central catalog (2100 keys) and the module tables in
+//! `calls`, `channels`, `communities` and `status` (238
+//! keys, no key in two tables), every one of the 1484 egui
+//! keys resolves in both locales, plus 854 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -903,7 +903,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.payments_history_empty", "No payment history"),
     ("business.payments_history_empty_caption", "Payments you send and receive will show here."),
     ("business.payments_methods", "Payment methods"),
-    ("business.payments_unavailable_body", "Payment methods and history cannot be shown here, and payments cannot be sent or requested from WhatNext yet. Catalog orders still show under Orders."),
+    ("business.payments_unavailable_body", "Payment methods and history cannot be shown here, and payments cannot be sent or requested from WhatNext yet. You can use payments from WhatsApp on your phone. Catalog orders still show under Orders."),
     ("business.product", "Product"),
     ("business.product_sold_by", "Sold by {name}"),
     ("business.profile_caption", "Address, hours, email, websites"),
@@ -2036,6 +2036,7 @@ pub const EN: &[(&str, &str)] = &[
     ("profile.my_phone", "Phone"),
     ("profile.my_phone_unavailable", "Phone number unavailable"),
     ("profile.my_photo_error", "That file could not be read as an image."),
+    ("profile.my_reserved_username", "Reserved username"),
     ("profile.my_saving", "Saving to your account…"),
     ("profile.my_title", "My profile"),
     ("profile.my_username", "Username"),
@@ -2263,7 +2264,7 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.channel_create_failed", "Creating the channel failed"),
     ("shell.channel_invite_unavailable", "Invite link is not available for this channel yet"),
     ("shell.channel_post_copied", "Post copied"),
-    ("shell.channel_report_unavailable", "Reporting a channel is not available in WhatNext yet."),
+    ("shell.channel_report_unavailable", "Reporting a channel is not available in WhatNext yet. You can report it from WhatsApp on your phone."),
     ("shell.channel_save_failed", "Saving channel changes failed"),
     ("shell.chat_archived", "Chat archived"),
     ("shell.chat_menu", "Chat menu"),
@@ -2344,7 +2345,7 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.own_business_profile", "This is your own business profile"),
     ("shell.passkey_check_failed", "the passkey check could not be started"),
     ("shell.passkey_check_stopped", "the passkey check stopped unexpectedly"),
-    ("shell.payments_unavailable", "Payments are not available in WhatNext yet."),
+    ("shell.payments_unavailable", "Payments are not available in WhatNext yet. You can use payments from WhatsApp on your phone."),
     ("shell.phone_copied", "Phone number copied"),
     ("shell.pin_limit", "You can pin up to {count} chats"),
     ("shell.place_search_failed", "Place search failed. Check your connection."),
@@ -3026,7 +3027,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.payments_history_empty", "Tidak ada riwayat pembayaran"),
     ("business.payments_history_empty_caption", "Pembayaran yang Anda kirim dan terima akan muncul di sini."),
     ("business.payments_methods", "Metode pembayaran"),
-    ("business.payments_unavailable_body", "Metode pembayaran dan riwayat tidak dapat ditampilkan di sini, dan pembayaran belum dapat dikirim atau diminta dari WhatNext. Pesanan katalog tetap tampil di Pesanan."),
+    ("business.payments_unavailable_body", "Metode pembayaran dan riwayat tidak dapat ditampilkan di sini, dan pembayaran belum dapat dikirim atau diminta dari WhatNext. Anda dapat menggunakan pembayaran dari WhatsApp di telepon Anda. Pesanan katalog tetap tampil di Pesanan."),
     ("business.product", "Produk"),
     ("business.product_sold_by", "Dijual oleh {name}"),
     ("business.profile_caption", "Alamat, jam buka, email, situs web"),
@@ -4159,6 +4160,7 @@ pub const ID: &[(&str, &str)] = &[
     ("profile.my_phone", "Telepon"),
     ("profile.my_phone_unavailable", "Nomor telepon tidak tersedia"),
     ("profile.my_photo_error", "File tersebut tidak dapat dibaca sebagai gambar."),
+    ("profile.my_reserved_username", "Nama pengguna terpesan"),
     ("profile.my_saving", "Menyimpan ke akun Anda…"),
     ("profile.my_title", "Profil saya"),
     ("profile.my_username", "Nama pengguna"),
@@ -4386,7 +4388,7 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.channel_create_failed", "Gagal membuat saluran"),
     ("shell.channel_invite_unavailable", "Tautan undangan belum tersedia untuk saluran ini"),
     ("shell.channel_post_copied", "Postingan disalin"),
-    ("shell.channel_report_unavailable", "Melaporkan saluran belum tersedia di WhatNext."),
+    ("shell.channel_report_unavailable", "Melaporkan saluran belum tersedia di WhatNext. Anda dapat melaporkannya dari WhatsApp di telepon Anda."),
     ("shell.channel_save_failed", "Gagal menyimpan perubahan saluran"),
     ("shell.chat_archived", "Chat diarsipkan"),
     ("shell.chat_menu", "Menu chat"),
@@ -4467,7 +4469,7 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.own_business_profile", "Ini profil bisnis Anda sendiri"),
     ("shell.passkey_check_failed", "pemeriksaan passkey tidak dapat dimulai"),
     ("shell.passkey_check_stopped", "pemeriksaan passkey berhenti tiba-tiba"),
-    ("shell.payments_unavailable", "Pembayaran belum tersedia di WhatNext."),
+    ("shell.payments_unavailable", "Pembayaran belum tersedia di WhatNext. Anda dapat menggunakan pembayaran dari WhatsApp di telepon Anda."),
     ("shell.phone_copied", "Nomor telepon disalin"),
     ("shell.pin_limit", "Anda dapat menyematkan hingga {count} chat"),
     ("shell.place_search_failed", "Pencarian tempat gagal. Periksa koneksi Anda."),
@@ -4695,7 +4697,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2099, "central catalog key count");
+            assert_eq!(table.len(), 2100, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4736,7 +4738,7 @@ mod tests {
     #[test]
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
-        // carry every egui key (1483) and the GPUI-only keys
+        // carry every egui key (1484) and the GPUI-only keys
         // (854, the batch 154 security code changed and
         // username copied rows the last two), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
@@ -4758,7 +4760,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2337, "1483 egui keys plus 854 GPUI-only");
+        assert_eq!(seen.len(), 2338, "1484 egui keys plus 854 GPUI-only");
     }
 
     #[test]
@@ -5129,7 +5131,7 @@ mod tests {
     #[test]
     fn catalog_values_match_the_locale_files() {
         // The full value lock, not a sample: every one of
-        // the 1482 egui keys resolves in exactly one GPUI
+        // the 1484 egui keys resolves in exactly one GPUI
         // table with the locale files' English and
         // Indonesian verbatim, so editing, emptying,
         // placeholder-dropping or swapping any copied value
@@ -5183,7 +5185,7 @@ mod tests {
                 egui.push((key, en, id));
             }
         }
-        assert_eq!(egui.len(), 1483, "egui catalog key count");
+        assert_eq!(egui.len(), 1484, "egui catalog key count");
         let tables = all_tables();
         let resolve = |key: &str| -> Option<(&str, &str)> {
             tables.iter().find_map(|(_, en, id)| {
@@ -19444,7 +19446,7 @@ mod tests {
 
     #[test]
     fn table_values_match_the_pinned_snapshot() {
-        // The locale-file lock above covers the 1483 copied
+        // The locale-file lock above covers the 1484 copied
         // keys; the 854 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
@@ -19469,6 +19471,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xc41e_6ae4_d788_22ee, "a table value changed; see the test note");
+        assert_eq!(hash, 0xeeea_5730_90c8_f4c4, "a table value changed; see the test note");
     }
 }

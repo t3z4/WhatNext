@@ -5857,10 +5857,14 @@ pub struct SettingsDeepProps<'a> {
     /// backend read one back; `None` paints the native
     /// own-account disc.
     pub own_photo: Option<&'a [u8]>,
-    /// The reserved @username without the `@`, when the
+    /// The own @username without the `@`, when the
     /// read-back carries one. Display only: no username
     /// edit command stands in the backend contract.
     pub username: Option<&'a str>,
+    /// Whether that handle stands reserved on the
+    /// read-back's proof; the profile section label
+    /// says reserved only then.
+    pub username_reserved: bool,
     /// The profile editor's draft and save standing. The
     /// Profile page paints from it; `None` paints the
     /// standing values read-only.
@@ -5988,6 +5992,7 @@ impl<'a> SettingsDeepProps<'a> {
             about_emoji: "",
             own_photo: None,
             username: None,
+            username_reserved: false,
             profile_editor: None,
             gradient_editor: None,
             wallpaper_photo_standing: false,
@@ -8195,9 +8200,17 @@ fn profile_body<T: 'static>(
     children.push(profile_field_section(props, ProfileField::About, cx, on_action));
     children.push(profile_field_section(props, ProfileField::Name, cx, on_action));
     if let Some(username) = props.username.filter(|name| !name.trim().is_empty()) {
+        // The label claims reserved only on the
+        // read-back's state proof; an active handle, or
+        // one the fallback read without a state, stands
+        // under the plain username label.
+        let (label_key, label_text) = if props.username_reserved {
+            ("profile.my_reserved_username", "Reserved username")
+        } else {
+            ("profile.my_username", "Username")
+        };
         children.push(
-            section_label(theme, label("profile.my_username", "Username", props.locale))
-                .into_any_element(),
+            section_label(theme, label(label_key, label_text, props.locale)).into_any_element(),
         );
         children.push(profile_readout_row(
             props,

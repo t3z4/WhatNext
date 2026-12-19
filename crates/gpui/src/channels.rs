@@ -280,7 +280,7 @@ pub const EN: &[(&str, &str)] = &[
     ("channels.report_reason_spam", "Spam"),
     ("channels.report_reason_violence", "Violence"),
     ("channels.report_unavailable", "Reporting a channel is not available in WhatNext yet."),
-    ("channels.report_unavailable_body", "You can still block or unfollow this channel. Nothing you pick here is sent."),
+    ("channels.report_unavailable_body", "You can report it from WhatsApp on your phone. You can still block or unfollow this channel here, and nothing you pick on this page is sent."),
     ("channels.role_admin", "You admin this channel"),
     ("channels.role_owner", "Your channel"),
     ("channels.see_all_followers", "See all followers"),
@@ -355,7 +355,7 @@ pub const ID: &[(&str, &str)] = &[
     ("channels.report_reason_spam", "Spam"),
     ("channels.report_reason_violence", "Kekerasan"),
     ("channels.report_unavailable", "Melaporkan saluran belum tersedia di WhatNext."),
-    ("channels.report_unavailable_body", "Anda tetap dapat memblokir atau berhenti mengikuti saluran ini. Pilihan di halaman ini tidak dikirim."),
+    ("channels.report_unavailable_body", "Anda dapat melaporkannya dari WhatsApp di telepon Anda. Anda tetap dapat memblokir atau berhenti mengikuti saluran ini di sini, dan pilihan di halaman ini tidak dikirim."),
     ("channels.role_admin", "Anda adalah admin saluran ini"),
     ("channels.role_owner", "Saluran Anda"),
     ("channels.see_all_followers", "Lihat semua pengikut"),
@@ -8086,6 +8086,14 @@ mod tests {
             "Melaporkan saluran belum tersedia di WhatNext."
         );
         assert_eq!(s("channels.report_reason", Locale::Id), "Alasan");
+        assert_eq!(
+            s("channels.report_unavailable_body", Locale::En),
+            "You can report it from WhatsApp on your phone. You can still block or unfollow this channel here, and nothing you pick on this page is sent."
+        );
+        assert_eq!(
+            s("channels.report_unavailable_body", Locale::Id),
+            "Anda dapat melaporkannya dari WhatsApp di telepon Anda. Anda tetap dapat memblokir atau berhenti mengikuti saluran ini di sini, dan pilihan di halaman ini tidak dikirim."
+        );
     }
 
     #[test]

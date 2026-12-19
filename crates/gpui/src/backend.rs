@@ -10063,6 +10063,7 @@ mod tests {
                 profile_name: "You".to_owned(),
                 about: "Hey there! I am using WhatNext.".to_owned(),
                 username: Some("whatnext".to_owned()),
+                username_reserved: true,
                 ..Settings::default()
             }
         );

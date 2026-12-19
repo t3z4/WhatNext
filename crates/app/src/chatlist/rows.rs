@@ -268,6 +268,19 @@ impl App {
         }
         String::new()
     }
+
+    /// Whether the own username stands reserved, on the
+    /// read-back's proof in live mode. The demo seed is
+    /// the labelled reserved handle, so demo answers
+    /// true beside its username.
+    pub(crate) fn own_username_reserved(&self) -> bool {
+        if let Some(account) = &self.panels.my_profile.account {
+            if account.username.is_some() {
+                return account.username_reserved;
+            }
+        }
+        self.demo_account().is_some()
+    }
 }
 
 impl App {

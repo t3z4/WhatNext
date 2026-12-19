@@ -471,6 +471,7 @@ impl crate::state::App {
             about: profile.about,
             photo: profile.photo,
             username: profile.username,
+            username_reserved: profile.username_reserved,
         };
         let was_saving = self.panels.my_profile.save_phase == crate::profile::SavePhase::Saving;
         let dirty = self.panels.my_profile.live_dirty();

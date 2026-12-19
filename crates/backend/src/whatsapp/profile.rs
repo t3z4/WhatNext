@@ -49,7 +49,7 @@ pub(super) async fn fetch_own_profile(client: &Client) -> OwnProfile {
     // know it yet; the profile still reads back.
     let jid = client.pn().map(|jid| jid.to_non_ad().to_string()).unwrap_or_default();
     let lid = client.lid().map(|lid| lid.to_non_ad().to_string()).unwrap_or_default();
-    let (about, photo, username) = match client.pn() {
+    let (about, photo, username, username_reserved) = match client.pn() {
         Some(jid) => {
             let about = fetch_about(client, &jid).await;
             let photo = fetch_own_picture(client, &jid).await;
@@ -67,23 +67,39 @@ pub(super) async fn fetch_own_profile(client: &Client) -> OwnProfile {
             // the library leaves those two mutations
             // unwrapped because the server does not undo
             // them, and this client follows that line.
-            let username = match client.mex().get_username().await {
-                Ok(Some(own)) => own
-                    .username
-                    .map(|name| name.trim().trim_start_matches('@').to_owned())
-                    .filter(|name| !name.is_empty()),
-                Ok(None) => None,
-                Err(_) => fetch_contact_info(client, &jid.to_non_ad().to_string())
-                    .await
-                    .ok()
-                    .flatten()
-                    .and_then(|info| info.username),
+            // The MEX answer also carries the handle's
+            // state (`ACTIVE` or `RESERVED`); only a
+            // `RESERVED` answer beside a standing handle
+            // may label the row reserved. The user-info
+            // fallback reports no state, so it never does.
+            // The username key in the same answer stays
+            // uncarried: no surface in this client paints
+            // it, and a guard value does not ride a
+            // contract nothing reads.
+            let (username, username_reserved) = match client.mex().get_username().await {
+                Ok(Some(own)) => {
+                    let username = own
+                        .username
+                        .map(|name| name.trim().trim_start_matches('@').to_owned())
+                        .filter(|name| !name.is_empty());
+                    let reserved = username.is_some() && own.state.as_deref() == Some("RESERVED");
+                    (username, reserved)
+                }
+                Ok(None) => (None, false),
+                Err(_) => (
+                    fetch_contact_info(client, &jid.to_non_ad().to_string())
+                        .await
+                        .ok()
+                        .flatten()
+                        .and_then(|info| info.username),
+                    false,
+                ),
             };
-            (about, photo, username)
+            (about, photo, username, username_reserved)
         }
-        None => (String::new(), None, None),
+        None => (String::new(), None, None, false),
     };
-    OwnProfile { name, jid, lid, about, photo, username }
+    OwnProfile { name, jid, lid, about, photo, username, username_reserved }
 }
 
 /// One identity's About (its text status), read with a USync

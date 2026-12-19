@@ -48583,3 +48583,109 @@ the pipeline statistics stand 110/110 touched, 6
 VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0
 BELUM. Desktop light, GPU, touch and the paired
 frozen frames stay the recorded separate gaps.
+## Backend contracts lane: account doors item 43, channel report item 58, orders and payments item 83
+
+Items 43, 58 and 83 re-audited against the pinned
+library source itself (whatsapp-rust f326af66, the
+Cargo.toml and Cargo.lock pin, read in the cargo git
+checkout), not from the earlier ledger entries. The
+MEX inventory recounts exactly: 200 generated
+operations plus 12 retained, 212 named operations in
+all. The report-adjacent set is still the owned
+channel reports and enforcements reads, the two
+appeals, report product, and the support bug report
+pair; none creates a newsletter report. The
+newsletter facade still carries no report method,
+and the spam report request still builds one message
+node under five flows (group banner, group info,
+message menu, contact info, status) with no field
+that can name a channel. The order-adjacent set is
+still the wired order details query, the create
+order mutation whose products variable is one opaque
+string, and the refresh cart query whose request is
+likewise one string; no facade wraps either, and no
+test, example or doc in the pinned tree states
+either encoding, so both stay refused rather than
+guessed. No operation updates an order status. The
+payments-adjacent pair is still the Brazil payment
+link resolver and the payments passkey credential
+check; neither lists methods or history, sends, or
+requests a payment. Two-step verification, change
+number, account info and account deletion still
+have no facade, MEX operation, IQ namespace or
+app-state schema at the pin. Nothing new stood
+wireable for items 58 and 83, and no encoding was
+invented for either.
+
+Two real defects stood in what already claimed to
+work. First, the MEX get-username answer carries
+the handle state, ACTIVE or RESERVED, beside the
+handle, and the backend dropped it: the GPUI label
+had retreated to the plain Username wording because
+the read proved nothing, while the egui label and
+its tests still claimed Reserved username for every
+handle, active ones included. The state now rides
+the contract as username_reserved, true only for a
+RESERVED answer beside a standing handle, never for
+the user-info fallback, which reports no state. Both
+shells label the row Reserved username only on that
+proof and Username otherwise, in both locales, and
+the labelled demo handle stands reserved in both.
+The username key in the same answer stays uncarried:
+no surface paints it, and a guard value does not
+ride a contract nothing reads. Second, the security
+code changed notice named its contact by the raw
+user part when no chat row matched the exact
+address, so a rotation naming the LID form, which
+the backend prefers, painted raw LID digits as a
+name and missed the saved contact standing under
+the phone form. The notice now resolves the saved
+contact, the learned name and the chat title under
+either address form, and otherwise reads through
+the same person label as every other surface: a
+phone address as its formatted number, a LID
+masked, never raw digits.
+
+The honest notices tightened where they named no
+way out. The channel report page and its refusal
+line now name the phone recourse beside the block
+and unfollow rows the contract does carry, and the
+payments page and its unavailable line name the
+phone recourse beside the orders that still show,
+in both locales, matching the account doors and
+order lines. The catalog pins recount for the one
+new shared label row (central 2100, egui 1484,
+GPUI-only 854, union 2338) and the table hash pin
+moves with the deliberate wording changes.
+
+Proof stands UNVERIFIED in this lane by instruction:
+no build, test, clippy, check or capture ran here;
+the owner builds on his own laptop. The changed
+tests pin the reserved label in both standings, the
+security notice naming under the LID form and
+masking an unknown LID, and the report and payments
+recourse wording in both locales, and they stand
+unrun until that build.
+
+Verdicts per item. Item 43 stays unchecked: the
+security notifications switch works over the real
+identity rotation event, the notice now names its
+contact truthfully under either address form, and
+the username row claims reserved only on the MEX
+state proof, but two-step verification, change
+number, account info and account deletion still end
+at their phone recourse lines. Item 58 stays
+unchecked: no channel report can be filed through
+the contract, the facade, the spam node or any of
+the 212 pinned MEX operations. Item 83 stays
+unchecked: orders list and detail read live, but
+placement stands behind an undocumented products
+string, and status updates and payments have no
+operation at all. Checked parity stands at 94 of
+110 items, 85.5 percent, unchanged by this lane.
+The pipeline statistics stand 110/110 touched, 6
+VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0
+BELUM. Desktop light, GPU, touch, the paired frozen
+account, report and business frames, and the
+missing contracts above stay the recorded separate
+gaps.

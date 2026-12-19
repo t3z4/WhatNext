@@ -2613,6 +2613,11 @@ pub struct Settings {
     /// carries no username edit command, so the profile
     /// page displays it and never offers to change it.
     pub username: Option<String>,
+    /// Whether that handle stands reserved, as the
+    /// backend read it back
+    /// (`OwnProfile.username_reserved`). The profile
+    /// page labels the row reserved only on this proof.
+    pub username_reserved: bool,
     pub theme: Theme,
     /// The granular local notification switches
     /// (Settings > Notifications), the egui
@@ -2843,6 +2848,7 @@ impl Default for Settings {
             about_expiry_secs: None,
             own_photo: None,
             username: None,
+            username_reserved: false,
             theme: Theme::Dark,
             notify_messages: true,
             notify_groups: true,
@@ -3795,6 +3801,7 @@ impl DemoModel {
                 // and the profile editor row paint through
                 // the one path.
                 username: Some("whatnext".to_owned()),
+                username_reserved: true,
                 ..Settings::default()
             },
             selected_chat: Some(ChatId(1)),
