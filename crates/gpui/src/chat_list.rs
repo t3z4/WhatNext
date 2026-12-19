@@ -5590,7 +5590,7 @@ fn snippet_line<T: 'static>(
             .child(preview_text(theme, draft.clone(), ""));
     } else {
         if let Some((icon, read)) = row.ticks {
-            let ink = tick_ink(theme, read);
+            let ink = row_tick_ink(theme, icon, read);
             line = line.child(icons::element_resting(icon, TICK_GLYPH_SIZE, ink));
         }
         // No label pill stands on the row: native lists
@@ -5757,6 +5757,19 @@ fn mention_badge(theme: Theme) -> Div {
         .font_weight(FontWeight::MEDIUM)
         .text_color(colors.badge_text.gpui())
         .child("@")
+}
+
+/// The row tick ink whole: the failed cancel mark wears
+/// the danger token, the same ink the conversation's
+/// failed disc and meta line carry, so a failed send
+/// never rests as a faint grey mark the eye reads as a
+/// settled rung; every other rung takes the tick ink.
+fn row_tick_ink(theme: Theme, icon: Icon, read: bool) -> Color {
+    if icon == Icon::Cancel {
+        theme.colors.danger
+    } else {
+        tick_ink(theme, read)
+    }
 }
 
 /// The tick ink: the read token once read, the faint ink
@@ -7018,6 +7031,16 @@ mod tests {
         // A sending rung paints the clock, a failed one
         // the cancel mark, each from the filed rung
         // alone.
+        chat.preview_delivery = Some(MessageStatus::Sent);
+        let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
+        assert_eq!(row.ticks, Some((Icon::Done, false)), "one faint tick once sent");
+        chat.preview_delivery = Some(MessageStatus::Delivered);
+        let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
+        assert_eq!(
+            row.ticks,
+            Some((Icon::DoneAll, false)),
+            "two faint ticks once delivered"
+        );
         chat.preview_delivery = Some(MessageStatus::Sending);
         let row = RowData::from_chat(&model, &chat, Locale::En, None, None, None);
         assert_eq!(row.ticks, Some((Icon::Schedule, false)));
@@ -9293,6 +9316,16 @@ mod tests {
         assert_eq!(tick_ink(dark, false), dark.colors.text_faint);
         assert_eq!(tick_ink(Theme::light(), true).hex, 0x00_7bfc);
         assert_eq!(tick_ink(Theme::light(), false), Theme::light().colors.text_faint);
+        // The failed cancel mark wears danger in both
+        // schemes, never the faint rung ink; the clock and
+        // the settled ticks keep their rung inks whole.
+        for theme in [dark, Theme::light()] {
+            assert_eq!(row_tick_ink(theme, Icon::Cancel, false), theme.colors.danger);
+            assert_eq!(row_tick_ink(theme, Icon::Schedule, false), theme.colors.text_faint);
+            assert_eq!(row_tick_ink(theme, Icon::Done, false), theme.colors.text_faint);
+            assert_eq!(row_tick_ink(theme, Icon::DoneAll, false), theme.colors.text_faint);
+            assert_eq!(row_tick_ink(theme, Icon::DoneAll, true), theme.colors.tick_read);
+        }
     }
 
     #[test]
