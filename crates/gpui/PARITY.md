@@ -44495,11 +44495,77 @@ and the i18n and model filters pass 74 of 74 with
 1 ignored. The five settings mobile surfaces
 capture at 810 by 1440 dark English byte identical
 to the batch 138 final set, so no adopted anatomy
-moved. Stated
-remainders: the other fixed typed labels (poll
-results, sticker pack, channel invite and update,
-the encrypted labels) still paint the backend's
-English when no words stand, and a live poll
+moved. The other fixed
+typed labels (poll results, sticker pack, channel
+invite and update, the encrypted labels) localize
+in the typed summary i18n section below, the same
+batch: a summary with its own words paints them as
+stated here, and a wordless one paints its
+localized label there, the two halves whole
+together. Stated remainder: a live poll
 result snapshot watched on the paired account
 stays UNVERIFIED. No parity item rises on this
 lane; checked parity stays 6 of 110.
+## Typed summary i18n (batch 139)
+
+The batch 138 system chip lane localized four fixed
+labels and named the rest as its remainder: poll
+results, a sticker pack, a channel invite and
+update and the encrypted labels still painted the
+backend classifier's English, and the same English
+stood in the typed summaries of the other kinds (a
+product with no title, a poll with no question, an
+event with no name, a GIF, a sticker, an audio
+format line, a carousel, buttons or a list with no
+words of their own, a shared location, a nameless
+contact, an unsupported payload's kind label and
+the official notice sentences). Every fixed typed
+summary now localizes through one door,
+`Message::typed_summary_label`, the batch 138 chip
+helper widened to every kind: the chip, the preview,
+the quote, the card heads and the gallery caption
+read the same label, so no surface repeats a kind
+prefix over it (Product: Product) and no Indonesian
+row paints backend English. Standing fields decide
+where they can, so a poll whose question is
+literally the kind word and a product titled with
+its kind keep their own words beside the localized
+label; a caption, a title, a group name and the
+demo fixture's English stand as stated in every
+locale. The audio format and the business notice
+naming the business carry their value inside the
+localized line, and the contact detail line
+localizes its fixed forms beside a real number
+standing as stated. 58 GPUI-only
+`conversation.summary_*` catalog rows join, their
+English the classifier's summary and their
+Indonesian authored in the catalogs' style, beside
+the product, poll, event, GIF, sticker, audio,
+carousel, contact and location summaries resolving
+through the kind keys the catalogs already carried.
+The i18n guard pins stand recounted in the same
+lane: the central catalog reads 2091 keys and 844
+GPUI-only, the snapshot hash folds the 58 new
+rows, and the lookup and dotted inventories read
+3476 and 8707.
+
+Proof on the worker box at this lane's head (bundle
+sha256 verified identical before checkout): the new
+typed summary test passes in both locales with the
+own-words fallbacks; the model filter passes 57
+with 1 ignored; the conversation filter passes 63
+with the two standing bubble geometry and poll
+card cap pins failing the same way as at the batch
+138 base, so the lane adds no regression; the i18n
+catalog tests pass apart from the three guard pins
+this lane recounts, and the recount rerun passes
+all three; the five settings mobile surfaces
+capture at 810 by 1440 dark English byte identical
+to the batch 138 final set, so no adopted anatomy
+moved. No parity item rises on this lane; checked
+parity stays 6 of 110. Stated remainders: a live
+typed summary watched on the paired account in
+Indonesian stays UNVERIFIED, and a summary whose
+own words exactly equal a fixed label with no
+standing field to tell them apart (an order summary
+reading only its kind word) localizes as the label.

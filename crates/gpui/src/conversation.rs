@@ -1825,9 +1825,14 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
         // file name, ahead of the rich caption; the mention
         // ranges shift by the label prefix.
         Some(quoted) => {
+            // A quoted typed summary states its
+            // localized label alone through the summary
+            // door, never a kind prefix repeating the
+            // backend English.
             let (preview, mention_spans) = if quoted.deleted
                 || quoted.view_once
                 || quoted.display_text().is_empty()
+                || quoted.typed_summary_label(locale).is_some()
             {
                 (quoted.preview_in(locale), Vec::new())
             } else {
@@ -3592,10 +3597,16 @@ fn notice_card(theme: Theme, kind: NoticeKind, body: &str, room: StreamRoom) -> 
 /// `otp_notice_bubble` whole. The trailing learn-more
 /// span rides bold in the accent tone and the time
 /// closes the bubble at its right.
-fn otp_notice_bubble(theme: Theme, row: &MessageRow, room: StreamRoom) -> Div {
+fn otp_notice_bubble(theme: Theme, row: &MessageRow, locale: Locale, room: StreamRoom) -> Div {
     let colors = theme.colors;
     let message = &row.message;
-    let body = message.display_text();
+    // The passcode sentence is a fixed typed summary:
+    // it paints in the caller's locale through the
+    // one summary door, never the backend English.
+    let painted = message
+        .typed_summary_label(locale)
+        .unwrap_or_else(|| message.display_text().to_owned());
+    let body = painted.as_str();
     let mut highlights = Vec::new();
     if let Some(range) = notice_learn_more_span(body) {
         let highlight = HighlightStyle {
@@ -4118,11 +4129,13 @@ fn message_row<T: 'static>(
         // caller's locale; a summary carrying its own
         // words keeps them as stated.
         let label = if message.kind == MessageKind::System {
-            message.system_chip_label(locale).unwrap_or_else(|| message.display_text())
+            message
+                .typed_summary_label(locale)
+                .unwrap_or_else(|| message.display_text().to_owned())
         } else {
-            i18n::t("conversation.unsupported", locale)
+            i18n::t("conversation.unsupported", locale).to_owned()
         };
-        let row = system_row(room.margin, 0.0, RUN_GAP, system_notice_chip(theme, label, room));
+        let row = system_row(room.margin, 0.0, RUN_GAP, system_notice_chip(theme, &label, room));
         return match room.locate {
             Some((id, alpha)) if id == message.id => {
                 div().relative().w_full().child(row).child(locate_overlay(theme, alpha))
@@ -4132,13 +4145,20 @@ fn message_row<T: 'static>(
     }
     if let Some(kind) = message.notice {
         if kind == NoticeKind::OneTimeCode {
-            return otp_notice_bubble(theme, row, room);
+            return otp_notice_bubble(theme, row, locale, room);
         }
-        let mut card = notice_card(theme, kind, message.display_text(), room);
-        if notice_learn_more_span(message.display_text()).is_some() {
+        // An official notice sentence is a fixed typed
+        // summary: it paints in the caller's locale
+        // through the one summary door; a notice
+        // carrying its own words stands as stated.
+        let painted = message
+            .typed_summary_label(locale)
+            .unwrap_or_else(|| message.display_text().to_owned());
+        let mut card = notice_card(theme, kind, &painted, room);
+        if notice_learn_more_span(&painted).is_some() {
             let weak = weak.clone();
             let id = message.id;
-            card = a11y::link(message.display_text().to_owned())
+            card = a11y::link(painted.clone())
                 .apply(card.cursor_pointer())
                 .on_click(move |_event, _window, app| {
                     let _ = weak.update(app, |this, cx| {
@@ -5493,7 +5513,9 @@ fn voice_body<T: 'static>(
     } else if message.body.is_empty() {
         i18n::t("voice.record_label", locale).to_owned()
     } else {
-        message.body.clone()
+        message
+            .typed_summary_label(locale)
+            .unwrap_or_else(|| message.body.clone())
     };
     let id = message.id;
     let weak_play = weak.clone();
@@ -5727,6 +5749,7 @@ fn audio_body<T: 'static>(
         .document_name
         .clone()
         .filter(|name| !name.trim().is_empty())
+        .or_else(|| message.typed_summary_label(locale))
         .or_else(|| (!message.body.trim().is_empty()).then(|| message.body.clone()))
         .unwrap_or_else(|| i18n::t("message.audio_file", locale).to_owned());
     let id = message.id;
@@ -6054,11 +6077,9 @@ fn document_tile<T: 'static>(
 fn location_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
     let colors = theme.colors;
     let message = &row.message;
-    let label = if message.body.is_empty() {
-        i18n::t("attach.location", locale).to_owned()
-    } else {
-        message.body.clone()
-    };
+    let label = message
+        .typed_summary_label(locale)
+        .unwrap_or_else(|| message.body.clone());
     let content: AnyElement = match row.photo.as_deref().and_then(crate::avatar::media_source) {
         Some(source) => {
             let loading = theme;
@@ -6164,7 +6185,21 @@ fn contact_body<T: 'static>(
     let card_w = card_width_for_pane(CONTACT_W, room.pane_width, room.extra);
     let id = message.id;
     let weak_head = weak.clone();
-    let head = a11y::button(format!("{}, {}", contact.name, contact.phone))
+    // A nameless card and a fixed detail line (the
+    // neutral card label, a multi-contact count)
+    // paint in the caller's locale through the
+    // summary door; a stated name and number stand.
+    let name = if contact.name.trim().is_empty() {
+        message
+            .typed_summary_label(locale)
+            .unwrap_or_else(|| contact.name.clone())
+    } else {
+        contact.name.clone()
+    };
+    let phone = message
+        .contact_detail_label(locale)
+        .unwrap_or_else(|| contact.phone.clone());
+    let head = a11y::button(format!("{name}, {phone}"))
         .apply(
             div()
                 .id(("contact-head", id.0 as usize))
@@ -6174,7 +6209,7 @@ fn contact_body<T: 'static>(
                 .cursor_pointer()
                 .child(crate::avatar::element(
                     theme,
-                    &contact.name,
+                    &name,
                     crate::avatar::AvatarKind::Person,
                     None,
                     26.0,
@@ -6190,14 +6225,14 @@ fn contact_body<T: 'static>(
                                 .truncate()
                                 .text_size(px(theme.type_scale.body))
                                 .line_height(px(theme.type_scale.leading_body))
-                                .child(contact.name.clone()),
+                                .child(name.clone()),
                         )
                         .child(
                             div()
                                 .truncate()
                                 .text_size(px(theme.type_scale.caption))
                                 .text_color(colors.text_secondary.gpui())
-                                .child(contact.phone.clone()),
+                                .child(phone.clone()),
                         ),
                 ),
         )
@@ -6449,11 +6484,18 @@ fn interactive_body<T: 'static>(
         POLL_W
     };
     let card_w = card_width_for_pane(fixed_w, room.pane_width, room.extra);
-    let mut body = div()
-        .w(px(card_w))
-        .flex()
-        .flex_col()
-        .child(text_body(theme, row, weak, on_action, None, room.search_term));
+    // A buttons, list or carousel message with no
+    // words of its own heads with its localized kind
+    // label through the summary door, never the
+    // backend English or a blank line.
+    let head: Div = match message.typed_summary_label(locale) {
+        Some(label) => div()
+            .text_size(px(theme.type_scale.body))
+            .line_height(px(theme.type_scale.leading_body))
+            .child(label),
+        None => text_body(theme, row, weak, on_action, None, room.search_term),
+    };
+    let mut body = div().w(px(card_w)).flex().flex_col().child(head);
     let faint_line = |text: &str| {
         div()
             .pt(px(4.0))
@@ -6743,7 +6785,13 @@ fn poll_body<T: 'static>(
                 .text_size(px(theme.type_scale.body))
                 .line_height(px(theme.type_scale.leading_body))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(poll.question.clone()),
+                .child(if poll.question.trim().is_empty() {
+                    message
+                        .typed_summary_label(locale)
+                        .unwrap_or_else(|| poll.question.clone())
+                } else {
+                    poll.question.clone()
+                }),
         )
         .child(
             div()
@@ -7093,7 +7141,13 @@ fn event_body<T: 'static>(
                         div()
                             .text_size(px(theme.type_scale.body))
                             .line_height(px(theme.type_scale.leading_body))
-                            .child(event.name.clone()),
+                            .child(if event.name.trim().is_empty() {
+                                message
+                                    .typed_summary_label(locale)
+                                    .unwrap_or_else(|| event.name.clone())
+                            } else {
+                                event.name.clone()
+                            }),
                     )
                     .when_some(event_when_line(event, locale), |col, when| {
                         col.child(

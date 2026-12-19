@@ -1252,10 +1252,13 @@ impl Message {
 
     /// The localized system chip label for a typed
     /// summary whose body is one of the backend
-    /// classifier's fixed English labels (a pin or
-    /// unpin, an album header, a channel comment with
-    /// no readable inner body), resolved through the
-    /// catalog in `locale`. `None` for every other
+    /// classifier's fixed English labels, resolved
+    /// through the catalog in `locale`: the batch 138
+    /// pin, unpin, album and channel comment labels and
+    /// every other fixed summary the classifier states
+    /// (poll results, a sticker pack, a channel invite
+    /// or update, the encrypted labels and the rest of
+    /// the unhandled set). `None` for every other
     /// message and for a summary carrying its own
     /// words (a group invite's group name above all),
     /// whose body paints as stated.
@@ -1264,14 +1267,260 @@ impl Message {
         if self.kind != MessageKind::System {
             return None;
         }
-        let key = match self.body.as_str() {
-            "Pinned a message" => "conversation.system_pinned_message",
-            "Unpinned a message" => "conversation.system_unpinned_message",
-            "Album" => "conversation.system_album",
-            "Channel comment" => "conversation.system_channel_comment",
+        self.typed_summary_key().map(|key| crate::i18n::t(key, locale))
+    }
+
+    /// The one door every typed summary localizes
+    /// through: when this message's body is only the
+    /// backend classifier's fixed English summary for
+    /// its kind (a product with no title, a poll with
+    /// no question, an event with no name, a GIF, a
+    /// sticker, an audio format label, a carousel,
+    /// buttons or a list with no words of their own, a
+    /// system chip, an unsupported payload's kind
+    /// label, an official notice sentence), the same
+    /// summary in `locale`, resolved through the
+    /// catalog. `None` when the body carries its own
+    /// words (a caption, a question, a title, a group
+    /// name), which paint as stated in every locale;
+    /// the demo fixture's English words are its own and
+    /// stand the same way. Standing fields decide
+    /// where they can, so a poll whose question is
+    /// literally the kind word keeps its question.
+    #[must_use]
+    pub fn typed_summary_label(&self, locale: crate::i18n::Locale) -> Option<String> {
+        // The two summaries carrying a value inside the
+        // label: an audio file's format and a business
+        // notice naming the business.
+        if self.kind == MessageKind::Audio && self.document_name.as_deref().is_none_or(str::is_empty) {
+            if let Some(format) = self.body.strip_suffix(" audio file") {
+                if matches!(format, "MP3" | "M4A" | "OGG" | "WAV" | "FLAC" | "AAC" | "WebM") {
+                    return Some(crate::i18n::tf(
+                        "conversation.summary_audio_format",
+                        locale,
+                        &[("format", format)],
+                    ));
+                }
+            }
+        }
+        if self.kind == MessageKind::Notice {
+            for (prefix, suffix, key) in [
+                (
+                    "This chat is with ",
+                    "'s verified account. Click for more info.",
+                    "conversation.summary_notice_biz_intro_verified",
+                ),
+                (
+                    "",
+                    " is no longer registered as a business account.",
+                    "conversation.summary_notice_biz_no_longer",
+                ),
+                (
+                    "",
+                    " now uses Facebook and other companies to manage its WhatsApp \
+                     conversations. Click to learn how this changes privacy in this chat.",
+                    "conversation.summary_notice_biz_now_fb",
+                ),
+                (
+                    "",
+                    " now uses Facebook to manage its WhatsApp conversations. Click to learn \
+                     how this changes privacy in this chat.",
+                    "conversation.summary_notice_biz_now_self",
+                ),
+            ] {
+                if let Some(name) = self
+                    .body
+                    .strip_prefix(prefix)
+                    .and_then(|rest| rest.strip_suffix(suffix))
+                    .filter(|name| !name.trim().is_empty())
+                {
+                    return Some(crate::i18n::tf(key, locale, &[("name", name)]));
+                }
+            }
+        }
+        self.typed_summary_key().map(|key| crate::i18n::t(key, locale).to_owned())
+    }
+
+    /// The contact card's detail line when it is a
+    /// fixed summary instead of a number: the neutral
+    /// card label, or the count a multi-contact share
+    /// states, in `locale`. A real number stands as
+    /// stated.
+    #[must_use]
+    pub fn contact_detail_label(&self, locale: crate::i18n::Locale) -> Option<String> {
+        let phone = &self.contact.as_ref()?.phone;
+        if phone == "Contact card" {
+            return Some(crate::i18n::t("conversation.summary_contact_card", locale).to_owned());
+        }
+        let count = phone.strip_suffix(" contacts")?;
+        count
+            .parse::<u32>()
+            .ok()
+            .map(|_| crate::i18n::tf("business.contacts_many", locale, &[("count", count)]))
+    }
+
+    /// The catalog key of this message's fixed typed
+    /// summary, the match [`Message::typed_summary_label`]
+    /// and [`Message::system_chip_label`] share.
+    fn typed_summary_key(&self) -> Option<&'static str> {
+        let body = self.body.as_str();
+        let key = match self.kind {
+            // The classifier's fixed labels whole: the
+            // typed summaries, the unhandled set an
+            // unsupported payload names itself by, and
+            // the invite and update fallbacks. A label
+            // carrying its own words (a group or channel
+            // name) matches nothing and stands.
+            MessageKind::System | MessageKind::Unsupported => match body {
+                "Pinned a message" => "conversation.system_pinned_message",
+                "Unpinned a message" => "conversation.system_unpinned_message",
+                "Album" => "conversation.system_album",
+                "Channel comment" => "conversation.system_channel_comment",
+                "Channel invite" => "conversation.summary_channel_invite",
+                "Channel update" => "conversation.summary_channel_update",
+                "Sticker pack" => "conversation.summary_sticker_pack",
+                "Poll results" => "conversation.summary_poll_results",
+                "Poll option added" => "conversation.summary_poll_option_added",
+                "Scheduled call" => "conversation.summary_scheduled_call",
+                "Scheduled call edited" => "conversation.summary_scheduled_call_edited",
+                "Music" => "conversation.summary_music",
+                "Group invite" => "conversation.summary_group_invite",
+                "Deleted update" => "conversation.summary_deleted_update",
+                "Live location" => "conversation.summary_live_location",
+                "Encrypted message" => "conversation.summary_encrypted_message",
+                "Encrypted reaction" => "conversation.summary_encrypted_reaction",
+                "Encrypted response" => "conversation.summary_encrypted_response",
+                "Unavailable message" => "conversation.summary_unavailable_message",
+                "Reply" => "conversation.summary_reply",
+                "Template message" => "conversation.summary_template_message",
+                "Phone number request" => "conversation.summary_phone_number_request",
+                "Location request" => "conversation.summary_location_request",
+                "Payment" => "conversation.summary_payment",
+                "Payment request" => "conversation.summary_payment_request",
+                "Payment request cancelled" => "conversation.summary_payment_request_cancelled",
+                "Payment request declined" => "conversation.summary_payment_request_declined",
+                "Payment invite" => "conversation.summary_payment_invite",
+                "Payment reminder" => "conversation.summary_payment_reminder",
+                "Invoice" => "conversation.summary_invoice",
+                "Conditionally revealed message" => {
+                    "conversation.summary_conditionally_revealed"
+                }
+                "Status mention" => "conversation.summary_status_mention",
+                "Group status" => "conversation.summary_group_status",
+                "Question" => "conversation.summary_question",
+                "Question answer" => "conversation.summary_question_answer",
+                "Shared chat history" => "conversation.summary_shared_chat_history",
+                "AI response" => "conversation.summary_ai_response",
+                "Call" => "conversation.summary_call",
+                "Message" => "conversation.summary_message",
+                _ => return None,
+            },
+            MessageKind::Poll
+                if body.is_empty()
+                    || (body == "Poll"
+                        && self.poll.as_ref().is_none_or(|poll| poll.question.is_empty())) =>
+            {
+                "starred.kind_poll"
+            }
+            MessageKind::Event if body == "Event canceled" => "event.canceled",
+            MessageKind::Event
+                if body.is_empty()
+                    || (body == "Event"
+                        && self.event.as_ref().is_none_or(|event| event.name.is_empty())) =>
+            {
+                "starred.kind_event"
+            }
+            MessageKind::Product
+                if (body.is_empty() || body == "Product")
+                    && self.product.as_ref().is_none_or(|product| product.title.is_empty()) =>
+            {
+                "business.product"
+            }
+            MessageKind::Order if body.is_empty() || body == "Order" => "business.order",
+            MessageKind::Buttons if body.is_empty() || body == "Buttons" => {
+                "conversation.summary_buttons"
+            }
+            MessageKind::ListMsg if body.is_empty() || body == "List" => {
+                "conversation.summary_list"
+            }
+            MessageKind::Carousel if body.is_empty() || body == "Carousel" => "message.carousel",
+            MessageKind::Contact
+                if (body.is_empty() || body == "Contact card")
+                    && self.contact.as_ref().is_none_or(|contact| contact.name.is_empty()) =>
+            {
+                "attach.contact"
+            }
+            MessageKind::Location if body == "Shared location" => {
+                "conversation.summary_shared_location"
+            }
+            MessageKind::Location if body.is_empty() => "attach.location",
+            MessageKind::Audio
+                if self.document_name.as_deref().is_none_or(str::is_empty)
+                    && ((body.is_empty() && self.voice_secs == 0) || body == "Audio" || body == "Audio file") =>
+            {
+                "message.audio_file"
+            }
+            MessageKind::Image if body == "Photo" => "message.photo",
+            MessageKind::Video if body == "GIF" || (body == "Video" && self.gif_playback) => {
+                "message.gif"
+            }
+            MessageKind::Video if body == "Video" && self.video_note => "message.video_note",
+            MessageKind::Video if body == "Video" => "message.video",
+            MessageKind::Voice if body == "Voice message" && self.voice_secs == 0 => {
+                "voice.record_label"
+            }
+            MessageKind::Document
+                if body == "Document"
+                    && self.document_name.as_deref().is_none_or(str::is_empty) =>
+            {
+                "message.document"
+            }
+            MessageKind::Sticker if body.is_empty() || body == "Sticker" => "stickers.sticker",
+            MessageKind::Notice => match body {
+                "Notice" => "conversation.summary_notice",
+                "You received a one-time passcode. For added security, you can only see it \
+                 on your primary device for WhatsApp. Learn more" => {
+                    "conversation.summary_otp_notice"
+                }
+                "Messages and calls are end-to-end encrypted." => {
+                    "conversation.summary_notice_encryption"
+                }
+                "Messages and calls are now end-to-end encrypted." => {
+                    "conversation.summary_notice_encryption_now"
+                }
+                "AI from Meta receives messages to improve AI quality and generate messages \
+                 for this business. Click to learn more" => {
+                    "conversation.summary_notice_meta_ai_1p"
+                }
+                "This AI is from a third-party developer. Meta receives your AI chats to \
+                 improve its AI quality. Tap to learn more" => {
+                    "conversation.summary_notice_meta_ai_3p"
+                }
+                "This business uses a secure service from Meta to manage this chat. Click to \
+                 learn more." => "conversation.summary_notice_biz_platform_fb",
+                "This business works with other companies to manage this chat. Click to learn \
+                 more." => "conversation.summary_notice_biz_platform_bsp",
+                "This business is now using a secure service from Meta to manage this chat. \
+                 Click to learn more." => "conversation.summary_notice_biz_platform_now_fb",
+                "This business is now working with other companies to manage this chat. Click \
+                 to learn more." => "conversation.summary_notice_biz_platform_now_bsp",
+                "This chat is with a business account. Click for more info." => {
+                    "conversation.summary_notice_biz_intro"
+                }
+                "This chat is with a business account that uses Facebook and other companies \
+                 to manage its WhatsApp conversations. Click to learn more about privacy in \
+                 this chat." => "conversation.summary_notice_biz_unverified_fb",
+                "This chat is with a business account. Click to learn more about privacy in \
+                 this chat." => "conversation.summary_notice_biz_unverified",
+                "This chat is with a business account that uses Facebook to manage its \
+                 WhatsApp conversations. Click to learn more about privacy in this chat." => {
+                    "conversation.summary_notice_biz_unverified_self"
+                }
+                _ => return None,
+            },
             _ => return None,
         };
-        Some(crate::i18n::t(key, locale))
+        Some(key)
     }
 
     /// One-line preview used by the chat list, with a media label when the
@@ -1323,6 +1572,15 @@ impl Message {
                 | MessageKind::Notice
                 | MessageKind::System => label("view_once.label").to_owned(),
             };
+        }
+        // A typed summary previews as its localized
+        // label alone, the one door every surface
+        // reads: no kind prefix repeating the label
+        // (Product: Product) and no backend English on
+        // an Indonesian row. A body carrying its own
+        // words falls through to the painted rules.
+        if let Some(summary) = self.typed_summary_label(locale) {
+            return summary;
         }
         // Previews read the painted text: mention display
         // names in place of wire numbers, rich markers
@@ -7292,5 +7550,106 @@ mod tests {
         let typed = Message::outgoing(3, 1, "Album", 0);
         assert_eq!(typed.system_chip_label(crate::i18n::Locale::Id), None);
         assert_eq!(typed.preview_in(crate::i18n::Locale::Id), "Album");
+    }
+
+    #[test]
+    fn typed_summaries_localize_and_own_words_stand() {
+        // Every fixed typed summary the backend states
+        // in English previews through the one summary
+        // door in both locales, with no kind prefix
+        // repeating it; a body carrying its own words
+        // (a question, a title, a caption) stands as
+        // stated beside its localized kind label.
+        let row = |kind: MessageKind, body: &str| Message {
+            kind,
+            body: body.to_owned(),
+            ..Message::outgoing(1, 1, "", 0)
+        };
+        for (kind, body, en, id) in [
+            (MessageKind::Product, "Product", "Product", "Produk"),
+            (MessageKind::Poll, "Poll", "Poll", "Jajak pendapat"),
+            (MessageKind::Poll, "", "Poll", "Jajak pendapat"),
+            (MessageKind::Event, "Event", "Event", "Acara"),
+            (MessageKind::Event, "Event canceled", "Event canceled", "Acara dibatalkan"),
+            (MessageKind::Order, "Order", "Order", "Pesanan"),
+            (MessageKind::Buttons, "Buttons", "Buttons", "Tombol"),
+            (MessageKind::ListMsg, "List", "List", "Daftar"),
+            (MessageKind::Carousel, "", "Carousel", "Karosel"),
+            (MessageKind::Contact, "", "Contact", "Kontak"),
+            (MessageKind::Location, "Shared location", "Shared location", "Lokasi bersama"),
+            (MessageKind::Audio, "MP3 audio file", "MP3 audio file", "File audio MP3"),
+            (MessageKind::Audio, "Audio file", "Audio file", "File audio"),
+            (MessageKind::Image, "Photo", "Photo", "Foto"),
+            (MessageKind::Video, "Video", "Video", "Video"),
+            (MessageKind::Sticker, "Sticker", "Sticker", "Stiker"),
+            (MessageKind::Document, "Document", "Document", "Dokumen"),
+            (MessageKind::System, "Poll results", "Poll results", "Hasil jajak pendapat"),
+            (MessageKind::System, "Sticker pack", "Sticker pack", "Paket stiker"),
+            (MessageKind::System, "Channel invite", "Channel invite", "Undangan saluran"),
+            (MessageKind::System, "Channel update", "Channel update", "Pembaruan saluran"),
+            (MessageKind::System, "Group invite", "Group invite", "Undangan grup"),
+            (MessageKind::Unsupported, "Live location", "Live location", "Lokasi langsung"),
+            (
+                MessageKind::Unsupported,
+                "Encrypted message",
+                "Encrypted message",
+                "Pesan terenkripsi",
+            ),
+            (MessageKind::Notice, "Notice", "Notice", "Pemberitahuan"),
+            (
+                MessageKind::Notice,
+                "Messages and calls are end-to-end encrypted.",
+                "Messages and calls are end-to-end encrypted.",
+                "Pesan dan panggilan terenkripsi end-to-end.",
+            ),
+        ] {
+            let message = row(kind, body);
+            assert_eq!(message.preview(), en, "{kind:?} {body}");
+            assert_eq!(message.preview_in(crate::i18n::Locale::Id), id, "{kind:?} {body}");
+        }
+        // A GIF summary and a voice summary name their
+        // kind, never the video or text they ride as.
+        let mut gif = row(MessageKind::Video, "Video");
+        gif.gif_playback = true;
+        assert_eq!(gif.preview(), "GIF");
+        assert_eq!(gif.preview_in(crate::i18n::Locale::Id), "GIF");
+        let voice = row(MessageKind::Voice, "Voice message");
+        assert_eq!(voice.preview_in(crate::i18n::Locale::Id), "Pesan suara");
+        // A business notice naming the business keeps
+        // the name inside its localized sentence.
+        let notice = row(
+            MessageKind::Notice,
+            "Trail Shop is no longer registered as a business account.",
+        );
+        assert_eq!(
+            notice.preview_in(crate::i18n::Locale::Id),
+            "Trail Shop tidak lagi terdaftar sebagai akun bisnis."
+        );
+        // The contact detail line localizes its fixed
+        // forms and leaves a real number alone.
+        let mut contact = row(MessageKind::Contact, "");
+        contact.contact = Some(ContactMessage {
+            name: String::new(),
+            phone: "3 contacts".to_owned(),
+        });
+        assert_eq!(
+            contact.contact_detail_label(crate::i18n::Locale::Id).as_deref(),
+            Some("3 kontak")
+        );
+        contact.contact.as_mut().unwrap().phone = "+62 812 3456".to_owned();
+        assert_eq!(contact.contact_detail_label(crate::i18n::Locale::Id), None);
+        // Own words stand: a question, a title and a
+        // caption that merely read like a kind word
+        // keep their text beside the localized label.
+        let mut poll = row(MessageKind::Poll, "Poll");
+        poll.poll = Some(PollMessage { question: "Poll".to_owned(), ..PollMessage::default() });
+        assert_eq!(poll.typed_summary_label(crate::i18n::Locale::Id), None);
+        assert_eq!(poll.preview_in(crate::i18n::Locale::Id), "Jajak pendapat: Poll");
+        let mut product = row(MessageKind::Product, "Product");
+        product.product =
+            Some(ProductMessage { title: "Product".to_owned(), ..ProductMessage::default() });
+        assert_eq!(product.preview_in(crate::i18n::Locale::Id), "Produk: Product");
+        let caption = row(MessageKind::Image, "Trail Crew at dawn");
+        assert_eq!(caption.preview_in(crate::i18n::Locale::Id), "Foto: Trail Crew at dawn");
     }
 }
