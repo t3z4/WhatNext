@@ -705,6 +705,11 @@ pub struct StatusItem {
     pub author_name: String,
     /// Author photo, once fetched.
     pub author_photo: Option<ImageSource>,
+    /// A profile photo fetch for the author is in
+    /// flight: the plain loading disc stands, never
+    /// the silhouette. `author_photo` stays `None`
+    /// while this stands.
+    pub author_photo_loading: bool,
     /// What the status carries.
     pub kind: StatusKind,
     /// Posted at, unix seconds.
@@ -3262,7 +3267,7 @@ struct FeedItemsKey {
     locale: Locale,
     muted_expanded: bool,
     rows: Vec<FeedRow>,
-    photos: Vec<(String, i64, Option<ImageSource>)>,
+    photos: Vec<(String, i64, Option<ImageSource>, bool)>,
 }
 
 thread_local! {
@@ -3290,7 +3295,14 @@ fn feed_items_key(
         rows: rows.to_vec(),
         photos: feed
             .iter()
-            .map(|item| (item.author_id.clone(), item.posted_at, item.author_photo.clone()))
+            .map(|item| {
+                (
+                    item.author_id.clone(),
+                    item.posted_at,
+                    item.author_photo.clone(),
+                    item.author_photo_loading,
+                )
+            })
             .collect(),
     }
 }
@@ -3328,6 +3340,7 @@ fn feed_items_matches(
         && key.photos.iter().zip(feed.iter()).all(|(cached, item)| {
             cached.1 == item.posted_at
                 && cached.0.len() == item.author_id.len()
+                && cached.3 == item.author_photo_loading
                 && photo_same(&cached.2, &item.author_photo)
         })
         && key.rows.iter().zip(rows.iter()).all(|(cached, row)| {
@@ -3475,16 +3488,38 @@ fn avatar_kind(
     crate::avatar::seeded(theme, name, kind, photo, size, seed)
 }
 
+/// [`avatar_kind`] with the picture state whole: a fetch
+/// in flight paints the plain loading disc, never the
+/// silhouette standing in, the avatar facade rule.
+fn avatar_kind_state(
+    theme: Theme,
+    name: &str,
+    kind: crate::avatar::AvatarKind,
+    seed: u8,
+    photo: Option<&ImageSource>,
+    photo_loading: bool,
+    size: f32,
+) -> AnyElement {
+    let state = match photo {
+        Some(source) => crate::avatar::AvatarPhoto::Photo(source),
+        None if photo_loading => crate::avatar::AvatarPhoto::Loading,
+        None => crate::avatar::AvatarPhoto::Absent,
+    };
+    crate::avatar::seeded_state(theme, name, kind, state, size, seed)
+}
+
 /// The status ring around an avatar: accent while anything
 /// in the run is unviewed, faint once viewed or muted, my
 /// own run always accent. One bordered disc until the
 /// canvas arc port lands (module note); `segments` carries
 /// the run's viewed flags for that port and the a11y label.
+#[allow(clippy::too_many_arguments)]
 fn ringed_avatar(
     theme: Theme,
     name: &str,
     seed: u8,
     photo: Option<&ImageSource>,
+    photo_loading: bool,
     size: f32,
     segments: &[bool],
     muted: bool,
@@ -3495,18 +3530,21 @@ fn ringed_avatar(
         crate::avatar::AvatarKind::Person,
         seed,
         photo,
+        photo_loading,
         size,
         segments,
         muted,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn ringed_avatar_kind(
     theme: Theme,
     name: &str,
     kind: crate::avatar::AvatarKind,
     seed: u8,
     photo: Option<&ImageSource>,
+    photo_loading: bool,
     size: f32,
     segments: &[bool],
     muted: bool,
@@ -3526,7 +3564,7 @@ fn ringed_avatar_kind(
         .flex()
         .items_center()
         .justify_center()
-        .child(avatar_kind(theme, name, kind, seed, photo, size))
+        .child(avatar_kind_state(theme, name, kind, seed, photo, photo_loading, size))
 }
 
 /// The add badge riding the My Status avatar's lower right:
@@ -4067,7 +4105,7 @@ fn panel_header<T: 'static>(
             cx,
             on_action,
         ))
-        .child(
+        .child(a11y::button(s("updates.add_status", props.locale).to_owned()).apply(
             div()
                 .id("status-header-plus")
                 .size(px(40.0))
@@ -4085,7 +4123,7 @@ fn panel_header<T: 'static>(
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, StatusAction::ToggleCreateMenu, cx);
                 })),
-        )
+        ))
 }
 
 /// The My Status row: my avatar with the add badge, the
@@ -4115,7 +4153,8 @@ fn my_status_row<T: 'static>(
         register_focus_stop("status-my-row", &label, StatusAction::MyStatusRow { has_mine });
     let node = a11y::button(label);
     let segments: Vec<bool> = vec![false; run.len()];
-    let badge = div()
+    let badge = a11y::button(s("updates.add_status", props.locale).to_owned()).apply(
+        div()
         .id("status-my-badge")
         .relative()
         .flex_none()
@@ -4129,6 +4168,7 @@ fn my_status_row<T: 'static>(
                 crate::avatar::AvatarKind::Own,
                 crate::avatar::seed_for(props.my_name),
                 props.my_photo,
+                false,
                 AVATAR,
                 &segments,
                 false,
@@ -4147,7 +4187,7 @@ fn my_status_row<T: 'static>(
         .child(add_badge(theme))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, StatusAction::MyStatusBadge, cx);
-        }));
+        })));
     let row = div()
         .id("status-my-row")
         .h(px(ROW_H))
@@ -4230,19 +4270,19 @@ fn feed_body<T: 'static>(
 /// order, positions and totals cannot drift between them.
 enum FeedItem {
     Section(String),
-    Row { row: FeedRow, photo: Option<ImageSource>, position: usize },
+    Row { row: FeedRow, photo: Option<ImageSource>, photo_loading: bool, position: usize },
     Hidden,
 }
 
 fn feed_items(props: &StatusProps<'_>, rows: &[FeedRow]) -> Vec<FeedItem> {
     // Author photos resolved once: the standing row paint
     // scanned the whole feed per row, quadratic at scale.
-    let mut photos: std::collections::HashMap<&str, (i64, Option<&ImageSource>)> =
+    let mut photos: std::collections::HashMap<&str, (i64, Option<&ImageSource>, bool)> =
         std::collections::HashMap::new();
     for item in props.feed {
-        let slot = photos.entry(item.author_id.as_str()).or_insert((i64::MIN, None));
+        let slot = photos.entry(item.author_id.as_str()).or_insert((i64::MIN, None, false));
         if item.posted_at >= slot.0 {
-            *slot = (item.posted_at, item.author_photo.as_ref());
+            *slot = (item.posted_at, item.author_photo.as_ref(), item.author_photo_loading);
         }
     }
     let mut items = Vec::new();
@@ -4251,7 +4291,10 @@ fn feed_items(props: &StatusProps<'_>, rows: &[FeedRow]) -> Vec<FeedItem> {
         *position = position.saturating_add(1);
         items.push(FeedItem::Row {
             row: row.clone(),
-            photo: photos.get(row.author_id.as_str()).and_then(|(_, photo)| (*photo).cloned()),
+            photo: photos.get(row.author_id.as_str()).and_then(|(_, photo, _)| (*photo).cloned()),
+            photo_loading: photos
+                .get(row.author_id.as_str())
+                .is_some_and(|(_, _, loading)| *loading),
             position: *position,
         });
     };
@@ -4290,8 +4333,8 @@ fn feed_item<T: 'static>(
 ) -> gpui::AnyElement {
     match item {
         FeedItem::Section(label) => section_label(props.theme, label.clone()).into_any_element(),
-        FeedItem::Row { row, photo, position } => {
-            feed_row(props, row, photo.as_ref(), *position, total, weak, on_action)
+        FeedItem::Row { row, photo, photo_loading, position } => {
+            feed_row(props, row, photo.as_ref(), *photo_loading, *position, total, weak, on_action)
                 .into_any_element()
         }
         FeedItem::Hidden => hidden_row(props, weak, on_action).into_any_element(),
@@ -4414,13 +4457,14 @@ fn feed_list_item<T: 'static>(
 ) -> gpui::AnyElement {
     match item {
         Some(FeedItem::Section(label)) => section_label(theme, label.clone()).into_any_element(),
-        Some(FeedItem::Row { row, photo, position }) => feed_row_parts(
+        Some(FeedItem::Row { row, photo, photo_loading, position }) => feed_row_parts(
             theme,
             locale,
             now_unix,
             tz_offset_minutes,
             row,
             photo.as_ref(),
+            *photo_loading,
             *position,
             total,
             weak,
@@ -4467,7 +4511,7 @@ fn failed_state<T: 'static>(
                 .text_color(colors.text_secondary.gpui())
                 .child(error.to_owned()),
         )
-        .child(
+        .child(a11y::button(s("notice.retry", props.locale).to_owned()).apply(
             div()
                 .id("status-feed-retry")
                 .min_h(px(40.0))
@@ -4489,7 +4533,26 @@ fn failed_state<T: 'static>(
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, StatusAction::RetryFeed, cx);
                 })),
+        ))
+}
+
+/// The accessible name one author seat announces: the
+/// name, the newest age and the unviewed count, the
+/// feed row's label whole. The portrait card announces
+/// the same name, so the two seats never tell a screen
+/// reader different facts about one author.
+fn author_seat_label(row: &FeedRow, locale: Locale, now_unix: i64, tz_offset_minutes: i32) -> String {
+    let subtitle = age_label(now_unix, row.latest, tz_offset_minutes, locale);
+    if row.unviewed > 0 {
+        format!(
+            "{}, {}, {}",
+            row.name,
+            subtitle,
+            sf("updates.unviewed_count", locale, "count", &row.unviewed.to_string())
         )
+    } else {
+        format!("{}, {}", row.name, subtitle)
+    }
 }
 
 /// One author's feed row: ringed avatar, name, newest
@@ -4497,10 +4560,12 @@ fn failed_state<T: 'static>(
 /// its focus stop, opens [`StatusAction::AuthorContext`]
 /// for the mute menu, the settled shell's context menu
 /// doors; a plain click or Enter opens the run.
+#[allow(clippy::too_many_arguments)]
 fn feed_row<T: 'static>(
     props: &StatusProps<'_>,
     row: &FeedRow,
     photo: Option<&ImageSource>,
+    photo_loading: bool,
     position: usize,
     total: usize,
     weak: &gpui::WeakEntity<T>,
@@ -4513,6 +4578,7 @@ fn feed_row<T: 'static>(
         props.tz_offset_minutes,
         row,
         photo,
+        photo_loading,
         position,
         total,
         weak,
@@ -4528,6 +4594,7 @@ fn feed_row_parts<T: 'static>(
     tz_offset_minutes: i32,
     row: &FeedRow,
     photo: Option<&ImageSource>,
+    photo_loading: bool,
     position: usize,
     total: usize,
     weak: &gpui::WeakEntity<T>,
@@ -4535,16 +4602,7 @@ fn feed_row_parts<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let subtitle = age_label(now_unix, row.latest, tz_offset_minutes, locale);
-    let label = if row.unviewed > 0 {
-        format!(
-            "{}, {}, {}",
-            row.name,
-            subtitle,
-            sf("updates.unviewed_count", locale, "count", &row.unviewed.to_string())
-        )
-    } else {
-        format!("{}, {}", row.name, subtitle)
-    };
+    let label = author_seat_label(row, locale, now_unix, tz_offset_minutes);
     let focused = register_focus_stop(
         &format!("status-feed-row-{position}"),
         &label,
@@ -4565,7 +4623,16 @@ fn feed_row_parts<T: 'static>(
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
-        .child(ringed_avatar(theme, &row.name, crate::avatar::seed_for_identity(&row.author_id), photo, AVATAR, &row.segments, row.muted))
+        .child(ringed_avatar(
+            theme,
+            &row.name,
+            crate::avatar::seed_for_identity(&row.author_id),
+            photo,
+            photo_loading,
+            AVATAR,
+            &row.segments,
+            row.muted,
+        ))
         .child(
             div()
                 .flex_1()
@@ -5701,12 +5768,14 @@ fn author_card<T: 'static>(
         .max_by_key(|item| item.posted_at);
     let (cover, dark_cover) = card_cover(theme, newest);
     let photo = newest.and_then(|item| item.author_photo.as_ref());
+    let photo_loading = newest.is_some_and(|item| item.author_photo_loading);
+    let label = author_seat_label(row, props.locale, props.now_unix, props.tz_offset_minutes);
     let focused = register_focus_stop(
         &format!("status-author-card-{index}"),
-        &row.name,
+        &label,
         StatusAction::OpenAuthor { author_id: row.author_id.clone(), open_index: row.open_index },
     );
-    let node = a11y::button(row.name.clone()).with_keyshortcuts("Shift+F10");
+    let node = a11y::button(label).with_keyshortcuts("Shift+F10");
     let author_id = row.author_id.clone();
     let context_id = row.author_id.clone();
     let open_index = row.open_index;
@@ -5743,6 +5812,7 @@ fn author_card<T: 'static>(
                     &row.name,
                     crate::avatar::seed_for_identity(&row.author_id),
                     photo,
+                    photo_loading,
                     CARD_AVATAR,
                     &row.segments,
                     row.muted,
@@ -5830,6 +5900,7 @@ fn my_status_card<T: 'static>(
                     crate::avatar::AvatarKind::Own,
                     crate::avatar::seed_for(props.my_name),
                     props.my_photo,
+                    false,
                     CARD_AVATAR,
                     &segments,
                     false,
@@ -6102,6 +6173,7 @@ fn viewer_header<T: 'static>(
         item.author_name.clone()
     };
     let photo = if mine { props.my_photo } else { item.author_photo.as_ref() };
+    let photo_loading = !mine && item.author_photo_loading;
     let stage_w = stage_width(props.width, 32.0, STAGE_MAX_W);
     div()
         .w(px(stage_w))
@@ -6109,7 +6181,7 @@ fn viewer_header<T: 'static>(
         .flex()
         .items_center()
         .gap(px(theme.spacing.s3))
-        .child(avatar_kind(
+        .child(avatar_kind_state(
             theme,
             &name,
             if mine {
@@ -6123,6 +6195,7 @@ fn viewer_header<T: 'static>(
                 crate::avatar::seed_for_identity(&item.author_id)
             },
             photo,
+            photo_loading,
             36.0,
         ))
         .child(
@@ -6272,7 +6345,7 @@ fn viewer_stage<T: 'static>(
             StatusAction::RetryMedia { id: item.id.clone() },
         );
         let id = item.id.clone();
-        stage = stage.child(
+        stage = stage.child(a11y::button(s("notice.retry", props.locale).to_owned()).apply(
             div()
                 .id("status-viewer-retry")
                 .absolute()
@@ -6286,7 +6359,7 @@ fn viewer_stage<T: 'static>(
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, StatusAction::RetryMedia { id: id.clone() }, cx);
                 })),
-        );
+        ));
     } else {
         let back_focused = register_focus_stop(
             "status-viewer-tap-back",
@@ -6299,7 +6372,7 @@ fn viewer_stage<T: 'static>(
             StatusAction::ViewerStageTap { back: false, run_len },
         );
         stage = stage
-            .child(
+            .child(a11y::button(s("updates.previous", props.locale).to_owned()).apply(
                 div()
                     .id("status-viewer-tap-back")
                     .absolute()
@@ -6314,8 +6387,8 @@ fn viewer_stage<T: 'static>(
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, StatusAction::ViewerStageTap { back: true, run_len }, cx);
                     })),
-            )
-            .child(
+            ))
+            .child(a11y::button(s("updates.next", props.locale).to_owned()).apply(
                 div()
                     .id("status-viewer-tap-forward")
                     .absolute()
@@ -6330,7 +6403,7 @@ fn viewer_stage<T: 'static>(
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, StatusAction::ViewerStageTap { back: false, run_len }, cx);
                     })),
-            );
+            ));
     }
     if !item.kind.caption().trim().is_empty() {
         // The caption band stands over the tap zones
@@ -8001,6 +8074,7 @@ mod tests {
             author_id: author.to_owned(),
             author_name: author.to_owned(),
             author_photo: None,
+            author_photo_loading: false,
             kind: StatusKind::Text {
                 body: "hello".to_owned(),
                 background_argb: Some(0xFF00_A884),
@@ -9139,6 +9213,47 @@ mod tests {
         assert_eq!(row.selected, Some(true));
         assert_eq!(row.position_in_set, Some(2));
     }
+
+    #[test]
+    fn author_seats_announce_one_label_and_carry_button_nodes() {
+        // The portrait card and the feed row announce the
+        // one author label whole (name, age, unviewed
+        // count), and every status focus stop that paints
+        // a tap target carries its button node: the header
+        // plus disc, the My Status badge, the failed feed
+        // retry and the viewer stage zones stood as focus
+        // stops a screen reader met as bare divs.
+        let posted = 1_796_900_000;
+        let row = FeedRow {
+            author_id: "628111111111@s.whatsapp.net".to_owned(),
+            name: "Emma".to_owned(),
+            segments: vec![false, true],
+            latest: posted,
+            count: 2,
+            unviewed: 1,
+            open_index: 0,
+            muted: false,
+        };
+        let label = author_seat_label(&row, Locale::En, posted + 3600, 480);
+        assert!(label.starts_with("Emma, Today at "), "{label}");
+        assert!(label.ends_with(", 1 unviewed"), "{label}");
+        let viewed = FeedRow { unviewed: 0, ..row };
+        assert!(!author_seat_label(&viewed, Locale::En, posted + 3600, 480).contains("unviewed"));
+        let source = include_str!(concat!("status", ".rs"));
+        for seat in [
+            "status-header-plus",
+            "status-my-badge",
+            "status-feed-retry",
+            "status-viewer-retry",
+            "status-viewer-tap-back",
+            "status-viewer-tap-forward",
+        ] {
+            let at = source.find(&format!(".id(\"{seat}\"")).expect(seat);
+            let before = &source[at.saturating_sub(120)..at];
+            assert!(before.contains("a11y::button("), "{seat} carries no button node: {before}");
+        }
+        assert!(source.contains("let label = author_seat_label(row, props.locale"));
+    }
 }
 
 #[cfg(test)]
@@ -9176,6 +9291,7 @@ mod batch11_chip_tests {
                 muted: false,
             },
             photo: None,
+            photo_loading: false,
             position: 1,
         };
         let harvest = |locale: Locale, now_unix: i64, items: &std::rc::Rc<[FeedItem]>| {

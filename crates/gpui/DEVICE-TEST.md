@@ -117,7 +117,7 @@ cargo run --release -p gpui-app -- --demo
 | W1 | Cold launch, then pair by QR from the second number's phone | Connect screen paints, QR scans, roster loads, chat list paints with real names and photos | 86, 92, 97 |
 | W2 | Restart the app after pairing | Roster paints from the slot archive with no new QR and no history replay wait | 92, 109 |
 | W3 | Send and receive one text, one photo and one reply with the second number | Each lands both ways, ticks advance to delivered and read | 92, 109 |
-| W4 | Profile photos end to end: chat list, conversation header, group sender seat, poll voter row after View votes, own photo in settings | Every seat paints the landed photo; a contact with no photo paints the tinted silhouette; no seat flashes a silhouette while its photo loads | 97 |
+| W4 | Profile photos end to end: chat list, conversation header, group sender seat, poll voter row after View votes, status author row, card and viewer header, own photo in settings | Every seat paints the landed photo; a contact with no photo paints the tinted silhouette; no seat flashes a silhouette while its photo loads | 97 |
 | W5 | Frame probe on the demo build, 10 seconds, window at full screen | `frame_probe_*` lines print; record frames, fps, interval median, p95, p99, max, viewport and the adapter name | 18, 91, 92 |
 | W6 | Scroll the longest real chat list and one long conversation, fast, both directions, mouse wheel and scrollbar drag | No visible stutter, blank rows or late avatar pop-in past the loading disc | 18, 91 |
 | W7 | Animations: open and close a chat, the drawer, a dialog and the emoji picker, several times | Motion runs at display cadence with no hitch on the first open | 91, 101 |

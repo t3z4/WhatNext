@@ -48399,3 +48399,96 @@ REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop
 light, GPU, touch, the paired frozen account,
 report and business frames, and the missing
 contracts above stay the recorded separate gaps.
+
+## Batch 155 lane: phone glyph item 96, status author avatar item 97, status accessibility item 101
+
+Items 96, 97 and 101 audited on base dbcbc8628, the
+post v0.3.0 gpui head at 94 of 110 checked.
+
+Item 96 first, inventoried again against every asset
+the repo carries today. The WDS set in packaging/wds
+still stands at seventeen SVG files, the egui WDS font
+slots name the same stems, no packaging/phone asset
+has landed, and no manifest in tree names an updates
+tail or a resting communities outline phone form.
+The batch 154 shape search already scored every repo,
+frozen WDS and official Material candidate against the
+frozen phone glyphs and the standing WDS files won
+both marks, so the PHONE_GLYPH_SLOTS fallback stands
+unchanged and no glyph moved in this lane. Tracing
+either phone form off the frozen frames is not
+slicing and stands refused again; the item waits on
+an asset drop, not on more code.
+
+Item 97 next, and one real defect stood in the audit.
+A status author's picture read only from the roster
+row the address names: an author this account never
+messaged painted the silhouette forever, their photo
+never fetched at all, and a roster row whose fetch
+stood in flight flashed the silhouette because the
+item carried no loading state. The author seat now
+resolves through the sender-avatar funnel by wire
+address behind the roster photo, roster chat or none,
+fetch once in the adapter, one resolution per author
+per frame however many updates they post; an own
+update and a demo name address claim no fetch. The
+loading state rides the item whole into the feed row,
+the portrait card and the viewer header, each painting
+the plain loading disc while the fetch flies, the
+three state rule whole, and the feed items cache key
+carries the loading leg so a landing answer repaints
+the row instead of replaying the disc. DEVICE-TEST
+row W4 names the status author seats beside the poll
+voter row.
+
+Item 101 last. Five status focus stops painted tap
+targets a screen reader met as bare divs: the header
+plus disc, the My Status badge, the failed feed retry
+and the viewer stage retry and tap zones registered
+keyboard stops with labels but carried no button
+node. Each now stamps its button node with the same
+label its stop registers. The portrait author card
+announced the name alone while the feed row announced
+name, age and unviewed count for the same author; both
+seats now announce the one author label whole.
+
+Proof on the worker box adequate-dodo-14135 only, no
+VM build: a depth one clone at dbcbc8628, the lane
+patch sha256 7c276975 verified identical before
+applying, shared target repo-b138-integrate. The
+status, status author shell and icons filters pass
+57 of 57, including the author seat label and button
+node test, the sender funnel wiring test and the
+phone glyph empty slot test. The status151 capture
+set could not link on the box, its disk full at the
+final link after the regenerable incremental cache
+was removed, so capture stands UNVERIFIED in this
+lane and no paint claim rides on it; the node stamps
+and the loading disc change no resting demo paint.
+
+Verdicts per item. Item 96 stays unchecked: every icon
+path stands proven on the grid, the phone forms stand
+proven absent from the repo, the frozen WDS corpus
+and official Material Symbols by shape, with the asset
+slot and measured best fallback wired into the bottom
+bar; but the updates tail and resting communities
+outline phone forms still paint the WDS fallback, not
+the phone form, and the full set has no per icon
+native diff. Item 97 stays unchecked: the avatar
+facade, identity tint seats and photo states stand
+tested, the status author seat now among them, but a
+live profile photo end to end and the tint slot
+assignment against native stay unproven until the
+device sitting runs. Item 101 stays unchecked: role,
+label and state constructors, the focus registry, the
+keyboard rules, the system preference detection and
+now the status button nodes all stand wired and
+tested, but no screen reader run or full focus order
+audit on a real device proves the announcement end to
+end, and that device proof is the item itself.
+Checked parity stands at 94 of 110 items, 85.5
+percent, unchanged in this lane; the pipeline
+statistics stand 110/110 touched, 6 VERIFIED, 77
+REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop
+light, GPU, touch and the paired frozen frames stay
+the recorded separate gaps.
