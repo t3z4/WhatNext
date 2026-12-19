@@ -39194,6 +39194,9 @@ mod tests {
         assert_eq!(lists[0].name, "Family list");
         assert_eq!(lists[0].recipient_count, None);
         let chat_id = lists[0].chat_id.unwrap();
+        // The door capability stands shut live, so the
+        // shell refuses at the row, not at Save.
+        assert!(!live.broadcast_write_available());
         assert!(live.create_broadcast_list("A", &["1".to_owned()]).is_err());
         assert!(live.update_broadcast_list(&lists[0].id, "A", &["1".to_owned()]).is_err());
         assert!(live.delete_broadcast_list(&lists[0].id).is_err());

@@ -2965,6 +2965,19 @@ pub trait BackendPort {
         Vec::new()
     }
 
+    /// Whether broadcast list writes can land at all.
+    /// The linked-device contract carries no create,
+    /// edit, delete or send for lists, so live stands
+    /// false and the shell states that at the door
+    /// instead of walking the recipient picker to a
+    /// refusal at Save; the demo applies writes
+    /// locally and stands true. The default is false:
+    /// a port that cannot write must not offer the
+    /// flow.
+    fn broadcast_write_available(&self) -> bool {
+        false
+    }
+
     /// Creates a broadcast list from picked recipient
     /// identities, named for its recipients. The linked
     /// device contract carries no broadcast create, so
@@ -6506,6 +6519,12 @@ impl BackendPort for DemoBackend {
         lists
     }
 
+    fn broadcast_write_available(&self) -> bool {
+        // Demo writes apply locally, so the picker flow
+        // the live door refuses stands whole here.
+        true
+    }
+
     fn create_broadcast_list(
         &mut self,
         name: &str,
@@ -9666,6 +9685,10 @@ mod tests {
     fn demo_broadcast_privacy_and_date_search_apply_locally() {
         let mut backend = DemoBackend::demo();
         backend.drain_events();
+        // Demo writes land locally, so the door stands
+        // open; the trait default a live port inherits
+        // stands shut.
+        assert!(backend.broadcast_write_available());
         // Broadcast create, edit, send, delete.
         assert!(backend.create_broadcast_list("Emma", &[]).is_err());
         let id =

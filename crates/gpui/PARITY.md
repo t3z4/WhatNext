@@ -46186,3 +46186,59 @@ recorded gaps. Checked parity stands at 16 of 110
 items, 14.5 percent; the pipeline statistics stand
 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED,
 0 UNVERIFIED, 0 BELUM.
+
+## Batch 147: the six unwired doors audited whole
+
+Item 6 again, deeper than the batch 146 facade audit.
+Each door was checked against the typed facades, all
+212 generated and retained MEX operations, the
+app-state verbs, and the spam-report flows at the
+pinned whatsapp-rust revision, and the near misses are
+recorded in docs/WHATSAPP-RUST.md so they are not
+re-litigated: payments has only a Brazil link resolver
+and a passkey probe, catalog write has queries plus a
+product report and an order mutation whose products
+encoding no capture establishes, away and greeting
+have no automatic-message verb anywhere, broadcast
+list write has no linked-device command, channel
+report has only the owned-channel reports and appeal
+operations beside spam flows that cover group,
+message, contact, and status, and chat backup has
+only the labyrinth mutation family with no facade, key
+ceremony, or restore path. Nothing wireable was left
+unwired, and no local stand-in was invented for a
+server write.
+
+One door still refused late. Payments, catalog edit,
+automatic messages, channel report, and backup state
+their reason up front, but a live New broadcast tap
+walked the whole recipient picker and refused only at
+Save. The port now carries the capability beside the
+write verbs: the trait default stands shut, the demo
+stands open because its writes apply locally, and the
+live adapter inherits the shut default. The shell
+refuses a live New broadcast tap at the row with the
+linked-device line and opens the demo picker whole.
+
+Proof on the worker box adequate-dodo-14135 only
+(patch sha256 verified identical before applying onto
+a fresh clone at 223ab6c50, shared target, no VM
+build): the broadcast filter passes 11 of 11, the
+handler funnel, new chat, and business filters pass
+90 of 90 with 1 ignored, and the doors145 and
+settings mobile capture sets pass 2 of 2 ignored in
+English dark. The capture surfaces paint as before;
+the change is the live door timing, which no demo
+capture can show, and the capability stands proven by
+the demo and live adapter tests instead.
+
+Verdicts per item. Item 6 stays unchecked: the six
+doors now stand audited whole with their near misses
+named and every refusal upfront, but the doors
+themselves still have no wire behind them and no
+frozen native shell frame proves the whole shell at
+desktop or light. Checked parity stands at 16 of 110
+items, 14.5 percent; the pipeline statistics stand
+110/110 touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED,
+0 UNVERIFIED, 0 BELUM. Desktop, light, GPU and touch
+variants stay the recorded separate gaps.
