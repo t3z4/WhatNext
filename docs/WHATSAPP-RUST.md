@@ -127,9 +127,12 @@ write.
   `br_resolve_payment_account_link` (resolving a Brazil
   payment link code to an account) and
   `payments_passkey_has_credential` (whether a payments
-  passkey exists). Neither lists payment methods or
-  history or adds a method, so the payments surface
-  stays unavailable with its reason stated.
+  passkey exists; no variables, one `has_passkey` boolean
+  back). Neither lists payment methods or history or adds
+  a method, and no native payments row paints a passkey
+  credential state, so wiring that read would invent a
+  surface. The payments page stays unavailable with its
+  reason stated.
 - **Catalog write.** The business facade reads catalogs,
   collections, and orders and writes the profile; the
   catalog MEX operations are queries, plus
@@ -137,8 +140,13 @@ write.
   nothing. Placing an order has a mutation,
   `biz_create_order`, but its `products` variable is an
   opaque string whose encoding no capture in the repo
-  establishes, so placing, accepting, and declining
-  orders stay unavailable rather than guessed.
+  establishes; the sibling reads do not disclose it
+  either (`biz_graph_ql_refresh_cart` takes an equally
+  opaque `request` string, and `biz_query_order`, the
+  read behind order details, only returns products as
+  typed rows). No MEX operation updates an order status.
+  Placing, accepting, and declining orders stay
+  unavailable rather than guessed.
 - **Away and greeting messages.** No facade, MEX
   operation, or app-state verb carries an automatic
   message; the quick-reply feature is manual replies
@@ -159,15 +167,28 @@ write.
   `create_report_appeal` and
   `create_enforcement_appeal` appeal what already
   stands; none submits a report against another
-  channel. The report page paints its reason and
-  offers block, unfollow, and Close.
+  channel. The shapes confirm the direction:
+  `fetch_newsletter_reports` takes only a locale and
+  returns reports against owned channels, and
+  `create_report_appeal` takes a `report_id` that must
+  already exist. No native admin surface in the frozen
+  reference paints those reports, so they stay unwired
+  rather than given an invented page. The report page
+  paints its reason and offers block, unfollow, and
+  Close.
 - **Account doors.** Two-step verification, change
   number, request account info, and delete account
   have no facade, MEX operation, IQ namespace, or
   app-state schema at the pin; the mobile
   registration code is the primary device's own and
-  a linked device must not drive it. Each row states
-  its phone recourse. Security notifications are
+  a linked device must not drive it. Two near misses
+  stay named: `get_dsb_info` takes an undocumented
+  `entity_id` and returns only a `reference_number`,
+  which establishes neither that it requests the
+  account report nor what entity a linked device would
+  name, and `get_account_nonce` mints a nonce for some
+  other flow and opens none of the four doors. Each
+  row states its phone recourse. Security notifications are
   the exception that could be wired honestly: the
   library raises an identity-change event when a
   contact's key rotates, but the phone's switch
