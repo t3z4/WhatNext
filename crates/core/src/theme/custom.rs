@@ -3,7 +3,7 @@
 //!
 //! The default is off, and off is the identity: the native
 //! dark and light tables paint exactly as measured. Turning
-//! it on is a whatNext settings choice only; it changes no
+//! it on is a WhatNext settings choice only; it changes no
 //! layout, wording, protocol, account state, or branding,
 //! and Reset returns to the native tables. The choices are
 //! directed rather than free-form: five main accent colors,

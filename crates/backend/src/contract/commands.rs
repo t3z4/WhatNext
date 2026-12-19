@@ -335,6 +335,23 @@ pub enum BackendCommand {
         /// Channel JID.
         jid: String,
     },
+    /// Fetch one page of the channel directory (the Find
+    /// channels list): the unfiltered directory list, or
+    /// the directory search results while `query` stands.
+    /// `cursor` is the previous page's end cursor for the
+    /// next page, `None` for the first. Answered with
+    /// [`BackendEvent::ChannelDirectoryFetched`] or
+    /// [`BackendEvent::ChannelDirectoryFetchFailed`], both
+    /// echoing `query` and `cursor` so a stale page can be
+    /// told from the standing ask.
+    FetchChannelDirectory {
+        /// Directory search text; `None` (or blank) asks
+        /// for the unfiltered directory list.
+        query: Option<String>,
+        /// End cursor of the previous page; `None` asks
+        /// for the first page.
+        cursor: Option<String>,
+    },
     /// Mute or unmute a followed channel's updates.
     /// Answered with [`BackendEvent::ChannelMuteSet`] or [`BackendEvent::ChannelMuteFailed`].
     SetChannelMuted {
@@ -688,7 +705,14 @@ pub enum BackendCommand {
         /// True = subscribe, false = unsubscribe.
         subscribed: bool,
     },
-    /// Edit one of my own messages.
+    /// Edit one of my own messages. Every backend answers with exactly one settlement event:
+    /// [`BackendEvent::MessageEdited`] when the edit completes, [`BackendEvent::EditMessageFailed`] when it does
+    /// not, so the app can settle or roll back the body it painted optimistically. On the real backend the success
+    /// event is the backend's own echo, emitted when the library call returns `Ok`, because the library gives no
+    /// success echo of an own edit on this path (the same rule as [`BackendCommand::React`]); the fake backend
+    /// answers with the same event. That `Ok` is all the echo claims: it is not a server acknowledgement the
+    /// backend observed, so the local state can settle ahead of the other side, and a refusal the server never
+    /// reports back draws no failure event after it.
     EditMessage {
         /// Chat JID.
         chat_jid: String,
@@ -699,7 +723,14 @@ pub enum BackendCommand {
     },
     /// Delete a message for everyone. My own messages revoke as
     /// the sender; another member's message in a group revokes as a group admin delete, which the protocol refuses
-    /// unless the account actually holds admin rights there.
+    /// unless the account actually holds admin rights there. Every backend answers with exactly one settlement
+    /// event: [`BackendEvent::MessageRevoked`] when the revoke completes, [`BackendEvent::RevokeMessageFailed`]
+    /// when it does not, so the app can settle or roll back the tombstone it painted optimistically. On the real
+    /// backend the success event is the backend's own echo, emitted when the library call returns `Ok`, because
+    /// the library gives no success echo of an own revoke on this path (the same rule as
+    /// [`BackendCommand::React`]); the fake backend answers with the same event. That `Ok` is all the echo
+    /// claims: it is not a server acknowledgement the backend observed, so the local state can settle ahead of
+    /// the other side, and a refusal the server never reports back draws no failure event after it.
     RevokeMessage {
         /// Chat JID.
         chat_jid: String,
@@ -1294,6 +1325,30 @@ pub enum BackendCommand {
         /// Archived poster reference, when the caller has one.
         poster_ref: Option<PosterRef>,
     },
+    /// Fetch one carousel card's header picture for
+    /// display, for a card whose header carried no
+    /// embedded thumbnail. Answered with
+    /// `CarouselCardImageBytes` or
+    /// `CarouselCardImageFetchFailed`, both naming the
+    /// card index. The bytes travel in memory only and
+    /// stand under a tile budget: a header picture
+    /// declared past it is refused, never downloaded
+    /// whole for a card tile. When the message is no
+    /// longer in the session's protocol cache, the
+    /// caller passes the archived
+    /// [`LiveCardImageRef`] it stored with the card;
+    /// without either source the fetch fails.
+    FetchCarouselCardImage {
+        /// Chat JID.
+        chat_jid: String,
+        /// Protocol ID of the carousel message.
+        message_id: String,
+        /// The card's index in wire order.
+        card_index: u32,
+        /// Archived header picture reference, when the
+        /// caller has one.
+        image_ref: Option<LiveCardImageRef>,
+    },
     /// Fetch the profile picture of one contact, group,
     /// community, or channel for display. Answered with
     /// `AvatarBytes` when the identity has a picture,
@@ -1306,7 +1361,14 @@ pub enum BackendCommand {
     /// picture provably belongs to the identity it labels. A
     /// channel's picture is not served by the picture lookup;
     /// the backend reads it from the channel metadata and
-    /// downloads the signed CDN path it carries.
+    /// downloads the signed CDN path it carries. Each fetch
+    /// runs as its own backend task, so answers for one
+    /// identity can land out of order: `generation` is the
+    /// caller's per-identity fetch counter for this dispatch,
+    /// echoed in the answer so a late answer to a superseded
+    /// or abandoned fetch cannot be mistaken for the standing
+    /// one, the `SaveContact` request counter's rule. A caller
+    /// that tracks no generations stamps 0 and ignores the echo.
     FetchAvatar {
         /// JID of the contact, group, community, or channel.
         jid: String,
@@ -1314,6 +1376,8 @@ pub enum BackendCommand {
         /// served under the library's Community target, not the
         /// Group target every other @g.us uses.
         community: bool,
+        /// The caller's fetch generation for this dispatch.
+        generation: u64,
     },
     /// Ask for one identity's certified business name (the usync business query). Answered with
     /// [`BackendEvent::VerifiedNameResult`]; a transport
@@ -1661,6 +1725,17 @@ pub enum BackendCommand {
         /// Whether the message carries the label.
         labeled: bool,
     },
+    /// Rebuild the custom label set from the server
+    /// snapshot. Answered with
+    /// [`BackendEvent::LabelsRebuilt`] only when the
+    /// rebuild is complete; a failed or partial rebuild
+    /// answers [`BackendEvent::LabelsRebuildFailed`] and
+    /// the previous set stays in force untouched. The
+    /// rebuilt set covers custom labels and their chat
+    /// associations only: predefined and system labels
+    /// and message associations are not part of it and
+    /// must be kept as they are.
+    RebuildLabels,
     /// Create or edit a synced business quick reply (one
     /// upsert on the wire). The app applies it at once; a
     /// failure answers [`BackendEvent::QuickReplyFailed`]

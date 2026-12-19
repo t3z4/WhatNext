@@ -50,7 +50,7 @@ mod tests {
 
     #[test]
     fn matrix_has_finder_patterns() {
-        let m = qr_matrix("whatNext-test-payload").unwrap();
+        let m = qr_matrix("whatnext-test-payload").unwrap();
         assert!(m.size >= 21, "smallest QR version is 21x21, got {}", m.size);
         assert_eq!(m.modules.len(), m.size * m.size);
         // The three finder patterns start with a dark module and a
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn finder_and_timing_patterns_are_exact() {
-        let m = qr_matrix("whatNext-test-payload").unwrap();
+        let m = qr_matrix("whatnext-test-payload").unwrap();
         // Each finder is a dark 7x7 ring around a light ring
         // around a dark 3x3 core.
         for (ox, oy) in [(0usize, 0usize), (m.size - 7, 0), (0, m.size - 7)] {

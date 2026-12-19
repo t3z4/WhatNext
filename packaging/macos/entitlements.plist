@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  Entitlements for signing whatNext.app in build.yml.
+  Entitlements for signing WhatNext.app in build.yml.
   The bundle is signed with the hardened runtime, which
   notarization requires; under the hardened runtime, camera
   and microphone access need these device

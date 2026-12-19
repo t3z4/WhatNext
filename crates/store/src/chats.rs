@@ -51,8 +51,8 @@ impl Store {
         // guard-heavy SQL per row was pure overhead, the
         // same cost the message write already avoids.
         let mut stmt = conn.prepare_cached(
-        "INSERT INTO chats (jid, title, kind, preview, preview_sender, timestamp, unread, archived, pinned, ephemeral_secs, muted, mute_until, locked)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+        "INSERT INTO chats (jid, title, kind, preview, preview_sender, timestamp, unread, archived, pinned, ephemeral_secs, muted, mute_until, locked, parent_jid, is_parent)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT(jid) DO UPDATE SET
                 title = CASE WHEN ((length(excluded.title) >= 9 AND excluded.title NOT GLOB '*[^0-9]*')
                                     OR excluded.title LIKE '% ••• %'
@@ -84,7 +84,9 @@ impl Store {
                 ephemeral_secs = excluded.ephemeral_secs,
                 muted = excluded.muted,
                 mute_until = excluded.mute_until,
-                locked = excluded.locked",
+                locked = excluded.locked,
+                parent_jid = excluded.parent_jid,
+                is_parent = excluded.is_parent",
     )?;
         stmt.execute(params![
             chat.jid,
@@ -100,6 +102,8 @@ impl Store {
             i64::from(chat.muted),
             chat.mute_until,
             i64::from(chat.locked),
+            chat.parent_jid,
+            i64::from(chat.is_parent),
         ])?;
         Ok(())
     }
@@ -110,17 +114,20 @@ impl Store {
     /// phone number from the LID-to-phone heal).
     /// Returns whether a row changed. A resolved title is never
     /// overwritten, and a raw identifier is never accepted as the
-    /// new title: renames only ever move a title upward from an
-    /// identifier or a bare number to a name. The formatted-phone
-    /// state counts as healable, not resolved: a chat healed to
-    /// "+phone" must still be able to upgrade when the contact's
-    /// name arrives later.
+    /// new title for a direct chat: renames only ever move a
+    /// title upward from an identifier or a bare number to a
+    /// name. A group or channel subject is the literal text its
+    /// owner typed, so a numeric or masked-looking subject is
+    /// accepted whole there, the roster rule. The
+    /// formatted-phone state counts as healable, not resolved:
+    /// a chat healed to "+phone" must still be able to upgrade
+    /// when the contact's name arrives later.
     ///
     /// # Errors
     /// [`StoreError`] on SQLite failures.
     pub fn rename_chat(&self, chat_jid: &str, title: &str) -> Result<bool, StoreError> {
         self.note_revision();
-        if title.trim().is_empty() || is_unresolved_title(title) {
+        if rename_title_refused(chat_jid, title) {
             return Ok(false);
         }
         let changed = self.conn.execute(
@@ -147,8 +154,12 @@ impl Store {
     /// replaced outright, resolved titles included. Without this
     /// path the heal guard above would freeze the first name a
     /// chat ever resolved, and real renames would never reach
-    /// the archive. An empty or raw-identifier title is still
-    /// refused: no authoritative source states those.
+    /// the archive. An empty title is still refused, and so is
+    /// a placeholder-shaped title for a direct chat, where no
+    /// authoritative source states those. A group or channel
+    /// subject in that same shape is the literal subject its
+    /// owner typed and lands whole, so the archive never lags
+    /// the roster on a numeric or masked-looking subject.
     ///
     /// # Errors
     /// [`StoreError`] on SQLite failures.
@@ -158,7 +169,7 @@ impl Store {
         title: &str,
     ) -> Result<bool, StoreError> {
         self.note_revision();
-        if title.trim().is_empty() || is_unresolved_title(title) {
+        if rename_title_refused(chat_jid, title) {
             return Ok(false);
         }
         let changed = self
@@ -334,7 +345,7 @@ impl Store {
     /// [`StoreError`] on SQLite failures.
     pub fn chats(&self) -> Result<Vec<LiveChat>, StoreError> {
         let mut stmt = self.conn.prepare(
-        "SELECT jid, title, kind, preview, preview_sender, timestamp, unread, archived, pinned, ephemeral_secs, muted, mute_until, locked
+        "SELECT jid, title, kind, preview, preview_sender, timestamp, unread, archived, pinned, ephemeral_secs, muted, mute_until, locked, parent_jid, is_parent
              FROM chats ORDER BY timestamp DESC, jid ASC",
     )?;
         let rows = stmt.query_map([], |row| {
@@ -353,8 +364,8 @@ impl Store {
                 ephemeral_secs: u32::try_from(row.get::<_, i64>(9)?).unwrap_or(0),
                 muted: row.get::<_, i64>(10)? != 0,
                 mute_until: row.get(11)?,
-                parent_jid: None,
-                is_parent: false,
+                parent_jid: row.get(13)?,
+                is_parent: row.get::<_, i64>(14)? != 0,
                 from_history: false,
             })
         })?;
@@ -567,6 +578,83 @@ impl Store {
                 params![label_id, chat_jid, message_id],
             )?;
         }
+        Ok(())
+    }
+
+    /// Replaces the custom label subset with a complete
+    /// rebuilt set, in one transaction: stale custom
+    /// definitions and their chat associations go, the
+    /// new definitions and associations land, and
+    /// predefined and system definitions, their chat
+    /// associations, and every message association stay
+    /// exactly as they were. An empty set empties the
+    /// custom subset only.
+    ///
+    /// A stored definition counts as custom by the same
+    /// rule the library's rebuilt view is filtered by,
+    /// over the columns the labels table carries
+    /// (`list_type` since schema v18, `predefined_id`
+    /// since v14): list type 5, or a legacy row with no
+    /// list type (or 0) and no predefined id, and never
+    /// the Meta AI system list id. Definitions in the
+    /// incoming set that are not custom by that rule,
+    /// and associations naming a label outside the set,
+    /// are not written.
+    ///
+    /// # Errors
+    /// [`StoreError`] on SQLite failures. The transaction
+    /// leaves the previous set whole on any failure.
+    pub fn replace_custom_labels(
+        &self,
+        labels: &[backend::LiveLabel],
+        chat_labels: &[(String, String)],
+    ) -> Result<(), StoreError> {
+        // The custom predicate over stored columns,
+        // mirroring the library filter named above.
+        let meta_ai_list_id = core::model::META_AI_LIST_ID;
+        let custom = format!(
+            "id <> '{meta_ai_list_id}' AND (list_type = 5 \
+            OR ((list_type IS NULL OR list_type = 0) AND predefined_id IS NULL))"
+        );
+        let is_custom = |label: &backend::LiveLabel| {
+            label.id != core::model::META_AI_LIST_ID
+                && match label.list_type {
+                    Some(5) => true,
+                    None | Some(0) => label.predefined_id.is_none(),
+                    Some(_) => false,
+                }
+        };
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            &format!(
+                "DELETE FROM chat_labels WHERE label_id IN (SELECT id FROM labels WHERE {custom})"
+            ),
+            [],
+        )?;
+        tx.execute(&format!("DELETE FROM labels WHERE {custom}"), [])?;
+        for label in labels.iter().filter(|label| is_custom(label)) {
+            tx.execute(
+                "INSERT INTO labels (id, name, color, predefined_id, list_type)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(id) DO UPDATE SET name = excluded.name,
+                    color = excluded.color, predefined_id = excluded.predefined_id,
+                    list_type = excluded.list_type",
+                params![label.id, label.name, label.color, label.predefined_id, label.list_type],
+            )?;
+            // Associations of a label the set carries are
+            // replaced with the set's own, even when the
+            // stored row it replaced was not custom.
+            tx.execute("DELETE FROM chat_labels WHERE label_id = ?1", params![label.id])?;
+        }
+        for (label_id, chat_jid) in chat_labels {
+            if labels.iter().any(|label| is_custom(label) && &label.id == label_id) {
+                tx.execute(
+                    "INSERT OR IGNORE INTO chat_labels (label_id, chat_jid) VALUES (?1, ?2)",
+                    params![label_id, chat_jid],
+                )?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -854,10 +942,25 @@ fn is_bogus_phone_label(text: &str) -> bool {
 
 /// Whether a display string is an unresolved placeholder: a raw
 /// identifier, its masked form, or a bogus formatted label.
-/// Renames refuse all three as the incoming name and accept
-/// all three as the state a name may replace.
+/// Renames refuse all three as the incoming name for a direct
+/// chat and accept all three as the state a name may replace.
 fn is_unresolved_title(text: &str) -> bool {
     is_raw_identifier(text) || is_masked_identifier(text) || is_bogus_phone_label(text)
+}
+
+/// Whether an incoming rename title is refused for its chat:
+/// a blank title for any chat, and an unresolved placeholder
+/// for every chat but a group or channel. A direct chat's
+/// title is the contact's name, so a masked, bogus, or
+/// raw-digit stand-in names nobody there and the standing
+/// title stays healable, the roster rule. A group, community,
+/// or channel title is a literal subject its owner typed, so
+/// a numeric or masked-looking one is stored whole.
+fn rename_title_refused(chat_jid: &str, title: &str) -> bool {
+    title.trim().is_empty()
+        || (is_unresolved_title(title)
+            && !chat_jid.ends_with("@g.us")
+            && !chat_jid.ends_with("@newsletter"))
 }
 
 /// The masked stand-in for a JID's user part, mirroring the app

@@ -2,7 +2,7 @@
 name = "store"
 version.workspace = true
 publish = false
-description = "whatNext chat archive: the app's own SQLite store for chats and messages (the protocol library stores only session state)."
+description = "WhatNext chat archive: the app's own SQLite store for chats and messages (the protocol library stores only session state)."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -14,10 +14,11 @@ workspace = true
 
 [dependencies]
 backend = { path = "../backend" }
-# The view-once preview placeholder (core::model) is the one
-# string the archive writes into a chat row when it recomputes
-# a preview during the one-time caption scrub; nothing else
-# crosses from core.
+# Only shared core::model values cross into the archive: the
+# view-once preview placeholder it writes into a chat row when
+# it recomputes a preview during the one-time caption scrub,
+# the Meta AI system list id its custom-label replace
+# excludes, and the sticker filehash its media rows key on.
 core = { path = "../core" }
 rusqlite = { version = "0.32", features = ["bundled-sqlcipher"] }
 serde = { workspace = true }

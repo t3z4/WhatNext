@@ -1,4 +1,4 @@
-# whatNext interface strings, Indonesian: panels domain.
+# WhatNext interface strings, Indonesian: panels domain.
 # Partial file: the empty states and the group create/join
 # flow are translated; profile, channels, communities,
 # status-composer, locked and business keys fall back to
@@ -429,6 +429,7 @@
 "business.view_catalog" = "Lihat katalog"
 "business.catalog_failed" = "Katalog tidak dapat dimuat."
 "business.profile_failed" = "Informasi bisnis tidak dapat dimuat."
+"business.product" = "Produk"
 "business.order" = "Pesanan"
 "business.order_details" = "Detail pesanan"
 "business.order_total" = "Total"

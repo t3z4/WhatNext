@@ -1,6 +1,6 @@
 # whatsapp-rust integration notes
 
-whatNext's live mode is built on
+WhatNext's live mode is built on
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust),
 pinned to a reviewed git revision in
 `crates/backend/Cargo.toml` (pre-1.0 library: the pin is
@@ -8,7 +8,7 @@ bumped deliberately, never floated). This page records how
 the integration follows the library's documented guidance
 ([docs](https://whatsapp-rust.jlucaso.com/introduction),
 [Client API](https://whatsapp-rust.jlucaso.com/api/client))
-and where whatNext deliberately differs. It is the public
+and where WhatNext deliberately differs. It is the public
 record for contributors; per-feature status lives in
 [FEATURE-MATRIX.md](FEATURE-MATRIX.md).
 
@@ -53,7 +53,7 @@ decision, not a bug fix.
 
 - **No inbound durability or history-capture hook.** The
   library offers opt-in hooks that defer transport and
-  history receipts until the host commits. whatNext does
+  history receipts until the host commits. WhatNext does
   not register them: inbound handling stays at-most-once at
   the protocol layer, and durability comes from the app's
   own archive, written through on every upsert and loaded
@@ -61,7 +61,7 @@ decision, not a bug fix.
   timing for every message and history chunk, so it needs
   its own evaluation against the archive's write path.
 - **No retry or history-sync admission policy.** Admission
-  hooks can reject work before it queues. whatNext accepts
+  hooks can reject work before it queues. WhatNext accepts
   the default path and bounds work in its own queues
   (ordered event mailbox, per-chat send queues, history
   page size and timeouts).
@@ -77,7 +77,7 @@ decision, not a bug fix.
   client.
 - **Observability is app-owned.** The library's opt-in
   tracing spans, metrics facade, and WAM telemetry are not
-  enabled. whatNext logs through its own redacted tracing
+  enabled. WhatNext logs through its own redacted tracing
   setup and reports errors through its bug center, so no
   telemetry leaves the machine by default.
 - **No native plugins.** Features are compiled-in crates
@@ -91,11 +91,80 @@ decision, not a bug fix.
   (`crates/store/`), separate from protocol state.
 - **Some surfaces are read through raw MEX requests.**
   Where the typed facade drops data the UI needs (for
-  example numeric follower counts and the recommended
-  channel directory's country field), the backend issues
-  the documented operation through the library's raw
+  example numeric follower counts from `fetch_newsletter`),
+  or has no typed facade for the operation (the business
+  category directory through `biz_get_categories_v2`), the
+  backend issues the operation through the library's raw
   request path and parses the reply itself. Each such site
-  is commented in `crates/backend/src/whatsapp/`.
+  is commented in `crates/backend/src/whatsapp/`. The
+  channel directory is one of these surfaces: the
+  newsletter facade has no directory method, so the
+  backend issues `fetch_newsletter_directory_list` (or
+  `fetch_newsletter_directory_search_results` while a
+  search text stands) through the raw MEX path and parses
+  the page itself, behind the contract's
+  `FetchChannelDirectory` command. The input semantics
+  (view, country codes, cursor) and the server response
+  shapes are not yet verified live, the categories
+  preview and recommended operations stay unused, and
+  the egui shell has no Find Channels page.
+
+## Doors with no wire behind them
+
+Six surfaces paint in the shell with no command the
+pinned library can carry. Each was audited against the
+typed facades, the 212 generated and retained MEX
+operations, the app-state verbs, and the spam-report
+flows at the pin, not assumed from the facade alone.
+Near-miss operations are named so the next audit does
+not re-litigate them. Every door states its reason up
+front (a notice card, a disabled Save, or a refusal at
+the row) instead of offering a flow that refuses at
+the end, and no local stand-in pretends to be a server
+write.
+
+- **Payments.** The only payment MEX operations are
+  `br_resolve_payment_account_link` (resolving a Brazil
+  payment link code to an account) and
+  `payments_passkey_has_credential` (whether a payments
+  passkey exists). Neither lists payment methods or
+  history or adds a method, so the payments surface
+  stays unavailable with its reason stated.
+- **Catalog write.** The business facade reads catalogs,
+  collections, and orders and writes the profile; the
+  catalog MEX operations are queries, plus
+  `report_product`, which reports a product and edits
+  nothing. Placing an order has a mutation,
+  `biz_create_order`, but its `products` variable is an
+  opaque string whose encoding no capture in the repo
+  establishes, so placing, accepting, and declining
+  orders stay unavailable rather than guessed.
+- **Away and greeting messages.** No facade, MEX
+  operation, or app-state verb carries an automatic
+  message; the quick-reply feature is manual replies
+  only. The pages paint their reason and rest Save.
+- **Broadcast list write.** No create, edit, delete, or
+  send stands in the contract, and the app-state verbs
+  name business broadcast campaigns, not list writes.
+  Live lists read from the roster; the New broadcast
+  row refuses at the tap. The demo applies writes
+  locally, labelled as demo.
+- **Channel report.** The newsletter facade has no
+  report, and the spam-report flows cover group,
+  message, contact, and status reports only.
+  `fetch_newsletter_reports` reads reports and appeals
+  against channels the account owns, and
+  `create_report_appeal` appeals one; neither submits
+  a report against another channel. The report page
+  paints its reason and offers Close.
+- **Chat backup.** The retained MEX operations name a
+  labyrinth backup (`create_labyrinth_backup` and its
+  upload and epoch siblings), an encrypted-backup
+  subsystem with no facade, key ceremony, or restore
+  path in the library. Wiring the mutation alone would
+  claim a backup nothing can restore, so the backup
+  door states that chats stay in the encrypted archive
+  on this device.
 
 ## Checking a feature against the library
 

@@ -255,7 +255,7 @@ fn windows_sync_protocol_handler() -> std::io::Result<()> {
     for scheme in SCHEMES {
         let root_path = format!(r"Software\Classes\{scheme}");
         let (root, _) = hkcu.create_subkey_with_flags(&root_path, KEY_READ | KEY_WRITE)?;
-        set_value_if_changed(&root, "", "URL:whatNext Protocol")?;
+        set_value_if_changed(&root, "", "URL:WhatNext Protocol")?;
         set_value_if_changed(&root, "URL Protocol", "")?;
         let (icon, _) = hkcu
             .create_subkey_with_flags(format!(r"{root_path}\DefaultIcon"), KEY_READ | KEY_WRITE)?;
@@ -366,7 +366,7 @@ pub(crate) fn start_inbox_watcher(ctx: &egui::Context) {
         return;
     }
     let _ =
-        std::thread::Builder::new().name("whatNext-link-inbox-watch".to_owned()).spawn(|| loop {
+        std::thread::Builder::new().name("whatnext-link-inbox-watch".to_owned()).spawn(|| loop {
             std::thread::sleep(INBOX_WATCH_INTERVAL);
             let ctx = WATCH_CTX.lock().ok().and_then(|slot| slot.clone());
             if let Some(ctx) = ctx {

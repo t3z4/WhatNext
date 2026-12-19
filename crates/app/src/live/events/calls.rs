@@ -16,11 +16,11 @@ use crate::state::App;
 /// under its own title with the call kind named.
 fn call_popup_text(locked: bool, preview: bool, title: String, video: bool) -> (String, String) {
     if locked || !preview {
-        ("whatNext".to_owned(), crate::i18n::t("call.incoming"))
+        ("WhatNext".to_owned(), crate::i18n::t("call.incoming"))
     } else {
         let title = title.trim();
         (
-            if title.is_empty() { "whatNext".to_owned() } else { title.to_owned() },
+            if title.is_empty() { "WhatNext".to_owned() } else { title.to_owned() },
             crate::i18n::t(if video { "call.incoming_video" } else { "call.incoming_voice" }),
         )
     }
@@ -480,7 +480,7 @@ mod call_popup_tests {
         for (locked, preview) in [(true, true), (true, false), (false, false)] {
             for video in [true, false] {
                 let (summary, body) = call_popup_text(locked, preview, "Ada".to_owned(), video);
-                assert_eq!(summary, "whatNext", "no title leak: locked={locked} preview={preview}");
+                assert_eq!(summary, "WhatNext", "no title leak: locked={locked} preview={preview}");
                 assert_eq!(body, "Incoming call", "no call-kind leak: video={video}");
             }
         }
@@ -494,7 +494,7 @@ mod call_popup_tests {
         );
         assert_eq!(
             call_popup_text(false, true, "  ".to_owned(), false),
-            ("whatNext".to_owned(), "Incoming voice call".to_owned()),
+            ("WhatNext".to_owned(), "Incoming voice call".to_owned()),
             "a blank title still gets a named popup"
         );
     }

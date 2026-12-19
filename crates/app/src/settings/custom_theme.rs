@@ -1,4 +1,4 @@
-//! The Custom Theme page: a whatNext settings surface,
+//! The Custom Theme page: a WhatNext settings surface,
 //! separate from the WhatsApp settings rows, laid out
 //! with the native chat-theme anatomy the owner pointed
 //! at: a Theme section whose cards preview the wallpaper

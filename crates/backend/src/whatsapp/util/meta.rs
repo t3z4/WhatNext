@@ -33,6 +33,15 @@ pub(in crate::whatsapp) fn gif_playback_of(proto: &whatsapp_rust::prelude::wa::M
         .unwrap_or(false)
 }
 
+/// Whether a video payload arrived as a round video
+/// note: the wire carries it in its own slot
+/// (`ptvMessage`, push-to-video), separate from the
+/// ordinary `videoMessage` slot, so the slot itself is
+/// the marker. `false` for every other payload.
+pub(in crate::whatsapp) fn video_note_of(proto: &whatsapp_rust::prelude::wa::Message) -> bool {
+    unwrap_media_proto(proto).ptv_message.as_option().is_some()
+}
+
 /// A sticker payload's animation flags (StickerMessage
 /// `isAnimated`, `isLottie`), `(false, false)` for every other
 /// payload.
@@ -314,7 +323,8 @@ pub(in crate::whatsapp) fn forwarding_of(
 /// per-kind walk as [`mentioned_jids_of`], returned as
 /// `(participant, excerpt, stanza_id)`: the quoted author's
 /// JID (the context's participant), the quoted payload's own
-/// text (its caption for a media payload) and the quoted
+/// text (its caption for a media payload, never for a
+/// view-once or revoked quoted payload) and the quoted
 /// message's protocol ID (the context's stanza ID).
 /// A reply can ride any content kind (a captioned photo
 /// replying to a message carries its context on the image
@@ -335,10 +345,21 @@ pub(in crate::whatsapp) fn quoted_context_of(
         let Some(stanza_id) = context.stanza_id.clone().filter(|id| !id.is_empty()) else {
             return;
         };
-        let excerpt = context
-            .quoted_message
-            .as_option()
-            .and_then(|q| q.text_content().map(ToOwned::to_owned));
+        // A sealed or revoked original carries no excerpt
+        // across the boundary: a view-once payload's
+        // caption and a revoke protocol payload are not
+        // quote text, whatever a peer client stated.
+        let excerpt = context.quoted_message.as_option().and_then(|q| {
+            let revoked = q.protocol_message.as_option().is_some_and(|protocol| {
+                protocol.r#type
+                    == Some(whatsapp_rust::prelude::wa::message::protocol_message::Type::REVOKE)
+            });
+            if revoked || super::proto_is_view_once(q) {
+                None
+            } else {
+                q.text_content().map(ToOwned::to_owned)
+            }
+        });
         found = Some((context.participant.clone(), excerpt, stanza_id));
     };
     if let Some(m) = base.extended_text_message.as_option() {

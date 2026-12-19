@@ -36,9 +36,10 @@ use super::translate::{
 };
 
 use super::util::{
-    abort_latest, cap_event_secrets, cap_poll_secrets, error_words, event_response_payload,
-    lock_cache, poll_vote_payload, received_event_secret, received_poll_secret, selected_indices,
-    spawn_latest, EventSecrets, LatestTask, PollSecrets, ProtoCache,
+    abort_latest, cache_proto, cap_event_secrets, cap_poll_secrets, error_words,
+    event_response_payload, lock_cache, poll_vote_payload, received_event_secret,
+    received_poll_secret, selected_indices, spawn_latest, EventSecrets, LatestTask, PollSecrets,
+    ProtoCache,
 };
 
 /// How many session events may wait for the event callbacks.
@@ -252,7 +253,7 @@ fn spawn_command_bridge(
     cmd_tx: tokio::sync::mpsc::Sender<BackendCommand>,
 ) -> Result<(), String> {
     spawn_command_bridge_with(
-        |body| std::thread::Builder::new().name("whatNext-command-bridge".to_owned()).spawn(body),
+        |body| std::thread::Builder::new().name("whatnext-command-bridge".to_owned()).spawn(body),
         commands,
         cmd_tx,
     )
@@ -451,7 +452,7 @@ pub(super) async fn run_async(
         // DevicePropsOverride (library bot.rs, `with_device_props`). Applied
         // at pairing time only, which is the library's contract.
         .with_device_props(
-            whatsapp_rust::wacore::store::DevicePropsOverride::new().with_os("whatNext".to_owned()),
+            whatsapp_rust::wacore::store::DevicePropsOverride::new().with_os("WhatNext".to_owned()),
         )
         // Arrival order matters here: the callbacks below upsert messages
         // and apply their receipts, and a receipt that overtakes its upsert
@@ -812,24 +813,12 @@ pub(super) async fn run_async(
                         }
                     }
                 }
-                {
-                    let key = (ctx.info.source.chat.to_string(), ctx.info.id.to_string());
-                    let mut guard = lock_cache(&cache);
-                    // True FIFO eviction: the order queue tracks
-                    // insertion, so the cap drops the OLDEST entries,
-                    // never the recent ones.
-                    if guard.0.len() > 1000 {
-                        for _ in 0..100 {
-                            if let Some(old) = guard.1.pop_front() {
-                                guard.0.remove(&old);
-                            }
-                        }
-                    }
-                    if !guard.0.contains_key(&key) {
-                        guard.1.push_back(key.clone());
-                    }
-                    guard.0.insert(key, ctx.message.clone());
-                }
+                cache_proto(
+                    &cache,
+                    &ctx.info.source.chat.to_string(),
+                    ctx.info.id.as_ref(),
+                    ctx.message.clone(),
+                );
                 // This message's identity evidence joins the
                 // session book before translation: the sender's
                 // push name as the wire states it now, and the
@@ -1174,6 +1163,7 @@ pub(super) async fn run_async(
                 let queues = send_queues.clone();
                 let previews = link_previews_enabled.clone();
                 let personas = bot_personas.clone();
+                let proto_cache = proto_cache.clone();
                 tokio::spawn(async move {
                     loop {
                         // Session liveness is checked before
@@ -1230,6 +1220,7 @@ pub(super) async fn run_async(
                             &events,
                             previews.load(std::sync::atomic::Ordering::Relaxed),
                             personas.clone(),
+                            proto_cache.clone(),
                             next,
                         )
                         .await;

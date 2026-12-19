@@ -174,7 +174,7 @@ fn classifiers_read_the_real_notice_texts() {
         ("WhatsApp refused that action for this account.", BugArea::App, LikelyCause::Permission),
         ("Bundle export failed: channel closed", BugArea::Export, LikelyCause::Unknown),
         (
-            "That link is not a whatNext link this build can open.",
+            "That link is not a WhatNext link this build can open.",
             BugArea::App,
             LikelyCause::Unknown,
         ),
@@ -392,7 +392,7 @@ fn bundle_markdown_is_github_ready_and_carries_no_identifiers() {
     assert!(!heading_bundle.contains("6281234567890"), "{heading_bundle}");
     assert!(!heading_bundle.contains("whatsapp"), "{heading_bundle}");
     assert!(!heading_bundle.contains("zzz999888"), "{heading_bundle}");
-    assert!(bundle.contains("# whatNext bug report bundle"), "{bundle}");
+    assert!(bundle.contains("# WhatNext bug report bundle"), "{bundle}");
     assert!(bundle.contains("| Fingerprint |"), "{bundle}");
     assert!(bundle.contains("| Severity |"), "{bundle}");
     assert!(!bundle.contains("6281234567890"), "identifier leaked: {bundle}");

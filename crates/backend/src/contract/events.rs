@@ -5,8 +5,9 @@ use super::types::*;
 use crate::send_failure::{AccountRestriction, SendFailure};
 
 /// An event from the backend to the UI. Parity between backends (the real session and the fake) is defined over event shapes and state convergence: for the
-/// same command, every backend answers with the same typed events, applies the same refusal rules, and converges the app to the same state. Timing is deliberately NOT part of the contract: the real session's confirmations wait on the
-/// server (and the `*Changed` events below are the adoption channel for changes made elsewhere), while the fake simulates that echo at zero latency. A test that needs a specific failure uses the fake's failure injection; the connection-lifecycle events (pairing expiry, bans, transport
+/// same command, every backend answers with the same typed events, applies the same refusal rules, and converges the app to the same state. Timing is deliberately NOT part of the contract: most of the real session's confirmations wait on the
+/// server (and the `*Changed` events below are the adoption channel for changes made elsewhere), while the fake simulates that echo at zero latency. The own reaction, edit and revoke settlements are the named exception: the library gives no
+/// success echo for them, so the real backend emits the same success event the fake does when its library call returns `Ok`, which claims that `Ok` and not a server acknowledgement the backend observed. A test that needs a specific failure uses the fake's failure injection; the connection-lifecycle events (pairing expiry, bans, transport
 /// loss, crashes) are produced only by a real transport or the process supervisor and are not simulated by any backend.
 #[derive(Debug, Clone, PartialEq)]
 // The PrivacyState payload (a settings map) makes this enum
@@ -500,6 +501,35 @@ pub enum BackendEvent {
         /// Why the fetch failed, in user words.
         message: String,
     },
+    /// One channel directory page landed, answering
+    /// [`BackendCommand::FetchChannelDirectory`]. Entries
+    /// carry the Guest role unless the account already
+    /// follows, admins or owns the channel, which the
+    /// directory node itself does not say: the caller
+    /// folds its subscribed list over the page.
+    ChannelDirectoryFetched {
+        /// The search text the page answers, echoed.
+        query: Option<String>,
+        /// The cursor the page was asked with, echoed:
+        /// `None` replaces the standing list, a cursor
+        /// appends behind it.
+        cursor: Option<String>,
+        /// The page's channels, in directory order.
+        entries: Vec<LiveChannel>,
+        /// End cursor for the next page, while the
+        /// directory has one.
+        next_cursor: Option<String>,
+    },
+    /// A [`BackendCommand::FetchChannelDirectory`] failed;
+    /// the standing directory page stays as it was.
+    ChannelDirectoryFetchFailed {
+        /// The search text the fetch was for, echoed.
+        query: Option<String>,
+        /// The cursor the fetch was asked with, echoed.
+        cursor: Option<String>,
+        /// Why the fetch failed, in user words.
+        message: String,
+    },
     /// A [`BackendCommand::SetChannelMuted`] landed.
     ChannelMuteSet {
         /// Channel JID.
@@ -695,7 +725,14 @@ pub enum BackendEvent {
         /// Why the edit failed, in user words.
         message: String,
     },
-    /// A message was edited by its sender.
+    /// A message was edited by its sender. It reports an edit made elsewhere (the contact, or another of the
+    /// account's devices) and is also the settlement echo of an own [`BackendCommand::EditMessage`]: the backend
+    /// emits it itself when the library call returns `Ok`, the fake backend answers with the same event, and the
+    /// app settles its optimistic body on it. The own echo claims that `Ok` only, not a server acknowledgement
+    /// the backend observed, so the local body can settle ahead of the other side. A wire report of the same edit
+    /// arriving after the own echo repeats this event with the same fields; applying it again pops no pending
+    /// edit once the app's queue for the message is empty and rewrites the same archived body, so the repeat
+    /// changes nothing.
     MessageEdited {
         /// Chat JID.
         chat_jid: String,
@@ -704,15 +741,24 @@ pub enum BackendEvent {
         /// Replacement body.
         new_body: String,
     },
-    /// A message was deleted for everyone by its sender.
+    /// A message was deleted for everyone by its sender (or, in a group, by an admin). It reports a revoke made
+    /// elsewhere and is also the settlement echo of an own [`BackendCommand::RevokeMessage`]: the backend emits
+    /// it itself when the library call returns `Ok`, the fake backend answers with the same event, and the app
+    /// settles its optimistic tombstone on it. The own echo claims that `Ok` only, not a server acknowledgement
+    /// the backend observed, so the local tombstone can settle ahead of the other side. A wire report of the same
+    /// revoke arriving after the own echo repeats this event with the same fields; applying it again pops no
+    /// pending revoke once the app's queue for the message is empty and rewrites the same archived tombstone bit,
+    /// so the repeat changes nothing.
     MessageRevoked {
         /// Chat JID.
         chat_jid: String,
         /// Protocol ID of the revoked message.
         message_id: String,
     },
-    /// A [`BackendCommand::EditMessage`] never reached the server. The app restores the message's previous body
-    /// and shows `message` as the notice. The edit counterpart
+    /// A [`BackendCommand::EditMessage`] did not complete: the target was invalid or the library call returned
+    /// an error. That is not proof the server never received the edit (a failure after the send was written can
+    /// still have landed, and a later [`BackendEvent::MessageEdited`] for the same message reconciles it). The
+    /// app restores the message's previous body and shows `message` as the notice. The edit counterpart
     /// of [`BackendEvent::StarFailed`], with the same contract.
     EditMessageFailed {
         /// Chat JID.
@@ -722,9 +768,11 @@ pub enum BackendEvent {
         /// Why the edit failed, in user words.
         message: String,
     },
-    /// A [`BackendCommand::RevokeMessage`] never reached the server: the message was not deleted for anyone. The app
-    /// restores the message's not-deleted state and shows `message` as the notice. The revoke counterpart of
-    /// [`BackendEvent::StarFailed`], with the same contract.
+    /// A [`BackendCommand::RevokeMessage`] did not complete: the target was invalid or the library call returned
+    /// an error. That is not proof the server never received the revoke (a failure after the send was written
+    /// can still have landed, and a later [`BackendEvent::MessageRevoked`] for the same message reconciles it).
+    /// The app restores the message's not-deleted state and shows `message` as the notice. The revoke counterpart
+    /// of [`BackendEvent::StarFailed`], with the same contract.
     RevokeMessageFailed {
         /// Chat JID.
         chat_jid: String,
@@ -1323,6 +1371,34 @@ pub enum BackendEvent {
         /// Why the fetch failed, in user words.
         message: String,
     },
+    /// A carousel card picture fetch for display
+    /// finished; the decrypted bytes are carried in
+    /// memory and were never written to disk.
+    CarouselCardImageBytes {
+        /// Chat JID the carousel belongs to.
+        chat_jid: String,
+        /// Protocol ID of the carousel message.
+        message_id: String,
+        /// The card's index in wire order.
+        card_index: u32,
+        /// The picture's decrypted bytes (an encoded image).
+        bytes: Vec<u8>,
+    },
+    /// A carousel card picture fetch for display
+    /// failed. Reported per card (not as a global
+    /// `Error`) so a carousel full of unavailable
+    /// pictures cannot flood the notice line; the
+    /// card keeps its labelled placeholder.
+    CarouselCardImageFetchFailed {
+        /// Chat JID the carousel belongs to.
+        chat_jid: String,
+        /// Protocol ID of the carousel message.
+        message_id: String,
+        /// The card's index in wire order.
+        card_index: u32,
+        /// Why the fetch failed, in user words.
+        message: String,
+    },
     /// A video fetch for playback failed. Reported per message
     /// (not as a global `Error`); the message is in user words.
     VideoFetchFailed {
@@ -1590,6 +1666,8 @@ pub enum BackendEvent {
         /// JID the picture belongs to (the JID the app asked
         /// for, which is the identity the picture labels).
         jid: String,
+        /// The fetch generation of the dispatch it answers.
+        generation: u64,
         /// The picture's server-side ID, for change detection.
         picture_id: Option<String>,
         /// The picture bytes (JPEG as served).
@@ -1602,6 +1680,8 @@ pub enum BackendEvent {
     AvatarMissing {
         /// JID that was looked up.
         jid: String,
+        /// The fetch generation of the dispatch it answers.
+        generation: u64,
     },
     /// A profile picture lookup could not be answered at all
     /// (a transport failure, or an identity form the lookup
@@ -1612,6 +1692,8 @@ pub enum BackendEvent {
     AvatarUnavailable {
         /// JID that was looked up.
         jid: String,
+        /// The fetch generation of the dispatch it answers.
+        generation: u64,
     },
     /// A group join asked through an invite link is waiting
     /// for an admin's approval: a successful outcome, not an
@@ -2021,6 +2103,28 @@ pub enum BackendEvent {
         /// The attempted action.
         action: LabelAction,
         /// Why it failed, in user words.
+        message: String,
+    },
+    /// The complete custom label set, answering
+    /// [`BackendCommand::RebuildLabels`]. Emitted only
+    /// when the rebuild is complete, so the app may
+    /// replace its custom subset with this set in one
+    /// step. Predefined and system labels and message
+    /// associations are not part of the set and stay as
+    /// they are; an empty set is a confirmed empty
+    /// custom set, not a failed read.
+    LabelsRebuilt {
+        /// Every custom label definition.
+        labels: Vec<LiveLabel>,
+        /// Every chat association of those labels, as
+        /// (label id, chat JID) pairs.
+        chat_labels: Vec<(String, String)>,
+    },
+    /// A label rebuild failed or came back partial;
+    /// nothing changed and the previous label set stays
+    /// in force.
+    LabelsRebuildFailed {
+        /// Why the rebuild failed, in user words.
         message: String,
     },
     /// A synced business quick reply was created, edited,

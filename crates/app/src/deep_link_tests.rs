@@ -74,7 +74,7 @@ fn rejects_unknown_schemes_hosts_and_shapes() {
         "whatNext://chat",
         "whatNext://chat/",
         "whatNext://chat/6281234567890@s.whatsapp.net/extra",
-        "whatNext:chat/6281234567890@s.whatsapp.net",
+        "WhatNext:chat/6281234567890@s.whatsapp.net",
         "whatNext://join/",
         "whatNext://join/short",
         "whatNext://join/has-dashes-and-dots.x",
@@ -143,8 +143,8 @@ fn chat_links_land_locked_chats_on_the_locked_screen() {
 #[test]
 fn windows_open_command_quotes_path_and_url() {
     assert_eq!(
-        windows_open_command(std::path::Path::new(r"C:\Apps\whatNext.exe")),
-        "\"C:\\Apps\\whatNext.exe\" \"%1\""
+        windows_open_command(std::path::Path::new(r"C:\Apps\whatnext.exe")),
+        "\"C:\\Apps\\whatnext.exe\" \"%1\""
     );
 }
 
@@ -155,7 +155,7 @@ fn windows_open_command_quotes_path_and_url() {
 /// registration with the installed one.
 #[test]
 fn installer_only_removes_scheme_keys_pointing_at_the_install() {
-    let iss = include_str!("../../../packaging/windows/whatNext.iss");
+    let iss = include_str!("../../../packaging/windows/whatnext.iss");
     // The word survives in a comment explaining why the flag is
     // gone; only a live flag on a registry line would delete.
     assert!(
@@ -185,7 +185,7 @@ fn installer_only_removes_scheme_keys_pointing_at_the_install() {
 /// nothing at all.
 #[test]
 fn inbox_write_and_drain_delivers_each_link_once() {
-    let dir = std::env::temp_dir().join(format!("whatNext-inbox-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatnext-inbox-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     assert!(forward_link(&dir, "whatNext://chat/6281234567890@s.whatsapp.net"));
     assert!(forward_link(&dir, "whatNext://join/AbC123xYz9876543210qWe"));
@@ -205,7 +205,7 @@ fn inbox_write_and_drain_delivers_each_link_once() {
 #[test]
 fn drain_inbox_caps_files_per_frame() {
     let dir =
-        std::env::temp_dir().join(format!("whatNext-inbox-budget-test-{}", std::process::id()));
+        std::env::temp_dir().join(format!("whatnext-inbox-budget-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     seed_inbox(&dir, 12, CHAT_LINK.as_bytes());
     let first = drain_inbox(&dir, &mut InboxBudget::full());
@@ -222,7 +222,7 @@ fn drain_inbox_caps_files_per_frame() {
 #[test]
 fn drain_inbox_caps_bytes_per_frame() {
     let dir =
-        std::env::temp_dir().join(format!("whatNext-inbox-bytes-test-{}", std::process::id()));
+        std::env::temp_dir().join(format!("whatnext-inbox-bytes-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     seed_inbox(&dir, 6, "x".repeat(3000).as_bytes());
     let first = drain_inbox(&dir, &mut InboxBudget::full());
@@ -239,7 +239,7 @@ fn drain_inbox_caps_bytes_per_frame() {
 #[test]
 fn drain_inbox_drops_oversize_files_unread() {
     let dir =
-        std::env::temp_dir().join(format!("whatNext-inbox-oversize-test-{}", std::process::id()));
+        std::env::temp_dir().join(format!("whatnext-inbox-oversize-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let inbox = inbox_dir(&dir);
     std::fs::create_dir_all(&inbox).expect("inbox dir");
@@ -262,7 +262,7 @@ fn drain_inbox_drops_oversize_files_unread() {
 /// requests nothing.
 #[test]
 fn inbox_file_wakes_the_app() {
-    let dir = std::env::temp_dir().join(format!("whatNext-inbox-wake-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatnext-inbox-wake-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let ctx = egui::Context::default();
     // A fresh context carries egui's own initial repaint
@@ -291,7 +291,7 @@ fn inbox_file_wakes_the_app() {
 #[test]
 fn drain_inbox_counts_oversize_files_against_the_budget() {
     let dir = std::env::temp_dir()
-        .join(format!("whatNext-inbox-oversize-budget-test-{}", std::process::id()));
+        .join(format!("whatnext-inbox-oversize-budget-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     seed_inbox(&dir, 12, "x".repeat(MAX_LINK_LEN + 1).as_bytes());
     let inbox = inbox_dir(&dir);
@@ -316,7 +316,7 @@ fn drain_inbox_counts_oversize_files_against_the_budget() {
 #[test]
 fn drain_inbox_counts_unreadable_files_against_the_budget() {
     let dir = std::env::temp_dir()
-        .join(format!("whatNext-inbox-unreadable-budget-test-{}", std::process::id()));
+        .join(format!("whatnext-inbox-unreadable-budget-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     seed_inbox(&dir, 8, &[0xff, 0xfe, 0xfd]);
     let inbox = inbox_dir(&dir);
@@ -341,7 +341,7 @@ fn drain_inbox_counts_unreadable_files_against_the_budget() {
 #[test]
 fn drain_inbox_shares_one_budget_across_polls() {
     let dir = std::env::temp_dir()
-        .join(format!("whatNext-inbox-shared-budget-test-{}", std::process::id()));
+        .join(format!("whatnext-inbox-shared-budget-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     seed_inbox(&dir, 12, CHAT_LINK.as_bytes());
     let mut budget = InboxBudget::full();
@@ -361,7 +361,7 @@ fn drain_inbox_shares_one_budget_across_polls() {
 #[test]
 fn inbox_listing_is_capped_per_poll() {
     let dir =
-        std::env::temp_dir().join(format!("whatNext-inbox-list-cap-test-{}", std::process::id()));
+        std::env::temp_dir().join(format!("whatnext-inbox-list-cap-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     seed_inbox(&dir, 300, CHAT_LINK.as_bytes());
     let listed = collect_inbox_entries(&inbox_dir(&dir));
@@ -378,7 +378,7 @@ fn inbox_listing_is_capped_per_poll() {
 #[test]
 fn discard_link_inbox_drops_everything_unread() {
     let dir =
-        std::env::temp_dir().join(format!("whatNext-inbox-discard-test-{}", std::process::id()));
+        std::env::temp_dir().join(format!("whatnext-inbox-discard-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     seed_inbox(&dir, 40, CHAT_LINK.as_bytes());
     let inbox = inbox_dir(&dir);

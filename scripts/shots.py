@@ -41,7 +41,7 @@ def default_binary():
         "CARGO_TARGET_DIR", os.path.join(REPO, "target"))
     if not os.path.isabs(target_dir):
         target_dir = os.path.join(REPO, target_dir)
-    return os.path.join(target_dir, "debug", "whatNext")
+    return os.path.join(target_dir, "debug", "whatnext")
 
 
 BINARY = default_binary()
@@ -128,7 +128,7 @@ def write_stage_doc(path):
     """A deterministic staged document: a fixed header plus fixed
     filler, exactly 24 KiB, so the preview screen's size line reads
     the same on every run."""
-    head = b"%PDF-1.4\n% whatNext rig fixture\n"
+    head = b"%PDF-1.4\n% WhatNext rig fixture\n"
     body = bytes((i * 7 + 13) % 251 for i in range(24 * 1024 - len(head)))
     with open(path, "wb") as fh:
         fh.write(head + body)
@@ -300,7 +300,7 @@ class Rig:
                     f"that a session bus is available"
                 )
             found = subprocess.run(
-                ["xdotool", "search", "--name", "whatNext"],
+                ["xdotool", "search", "--name", "WhatNext"],
                 env=env, capture_output=True, text=True,
             )
             if found.returncode == 0 and found.stdout.strip():
@@ -343,7 +343,7 @@ class Rig:
         if not shutil.which("xdotool"):
             return
         found = subprocess.run(
-            ["xdotool", "search", "--name", "whatNext"],
+            ["xdotool", "search", "--name", "WhatNext"],
             env=env, capture_output=True, text=True,
         )
         for wid in found.stdout.split():
@@ -357,9 +357,9 @@ class Rig:
 def build(binary_needed=True):
     if not binary_needed:
         return
-    print("building the app (cargo build -p app --bin whatNext) ...")
+    print("building the app (cargo build -p app --bin whatnext) ...")
     subprocess.run(
-        ["cargo", "build", "-p", "app", "--bin", "whatNext"],
+        ["cargo", "build", "-p", "app", "--bin", "whatnext"],
         cwd=REPO, check=True,
     )
     if not os.path.exists(BINARY):
@@ -403,7 +403,7 @@ def pair(manifest, base_ref, candidate_ref, name, out_dir):
         try:
             git("worktree", "add", "--detach", worktree, ref)
             subprocess.run(
-                ["cargo", "build", "-p", "app", "--bin", "whatNext"],
+                ["cargo", "build", "-p", "app", "--bin", "whatnext"],
                 cwd=worktree, check=True,
             )
             target_dir = os.environ.get(
@@ -411,7 +411,7 @@ def pair(manifest, base_ref, candidate_ref, name, out_dir):
                 os.path.join(worktree, "target"))
             if not os.path.isabs(target_dir):
                 target_dir = os.path.join(worktree, target_dir)
-            binary = os.path.join(target_dir, "debug", "whatNext")
+            binary = os.path.join(target_dir, "debug", "whatnext")
             rig = Rig(manifest, binary)
             by_name = {sc["name"]: sc for sc in manifest["scenario"]}
             out_path = os.path.join(out_dir, f"{name}-{label}.png")

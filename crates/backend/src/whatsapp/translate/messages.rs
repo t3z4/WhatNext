@@ -868,6 +868,15 @@ pub(super) fn history_message(
     msg.sticker_ref = super::util::sticker_ref_of(proto);
     carry_media_extras(&mut msg, proto);
     msg.mentions = super::util::mentioned_jids_of(proto);
+    // Quote context, the live path's rule whole: a reply
+    // restored from history keeps its quoted author,
+    // excerpt and stanza ID, or reopening the chat would
+    // strip every quote the live path had painted.
+    if let Some(quoted) = super::util::quoted_context_of(proto) {
+        msg.quoted_sender = quoted.0.map(|author_jid| book.author_label(&author_jid));
+        msg.quoted_body = quoted.1;
+        msg.quoted_id = Some(quoted.2);
+    }
     // The payload states the sender's certified business name
     // on the message itself when the sender holds one. The
     // name is a display source only; the verification tier
@@ -1063,6 +1072,7 @@ pub(in super::super) fn forward_upsert(
 /// other kinds, so this runs unconditionally.
 fn carry_media_extras(msg: &mut LiveMessage, proto: &whatsapp_rust::prelude::wa::Message) {
     msg.gif_playback = super::util::gif_playback_of(proto);
+    msg.video_note = super::util::video_note_of(proto);
     let (animated, lottie) = super::util::sticker_flags_of(proto);
     msg.sticker_animated = animated;
     msg.sticker_lottie = lottie;
@@ -1136,6 +1146,9 @@ pub(in super::super) fn body_for(
         }
         LiveMessageKind::Location { name, .. } => name.clone(),
         LiveMessageKind::Order { .. } => "Order".to_owned(),
+        LiveMessageKind::Product { title, .. } => {
+            if title.is_empty() { "Product".to_owned() } else { title.clone() }
+        }
         LiveMessageKind::Contact { name, .. } => name.clone(),
         LiveMessageKind::Carousel { body, .. } => body.clone(),
         LiveMessageKind::Buttons { .. } => "Buttons".to_owned(),
@@ -1243,8 +1256,8 @@ pub(in super::super) fn structured_text(
     }
     if let Some(product) = base.product_message.as_option() {
         let snapshot = product.product.as_option();
-        if let Some(text) = clean(product.body.clone())
-            .or_else(|| clean(snapshot.and_then(|p| p.title.clone())))
+        if let Some(text) = clean(snapshot.and_then(|p| p.title.clone()))
+            .or_else(|| clean(product.body.clone()))
             .or_else(|| clean(snapshot.and_then(|p| p.description.clone())))
         {
             return Some(text);
@@ -1356,6 +1369,72 @@ pub(in super::super) fn structured_text(
                     None => title,
                 });
             }
+        }
+    }
+    // An invite carries the name it invites to and the
+    // sender's caption beside it: both are the message's
+    // own words, and dropping the caption lost what the
+    // sender actually said about the group or channel.
+    // The kind label stands on the kind, never inside
+    // these words.
+    let invite_words = |name: Option<String>, caption: Option<String>| {
+        let parts: Vec<String> = [clean(name), clean(caption)].into_iter().flatten().collect();
+        (!parts.is_empty()).then(|| parts.join("\n"))
+    };
+    // A static pin carries its place name, its address
+    // and the sender's comment as separate fields: the
+    // classifier files only the name (or the address
+    // alone) on the kind, so without this recovery the
+    // address beside a name and the comment whole
+    // dropped, and the card, preview and quote never
+    // stated where the pin actually is or what the
+    // sender said about it. A part repeating the one
+    // before it states nothing twice.
+    if let Some(location) = base.location_message.as_option() {
+        let mut parts: Vec<String> = Vec::new();
+        for part in [
+            clean(location.name.clone()),
+            clean(location.address.clone()),
+            clean(location.comment.clone()),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if parts.last() != Some(&part) {
+                parts.push(part);
+            }
+        }
+        if !parts.is_empty() {
+            return Some(parts.join("\n"));
+        }
+    }
+    // A live location share files as the unsupported
+    // placeholder on a linked device, but its caption
+    // is the sender's own words: recovering it keeps
+    // what they said beside the placeholder label
+    // instead of dropping it whole.
+    if let Some(live) = base.live_location_message.as_option() {
+        if let Some(caption) = clean(live.caption.clone()) {
+            return Some(caption);
+        }
+    }
+    if let Some(invite) = base.group_invite_message.as_option() {
+        if let Some(words) = invite_words(invite.group_name.clone(), invite.caption.clone()) {
+            return Some(words);
+        }
+    }
+    if let Some(invite) = base.newsletter_admin_invite_message.as_option() {
+        if let Some(words) =
+            invite_words(invite.newsletter_name.clone(), invite.caption.clone())
+        {
+            return Some(words);
+        }
+    }
+    if let Some(invite) = base.newsletter_follower_invite_message_v2.as_option() {
+        if let Some(words) =
+            invite_words(invite.newsletter_name.clone(), invite.caption.clone())
+        {
+            return Some(words);
         }
     }
     None
@@ -1487,7 +1566,7 @@ pub(in super::super) fn unhandled_label(msg: &whatsapp_rust::prelude::wa::Messag
 }
 
 /// Translates one incoming message context into a chat + message
-/// upsert, in whatNext terms. Sender labels, the quoted author and
+/// upsert, in WhatNext terms. Sender labels, the quoted author and
 /// the direct-chat title resolve through the session identity
 /// book, in the documented order (saved contact name, push name,
 /// formatted phone number), so live traffic shows the same names
@@ -2082,8 +2161,9 @@ fn classify_unwrapped(msg: &whatsapp_rust::prelude::wa::Message) -> (LiveMessage
 }
 
 /// The carousel kind of an interactive message, when the
-/// message is a carousel: the cards with their titles, bodies
-/// and button labels, under the message's own body text.
+/// message is a carousel: the cards with their titles, bodies,
+/// image labels and button labels, under the message's own
+/// body text.
 /// Shared by the interactive arm and the template arm, because
 /// a template can wrap an interactive message of exactly this
 /// shape.
@@ -2111,11 +2191,106 @@ fn carousel_kind(
                 }
                 _ => Vec::new(),
             };
-            crate::LiveCard { title, body, image: None, buttons }
+            let image = carousel_card_image_label(card);
+            let thumbnail = carousel_card_thumbnail(card);
+            let image_ref = super::util::carousel_card_image_ref(card);
+            crate::LiveCard { title, body, image, thumbnail, image_ref, buttons }
         })
         .collect();
     let body = interactive.body.as_option().and_then(|b| b.text.clone()).unwrap_or_default();
     Some(LiveMessageKind::Carousel { body, cards })
+}
+
+/// The first of `labels` that stands non-blank, trimmed: the
+/// one label a card image tile paints, never a blank the
+/// tile would paint as an empty description.
+fn first_card_label<'a>(labels: impl IntoIterator<Item = Option<&'a str>>) -> Option<String> {
+    labels.into_iter().flatten().map(str::trim).find(|label| !label.is_empty()).map(str::to_owned)
+}
+
+/// The image label of one carousel card, read off its header
+/// media whole: the wire's own accessibility label first,
+/// then its caption, the header subtitle, and the media URL
+/// last, so the tile the GPUI card paints names what the
+/// sender sent and never an invented description. A product
+/// header names its snapshot, then the product image's own
+/// label, caption and URL, then the catalog title. A bare
+/// JPEG thumbnail carries no words of its own, so only the
+/// subtitle can name it; a document or location header is
+/// not a card image and names nothing, and a header with no
+/// media stands label-less, the card anatomy unchanged.
+fn carousel_card_image_label(
+    card: &whatsapp_rust::prelude::wa::message::InteractiveMessage,
+) -> Option<String> {
+    use whatsapp_rust::prelude::wa::message::interactive_message::header::Media;
+    let header = card.header.as_option()?;
+    let subtitle = header.subtitle.as_deref();
+    match &header.media {
+        Some(Media::ImageMessage(image)) => first_card_label([
+            image.accessibility_label.as_deref(),
+            image.caption.as_deref(),
+            subtitle,
+            image.static_url.as_deref(),
+            image.url.as_deref(),
+        ]),
+        Some(Media::VideoMessage(video)) => first_card_label([
+            video.accessibility_label.as_deref(),
+            video.caption.as_deref(),
+            subtitle,
+            video.static_url.as_deref(),
+            video.url.as_deref(),
+        ]),
+        Some(Media::ProductMessage(product)) => {
+            let snapshot = product.product.as_option();
+            let product_image = snapshot.and_then(|s| s.product_image.as_option());
+            first_card_label([
+                snapshot.and_then(|s| s.title.as_deref()),
+                product_image.and_then(|i| i.accessibility_label.as_deref()),
+                product_image.and_then(|i| i.caption.as_deref()),
+                subtitle,
+                product_image.and_then(|i| i.static_url.as_deref()),
+                product_image.and_then(|i| i.url.as_deref()),
+                product.catalog.as_option().and_then(|c| c.title.as_deref()),
+            ])
+        }
+        Some(Media::JpegThumbnail(bytes)) if !bytes.is_empty() => first_card_label([subtitle]),
+        _ => None,
+    }
+}
+
+/// The thumbnail bytes of one carousel card, read off
+/// its header media whole: an image or video header's
+/// own JPEG thumbnail, a product header's product
+/// image thumbnail, and a bare JPEG thumbnail header's
+/// bytes themselves. The same bound as every other
+/// wire thumbnail stands: empty bytes and anything
+/// past a thumbnail's size carry nothing, so a hostile
+/// or malformed header cannot grow the card without
+/// bound. A document or location header is not a card
+/// image and carries no bytes, and a header with no
+/// media stands byte-less, its label alone naming the
+/// tile. Bytes the sender did not embed arrive
+/// through the card picture fetch instead, by the
+/// header reference the card carries beside these.
+fn carousel_card_thumbnail(
+    card: &whatsapp_rust::prelude::wa::message::InteractiveMessage,
+) -> Option<Vec<u8>> {
+    use whatsapp_rust::prelude::wa::message::interactive_message::header::Media;
+    let header = card.header.as_option()?;
+    let bytes = match &header.media {
+        Some(Media::ImageMessage(image)) => image.jpeg_thumbnail.clone(),
+        Some(Media::VideoMessage(video)) => video.jpeg_thumbnail.clone(),
+        Some(Media::ProductMessage(product)) => product
+            .product
+            .as_option()
+            .and_then(|snapshot| snapshot.product_image.as_option())
+            .and_then(|image| image.jpeg_thumbnail.clone()),
+        Some(Media::JpegThumbnail(bytes)) => Some(bytes.clone()),
+        _ => None,
+    };
+    bytes.filter(|bytes| {
+        !bytes.is_empty() && bytes.len() <= super::util::MAX_PHOTO_THUMBNAIL_BYTES
+    })
 }
 
 /// The kind of an interactive message: a carousel when it
@@ -2577,13 +2752,13 @@ fn classify_unwrapped_deep(
         // the payload's fields.
         return (event_fields(event).into_kind(), false);
     }
-    if let Some(invite) = msg.group_invite_message.as_option() {
-        let label = invite
-            .group_name
-            .clone()
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| "Group invite".to_owned());
-        return (LiveMessageKind::Other(label), false);
+    if msg.group_invite_message.as_option().is_some() {
+        // The fixed kind label stands on the kind and the
+        // group name with the sender's caption stands as
+        // the body (see structured_text): filing the name
+        // as the label painted a bare group name as a
+        // system notice and dropped the caption whole.
+        return (LiveMessageKind::Other("Group invite".to_owned()), false);
     }
     if let Some(pin) = msg.pin_in_chat_message.as_option() {
         // A pin/unpin notice: the state change itself travels
@@ -2603,13 +2778,15 @@ fn classify_unwrapped_deep(
             false,
         );
     }
-    if let Some(invite) = msg.newsletter_admin_invite_message.as_option() {
-        let label = invite
-            .newsletter_name
-            .clone()
-            .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| "Channel invite".to_owned());
-        return (LiveMessageKind::Other(label), false);
+    if msg.newsletter_admin_invite_message.as_option().is_some()
+        || msg.newsletter_follower_invite_message_v2.as_option().is_some()
+    {
+        // The group invite's twin: the fixed label on the
+        // kind, the channel name and caption as the body.
+        // The follower invite fell through to the
+        // unsupported placeholder before, losing the
+        // channel it named and the sender's caption alike.
+        return (LiveMessageKind::Other("Channel invite".to_owned()), false);
     }
     if let Some(audio) = msg.audio_message.as_option() {
         // The ptt flag is the whole difference between a voice
@@ -2688,6 +2865,46 @@ fn classify_unwrapped_deep(
                 total_amount_1000: order.total_amount1000.unwrap_or(0),
                 currency: order.total_currency_code.clone().unwrap_or_default(),
                 status: status.to_owned(),
+            },
+            false,
+        );
+    }
+    if let Some(product) = msg.product_message.as_option() {
+        // A standalone product keeps its snapshot whole:
+        // filing it as text painted the title as a bubble
+        // the sender typed and lost the price, catalog
+        // and picture the payload stated. The body still
+        // comes from the text recovery (the product body,
+        // title or description), so previews and search
+        // keep the words.
+        let snapshot = product.product.as_option();
+        let thumbnail = snapshot
+            .and_then(|s| s.product_image.as_option())
+            .and_then(|image| image.jpeg_thumbnail.clone())
+            .filter(|bytes| {
+                !bytes.is_empty() && bytes.len() <= super::util::MAX_PHOTO_THUMBNAIL_BYTES
+            });
+        return (
+            LiveMessageKind::Product {
+                title: snapshot.and_then(|s| s.title.clone()).unwrap_or_default(),
+                description: snapshot
+                    .and_then(|s| s.description.clone())
+                    .unwrap_or_default(),
+                price_amount_1000: snapshot.and_then(|s| s.price_amount1000),
+                currency: snapshot
+                    .and_then(|s| s.currency_code.clone())
+                    .unwrap_or_default(),
+                retailer_id: snapshot
+                    .and_then(|s| s.retailer_id.clone())
+                    .unwrap_or_default(),
+                url: snapshot.and_then(|s| s.url.clone()).unwrap_or_default(),
+                catalog_title: product
+                    .catalog
+                    .as_option()
+                    .and_then(|c| c.title.clone())
+                    .unwrap_or_default(),
+                footer: product.footer.clone().unwrap_or_default(),
+                thumbnail,
             },
             false,
         );

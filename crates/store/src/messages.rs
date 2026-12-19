@@ -359,6 +359,7 @@ impl Store {
             photo_thumbnail: msg.photo_thumbnail.clone(),
             sticker_ref,
             gif_playback: msg.gif_playback,
+            video_note: msg.video_note,
             sticker_animated: msg.sticker_animated,
             sticker_lottie: msg.sticker_lottie,
             sticker_thumbnail: msg.sticker_thumbnail.clone(),
@@ -963,6 +964,7 @@ impl Store {
         msg.photo_thumbnail = data.photo_thumbnail;
         msg.sticker_ref = data.sticker_ref;
         msg.gif_playback = data.gif_playback;
+        msg.video_note = data.video_note;
         msg.sticker_animated = data.sticker_animated;
         msg.sticker_lottie = data.sticker_lottie;
         msg.sticker_thumbnail = data.sticker_thumbnail;
@@ -1216,8 +1218,27 @@ impl Store {
         id: &str,
         body: &str,
     ) -> Result<bool, StoreError> {
+        self.set_message_body_and_edited(chat_jid, id, body, true)
+    }
+
+    /// Sets one archived message's body and edited mark
+    /// exactly: the rollback of a refused edit restores
+    /// the pre-edit body, and a message that was never
+    /// edited must not page back in wearing the edited
+    /// mark the optimistic write filed. Returns false
+    /// when the message has no archived row.
+    ///
+    /// # Errors
+    /// [`StoreError`] on SQLite failures or a corrupt payload.
+    pub fn set_message_body_and_edited(
+        &self,
+        chat_jid: &str,
+        id: &str,
+        body: &str,
+        edited: bool,
+    ) -> Result<bool, StoreError> {
         self.note_revision();
-        let written = Self::write_message_body(&self.conn, chat_jid, id, body)?;
+        let written = Self::write_message_body(&self.conn, chat_jid, id, body, edited)?;
         if written {
             self.note_write_commit();
         }
@@ -1360,12 +1381,13 @@ impl Store {
         chat_jid: &str,
         id: &str,
         body: &str,
+        edited: bool,
     ) -> Result<bool, StoreError> {
         let Some(mut data) = Self::message_data_or_default(conn, chat_jid, id)? else {
             return Ok(false);
         };
-        data.edited = true;
-        if data.kind == Some(backend::LiveMessageKind::Unavailable) {
+        data.edited = edited;
+        if edited && data.kind == Some(backend::LiveMessageKind::Unavailable) {
             // A body write is an edit landing: the message's
             // content is known now, so a placeholder row heals
             // into the text message it turns out to be.

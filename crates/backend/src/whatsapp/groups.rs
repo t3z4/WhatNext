@@ -138,6 +138,26 @@ pub(super) fn participant_refusals(
         .collect()
 }
 
+/// The disappearing-messages timer one group's metadata
+/// reports, in the `ephemeral_secs` form a chat upsert
+/// carries. Only a present expiration is a reported timer:
+/// an absent ephemeral node (`None` settings) and a present
+/// but empty node (no expiration) both mean the response did
+/// not say, so both file `0` rather than inventing a value.
+/// A filed `0` in such a non-history upsert is not proof
+/// the timer is off (an explicit expiration of `0` files
+/// the same value as an unreported timer); both app merges
+/// keep the timer they already know across it. They diverge
+/// on a history upsert filing `0`, which clears the known
+/// timer in the GPUI merge and keeps it in the egui merge,
+/// and outside that GPUI history seed an authoritative off
+/// arrives through [`BackendEvent::DisappearingChanged`].
+pub(super) fn group_ephemeral_secs(
+    ephemeral: Option<&whatsapp_rust::GroupEphemeralSettings>,
+) -> u32 {
+    ephemeral.and_then(|settings| settings.expiration).unwrap_or(0)
+}
+
 /// Maps the library's share outcome onto the contract report.
 /// A retryable failure's token moves into the session store
 /// so the retry command can resume the prepared share; the
@@ -451,7 +471,7 @@ pub(super) async fn try_handle_groups(
                                 archived: false,
                                 locked: false,
                                 pinned: false,
-                                ephemeral_secs: 0,
+                                ephemeral_secs: group_ephemeral_secs(meta.ephemeral.as_ref()),
                                 muted: false,
                                 mute_until: 0,
                                 parent_jid: None,
@@ -838,14 +858,17 @@ pub(super) async fn try_handle_groups(
                 Ok(joined) => {
                     let group_jid = joined.group_jid().clone();
                     let jid = group_jid.to_string();
-                    let title = ctx
-                        .client
-                        .groups()
-                        .fetch_metadata(&group_jid)
-                        .await
-                        .ok()
+                    // The metadata fetched for the title also
+                    // carries the group's timer; a failed fetch
+                    // leaves both unknown instead of inventing
+                    // either.
+                    let meta = ctx.client.groups().fetch_metadata(&group_jid).await.ok();
+                    let title = meta
+                        .as_ref()
                         .and_then(|m| m.subject.as_ref().map(|s| s.as_str().to_owned()))
                         .unwrap_or_else(|| "Group".to_owned());
+                    let ephemeral_secs =
+                        meta.as_ref().map_or(0, |m| group_ephemeral_secs(m.ephemeral.as_ref()));
                     ctx.events.emit(BackendEvent::ChatUpsert(crate::LiveChat {
                         jid,
                         title,
@@ -858,7 +881,7 @@ pub(super) async fn try_handle_groups(
                         archived: false,
                         locked: false,
                         pinned: false,
-                        ephemeral_secs: 0,
+                        ephemeral_secs,
                         muted: false,
                         mute_until: 0,
                         parent_jid: None,
@@ -974,7 +997,10 @@ use crate::{LiveChat, LiveChatKind};
 
 #[cfg(test)]
 mod tests {
-    use super::{participant_refusal_words, participant_refusals, ParticipantChangeResponse};
+    use super::{
+        group_ephemeral_secs, participant_refusal_words, participant_refusals,
+        ParticipantChangeResponse,
+    };
     use crate::ParticipantOp as Op;
     use whatsapp_rust::wacore::protocol::ProtocolNode;
     use whatsapp_rust::wacore_binary::builder::NodeBuilder;
@@ -1029,6 +1055,35 @@ mod tests {
             assert_eq!(participant_refusal_words(op, "404"), "not a member of this group");
             assert_eq!(participant_refusal_words(op, "409"), "the server reported a conflict");
         }
+    }
+
+    #[test]
+    fn metadata_expiration_files_the_reported_timer() {
+        let settings = whatsapp_rust::GroupEphemeralSettings {
+            expiration: Some(86_400),
+            trigger: Some(1_700_000_000),
+        };
+        assert_eq!(group_ephemeral_secs(Some(&settings)), 86_400);
+    }
+
+    #[test]
+    fn explicit_zero_expiration_files_the_same_value_as_unknown() {
+        // The contract cannot tell a reported off from an
+        // unreported timer in a chat upsert; both file `0`,
+        // which the app merge treats as keep-known.
+        let off = whatsapp_rust::GroupEphemeralSettings { expiration: Some(0), trigger: None };
+        assert_eq!(group_ephemeral_secs(Some(&off)), 0);
+    }
+
+    #[test]
+    fn absent_or_empty_ephemeral_node_invents_no_timer() {
+        // No node in the response: the timer is unknown, and
+        // the upsert files the keep-known value, never a guess.
+        assert_eq!(group_ephemeral_secs(None), 0);
+        // A present but empty node says no more than an absent
+        // one, so it files the same unknown value.
+        let empty = whatsapp_rust::GroupEphemeralSettings { expiration: None, trigger: None };
+        assert_eq!(group_ephemeral_secs(Some(&empty)), 0);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! whatNext UI kit: the pure-drawing layer of the app.
+//! WhatNext UI kit: the pure-drawing layer of the app.
 //!
 //! Everything in this crate draws from data: functions take a
 //! painter or `egui::Ui`, the theme [`core::theme::Tokens`], and

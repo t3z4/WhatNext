@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Token fence for the whatNext workspace (wave 0.5.0, T1 / ).
+"""Token fence for the WhatNext workspace (wave 0.5.0, T1 / ).
 
 Fails when a MIGRATED surface carries a hard-coded UI structure
 literal again: a numeric corner radius, an all-numeric color, or

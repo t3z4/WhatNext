@@ -72,6 +72,46 @@ pub fn scripted_guest_channel() -> LiveChannel {
     }
 }
 
+/// The scripted channel directory: channels the fake
+/// account does not follow, in directory order, as
+/// FetchChannelDirectory pages through them. The guest
+/// channel leads; the rest exist so paging and search
+/// have more than one page and more than one answer to
+/// tell apart.
+#[must_use]
+pub fn scripted_directory() -> Vec<LiveChannel> {
+    let guest =
+        |jid: &str, name: &str, description: &str, followers: u64, invite: &str| LiveChannel {
+            jid: jid.to_owned(),
+            name: name.to_owned(),
+            description: description.to_owned(),
+            followers,
+            verified: false,
+            role: crate::LiveChannelRole::Guest,
+            muted: false,
+            follower_muted: false,
+            invite_code: Some(invite.to_owned()),
+            created_at: 1_685_000_000,
+        };
+    vec![
+        scripted_guest_channel(),
+        guest(
+            "10000000009@newsletter",
+            "Trail Notes (live demo)",
+            "Trail conditions and weekend routes.",
+            940,
+            "TrailNotesDemo",
+        ),
+        guest(
+            "10000000010@newsletter",
+            "Harbor Kitchen (live demo)",
+            "Recipes from the harbor market.",
+            2_150,
+            "HarborKitchenDemo",
+        ),
+    ]
+}
+
 /// One followed-channel text post, built the way the server
 /// builds it: a newsletter history entry run through the
 /// production translate, not a hand-built `LiveMessage`. The
@@ -667,6 +707,45 @@ pub(super) fn try_handle_channels(
                 ctx.events.emit(BackendEvent::ChannelInfoFailed {
                     jid: jid.clone(),
                     message: "That channel is not part of the test-mode script.".to_owned(),
+                });
+            }
+        }
+        BackendCommand::FetchChannelDirectory { query, cursor } => {
+            if take_failure(&mut ctx.fail_next, "FetchChannelDirectory") {
+                ctx.events.emit(BackendEvent::ChannelDirectoryFetchFailed {
+                    query,
+                    cursor,
+                    message: "Loading the channel directory failed: connection lost".to_owned(),
+                });
+            } else {
+                // The fake pages two at a time behind an
+                // offset cursor, so load-more and its end
+                // are both reachable in tests; a search
+                // narrows by name and description, the
+                // directory search's own fields.
+                let needle = query.as_deref().map(str::trim).unwrap_or_default().to_lowercase();
+                let matches: Vec<LiveChannel> = scripted_directory()
+                    .into_iter()
+                    .filter(|channel| {
+                        needle.is_empty()
+                            || channel.name.to_lowercase().contains(&needle)
+                            || channel.description.to_lowercase().contains(&needle)
+                    })
+                    .collect();
+                let start = cursor
+                    .as_deref()
+                    .and_then(|cursor| cursor.parse::<usize>().ok())
+                    .unwrap_or(0)
+                    .min(matches.len());
+                let entries: Vec<LiveChannel> =
+                    matches.iter().skip(start).take(2).cloned().collect();
+                let next = start + entries.len();
+                let next_cursor = (next < matches.len()).then(|| next.to_string());
+                ctx.events.emit(BackendEvent::ChannelDirectoryFetched {
+                    query,
+                    cursor,
+                    entries,
+                    next_cursor,
                 });
             }
         }

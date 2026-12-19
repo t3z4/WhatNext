@@ -6,9 +6,75 @@ use crate::{BackendCommand, BackendEvent, ChatAction};
 
 use super::super::translate::{event_creation_upsert, forward_upsert, poll_creation_upsert};
 use super::super::util::{
-    app_state_error_words, build_message_target, cap_event_secrets, cap_poll_secrets, error_words,
-    lock_cache, proto_is_view_once, unix_now,
+    app_state_error_words, build_message_target, cache_proto, cached_proto, cap_event_secrets,
+    cap_poll_secrets, error_words, lock_cache, proto_is_view_once, unix_now,
 };
+
+/// The one event an edit dispatch settles with. The library
+/// gives no success echo of an own edit on this path, so the
+/// backend emits [`BackendEvent::MessageEdited`] itself when
+/// the library call returns `Ok`, the same rule the reaction
+/// arm follows and the same event the fake backend answers
+/// with: without it the app's optimistic edit stays pending
+/// forever, and a later failure could roll back an edit the
+/// send already carried. `Ok` is all the echo claims. It is
+/// not a server acknowledgement this backend observed, so the
+/// local state can settle ahead of the other side, and a
+/// refusal the server never reports back draws no failure
+/// event after it. A wire echo of the same edit arriving
+/// later repeats this event with the same fields; applying
+/// it again pops no pending write once the queue is empty
+/// and rewrites the same archived body, so it changes
+/// nothing. A failed call stays a failure: it answers
+/// [`BackendEvent::EditMessageFailed`] and never the echo.
+fn edit_settlement(
+    chat_jid: &str,
+    message_id: &str,
+    new_body: &str,
+    result: Result<(), String>,
+) -> BackendEvent {
+    match result {
+        Ok(()) => BackendEvent::MessageEdited {
+            chat_jid: chat_jid.to_owned(),
+            message_id: message_id.to_owned(),
+            new_body: new_body.to_owned(),
+        },
+        Err(message) => BackendEvent::EditMessageFailed {
+            chat_jid: chat_jid.to_owned(),
+            message_id: message_id.to_owned(),
+            message,
+        },
+    }
+}
+
+/// The one event a revoke dispatch settles with, the edit
+/// rule above for delete-for-everyone: the backend emits
+/// [`BackendEvent::MessageRevoked`] itself when the library
+/// call returns `Ok`, matching the fake backend, because no
+/// success echo arrives on this path and the app's optimistic
+/// tombstone otherwise never settles. The claim and the risk
+/// are the edit echo's: `Ok` from the library, no server
+/// acknowledgement observed here, local state possibly ahead
+/// of the other side, and no failure event if the server
+/// refuses without reporting it. A wire echo of the same
+/// revoke repeats this event; applying it again pops no
+/// pending write once the queue is empty and rewrites the
+/// same archived tombstone bit, so it changes nothing. A
+/// failed call answers [`BackendEvent::RevokeMessageFailed`]
+/// and never the echo.
+fn revoke_settlement(chat_jid: &str, message_id: &str, result: Result<(), String>) -> BackendEvent {
+    match result {
+        Ok(()) => BackendEvent::MessageRevoked {
+            chat_jid: chat_jid.to_owned(),
+            message_id: message_id.to_owned(),
+        },
+        Err(message) => BackendEvent::RevokeMessageFailed {
+            chat_jid: chat_jid.to_owned(),
+            message_id: message_id.to_owned(),
+            message,
+        },
+    }
+}
 
 #[allow(clippy::result_large_err)]
 pub(super) async fn try_handle_messages(
@@ -82,6 +148,12 @@ pub(super) async fn try_handle_messages(
                                 ),
                             );
                             cap_poll_secrets(&ctx.poll_secrets);
+                            cache_proto(
+                                &ctx.proto_cache,
+                                &chat_jid,
+                                created.send_result().message_id.as_ref(),
+                                created.send_result().message.clone(),
+                            );
                             // The creation upsert: the only confirmation a poll
                             // send gets, carrying the secret and creator the
                             // app archives.
@@ -159,10 +231,10 @@ pub(super) async fn try_handle_messages(
                     }
                 }
                 (None, _) => fail(
-                    "This poll cannot be voted on from whatNext: its \
+                    "This poll cannot be voted on from WhatNext: its \
                                   creation secret is not available. The secret \
                                   travels with the poll when it is created or \
-                                  received, and whatNext keeps it with the archived \
+                                  received, and WhatNext keeps it with the archived \
                                   poll; this poll's secret never reached this \
                                   device, so the poll predates the archive or the \
                                   sender's client did not include it."
@@ -233,6 +305,12 @@ pub(super) async fn try_handle_messages(
                                 ),
                             );
                             cap_event_secrets(&ctx.event_secrets);
+                            cache_proto(
+                                &ctx.proto_cache,
+                                &chat_jid,
+                                created.send_result().message_id.as_ref(),
+                                created.send_result().message.clone(),
+                            );
                             // The creation upsert: the
                             // only confirmation an
                             // event send gets, carrying
@@ -325,10 +403,10 @@ pub(super) async fn try_handle_messages(
                     }
                 },
                 (None, _) => fail(
-                    "This event cannot be answered from whatNext: its \
+                    "This event cannot be answered from WhatNext: its \
                                   creation secret is not available. The secret \
                                   travels with the event when it is created or \
-                                  received, and whatNext keeps it with the archived \
+                                  received, and WhatNext keeps it with the archived \
                                   event; this event's secret never reached this \
                                   device, so the event predates the archive or the \
                                   sender's client did not include it."
@@ -374,10 +452,10 @@ pub(super) async fn try_handle_messages(
                 .cloned();
             match cached {
                 None => fail(
-                    "This event cannot be edited from whatNext: its \
+                    "This event cannot be edited from WhatNext: its \
                                   creation secret is not available. The secret \
                                   travels with the event when it is created or \
-                                  received, and whatNext keeps it with the archived \
+                                  received, and WhatNext keeps it with the archived \
                                   event; this event's secret never reached this \
                                   device, so the event predates the archive or the \
                                   sender's client did not include it."
@@ -477,11 +555,26 @@ pub(super) async fn try_handle_messages(
                         whatsapp_rust::MessageRef::new(&jid, id, sender.as_ref(), from_me)
                     });
                     match target {
-                        Ok(target) => {
-                            if let Err(e) = ctx.client.send_reaction(&target, &emoji).await {
+                        Ok(target) => match ctx.client.send_reaction(&target, &emoji).await {
+                            // The success echo the fake backend
+                            // already sends and the app settles
+                            // its optimistic write on: without
+                            // it a landed reaction stays pending
+                            // forever, and a later failure could
+                            // roll back a reaction the server
+                            // holds. A server echo of the same
+                            // reaction arriving as a message is
+                            // idempotent against this one.
+                            Ok(_) => ctx.events.emit(BackendEvent::ReactionUpdate {
+                                chat_jid: chat_jid.clone(),
+                                message_id: message_id.clone(),
+                                actor: "Me".to_owned(),
+                                emoji: emoji.clone(),
+                            }),
+                            Err(e) => {
                                 fail(format!("Reaction failed: {}", error_words(&e)));
                             }
-                        }
+                        },
                         Err(e) => fail(format!("Reaction target invalid: {}", error_words(&e))),
                     }
                 }
@@ -493,7 +586,16 @@ pub(super) async fn try_handle_messages(
                 Ok(jid) => {
                     let sender = sender_jid.and_then(|s| s.parse::<Jid>().ok());
                     let ids: Vec<&str> = message_ids.iter().map(String::as_str).collect();
-                    let _ = ctx.client.mark_as_read(&jid, sender.as_ref(), &ids).await;
+                    // A refused receipt is spoken, never
+                    // swallowed: the app has already painted
+                    // the chat read locally, so silence here
+                    // would leave the sender's ticks and the
+                    // cross-device read state quietly wrong.
+                    if let Err(e) = ctx.client.mark_as_read(&jid, sender.as_ref(), &ids).await {
+                        ctx.events.emit(BackendEvent::Error {
+                            message: format!("Marking as read failed: {}", error_words(&e)),
+                        });
+                    }
                 }
                 Err(e) => ctx.events.emit(BackendEvent::Error {
                     message: format!("Invalid chat address: {}", error_words(&e)),
@@ -509,7 +611,11 @@ pub(super) async fn try_handle_messages(
                     // downgrade itself for direct chats
                     // when the account's receipts are off,
                     // so this send is never gated here.
-                    let _ = ctx.client.mark_as_played(&jid, sender.as_ref(), &ids).await;
+                    if let Err(e) = ctx.client.mark_as_played(&jid, sender.as_ref(), &ids).await {
+                        ctx.events.emit(BackendEvent::Error {
+                            message: format!("Marking as played failed: {}", error_words(&e)),
+                        });
+                    }
                 }
                 Err(e) => ctx.events.emit(BackendEvent::Error {
                     message: format!("Invalid chat address: {}", error_words(&e)),
@@ -579,11 +685,25 @@ pub(super) async fn try_handle_messages(
                         Ok(target) => {
                             let request = whatsapp_rust::EditRequest::new(
                                 target,
-                                whatsapp_rust::prelude::wa::Message::text(new_body),
+                                whatsapp_rust::prelude::wa::Message::text(new_body.clone()),
                             );
-                            if let Err(e) = ctx.client.edit_message(request).await {
-                                fail(format!("Editing failed: {}", error_words(&e)));
-                            }
+                            // Settle either way, the reaction
+                            // rule: the success echo is the
+                            // backend's own (see
+                            // `edit_settlement`), a failure
+                            // stays EditMessageFailed.
+                            let result = ctx
+                                .client
+                                .edit_message(request)
+                                .await
+                                .map(|_| ())
+                                .map_err(|e| format!("Editing failed: {}", error_words(&e)));
+                            ctx.events.emit(edit_settlement(
+                                &chat_jid,
+                                &message_id,
+                                &new_body,
+                                result,
+                            ));
                         }
                         Err(_) => {
                             fail("That message reference is invalid.".to_owned());
@@ -614,9 +734,16 @@ pub(super) async fn try_handle_messages(
                 Ok((jid, sender, mid)) => {
                     match whatsapp_rust::MessageRef::new(&jid, mid, sender.as_ref(), from_me) {
                         Ok(target) => {
-                            if let Err(e) = ctx.client.revoke_message(&target).await {
-                                fail(format!("Deleting for everyone failed: {}", error_words(&e)));
-                            }
+                            // Settle either way, the reaction
+                            // rule: the success echo is the
+                            // backend's own (see
+                            // `revoke_settlement`), a failure
+                            // stays RevokeMessageFailed.
+                            let result =
+                                ctx.client.revoke_message(&target).await.map(|_| ()).map_err(|e| {
+                                    format!("Deleting for everyone failed: {}", error_words(&e))
+                                });
+                            ctx.events.emit(revoke_settlement(&chat_jid, &message_id, result));
                         }
                         Err(_) => {
                             fail("That message reference is invalid.".to_owned());
@@ -694,10 +821,7 @@ pub(super) async fn try_handle_messages(
             }
         }
         BackendCommand::ForwardMessage { from_chat_jid, message_id, to_chat_jid } => {
-            let proto = lock_cache(&ctx.proto_cache)
-                .0
-                .get(&(from_chat_jid.clone(), message_id.clone()))
-                .cloned();
+            let proto = cached_proto(&ctx.proto_cache, &from_chat_jid, &message_id);
             match (proto, to_chat_jid.parse::<Jid>()) {
                 (Some(_), Ok(_)) if is_broadcast_list(&to_chat_jid) => {
                     // Forwarding into a broadcast list is
@@ -721,6 +845,15 @@ pub(super) async fn try_handle_messages(
                 (Some(proto), Ok(to)) => {
                     match ctx.client.forward_message(to, &proto).await {
                         Ok(sent) => {
+                            // The forwarded copy is an own send
+                            // too: cache it so it can be
+                            // forwarded again this session.
+                            cache_proto(
+                                &ctx.proto_cache,
+                                &to_chat_jid,
+                                sent.message_id.as_ref(),
+                                sent.message.clone(),
+                            );
                             // The forward's upsert:
                             // the only confirmation
                             // a forward gets, built
@@ -991,8 +1124,21 @@ pub(super) async fn try_handle_messages(
                     } else {
                         ctx.client.blocking().unblock(&jid).await
                     };
-                    if let Err(e) = result {
-                        fail(format!("Blocking failed: {}", error_words(&e)));
+                    match result {
+                        Ok(()) => {
+                            // Report the server's list back
+                            // so the app settles the toggle
+                            // it painted optimistically, the
+                            // fake's rule; a failed fetch
+                            // stays silent and the connect
+                            // seed reconciles.
+                            if let Ok(entries) = ctx.client.blocking().get_blocklist().await {
+                                let jids =
+                                    entries.iter().map(|e| e.jid.to_string()).collect::<Vec<_>>();
+                                ctx.events.emit(BackendEvent::Blocklist(jids));
+                            }
+                        }
+                        Err(e) => fail(format!("Blocking failed: {}", error_words(&e))),
                     }
                 }
                 Err(e) => fail(format!("Invalid chat address: {}", error_words(&e))),
@@ -1011,3 +1157,114 @@ pub(super) async fn try_handle_messages(
 }
 
 use super::super::send_queue::is_broadcast_list;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sink() -> (crate::EventSink, std::sync::mpsc::Receiver<BackendEvent>) {
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        (crate::EventSink { tx, wake: std::sync::Arc::new(|| {}) }, rx)
+    }
+
+    /// A completed edit settles with the backend's own
+    /// MessageEdited echo, the event the fake backend
+    /// answers with, carrying the exact chat, message and
+    /// replacement body the command named. Exactly one
+    /// event: no failure rides beside the echo.
+    #[test]
+    fn a_completed_edit_emits_the_edited_echo() {
+        let (events, rx) = sink();
+        events.emit(edit_settlement("123@s.whatsapp.net", "MSG1", "new body", Ok(())));
+        assert_eq!(
+            rx.try_recv().expect("the echo is emitted"),
+            BackendEvent::MessageEdited {
+                chat_jid: "123@s.whatsapp.net".to_owned(),
+                message_id: "MSG1".to_owned(),
+                new_body: "new body".to_owned(),
+            }
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settlement event");
+    }
+
+    /// A failed edit stays a failure: EditMessageFailed
+    /// naming the same message, never the success echo the
+    /// app would settle its optimistic body on.
+    #[test]
+    fn a_failed_edit_emits_only_the_failure() {
+        let (events, rx) = sink();
+        events.emit(edit_settlement(
+            "123@s.whatsapp.net",
+            "MSG1",
+            "new body",
+            Err("Editing failed: connection lost".to_owned()),
+        ));
+        assert_eq!(
+            rx.try_recv().expect("the failure is emitted"),
+            BackendEvent::EditMessageFailed {
+                chat_jid: "123@s.whatsapp.net".to_owned(),
+                message_id: "MSG1".to_owned(),
+                message: "Editing failed: connection lost".to_owned(),
+            }
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settlement event");
+    }
+
+    /// A completed revoke settles with the backend's own
+    /// MessageRevoked echo, the fake backend's answer,
+    /// naming the exact chat and message. Exactly one
+    /// event: no failure rides beside the echo.
+    #[test]
+    fn a_completed_revoke_emits_the_revoked_echo() {
+        let (events, rx) = sink();
+        events.emit(revoke_settlement("123@s.whatsapp.net", "MSG1", Ok(())));
+        assert_eq!(
+            rx.try_recv().expect("the echo is emitted"),
+            BackendEvent::MessageRevoked {
+                chat_jid: "123@s.whatsapp.net".to_owned(),
+                message_id: "MSG1".to_owned(),
+            }
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settlement event");
+    }
+
+    /// A failed revoke stays a failure:
+    /// RevokeMessageFailed naming the same message, never
+    /// the success echo the app would settle its optimistic
+    /// tombstone on.
+    #[test]
+    fn a_failed_revoke_emits_only_the_failure() {
+        let (events, rx) = sink();
+        events.emit(revoke_settlement(
+            "123@s.whatsapp.net",
+            "MSG1",
+            Err("Deleting for everyone failed: connection lost".to_owned()),
+        ));
+        assert_eq!(
+            rx.try_recv().expect("the failure is emitted"),
+            BackendEvent::RevokeMessageFailed {
+                chat_jid: "123@s.whatsapp.net".to_owned(),
+                message_id: "MSG1".to_owned(),
+                message: "Deleting for everyone failed: connection lost".to_owned(),
+            }
+        );
+        assert!(rx.try_recv().is_err(), "exactly one settlement event");
+    }
+
+    /// The duplicate echo a late wire report of the same
+    /// edit or revoke produces is the same event again,
+    /// field for field: the app's second application pops
+    /// no pending write once its queue is empty and
+    /// rewrites the same archived body or tombstone bit,
+    /// so the repeat settles the state it already holds
+    /// instead of moving it.
+    #[test]
+    fn a_repeated_echo_is_the_same_event_again() {
+        let edit = edit_settlement("123@s.whatsapp.net", "MSG1", "new body", Ok(()));
+        let edit_again = edit_settlement("123@s.whatsapp.net", "MSG1", "new body", Ok(()));
+        assert_eq!(edit, edit_again, "the repeated edit echo carries the same fields");
+        let revoke = revoke_settlement("123@s.whatsapp.net", "MSG1", Ok(()));
+        let revoke_again = revoke_settlement("123@s.whatsapp.net", "MSG1", Ok(()));
+        assert_eq!(revoke, revoke_again, "the repeated revoke echo carries the same fields");
+    }
+}

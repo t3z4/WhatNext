@@ -226,6 +226,31 @@ pub enum MessageKind {
         /// `ACCEPTED`, `DECLINED`; empty when unstated).
         status: String,
     },
+    /// A standalone product: one catalog item a business
+    /// sent into the chat, rendered as its own card with
+    /// the snapshot's title, price and catalog, never as
+    /// a text bubble carrying only its title. The message
+    /// body carries the title (else the product's own
+    /// words) for previews, quotes and search.
+    Product {
+        /// Product title (may be empty).
+        title: String,
+        /// Product description (may be empty).
+        description: String,
+        /// Price in thousandths of the currency unit,
+        /// when the snapshot states one.
+        price_amount_1000: Option<i64>,
+        /// ISO 4217 currency code of the price.
+        currency: String,
+        /// Retailer id (may be empty).
+        retailer_id: String,
+        /// Product URL (may be empty).
+        url: String,
+        /// Catalog title (may be empty).
+        catalog_title: String,
+        /// Footer line (may be empty).
+        footer: String,
+    },
     /// A sticker: a small square image rendered at sticker
     /// size inside the bubble, never as a photo card. Its bytes
     /// are fetched on demand like a photo's, through the sticker
@@ -637,6 +662,19 @@ impl Message {
 /// values the protocol carries.
 pub const EPHEMERAL_OPTIONS: [u32; 4] = [0, 86_400, 604_800, 7_776_000];
 
+/// The Meta AI system list id, pinned from the protocol
+/// library: whatsapp-rust at the rev `crates/backend/Cargo.toml`
+/// carries (`f326af669b36263a23ecbf682ab64580098b1faa`) names
+/// it `META_AI_LIST_ID` in `wacore/src/types/labels.rs` and
+/// excludes it first in `ChatLabel::is_custom`, before the
+/// list type is read. That constant is private to the
+/// library, so the value is restated here, once, for every
+/// surface that classifies a label as custom or not (the
+/// archive replace and the GPUI model and live adapter);
+/// the tests pin the literal independently. Recheck it
+/// against the library whenever the pinned rev moves.
+pub const META_AI_LIST_ID: &str = "__meta_ai_list__";
+
 /// The only text a view-once message may contribute to
 /// glanceable surfaces (chat-list previews, notification
 /// bodies, starred rows): the placeholder its bubble shows.
@@ -847,6 +885,8 @@ pub enum PreviewMedia {
     Event,
     /// A sticker.
     Sticker,
+    /// A standalone product.
+    Product,
 }
 
 impl PreviewMedia {
@@ -863,6 +903,7 @@ impl PreviewMedia {
             Self::Poll => "Poll".to_owned(),
             Self::Event => "Event".to_owned(),
             Self::Sticker => "Sticker".to_owned(),
+            Self::Product => "Product".to_owned(),
         }
     }
 
@@ -879,6 +920,7 @@ impl PreviewMedia {
             MessageKind::Poll { .. } => Some(Self::Poll),
             MessageKind::Event { .. } => Some(Self::Event),
             MessageKind::Sticker => Some(Self::Sticker),
+            MessageKind::Product { .. } => Some(Self::Product),
             // No media summary: the chat row shows the message
             // body, which for an unsupported message is the
             // payload label itself, the most truthful one-line
@@ -1001,7 +1043,7 @@ pub struct Chat {
     /// The chat is Meta's AI assistant contact (in live data this
     /// is recognized by the exact chat title "Meta AI", the
     /// library surfaces no dedicated AI-contact flag; see
-    /// docs/ARCHITECTURE.md). Distinct from whatNext's own
+    /// docs/ARCHITECTURE.md). Distinct from WhatNext's own
     /// user-provider "AI Assistant" chat.
     pub meta_ai: bool,
     /// Community this group belongs to, if any (group profile
@@ -1078,7 +1120,7 @@ pub fn demo_account() -> DemoAccount {
 /// on this. The people are ordinary on purpose: friends, family and
 /// neighbours chatting through December about holiday plans, trips
 /// home, the year-end sales and the weather. Two threads are a little
-/// meta: in one DM and one group, people talk about whatNext itself,
+/// meta: in one DM and one group, people talk about WhatNext itself,
 /// the client they are chatting from.
 #[must_use]
 pub fn demo_chats() -> Vec<Chat> {
@@ -1144,7 +1186,7 @@ pub fn demo_chats() -> Vec<Chat> {
             "Maple Street Neighbors",
             "Ava, David, Emma, Mike",
             "Ava",
-            "Made a little poll in whatNext for the food list, so we don't end up with five potato salads again",
+            "Made a little poll in WhatNext for the food list, so we don't end up with five potato salads again",
             "14:15",
             0,
             0,
@@ -1666,7 +1708,7 @@ pub fn demo_messages_for(chat_id: u64) -> Vec<Message> {
             Message::theirs(
                 6003,
                 "Ava",
-                "Made a little poll in whatNext for the food list, so we don't end up with five potato salads again",
+                "Made a little poll in WhatNext for the food list, so we don't end up with five potato salads again",
                 "14:15",
             ),
         ],
@@ -1701,7 +1743,7 @@ pub fn demo_messages_for(chat_id: u64) -> Vec<Message> {
             Message::theirs(
                 10001,
                 "David Kim",
-                "ok so I finally tried whatNext, that WhatsApp client everyone in the group keeps mentioning",
+                "ok so I finally tried WhatNext, that WhatsApp client everyone in the group keeps mentioning",
                 "09:41",
             ),
             Message::mine(10002, "and? verdict?", "09:50"),

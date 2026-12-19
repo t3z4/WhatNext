@@ -359,7 +359,7 @@ impl App {
         } else {
             self.shell.notice = Some(Notice::error(format!(
                 "The {feature_id} feature crashed. \
-                 The rest of whatNext is unaffected."
+                 The rest of WhatNext is unaffected."
             )));
             None
         }

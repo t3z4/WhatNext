@@ -354,7 +354,7 @@ impl App {
         }
         let queued = paths.clone();
         let spawned = std::thread::Builder::new()
-            .name("whatNext-sticker-previews".to_owned())
+            .name("whatnext-sticker-previews".to_owned())
             .spawn(move || {
                 for path in paths {
                     let stamp = StickerFileStamp::of(&path);

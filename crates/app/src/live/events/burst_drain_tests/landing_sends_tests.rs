@@ -60,6 +60,7 @@ pub(super) fn avatar_events_cache_invalidate_and_negative() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     tx.send(BackendEvent::AvatarBytes {
         jid: CHAT_JID.to_owned(),
+        generation: 0,
         picture_id: Some("pic-1".to_owned()),
         bytes: png_bytes(),
     })
@@ -80,7 +81,7 @@ pub(super) fn avatar_events_cache_invalidate_and_negative() {
         let store = session.store.as_ref().unwrap();
         assert!(store.avatar(CHAT_JID).unwrap().is_none(), "and its archive row");
     }
-    tx.send(BackendEvent::AvatarMissing { jid: CHAT_JID.to_owned() }).unwrap();
+    tx.send(BackendEvent::AvatarMissing { jid: CHAT_JID.to_owned(), generation: 0 }).unwrap();
     drain_all(&mut app, &ctx);
     let session = app.session.live.as_ref().unwrap();
     assert!(session.avatar_missing.contains_key(CHAT_JID), "the negative is remembered");
@@ -104,7 +105,7 @@ pub(super) fn avatar_outcomes_clear_the_in_flight_mark() {
         let session = app.session.live.as_mut().unwrap();
         session.avatar_requested.insert(CHAT_JID.to_owned());
     }
-    tx.send(BackendEvent::AvatarUnavailable { jid: CHAT_JID.to_owned() }).unwrap();
+    tx.send(BackendEvent::AvatarUnavailable { jid: CHAT_JID.to_owned(), generation: 0 }).unwrap();
     drain_all(&mut app, &ctx);
     {
         let session = app.session.live.as_ref().unwrap();
@@ -116,7 +117,7 @@ pub(super) fn avatar_outcomes_clear_the_in_flight_mark() {
         let session = app.session.live.as_mut().unwrap();
         session.avatar_requested.insert(CHAT_JID.to_owned());
     }
-    tx.send(BackendEvent::AvatarMissing { jid: CHAT_JID.to_owned() }).unwrap();
+    tx.send(BackendEvent::AvatarMissing { jid: CHAT_JID.to_owned(), generation: 0 }).unwrap();
     drain_all(&mut app, &ctx);
     let session = app.session.live.as_ref().unwrap();
     assert!(!session.avatar_requested.contains(CHAT_JID), "an answer clears the mark");
@@ -142,6 +143,7 @@ pub(super) fn undecodable_avatar_bytes_record_a_negative_and_do_not_refetch() {
     }
     tx.send(BackendEvent::AvatarBytes {
         jid: CHAT_JID.to_owned(),
+        generation: 0,
         picture_id: None,
         bytes: b"not an image".to_vec(),
     })
@@ -185,6 +187,7 @@ pub(super) fn undecodable_avatar_bytes_record_a_negative_and_do_not_refetch() {
     // A later decodable answer lands and clears the negative.
     tx.send(BackendEvent::AvatarBytes {
         jid: CHAT_JID.to_owned(),
+        generation: 0,
         picture_id: Some("pic-2".to_owned()),
         bytes: png_bytes(),
     })
@@ -662,7 +665,7 @@ pub(super) fn send_failure_restores_the_text_into_an_empty_draft_only() {
 pub(super) fn learned_lid_mapping_drops_the_avatar_negative() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     let lid = "123456789012345@lid";
-    tx.send(BackendEvent::AvatarMissing { jid: lid.to_owned() }).unwrap();
+    tx.send(BackendEvent::AvatarMissing { jid: lid.to_owned(), generation: 0 }).unwrap();
     drain_all(&mut app, &ctx);
     assert!(
         app.session.live.as_ref().unwrap().avatar_missing.contains_key(lid),
@@ -1437,7 +1440,7 @@ pub(super) fn elsewhere_report_for_another_call_leaves_the_ringing_one_alone() {
 #[test]
 pub(super) fn call_history_is_reloaded_from_the_archive_by_a_new_session() {
     let dir =
-        std::env::temp_dir().join(format!("whatNext-app-calls-restart-{}", std::process::id()));
+        std::env::temp_dir().join(format!("whatnext-app-calls-restart-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("archive.db");
     let _ = std::fs::remove_file(&path);

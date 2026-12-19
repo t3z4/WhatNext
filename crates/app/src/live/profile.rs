@@ -808,23 +808,66 @@ impl crate::state::App {
         // dispatch has left, because on a dead channel the
         // receipts could never be re-earned while the mirror
         // and the archive permanently said read.
-        let protocol_ids: Vec<String> =
+        let queued: Vec<String> =
             self.session.unread_live.get(&chat_id).cloned().unwrap_or_default();
-        // The read-state sync is decoupled from the receipt
-        // queue: the badge is a stored,
-        // protocol-seeded counter that survives restarts,
-        // while the queue holds only this session's new-push
-        // protocol ids, so after a restart the badge can stand
-        // (seeded at link, restored from the archive) with an
-        // empty queue. Gating the patch and the local zero on
-        // the queue made such a count impossible to clear from
-        // this client. The patch and the zero therefore run
-        // whenever the chat stands unread or receipts are
-        // queued; the per-message receipts below send only
-        // for the queued ids, which may legitimately be none.
-        // A chat that stands read with an empty queue sends
-        // nothing at all.
+        // The badge is a stored, protocol-seeded counter
+        // that survives restarts, while the queue holds only
+        // this session's new-push protocol ids, so after a
+        // restart the badge can stand (seeded at link,
+        // restored from the archive) with an empty queue.
+        // The receipts therefore cover the union of the
+        // queue and the stored unread tail, the GPUI model:
+        // the egui mirror carries no per-message read flag
+        // for incoming messages, so the tail is the last
+        // `badge` incoming rows of the mirror, the same
+        // delimitation the unread divider uses. Archive
+        // seeding restores those
+        // rows with their protocol ids and sender JIDs, so
+        // a chat opened after a restart receipts the
+        // messages its badge stands for instead of only
+        // clearing the count. The stored tail goes first,
+        // in mirror (chronological) order, then queued ids
+        // the tail does not already name, in queue order:
+        // one stable order, each id once. A tail row whose
+        // protocol id was never recorded still spends its
+        // badge slot, so the tail never reaches back into
+        // messages the count does not cover. The patch and
+        // the local zero below run whenever the chat stands
+        // unread or receipts are queued, even when no id
+        // resolves; a chat that stands read with an empty
+        // queue sends nothing at all.
         let badge = self.chatlist.chats.iter().find(|c| c.id == chat_id).map_or(0, |c| c.unread);
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut protocol_ids: Vec<String> = Vec::new();
+        if badge > 0 {
+            if let Some(rows) = session.messages.get(&chat_id) {
+                let mut remaining = usize::try_from(badge).unwrap_or(usize::MAX);
+                let mut tail: Vec<String> = Vec::new();
+                for (_, message) in rows.iter().rev() {
+                    if remaining == 0 {
+                        break;
+                    }
+                    if message.is_mine()
+                        || matches!(message.kind, MessageKind::System | MessageKind::Notice(_))
+                    {
+                        continue;
+                    }
+                    remaining -= 1;
+                    if let Some(pid) = self.session.protocol_ids.get(&message.id) {
+                        if seen.insert(pid.clone()) {
+                            tail.push(pid.clone());
+                        }
+                    }
+                }
+                tail.reverse();
+                protocol_ids = tail;
+            }
+        }
+        for pid in queued {
+            if seen.insert(pid.clone()) {
+                protocol_ids.push(pid);
+            }
+        }
         if protocol_ids.is_empty() && badge == 0 {
             // Nothing dispatches, so nothing can fail: the
             // engagement is spent by this mark, as before, so
@@ -842,7 +885,7 @@ impl crate::state::App {
         if !protocol_ids.is_empty() && jid.ends_with("@g.us") {
             // A group receipt names the message sender as its
             // participant, and one receipt stanza carries one
-            // participant, so the queue goes out grouped by
+            // participant, so the ids go out grouped by
             // sender: one MarkAsRead per author, in first-seen
             // order. A message whose sender was never recorded
             // groups under no sender, the shape the receipt had
@@ -885,11 +928,11 @@ impl crate::state::App {
         // path, rather than depending on the caller's receipt
         // count: the badge is cleared and persisted through
         // the same apply the server read path uses, so an
-        // engagement that sent only the patch (empty queue)
-        // still clears the standing count in the mirror and
-        // the archive. A caller that also applies the zero on
-        // a positive receipt count applies the same value
-        // twice, which is a no-op.
+        // engagement that sent only the patch (no queued or
+        // stored id resolved) still clears the standing count
+        // in the mirror and the archive. A caller that also
+        // applies the zero on a positive receipt count
+        // applies the same value twice, which is a no-op.
         self.apply_chat_read_changed(chat_id, true, 0);
         count
     }

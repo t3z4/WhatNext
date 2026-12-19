@@ -182,7 +182,7 @@ def axes(fill):
 
 
 def fetch(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "whatNext-icon-build"})
+    req = urllib.request.Request(url, headers={"User-Agent": "whatnext-icon-build"})
     with urllib.request.urlopen(req, timeout=300) as resp:
         return resp.read()
 

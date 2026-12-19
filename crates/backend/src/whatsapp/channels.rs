@@ -46,8 +46,8 @@ pub(super) fn channel_from_metadata(meta: &whatsapp_rust::NewsletterMetadata) ->
 /// Answers [`BackendCommand::FetchChannels`]: every
 /// channel this account follows, owns or admins, as the
 /// server reports the subscription list. This is the
-/// Channels list's only source; there is no directory
-/// request anywhere in the path.
+/// followed list's only source; the directory answers
+/// its own command and never lands here.
 pub(super) async fn fetch_channels(client: &whatsapp_rust::Client, events: &EventSink) {
     match client.newsletter().list_subscribed().await {
         Ok(list) => {
@@ -64,6 +64,9 @@ pub(super) async fn fetch_channels(client: &whatsapp_rust::Client, events: &Even
 /// into the account (a follow or a creation): the channel's
 /// updates need a chat to land in, and a fresh follow has no
 /// history yet, so the row starts empty at the current time.
+/// Channel metadata carries no disappearing-messages timer,
+/// so the row files the unknown `0` the `LiveChat` field
+/// docs describe rather than a value nothing reported.
 pub(super) fn fresh_channel_chat(channel: &LiveChannel) -> LiveChat {
     LiveChat {
         jid: channel.jid.clone(),
@@ -403,6 +406,33 @@ pub(super) async fn fetch_channel_info(
     });
 }
 
+/// Answers [`BackendCommand::FetchChannelDirectory`]:
+/// one directory page through the MEX directory
+/// operations, echoing the ask so the caller can tell
+/// a stale page from the standing one.
+pub(super) async fn fetch_channel_directory(
+    client: &whatsapp_rust::Client,
+    events: &EventSink,
+    query: Option<String>,
+    cursor: Option<String>,
+) {
+    match super::channel_mex::fetch_channel_directory(client, query.as_deref(), cursor.as_deref())
+        .await
+    {
+        Ok(page) => events.emit(BackendEvent::ChannelDirectoryFetched {
+            query,
+            cursor,
+            entries: page.entries,
+            next_cursor: page.next_cursor,
+        }),
+        Err(words) => events.emit(BackendEvent::ChannelDirectoryFetchFailed {
+            query,
+            cursor,
+            message: format!("Loading the channel directory failed: {words}"),
+        }),
+    }
+}
+
 /// Answers [`BackendCommand::SetChannelMuted`]. The
 /// library's follower mute is the admin-activity setting
 /// (the channel's own updates), which is the mute a
@@ -658,6 +688,9 @@ pub(super) async fn try_handle_channels(
         }
         BackendCommand::FetchChannelInfo { jid } => {
             super::channels::fetch_channel_info(&ctx.client, &ctx.events, &jid).await;
+        }
+        BackendCommand::FetchChannelDirectory { query, cursor } => {
+            super::channels::fetch_channel_directory(&ctx.client, &ctx.events, query, cursor).await;
         }
         BackendCommand::SetChannelMuted { jid, muted } => {
             super::channels::set_channel_muted(&ctx.client, &ctx.events, &jid, muted).await;

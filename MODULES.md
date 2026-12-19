@@ -1,6 +1,6 @@
 # MODULES.md: module map, ownership, and boundary rules
 
-This document is the ownership contract for the whatNext codebase.
+This document is the ownership contract for the WhatNext codebase.
 One feature = one module = one owner. A change names its owning
 module; a module's files are the only files its owner edits, plus
 the small shared registries listed below, by appending at the
@@ -24,13 +24,15 @@ never imports another feature module.
 
 | Layer | Crate / area | May depend on |
 |---|---|---|
-| 0 | `crates/core` (model, theme tokens + generator, filter, crash, update) | nothing in the workspace |
+| 0 | `crates/core` (model, theme tokens + generator, filter, crash, update, `countries` dial table, `error_text` humanized error table) | nothing in the workspace |
 | 1 | `crates/store` (schema, messages, chats, search, media, settings_kv) | `core` |
 | 2 | `crates/backend` contract (`contract/`) | `core` |
 | 2 | `crates/backend` whatsapp + fake implementations | contract, `core`, the vendored library |
 | 3 | `crates/ui-kit` (widgets, icons, doodle, emoji font, anim, motion, theme helpers) | `core`, egui, plus the support crates listed in `scripts/module-fences.conf` |
+| 2 | `crates/passkey` (passkey link ceremony: request parsing, authenticator engine, assertion assembly) | `backend` (the hybrid transport QR matrix it encodes) |
 | 4 | `crates/app` feature modules (below) | all of the above, via contract |
 | 5 | `crates/features/*` (stickers) | `core` |
+| 4 | `crates/gpui` (GPUI rewrite app, branch `gpui` only, not a default member) | `core` (incl. `countries`), `backend` contract + fake (real session behind the `whatsapp` feature), `passkey`, `camera`, `video`, `store` behind the `archive` feature |
 
 `ui-kit` is pure drawing: functions take a painter/ui, the theme
 tokens, and plain view data, and return an optional action. It never
@@ -59,7 +61,7 @@ sees `App`, session state, or the backend.
 | `bug_center.rs` + `bug_center/popup.rs` | the bug center panel: the session error log, area and cause classification, copy and GitHub report actions; the popup surface in `popup.rs`, tests in `bug_center/tests.rs` | `ShellState` | `cargo test -p app bug_center::` |
 | `connect.rs`, `lock_ui.rs`, `crash_ui.rs`, `tray/`, `update.rs` | entry flows and platform glue, one owner each | `SessionState`, `ShellState` | `cargo test -p app` |
 | `debug_ui.rs` | debug banner/inspector, trace ring UI, diagnostic bundle export, JSON state dump, dev-agent protocol channel | `DebugState` in `ShellState` | `cargo test -p app debug_ui::` |
-| `passkey/`, `connect_passkey.rs` | the passkey link gate: the ceremony seam and platform engine in `passkey/`, the gate's connect-card panel in `connect_passkey.rs`; the pattern is `docs/PLATFORM-FEATURES.md` | `SessionState` (on `LiveSession`) | `cargo test -p app passkey::` |
+| `passkey.rs`, `connect_passkey.rs` | the passkey link gate: `passkey.rs` is the shim over the shared `crates/passkey` ceremony crate, the gate's connect-card panel in `connect_passkey.rs`; the pattern is `docs/PLATFORM-FEATURES.md` | `SessionState` (on `LiveSession`) | `cargo test -p passkey` |
 
 WP-24 landed the final state split: `state/mod.rs` is now a
 thin module root (module declarations and re-exports only), and
@@ -302,11 +304,11 @@ domain handler takes the context plus the command and either
 handles it or hands it back unclaimed.
 
 Split plans for successor files still over 1,500 lines (rule
-6): `contract/events.rs` (2,195) and `contract/types.rs` (1,797) are flat enum/type catalogs; if they grow past their
+6): `contract/events.rs` (2,299) and `contract/types.rs` (1,910) are flat enum/type catalogs; if they grow past their
 ceilings they split per domain (chats, calls, business) along
-the `commands.rs` grouping. `fake/messages.rs` (3,089) splits
+the `commands.rs` grouping. `fake/messages.rs` (3,111) splits
 per fixture family (scripted chats, stress, friend threads) if it
-grows. `whatsapp/translate/messages.rs` (2,865) splits the
+grows. `whatsapp/translate/messages.rs` (3,082) splits the
 history-sync payload path from the live-message path if it
 grows. `whatsapp/util.rs` (2,909) and `whatsapp/calls.rs`
 (1,768) predate step 8; WP-24 split them along their own
@@ -344,7 +346,7 @@ boundaries: `Store::init`, `Store::scrub_view_once_captions_once`,
 (schema), `Store::parse_message_data` (messages), and
 `Store::set_meta_raw` (settings_kv). No public signature
 changed. No store successor file is over 1,500 lines (rule 6):
-`messages.rs` (1,414) dropped under it when the delete path
+`messages.rs` (1,436) dropped under it when the delete path
 moved to `messages/delete.rs`; if it grows past its ceiling it
 splits the read path (messages, newest, before, reporting,
 starred) from the write path.
@@ -388,9 +390,10 @@ Outside the two seams, platform code is confined to
 single-purpose modules that are platform glue by
 definition: `crates/macos-url` (a macOS-only crate),
 `crates/app/src/autostart.rs`, `crates/app/src/deep_link.rs`,
-`crates/app/src/passkey/` (its own seam in miniature:
-`engine.rs` is the Linux engine and the unsupported
-engine in `mod.rs` is its no-op sibling),
+`crates/passkey/` (its own seam in miniature, shared by
+both shells since batch 28: `src/engine.rs` is the Linux
+engine and the unsupported engine in `src/lib.rs` is its
+no-op sibling),
 `crates/ui-kit/src/emoji_font.rs` (per-OS font lookup),
 and the per-OS branches in `crates/app/src/main.rs`,
 `crates/app/src/settings/notifications.rs`, and

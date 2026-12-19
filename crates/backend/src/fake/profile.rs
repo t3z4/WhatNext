@@ -119,7 +119,7 @@ pub(super) fn try_handle_profile(
             let about = scripted_about(ctx, &chat_jid);
             ctx.events.emit(BackendEvent::ContactAbout { chat_jid, about });
         }
-        BackendCommand::FetchAvatar { jid, .. } => {
+        BackendCommand::FetchAvatar { jid, generation, .. } => {
             // A group picture changed this session wins
             // over the defaults below: it is the state
             // the change command left behind.
@@ -127,10 +127,11 @@ pub(super) fn try_handle_profile(
                 match changed {
                     Some(bytes) => ctx.events.emit(BackendEvent::AvatarBytes {
                         jid,
+                        generation,
                         picture_id: Some("fake-picture-set".to_owned()),
                         bytes: bytes.clone(),
                     }),
-                    None => ctx.events.emit(BackendEvent::AvatarMissing { jid }),
+                    None => ctx.events.emit(BackendEvent::AvatarMissing { jid, generation }),
                 }
                 return Ok(ArmFlow::Continue);
             }
@@ -146,11 +147,12 @@ pub(super) fn try_handle_profile(
                 let bytes = default_avatar_png(&jid);
                 ctx.events.emit(BackendEvent::AvatarBytes {
                     jid,
+                    generation,
                     picture_id: Some("fake-picture".to_owned()),
                     bytes,
                 });
             } else {
-                ctx.events.emit(BackendEvent::AvatarMissing { jid });
+                ctx.events.emit(BackendEvent::AvatarMissing { jid, generation });
             }
         }
         _ => return Err(cmd),

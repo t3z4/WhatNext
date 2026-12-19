@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sharded gate driver for whatNext.
+"""Sharded gate driver for WhatNext.
 
 Usage:
   python3 scripts/gate_orchestrate.py new <TIP> <BASE> <evidence-dir>

@@ -17,7 +17,7 @@ fn config() -> BackendConfig {
     let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     BackendConfig {
         data_dir: std::env::temp_dir()
-            .join(format!("whatNext-contract-{}-{n}", std::process::id())),
+            .join(format!("whatnext-contract-{}-{n}", std::process::id())),
         account_id: "default".to_owned(),
         db_key: [0; 32],
     }

@@ -845,7 +845,7 @@ fn write_bundle<W: std::io::Write + std::io::Seek>(
     add(
         &mut zip,
         "README.txt",
-        "whatNext debug bundle. Message bodies are excluded unless the \
+        "WhatNext debug bundle. Message bodies are excluded unless the \
          exporter explicitly opted in. Attach this file manually to a \
          GitHub issue if you choose to report the problem.",
     )?;

@@ -55,7 +55,7 @@ pub(super) fn live_app() -> (
     // the counter cannot advance between tests.
     let mut guard = backend::acquire_data_dir_lock();
     let temp_home = std::env::temp_dir().join(format!(
-        "whatNext-chat-state-routing-test-home-{}-{}",
+        "whatnext-chat-state-routing-test-home-{}-{}",
         std::process::id(),
         TEST_HOME_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     ));

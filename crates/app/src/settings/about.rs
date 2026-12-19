@@ -289,7 +289,7 @@ impl App {
             } else {
                 crate::i18n::t("about_page.demo_mode")
             };
-            let title_w = text_w(ui, "whatNext", 15.0);
+            let title_w = text_w(ui, "WhatNext", 15.0);
             let control_w = crate::icons::SIZE_ROW
                 + ui.spacing().item_spacing.x
                 + text_w(ui, &mode_label, 15.0);
@@ -300,9 +300,9 @@ impl App {
                 ui.label(RichText::new(mode_label).color(rgb(t.text_secondary)));
             };
             if super::single_control_row_stacks(ui.available_width(), title_w, control_w) {
-                row_with_stacked(ui, t, "whatNext", "", control);
+                row_with_stacked(ui, t, "WhatNext", "", control);
             } else {
-                row_with_text_control(ui, t, "whatNext", "", control);
+                row_with_text_control(ui, t, "WhatNext", "", control);
             }
             divider(ui, t);
             row_with(ui, t, &crate::i18n::t("about_page.version"), "", |ui| {
@@ -409,7 +409,7 @@ impl App {
 fn built_with_and_legal(ui: &mut egui::Ui, t: core::theme::Tokens) {
     group_label(ui, t, &crate::i18n::t("about_page.built_with"));
     settings_card(ui, t, |ui| {
-        // The main libraries whatNext stands on, named
+        // The main libraries WhatNext stands on, named
         // plainly: the protocol library does the WhatsApp
         // wire work, everything on screen is the app's own.
         // The library names are proper nouns and stay as

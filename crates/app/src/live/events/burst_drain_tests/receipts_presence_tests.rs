@@ -508,6 +508,7 @@ pub(super) fn group_picture_events_invalidate_and_report() {
     let (mut app, tx, ctx, _cmd_rx) = live_app();
     tx.send(BackendEvent::AvatarBytes {
         jid: CHAT_JID.to_owned(),
+        generation: 0,
         picture_id: Some("pic-1".to_owned()),
         bytes: png_bytes(),
     })

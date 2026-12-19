@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Assembles whatNext.app from the release binary, the
+# Assembles WhatNext.app from the release binary, the
 # Info.plist in this folder, and the generated icon. Called by
 # the macos-arm64 job in build.yml after
-# cargo build --release -p app.
+# cargo build --locked --release -p gpui-app --features whatsapp.
 #
 # Usage: assemble-app.sh <binary> <version> <app-dir>
-# Example: assemble-app.sh target/release/whatNext 0.2.0 build/whatNext.app
+# Example: assemble-app.sh target/release/whatnext 0.3.0 build/WhatNext.app
 #
 # The bundle layout is the standard one:
-#   whatNext.app/Contents/MacOS/whatNext   (the binary)
-#   whatNext.app/Contents/Resources/AppIcon.icns
-#   whatNext.app/Contents/Info.plist
+#   WhatNext.app/Contents/MacOS/whatnext   (the binary)
+#   WhatNext.app/Contents/Resources/AppIcon.icns
+#   WhatNext.app/Contents/Info.plist
 # No Frameworks or PlugIns are bundled today; the app is a single
 # static-ish Rust binary, matching how the Linux and Windows jobs
 # ship one binary. If a future dependency needs a dylib, it lands
@@ -27,7 +27,7 @@ test -f packaging/macos/Info.plist
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
-install -m 0755 "$binary" "$app/Contents/MacOS/whatNext"
+install -m 0755 "$binary" "$app/Contents/MacOS/whatnext"
 
 # Same placeholder style as the RPM spec: @VERSION@ for the short
 # version string, @BUILD@ for the build string. Both take the
@@ -40,14 +40,14 @@ bash packaging/macos/make-icns.sh packaging/icon.png \
   "$app/Contents/Resources/AppIcon.icns"
 
 # The bundled spell-check dictionaries carry license terms that
-# must ship with the binary (see crates/app/assets/dicts/
+# must ship with the binary (see crates/spell/assets/dicts/
 # NOTICE.md). The raw binary and the Linux and Windows packages
 # carry the texts beside the binary; inside the bundle they
 # belong in Contents/Resources, so a drag-installed app from
 # the DMG carries them too.
 mkdir -p "$app/Contents/Resources/dict-licenses"
 for f in NOTICE.md README-en_US.txt LICENSE-id_ID; do
-  install -m 0644 "crates/app/assets/dicts/$f" \
+  install -m 0644 "crates/spell/assets/dicts/$f" \
     "$app/Contents/Resources/dict-licenses/$f"
 done
 

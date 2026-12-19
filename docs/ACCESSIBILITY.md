@@ -1,6 +1,6 @@
 # Accessibility
 
-What whatNext does today for keyboard, contrast, motion and
+What WhatNext does today for keyboard, contrast, motion and
 text scaling, with the measured numbers behind each claim
 and the gaps that remain. Ratios below were measured from
 the shipped token tables in `crates/core/src/theme.rs` with

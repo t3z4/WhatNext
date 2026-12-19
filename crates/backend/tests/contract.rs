@@ -20,7 +20,7 @@ fn config() -> BackendConfig {
     let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     BackendConfig {
         data_dir: std::env::temp_dir()
-            .join(format!("whatNext-contract-{}-{n}", std::process::id())),
+            .join(format!("whatnext-contract-{}-{n}", std::process::id())),
         account_id: "default".to_owned(),
         db_key: [0; 32],
     }
@@ -341,7 +341,7 @@ fn auto_backend_connects_and_scripts_chats_and_rich_messages() {
 fn e2e_fake_backend_events_persist_in_the_archive_and_reload() {
     // The app-level flow without a window: connect → linked → receive → write-through to the archive → restart → the
     // archive still holds chats and messages.
-    let dir = std::env::temp_dir().join(format!("whatNext-e2e-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatnext-e2e-{}", std::process::id()));
     let db = dir.join("archive.db");
     let _ = std::fs::remove_file(&db);
     let ch = spawn(FakeBackend::auto());

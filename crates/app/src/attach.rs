@@ -596,7 +596,7 @@ impl App {
         // the poll reports every file as unreadable instead of
         // hanging or dropping the album silently.
         std::thread::Builder::new()
-            .name("whatNext-staged-send".to_owned())
+            .name("whatnext-staged-send".to_owned())
             .spawn(move || run_staged_reads(jobs, tx))
             .ok();
         *engaged = true;
@@ -1134,7 +1134,7 @@ mod tests {
     /// Writes a small temp file for the read tests and returns
     /// its path.
     fn temp_file(name: &str, bytes: &[u8]) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join("whatNext-attach-read-test");
+        let dir = std::env::temp_dir().join("whatnext-attach-read-test");
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join(name);
         std::fs::write(&path, bytes).expect("test file writes");
@@ -1215,7 +1215,7 @@ mod tests {
 
     #[test]
     fn a_missing_file_reports_a_read_failure() {
-        let path = std::env::temp_dir().join("whatNext-attach-read-test").join("gone.bin");
+        let path = std::env::temp_dir().join("whatnext-attach-read-test").join("gone.bin");
         let _ = std::fs::remove_file(&path);
         let err = read_staged_file(&read_job(&path)).unwrap_err();
         assert!(err.contains("could not be read"), "unexpected reason: {err}");
@@ -1247,7 +1247,7 @@ mod tests {
 
     #[test]
     fn a_directory_is_not_a_sendable_file() {
-        let dir = std::env::temp_dir().join("whatNext-attach-read-test");
+        let dir = std::env::temp_dir().join("whatnext-attach-read-test");
         let _ = std::fs::create_dir_all(&dir);
         let err = read_staged_file(&read_job(&dir)).unwrap_err();
         assert!(err.contains("not a file"), "unexpected reason: {err}");
@@ -1256,7 +1256,7 @@ mod tests {
     #[test]
     fn the_read_worker_reports_each_file_in_staging_order() {
         let first = temp_file("one.bin", b"one");
-        let gone = std::env::temp_dir().join("whatNext-attach-read-test").join("vanished.bin");
+        let gone = std::env::temp_dir().join("whatnext-attach-read-test").join("vanished.bin");
         let _ = std::fs::remove_file(&gone);
         let second = temp_file("two.bin", b"two!");
         let jobs = vec![read_job(&first), read_job(&gone), read_job(&second)];
@@ -1304,7 +1304,7 @@ mod tests {
 
     #[test]
     fn two_pastes_in_the_same_second_get_distinct_files() {
-        let dir = std::env::temp_dir().join("whatNext-paste-name-test");
+        let dir = std::env::temp_dir().join("whatnext-paste-name-test");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("test dir creates");
         // Both names are minted back to back, so they share a
@@ -1322,7 +1322,7 @@ mod tests {
 
     #[test]
     fn discard_removes_paste_temps_but_never_other_files() {
-        let data = fake_data_dir("whatNext-paste-discard-test");
+        let data = fake_data_dir("whatnext-paste-discard-test");
         // A paste in the dedicated dir and a legacy paste in
         // the root are app-owned: both are deleted at the end
         // of their staged life.
@@ -1346,7 +1346,7 @@ mod tests {
         std::fs::write(&notes, b"hi").expect("notes write");
         discard_pasted_temp_in(&notes, &data);
         assert!(notes.exists(), "the legacy pattern only covers PNG pastes");
-        let picked_dir = std::env::temp_dir().join("whatNext-paste-picked-test");
+        let picked_dir = std::env::temp_dir().join("whatnext-paste-picked-test");
         std::fs::create_dir_all(&picked_dir).expect("picked dir creates");
         let picked = picked_dir.join("pasted-123.png");
         std::fs::write(&picked, b"png").expect("picked photo writes");
@@ -1358,7 +1358,7 @@ mod tests {
 
     #[test]
     fn the_startup_sweep_removes_only_stale_pastes() {
-        let data = fake_data_dir("whatNext-paste-sweep-test");
+        let data = fake_data_dir("whatnext-paste-sweep-test");
         let stale_a = data.join("pasted").join("pasted-1-2-3.png");
         let stale_b = data.join("pasted").join("pasted-1-2-4.png");
         let legacy = data.join("pasted-999.png");
@@ -1392,7 +1392,7 @@ mod tests {
     #[test]
     fn a_real_png_stages_as_a_photo() {
         let ctx = egui::Context::default();
-        let dir = std::env::temp_dir().join("whatNext-attach-test");
+        let dir = std::env::temp_dir().join("whatnext-attach-test");
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("sample.png");
         image::RgbaImage::from_pixel(8, 8, image::Rgba([10u8, 20, 30, 255]))

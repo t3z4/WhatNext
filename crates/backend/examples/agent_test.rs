@@ -193,7 +193,7 @@ impl Runner {
     fn start(timeout: Duration) -> Self {
         let config = BackendConfig {
             data_dir: std::env::temp_dir()
-                .join(format!("whatNext-agent-test-{}", std::process::id())),
+                .join(format!("whatnext-agent-test-{}", std::process::id())),
             account_id: "agent-test".to_owned(),
             db_key: [0; 32],
         };

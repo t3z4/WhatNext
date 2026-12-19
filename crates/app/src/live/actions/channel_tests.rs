@@ -733,17 +733,17 @@ pub(super) fn spell_keys_apply_again_and_removal_era_documents_load() {
     let (mut app, _tx, _ctx, _cmd_rx) = live_app();
     let doc = serde_json::json!({
         "spell_check": false,
-        "spell_personal": ["whatNext", "folk"],
+        "spell_personal": ["WhatNext", "folk"],
         "enter_sends": false,
     });
     app.apply_settings_document(&doc);
     assert!(!app.settings.enter_sends, "the keys this build knows still apply");
     assert!(!app.settings.spell_check, "the pre-removal spell choice applies again");
-    assert_eq!(app.settings.spell_personal, ["whatNext", "folk"]);
-    assert_eq!(app.settings.spell_personal_text, "whatNext, folk");
+    assert_eq!(app.settings.spell_personal, ["WhatNext", "folk"]);
+    assert_eq!(app.settings.spell_personal_text, "WhatNext, folk");
     let saved = app.settings_json();
     assert_eq!(saved["spell_check"], serde_json::json!(false));
-    assert_eq!(saved["spell_personal"], serde_json::json!(["whatNext", "folk"]));
+    assert_eq!(saved["spell_personal"], serde_json::json!(["WhatNext", "folk"]));
     // The removal-era document: no spell keys at all.
     let (mut fresh, _tx2, _ctx2, _rx2) = live_app();
     fresh.apply_settings_document(&serde_json::json!({ "enter_sends": false }));

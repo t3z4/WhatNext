@@ -1,4 +1,4 @@
-# whatNext interface strings, English (source locale): panels domain.
+# WhatNext interface strings, English (source locale): panels domain.
 # Panel strings: status, channels, communities, groups, starred, profile, business, locked chats, empty states.
 # Keys are dotted paths; values may contain named placeholders
 # like {name} or {count}. See docs/I18N.md.
@@ -345,6 +345,7 @@
 "business.collections_failed" = "Collections could not be loaded."
 "business.catalog_page_failed" = "More catalog items could not be loaded."
 "business.out_of_stock" = "Out of stock"
+"business.product" = "Product"
 "business.order" = "Order"
 "business.order_items" = "{count} items"
 "business.order_one_item" = "1 item"

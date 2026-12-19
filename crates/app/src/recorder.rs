@@ -125,7 +125,7 @@ fn spawn_capture_thread(
 ) -> Result<std::thread::JoinHandle<()>, String> {
     use crate::i18n::t;
     std::thread::Builder::new()
-        .name("whatNext-recorder".into())
+        .name("whatnext-recorder".into())
         .spawn(move || match sample_format {
             cpal::SampleFormat::F32 => {
                 let mut conv = ToTarget::new(rate, channels);
@@ -662,7 +662,7 @@ fn opus_head(channels: u8, rate: u32) -> Vec<u8> {
 fn opus_tags() -> Vec<u8> {
     let mut tags = Vec::new();
     tags.extend_from_slice(b"OpusTags");
-    let vendor = b"whatNext";
+    let vendor = b"WhatNext";
     tags.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
     tags.extend_from_slice(vendor);
     tags.extend_from_slice(&0u32.to_le_bytes()); // comment count
@@ -683,7 +683,7 @@ fn recorded_secs(samples: usize) -> u32 {
 /// read (not an MP4, or damaged) honestly probes as 0: the send
 /// then states no duration rather than an invented one.
 pub(crate) fn probe_video_seconds(bytes: &[u8]) -> u32 {
-    crate::video::demux(bytes).map(|demuxed| demuxed.info.duration_secs.round() as u32).unwrap_or(0)
+    video::demux(bytes).map(|demuxed| demuxed.info.duration_secs.round() as u32).unwrap_or(0)
 }
 
 /// Compresses the recording's level taps into the 28-bar waveform
@@ -865,7 +865,7 @@ mod tests {
         assert_eq!(&tags[..8], b"OpusTags");
         let vendor_len = u32::from_le_bytes([tags[8], tags[9], tags[10], tags[11]]);
         assert_eq!(vendor_len, 8);
-        assert_eq!(&tags[12..20], b"whatNext");
+        assert_eq!(&tags[12..20], b"WhatNext");
         let comments = u32::from_le_bytes([tags[20], tags[21], tags[22], tags[23]]);
         assert_eq!(comments, 0);
     }

@@ -766,6 +766,30 @@ impl Store {
                     tx.execute_batch("PRAGMA user_version = 18;")?;
                 }
                 18..=21 => migrate_index_step(&tx, version)?,
+                22 => {
+                    // v23: community parentage joins the chat
+                    // row, so a subgroup keeps its parent and
+                    // a parent group keeps its standing across
+                    // a restart instead of waiting for a
+                    // metadata replay to relink them. Rows
+                    // written before this read back unlinked
+                    // until the next roster or community event
+                    // refreshes them. An older build refuses
+                    // the migrated archive as SchemaTooNew.
+                    add_column_if_missing(
+                        &tx,
+                        "chats",
+                        "parent_jid",
+                        "ALTER TABLE chats ADD COLUMN parent_jid TEXT",
+                    )?;
+                    add_column_if_missing(
+                        &tx,
+                        "chats",
+                        "is_parent",
+                        "ALTER TABLE chats ADD COLUMN is_parent INTEGER NOT NULL DEFAULT 0",
+                    )?;
+                    tx.execute_batch("PRAGMA user_version = 23;")?;
+                }
                 _ => return Err(StoreError::BadSchemaVersion(version)),
             }
             tx.commit()?;

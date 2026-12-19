@@ -13,8 +13,12 @@ Checks, all derived from the files themselves:
      build.yml triggers are exactly push of v* tags and
      workflow_dispatch with a required tag input, so the
      release app builds only from a version tag. There is no
-     nightly workflow. Any widening fails here before it can
-     ship quietly.
+     nightly workflow. There is one release lane: build.yml
+     builds gpui-app in the release profile with the
+     whatsapp feature on every release platform (the Linux
+     x86_64 leg through the PGO script). The manual GPUI
+     rehearsal workflow retired at promotion and must stay
+     absent, so two lanes cannot drift apart.
   2. Wiring. The ci.yml fmt job runs the gate script's format
      leg verbatim; clippy (with the check leg inside it) and
      tests run the same legs scoped to the affected packages
@@ -26,8 +30,8 @@ Checks, all derived from the files themselves:
      The gate job needs every leg.
      No ci.yml job builds the release app and no leg is
      informational (continue-on-error).
-     build.yml calls the shared binary-name guard in all three
-     build jobs, the shared Linux deps script in its Linux job,
+     build.yml calls the shared binary-name guard in all four
+     build jobs, the shared Linux deps script in its Linux jobs,
      and the shared Linux packaging script there.
   3. Script contents. gate.sh carries the workspace form of
      the ci.yml fmt, clippy, check, and tests legs;
@@ -50,7 +54,10 @@ Checks, all derived from the files themselves:
   5. Rehearsal safety. scripts/release-rehearsal.sh contains no
      command that could publish, dispatch, or overwrite anything
      (checked on non-comment lines), and never references the
-     real signing secret.
+     real signing secret. The GPUI promotion contract dry run
+     (scripts/check-gpui-promotion.py) passes on this tree, so
+     binary names, packaging surfaces, updater asset names, and
+     the single release lane cannot drift after promotion.
   6. Docs. CONTRIBUTING.md section 4 names the shared scripts.
 
 Known intentional gaps are printed as warnings, not failures:
@@ -66,6 +73,7 @@ Exit code 0 means parity holds (warnings allowed).
 """
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -167,6 +175,23 @@ for bad in ("branches:", "pull_request", "schedule:",
         fail(f"build.yml: unexpected trigger content {bad!r} "
              "(must stay v* tags + workflow_dispatch naming a tag)")
 
+# One release lane after promotion: build.yml builds the
+# GPUI app with the whatsapp feature on every platform, and
+# the retired rehearsal workflow stays absent.
+if (ROOT / ".github/workflows/gpui-release.yml").exists():
+    fail("gpui-release.yml retired at promotion; the single "
+         "release lane is build.yml (crates/gpui/RELEASE.md)")
+if build.count("cargo build --locked --release -p gpui-app "
+               "--features whatsapp") != 3:
+    fail("build.yml: the Linux arm64, Windows, and macOS jobs "
+         "must build gpui-app with --features whatsapp")
+if "-p app" in build:
+    fail("build.yml: a leg builds the retired egui crate")
+pgo = read("scripts/pgo-release-build.sh")
+if "cargo build --locked --release -p gpui-app --features whatsapp" not in pgo:
+    fail("pgo-release-build.sh: the Linux x86_64 leg must "
+         "build gpui-app with --features whatsapp")
+
 if "continue-on-error" in ci:
     fail("ci.yml: a leg is informational (continue-on-error); "
          "every PR leg is required")
@@ -257,7 +282,8 @@ for label, text in (("ci.yml", ci), ("build.yml", build)):
     for job in jobs:
         if "timeout-minutes:" not in job_block(text, job):
             fail(f"{label}: job {job} has no timeout-minutes")
-for job in ("linux-x86_64", "windows-x86_64", "macos-arm64"):
+for job in ("linux-x86_64", "linux-arm64", "windows-x86_64",
+            "macos-arm64"):
     if "needs: validate" not in job_block(build, job):
         fail(f"build.yml: job {job} does not need validate")
 if "scripts/check-version.sh" not in job_block(build, "validate"):
@@ -265,9 +291,9 @@ if "scripts/check-version.sh" not in job_block(build, "validate"):
 if "queue: max" not in build:
     fail("build.yml: same-tag runs must queue, not race")
 
-if build.count("scripts/ci/verify-binary-name.sh") != 3:
+if build.count("scripts/ci/verify-binary-name.sh") != 4:
     fail("build.yml: expected the shared binary-name guard in "
-         "all three build jobs")
+         "all four build jobs")
 if "scripts/ci/linux-deps.sh --release" not in build:
     fail("build.yml: Linux job does not call linux-deps.sh --release")
 if "scripts/ci/package-linux.sh" not in build:
@@ -280,7 +306,7 @@ for cmd in ("cargo fmt --all -- --check",
             "cargo check --locked --workspace --all-targets",
             "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
             "cargo test --locked --workspace",
-            "cargo build --locked --release -p app"):
+            "cargo build --locked --release -p gpui-app --features whatsapp"):
     if cmd not in gate:
         fail(f"gate.sh: missing the ci.yml leg command: {cmd}")
 
@@ -362,8 +388,8 @@ else:
         tok = tok.strip('"')
         if tok.startswith("dict-licenses/"):
             listed.append(tok)
-        elif tok == "install.sh" or tok.startswith("whatNext") or \
-                tok.startswith("whatnext_"):
+        elif tok == "install.sh" or tok.startswith("whatnext") or \
+                tok.startswith("whatNext"):
             listed.append(re.sub(r"\$\{TAG#v\}", "@VERSION@", tok))
     if listed != assets:
         fail("build.yml: SHA256SUMS order differs from "
@@ -409,6 +435,13 @@ for line in rehearsal.splitlines():
                  f"command line: {bad!r}")
 if "genpkey -algorithm ED25519" not in rehearsal:
     fail("release-rehearsal.sh: throwaway key generation not found")
+promotion = subprocess.run(
+    [sys.executable, str(ROOT / "scripts/check-gpui-promotion.py"),
+     "--root", str(ROOT)],
+    capture_output=True, text=True)
+if promotion.returncode != 0:
+    fail("check-gpui-promotion.py failed on this tree:\n"
+         + promotion.stdout + promotion.stderr)
 
 # --- 6. docs --------------------------------------------------------
 

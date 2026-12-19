@@ -1,4 +1,4 @@
-//! Store, whatNext's own chat archive.
+//! Store, WhatNext's own chat archive.
 //!
 //! The protocol library's session store holds device keys and
 //! protocol state only; it is not a chat database. This crate is the
@@ -248,7 +248,7 @@ impl From<std::io::Error> for StoreError {
 }
 
 /// The newest schema version this build migrates to.
-pub const SCHEMA_VERSION: i64 = 22;
+pub const SCHEMA_VERSION: i64 = 23;
 
 /// `store_meta` key recording that the one-time freelist purge
 /// (see [`Store::open`]) has run for this archive. The purge
@@ -275,6 +275,15 @@ const VIEW_ONCE_CAPTIONS_SCRUBBED_KEY: &str = "view_once_captions_scrubbed";
 /// source of truth; this copy only covers the time before that
 /// fetch lands.
 const BLOCKED_CHATS_KEY: &str = "blocked_chats";
+
+/// The `store_meta` key of the blocked-JID set: the
+/// full addresses, as a JSON array of strings, for
+/// shells whose blocked page lists and unblocks
+/// contacts with no roster row. It lives in the
+/// encrypted archive for the same reason
+/// [`BLOCKED_CHATS_KEY`] does, only more so: these
+/// are the phone numbers themselves.
+const BLOCKED_JIDS_KEY: &str = "blocked_jids";
 
 /// The `store_meta` key of the synced sticker favorites set:
 /// the filehashes the account's app-state sync marks as
@@ -431,6 +440,10 @@ struct MessageData {
     /// clip still loops in later sessions.
     #[serde(default)]
     gif_playback: bool,
+    /// A video note's round-bubble flag, archived with the
+    /// message so the note stays round in later sessions.
+    #[serde(default)]
+    video_note: bool,
     /// A sticker's animation flags, archived with the message
     /// so its badge stays honest in later sessions.
     #[serde(default)]

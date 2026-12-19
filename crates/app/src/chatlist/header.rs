@@ -46,7 +46,7 @@ impl App {
             // The app name is the title, like the phone client:
             // the brand is a name, not a localized string.
             ui.label(
-                RichText::new("whatNext")
+                RichText::new("WhatNext")
                     .font(crate::theme::semibold(19.0))
                     .color(rgb(t.text_primary)),
             );

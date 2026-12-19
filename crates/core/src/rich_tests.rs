@@ -125,6 +125,21 @@ fn reaction_toggle_adds_moves_and_removes() {
 }
 
 #[test]
+fn heart_presentation_forms_are_one_reaction() {
+    // A standing bare heart clears under the quick
+    // strip's emoji-presentation heart, and joining a
+    // bare-heart tally folds into its one entry.
+    assert!(same_reaction("\u{2764}", "\u{2764}\u{fe0f}"));
+    assert!(!same_reaction("\u{fe0f}", ""));
+    let tally = vec![("\u{2764}".to_owned(), 2)];
+    let (cleared, mine) = apply_my_reaction(&tally, Some("\u{2764}"), "\u{2764}\u{fe0f}");
+    assert_eq!(cleared, vec![("\u{2764}".to_owned(), 1)]);
+    assert_eq!(mine, None);
+    let (joined, _) = apply_my_reaction(&tally, None, "\u{2764}\u{fe0f}");
+    assert_eq!(joined, vec![("\u{2764}".to_owned(), 3)]);
+}
+
+#[test]
 fn first_url_trims_trailing_punctuation() {
     assert_eq!(
         first_url("cek https://example.com/a?b=1, bagus").as_deref(),

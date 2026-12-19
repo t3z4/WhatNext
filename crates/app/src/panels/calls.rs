@@ -23,7 +23,7 @@
 //! "Recent" header, and the new call action on the tab's FAB
 //! (see `draw_calls_panel_portrait`).
 //!
-//! Clicks are wired honestly: whatNext's call flow is
+//! Clicks are wired honestly: WhatNext's call flow is
 //! backend-driven and exists only in live mode (the offline
 //! demo has no call path at all), so a row click or a picker
 //! choice opens the chat in demo mode, and in live mode opens

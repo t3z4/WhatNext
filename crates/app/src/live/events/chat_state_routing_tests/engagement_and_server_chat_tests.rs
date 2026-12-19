@@ -715,11 +715,12 @@ pub(super) fn engagement_sends_the_read_patch_with_or_without_receipts() {
 }
 
 /// The badge stands at
-/// a seeded count whose messages are not in this session's
-/// receipt queue (the queue starts empty on every start).
-/// A genuine read action must still clear the badge in the
-/// mirror and the archive, send exactly one MarkChatRead
-/// patch, and send no MarkAsRead at all.
+/// a seeded count with no stored rows behind it and an
+/// empty receipt queue (the queue starts empty on every
+/// start). A genuine read action must still clear the
+/// badge in the mirror and the archive, send exactly one
+/// MarkChatRead patch, and send no MarkAsRead at all,
+/// because no stored or queued id resolves.
 #[test]
 pub(super) fn engagement_clears_a_seeded_badge_with_an_empty_receipt_queue() {
     let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
@@ -735,7 +736,7 @@ pub(super) fn engagement_clears_a_seeded_badge_with_an_empty_receipt_queue() {
     assert_eq!(
         app.note_read_engagement(),
         0,
-        "no per-message receipts are marked, because none are queued"
+        "no per-message receipts are marked, because no stored or queued id resolves"
     );
     assert_eq!(chat_unread(&app), 0, "the engagement itself clears the badge");
     assert_eq!(store_row(&app).unread, 0, "and the archive row follows");
@@ -747,16 +748,17 @@ pub(super) fn engagement_clears_a_seeded_badge_with_an_empty_receipt_queue() {
     assert_eq!(patches, 1, "exactly one read patch goes out: {sent:?}");
     assert!(
         !sent.iter().any(|c| matches!(c, BackendCommand::MarkAsRead { .. })),
-        "no receipts go out for an empty queue: {sent:?}"
+        "no receipts go out when no stored or queued id resolves: {sent:?}"
     );
 }
 
 /// the group shape of the same
 /// manifestation (the owner's report was group-heavy): a
-/// group chat's seeded badge with an empty receipt queue
-/// clears on engagement exactly like a direct chat's, in
-/// the mirror and the archive, with one read patch and no
-/// per-message receipts.
+/// group chat's seeded badge with no stored rows and an
+/// empty receipt queue clears on engagement exactly like
+/// a direct chat's, in the mirror and the archive, with
+/// one read patch and no per-message receipts, because no
+/// stored or queued id resolves.
 #[test]
 pub(super) fn engagement_clears_a_seeded_group_badge_with_an_empty_receipt_queue() {
     const GROUP_JID: &str = "120363412811529147@g.us";
@@ -788,7 +790,7 @@ pub(super) fn engagement_clears_a_seeded_group_badge_with_an_empty_receipt_queue
     };
     assert_eq!(unread_of(&app), 16, "the seeded group count stands");
     app.chatlist.selected_chat = chat_id;
-    assert_eq!(app.note_read_engagement(), 0, "no receipts are queued to mark");
+    assert_eq!(app.note_read_engagement(), 0, "no stored or queued id resolves");
     assert_eq!(unread_of(&app), 0, "the engagement clears the group badge");
     let store = app.session.live.as_ref().unwrap().store.as_ref().unwrap();
     let row = store
@@ -806,7 +808,153 @@ pub(super) fn engagement_clears_a_seeded_group_badge_with_an_empty_receipt_queue
     assert_eq!(patches, 1, "exactly one read patch goes out: {sent:?}");
     assert!(
         !sent.iter().any(|c| matches!(c, BackendCommand::MarkAsRead { .. })),
-        "no receipts go out for an empty queue: {sent:?}"
+        "no receipts go out when no stored or queued id resolves: {sent:?}"
+    );
+}
+
+/// The restart shape behind the missing blue ticks: the
+/// unread messages were archived by a previous session, so
+/// the badge stands and the mirror holds the rows with
+/// their protocol ids, but this session's receipt queue
+/// starts empty. Engagement must receipt the stored unread
+/// tail the badge stands for (the last badge-count incoming
+/// rows, not the older read row and not the outgoing row
+/// between them), not only send the MarkChatRead patch.
+#[test]
+pub(super) fn engagement_receipts_the_stored_unread_tail_after_a_restart() {
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    seed_chat(&mut app, &tx, &ctx);
+    let chat_id = jid_id(CHAT_JID);
+    for (pid, sender, body, ts, from_me) in [
+        ("old1", Some("Sender".to_owned()), "read last session", BASE_TS, false),
+        ("mine1", None, "mine", BASE_TS + 60, true),
+        ("u1", Some("Sender".to_owned()), "stored unread one", BASE_TS + 120, false),
+        ("u2", Some("Sender".to_owned()), "stored unread two", BASE_TS + 180, false),
+    ] {
+        tx.send(BackendEvent::MessageUpsert(LiveMessage::text(
+            pid, CHAT_JID, sender, body, ts, from_me,
+        )))
+        .unwrap();
+    }
+    drain_all(&mut app, &ctx);
+    // The previous session read the oldest row, so the badge
+    // the archive restores stands at the two stored unreads;
+    // the receipt queue, which only ever held this session's
+    // pushes, starts empty after the restart.
+    app.apply_chat_read_changed(chat_id, false, 2);
+    app.session.unread_live.remove(&chat_id);
+    assert_eq!(chat_unread(&app), 2, "the restored badge stands");
+    assert!(
+        app.session.unread_live.get(&chat_id).is_none_or(Vec::is_empty),
+        "nothing is queued for receipts in this session"
+    );
+    while cmd_rx.try_recv().is_ok() {}
+    app.chatlist.selected_chat = chat_id;
+    assert_eq!(
+        app.note_read_engagement(),
+        2,
+        "the stored unread tail is marked, not only the patch sent"
+    );
+    assert_eq!(chat_unread(&app), 0, "the engagement clears the badge");
+    assert_eq!(store_row(&app).unread, 0, "and the archive row follows");
+    let sent: Vec<BackendCommand> = std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
+    assert!(
+        sent.contains(&BackendCommand::MarkChatRead { chat_jid: CHAT_JID.to_owned() }),
+        "the read patch goes out: {sent:?}"
+    );
+    let receipts: Vec<&BackendCommand> =
+        sent.iter().filter(|c| matches!(c, BackendCommand::MarkAsRead { .. })).collect();
+    assert_eq!(
+        receipts,
+        vec![&BackendCommand::MarkAsRead {
+            chat_jid: CHAT_JID.to_owned(),
+            sender_jid: None,
+            message_ids: vec!["u1".to_owned(), "u2".to_owned()],
+        }],
+        "one receipt command carries the stored tail in mirror order: {sent:?}"
+    );
+}
+
+/// The group shape of the restart fix: stored unread rows
+/// receipt grouped by their recorded sender JIDs, and an id
+/// that is both in the stored tail and re-queued this
+/// session goes out once.
+#[test]
+pub(super) fn engagement_groups_the_stored_group_tail_by_sender_after_a_restart() {
+    const GROUP_JID: &str = "120363412811529147@g.us";
+    const SENDER_A: &str = "10000000001@s.whatsapp.net";
+    const SENDER_B: &str = "10000000002@s.whatsapp.net";
+    let (mut app, tx, ctx, cmd_rx, _data_dir_guard) = live_app();
+    tx.send(BackendEvent::ChatUpsert(LiveChat {
+        jid: GROUP_JID.to_owned(),
+        title: "Group".to_owned(),
+        kind: LiveChatKind::Group,
+        preview: "hello".to_owned(),
+        preview_sender: None,
+        timestamp: BASE_TS,
+        unread: 0,
+        unread_reported: false,
+        archived: false,
+        locked: false,
+        pinned: false,
+        ephemeral_secs: 0,
+        muted: false,
+        mute_until: 0,
+        parent_jid: None,
+        is_parent: false,
+        from_history: false,
+    }))
+    .unwrap();
+    for (pid, sender_jid, ts) in
+        [("g1", SENDER_A, BASE_TS), ("g2", SENDER_B, BASE_TS + 60), ("g3", SENDER_A, BASE_TS + 120)]
+    {
+        let mut message = LiveMessage::text(
+            pid,
+            GROUP_JID,
+            Some("Member".to_owned()),
+            "group note",
+            ts,
+            false,
+        );
+        message.sender_jid = Some(sender_jid.to_owned());
+        tx.send(BackendEvent::MessageUpsert(message)).unwrap();
+    }
+    drain_all(&mut app, &ctx);
+    let chat_id = jid_id(GROUP_JID);
+    let unread_of = |app: &App| {
+        app.chatlist.chats.iter().find(|c| c.id == chat_id).expect("group exists").unread
+    };
+    assert_eq!(unread_of(&app), 3, "the stored group badge stands");
+    // After the restart only a redelivery of the newest row
+    // is queued this session; the stored tail covers all
+    // three and the union names g3 once.
+    app.session.unread_live.insert(chat_id, vec!["g3".to_owned()]);
+    while cmd_rx.try_recv().is_ok() {}
+    app.chatlist.selected_chat = chat_id;
+    assert_eq!(app.note_read_engagement(), 3, "each stored unread is marked once");
+    assert_eq!(unread_of(&app), 0, "the engagement clears the group badge");
+    let sent: Vec<BackendCommand> = std::iter::from_fn(|| cmd_rx.try_recv().ok()).collect();
+    assert!(
+        sent.contains(&BackendCommand::MarkChatRead { chat_jid: GROUP_JID.to_owned() }),
+        "the read patch goes out: {sent:?}"
+    );
+    let receipts: Vec<&BackendCommand> =
+        sent.iter().filter(|c| matches!(c, BackendCommand::MarkAsRead { .. })).collect();
+    assert_eq!(
+        receipts,
+        vec![
+            &BackendCommand::MarkAsRead {
+                chat_jid: GROUP_JID.to_owned(),
+                sender_jid: Some(SENDER_A.to_owned()),
+                message_ids: vec!["g1".to_owned(), "g3".to_owned()],
+            },
+            &BackendCommand::MarkAsRead {
+                chat_jid: GROUP_JID.to_owned(),
+                sender_jid: Some(SENDER_B.to_owned()),
+                message_ids: vec!["g2".to_owned()],
+            },
+        ],
+        "the stored tail groups by sender in first-seen order: {sent:?}"
     );
 }
 

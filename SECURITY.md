@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release is supported with security fixes. whatNext
+Only the latest release is supported with security fixes. WhatNext
 is a single-maintainer project, so fixes land on the current
 release line rather than being backported to older versions.
 Please update to the latest release before reporting an issue
@@ -18,7 +18,7 @@ a fix exists.
 
 Include what you can:
 
-- the whatNext version and platform you tested;
+- the WhatNext version and platform you tested;
 - a description of the issue and its impact;
 - steps or a proof of concept that reproduces it;
 - any suggested fix, if you have one.
@@ -30,8 +30,8 @@ requested.
 
 ## Scope
 
-whatNext is an unofficial WhatsApp client. Reports about the
-whatNext code itself (credential handling, local storage, media
+WhatNext is an unofficial WhatsApp client. Reports about the
+WhatNext code itself (credential handling, local storage, media
 and link handling, the updater, and similar surfaces) are in
 scope. Issues in WhatsApp's own service or protocol belong to
 Meta and are out of scope here.

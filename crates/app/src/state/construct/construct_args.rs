@@ -87,7 +87,7 @@ pub(crate) fn apply_fake_backend(app: &mut App, args: &Args) {
             // for a real failure. The spawned fake backend
             // is shut down first, so no orphan keeps
             // running behind the seeded state.
-            let message = "whatNext could not unlock your saved chats, so it did not connect. The unlock key stored on this device could not be read (the key file could not be read). Nothing was changed. Make the key available again (the key file in the app data folder, or unlock your keyring) and try connecting again.".to_owned();
+            let message = "WhatNext could not unlock your saved chats, so it did not connect. The unlock key stored on this device could not be read (the key file could not be read). Nothing was changed. Make the key available again (the key file in the app data folder, or unlock your keyring) and try connecting again.".to_owned();
             app.send_backend(backend::BackendCommand::Shutdown);
             app.session.live = None;
             app.session.live_start_error = Some(message.clone());

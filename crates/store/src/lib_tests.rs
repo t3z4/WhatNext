@@ -3,7 +3,7 @@ use backend::fake::{scripted_chats, scripted_messages};
 
 fn temp_db_path(tag: &str) -> std::path::PathBuf {
     let dir =
-        std::env::temp_dir().join(format!("whatNext-store-test-{tag}-{}", std::process::id()));
+        std::env::temp_dir().join(format!("whatnext-store-test-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir.join("archive.db")
 }
@@ -758,6 +758,138 @@ fn labels_and_quick_replies_round_trip_through_the_archive() {
 }
 
 #[test]
+fn replace_custom_labels_swaps_only_the_custom_subset() {
+    // A rebuilt set replaces custom definitions and
+    // their chat associations wholesale: the stale
+    // custom label and its association go, the kept
+    // custom label takes the rebuilt statement, and the
+    // predefined label, its chat association, and every
+    // message association survive untouched. A second
+    // replace with the empty set empties the custom
+    // subset only.
+    let store = Store::open_in_memory().unwrap();
+    let label = |id: &str, name: &str, color: i32, predefined_id, list_type| backend::LiveLabel {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        color,
+        predefined_id,
+        list_type,
+    };
+    let stale = label("7", "Stale", 3, None, Some(5));
+    let kept_old = label("8", "Kept", 4, None, None);
+    let predefined = label("9", "New order", 1, Some(2), Some(4));
+    let system = label("10", "Unread", 0, None, Some(1));
+    for stored in [&stale, &kept_old, &predefined, &system] {
+        store.set_label(stored).unwrap();
+    }
+    store.set_chat_label("7", "111@s.whatsapp.net", true).unwrap();
+    store.set_chat_label("8", "222@s.whatsapp.net", true).unwrap();
+    store.set_chat_label("9", "333@s.whatsapp.net", true).unwrap();
+    store.set_chat_label("10", "444@s.whatsapp.net", true).unwrap();
+    store.set_message_label("8", "222@s.whatsapp.net", "M1", true).unwrap();
+    store.set_message_label("9", "333@s.whatsapp.net", "M2", true).unwrap();
+
+    let kept_new = label("8", "Kept renamed", 6, None, Some(5));
+    let fresh = label("11", "Fresh", 2, None, Some(5));
+    store
+        .replace_custom_labels(
+            &[kept_new.clone(), fresh.clone()],
+            &[
+                ("11".to_owned(), "555@s.whatsapp.net".to_owned()),
+                ("9".to_owned(), "666@s.whatsapp.net".to_owned()),
+            ],
+        )
+        .unwrap();
+    assert_eq!(
+        store.labels().unwrap(),
+        vec![system.clone(), fresh, kept_new, predefined.clone()],
+        "stale custom goes, predefined and system stay"
+    );
+    assert_eq!(
+        store.chat_labels().unwrap(),
+        vec![
+            ("10".to_owned(), "444@s.whatsapp.net".to_owned()),
+            ("11".to_owned(), "555@s.whatsapp.net".to_owned()),
+            ("9".to_owned(), "333@s.whatsapp.net".to_owned()),
+        ],
+        "custom associations are the rebuilt set's, the rest stay"
+    );
+    assert_eq!(
+        store.message_labels().unwrap(),
+        vec![
+            ("8".to_owned(), "222@s.whatsapp.net".to_owned(), "M1".to_owned()),
+            ("9".to_owned(), "333@s.whatsapp.net".to_owned(), "M2".to_owned()),
+        ],
+        "message associations are never part of the replace"
+    );
+
+    store.replace_custom_labels(&[], &[]).unwrap();
+    assert_eq!(
+        store.labels().unwrap(),
+        vec![system, predefined],
+        "an empty rebuilt set empties the custom subset only"
+    );
+    assert_eq!(
+        store.chat_labels().unwrap(),
+        vec![
+            ("10".to_owned(), "444@s.whatsapp.net".to_owned()),
+            ("9".to_owned(), "333@s.whatsapp.net".to_owned()),
+        ]
+    );
+    assert_eq!(store.message_labels().unwrap().len(), 2);
+}
+
+#[test]
+fn replace_custom_labels_never_treats_the_meta_ai_list_as_custom() {
+    // The Meta AI system list id is excluded before the
+    // list type is read, the library's `is_custom` order:
+    // a stored row carrying the custom list type 5 still
+    // survives the replace with its association, and an
+    // incoming definition under that id is never written
+    // over it. The literal is spelled out here on purpose,
+    // so a drift in the pinned constant fails this test.
+    let store = Store::open_in_memory().unwrap();
+    let label = |id: &str, name: &str, color: i32, list_type| backend::LiveLabel {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        color,
+        predefined_id: None,
+        list_type,
+    };
+    let meta_ai = label("__meta_ai_list__", "Meta AI", 0, Some(5));
+    let stale = label("7", "Stale", 3, Some(5));
+    store.set_label(&meta_ai).unwrap();
+    store.set_label(&stale).unwrap();
+    store.set_chat_label("__meta_ai_list__", "111@s.whatsapp.net", true).unwrap();
+    store.set_chat_label("7", "222@s.whatsapp.net", true).unwrap();
+
+    let renamed = label("__meta_ai_list__", "Renamed", 9, Some(5));
+    let fresh = label("11", "Fresh", 2, Some(5));
+    store
+        .replace_custom_labels(
+            &[renamed, fresh.clone()],
+            &[
+                ("__meta_ai_list__".to_owned(), "999@s.whatsapp.net".to_owned()),
+                ("11".to_owned(), "555@s.whatsapp.net".to_owned()),
+            ],
+        )
+        .unwrap();
+    assert_eq!(
+        store.labels().unwrap(),
+        vec![fresh, meta_ai],
+        "the stored Meta AI list survives, the incoming one is not written"
+    );
+    assert_eq!(
+        store.chat_labels().unwrap(),
+        vec![
+            ("11".to_owned(), "555@s.whatsapp.net".to_owned()),
+            ("__meta_ai_list__".to_owned(), "111@s.whatsapp.net".to_owned()),
+        ],
+        "its association is the stored one, never the rebuilt set's"
+    );
+}
+
+#[test]
 fn quick_replies_report_corrupt_keywords_instead_of_emptying_them() {
     // A corrupt keywords column must surface as an error,
     // not read back as an empty list: a later set_quick_reply
@@ -1344,6 +1476,7 @@ fn media_extras_round_trip_and_spends_drop_their_refs() {
     msg.document_page_count = Some(12);
     msg.document_thumbnail = Some(video_thumbnail());
     msg.gif_playback = true;
+    msg.video_note = true;
     msg.sticker_animated = true;
     msg.sticker_thumbnail = Some(video_thumbnail());
     msg.location_thumbnail = Some(video_thumbnail());
@@ -1370,6 +1503,7 @@ fn media_extras_round_trip_and_spends_drop_their_refs() {
     assert_eq!(row.document_page_count, Some(12));
     assert_eq!(row.document_thumbnail, Some(video_thumbnail()));
     assert!(row.gif_playback);
+    assert!(row.video_note);
     assert!(row.sticker_animated);
     assert_eq!(row.sticker_thumbnail, Some(video_thumbnail()));
     assert_eq!(row.location_thumbnail, Some(video_thumbnail()));
@@ -1927,7 +2061,7 @@ fn delete_messages_removes_the_batch_and_reports_the_count() {
 
 #[test]
 fn file_backed_store_survives_reopen() {
-    let dir = std::env::temp_dir().join(format!("whatNext-store-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatnext-store-test-{}", std::process::id()));
     let path = dir.join("archive.db");
     {
         let store = Store::open(&path, &[1u8; 32]).unwrap();

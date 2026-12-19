@@ -1,6 +1,11 @@
 # For your agent
 
-How an AI agent drives and verifies the real whatNext app.
+How an AI agent drives and verifies the real WhatNext app.
+Since 0.3.0 the shipped app is the GPUI build
+(`cargo run -p gpui-app --features whatsapp`, demo with
+`cargo run -p gpui-app -- --demo`); the egui shell is
+retired, and the egui-era agent hooks below remain in that
+retired crate for reference.
 Everything here is opt-in and local: no network listener is
 ever opened. The debug inspector and the dev-agent flags
 (`--state-dump`, `--diagnostic-bundle`, `--dev-protocol`)
@@ -86,8 +91,8 @@ cargo run -p app -- --demo --state-dump /tmp/whatnext-state.json
 
 Written on the first frame, owner-only on Unix. Schema 1:
 app/version/git/target, screen, theme, layout flags, live and
-fake-backend mode, link status, chat and unread counts,
-selected chat id, loaded message count, notice and trace
+fake-backend mode, link status, the logged-out latch, chat and
+unread counts, selected chat id, loaded message count, notice and trace
 counts, and the surface list. Counts and mode only: never
 names, titles, JIDs, phone numbers, or message bodies, so a
 dump is safe to attach to a bug report.
@@ -98,7 +103,7 @@ dump is safe to attach to a bug report.
 cargo run -p app -- --diagnostic-bundle
 ```
 
-Exports `<data dir>/debug/whatNext-debug-bundle.zip` on the
+Exports `<data dir>/debug/whatnext-debug-bundle.zip` on the
 first frame with no dialog: redacted debug logs, event
 timeline JSON, `state-summary.json` (the state dump above),
 build info, and the latest crash report if one exists.
@@ -106,6 +111,40 @@ Message bodies are excluded; including them is only possible
 through the explicit opt-in checkbox in the debug banner's
 export dialog (`--debug`). Nothing is uploaded anywhere;
 attach the file to a GitHub issue yourself.
+
+The GPUI shell (`cargo run -p gpui-app -- --demo
+--state-dump /tmp/whatnext-state.json`, or
+`--diagnostic-bundle`) answers the same two flags on its
+first frame, debug and test builds only and inert in
+release, over the same counts-only schema 1 minus the git
+and target stamps this crate does not mint; `theme` names
+the standing choice by the egui names (`Dark`, `Light`,
+`Auto` for follow-the-system), not the resolved scheme,
+and `link_status` names the egui link status variant
+(`Starting`, `WaitingQr`, `CodeReady`, `PasskeyRequired`,
+`PasskeyConfirm`, `Linked`, `LoggingOut`, `LoggedOut`,
+`Banned`, `Lost`, `Crashed`, `Failed`; demo reads `demo`)
+payload-free, so no ban code, lost reason or failure
+message rides the dump. `conversation_messages_loaded`
+counts the open chat's loaded messages themselves, as
+the egui dump does, never the stream rows over them:
+date chips, the unread divider, the encryption notice
+and a typing row add nothing, and an album adds its
+whole run. `screen` names the standing surface by its
+egui screen name: the bug center overlay reads
+`bug-center` and the archived, starred and labels
+pages read `archived`, `starred` and `labels`, never
+the destination standing under them, so the name a
+`navigate` answer gives is the name `state` and
+`assert_state` read back.
+Its bundle timeline is the in-app log ring and bodies never ride it.
+It also answers `--dev-protocol` below on the same terms,
+and `--debug` stands its banner and inspector there too.
+The banner carries the Overlay (F9) door beside Inspector
+and Export bundle: the live performance overlay (frame
+graph and p95, resident memory, archive size, backend
+event rate and queue depth), which `--debug-overlay`
+stands from the first frame, implying `--debug`.
 
 ## Dev protocol (drive the running app)
 
@@ -143,6 +182,31 @@ an agent can assert without parsing the whole dump. The
 channel is
 a local file in the owner-only data directory; it exists only
 while `--dev-protocol` is passed.
+
+The GPUI shell polls the same channel at the same cadence
+(`cargo run -p gpui-app -- --demo --dev-protocol`), debug and
+test builds only and inert in release, with the same request
+and response shapes, id dedupe and mutating-action gate. Its
+`navigate` names are the ones its `surfaces` action returns
+(`chats`, `calls`, `status`, `channels`, `communities`,
+`settings`, `theme`, `location`, `media`, `search`,
+`archived`, `starred`, `labels`, `about`, `new-chat`,
+`business`, `connect`, `bug-center`, `debug`; `updates` also
+lands on status), landed through the same doors a tap uses
+and verified before answering, so a gate that holds the
+window answers an error instead of a screen name. The
+archived, starred and labels pages stand on the search
+destination, the bug center is an overlay, and `debug`
+opens the debug inspector (turning debug mode on with it,
+the egui surface hook): while `--debug` stands on a debug
+or test build the shell paints the debug banner over the
+body, and the inspector names the connection and lists the
+live log ring behind its severity choices and substring
+filter over module target and message. Behind the app lock every
+action refuses. `screenshot` refuses by name in the GPUI
+shell: the pinned GPUI stack documents no live-window
+capture path, and no fixture render stands in for the
+window.
 
 ## Live test (owner present, opt-in)
 

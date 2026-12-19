@@ -22,7 +22,7 @@ const KEYRING_STACK_BYTES: usize = 8 * 1024 * 1024;
 /// could not answer.
 fn on_keyring_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     std::thread::Builder::new()
-        .name("whatNext-keyring".into())
+        .name("whatnext-keyring".into())
         .stack_size(KEYRING_STACK_BYTES)
         .spawn(work)
         .ok()?

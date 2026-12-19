@@ -28,7 +28,7 @@ fn shell_app(ctx: &egui::Context) -> (App, backend::DataDirGuard) {
     // pin the override mid-test and retarget this
     // app's reads.
     let mut guard = backend::acquire_data_dir_lock();
-    let temp_home = std::env::temp_dir().join("whatNext-shell-test-home");
+    let temp_home = std::env::temp_dir().join("whatnext-shell-test-home");
     let _ = std::fs::create_dir_all(&temp_home);
     guard.set_home(temp_home.clone());
     backend::set_data_dir_override(Some(temp_home));
@@ -219,7 +219,7 @@ fn avatar_click_again_toggles_the_account_popup_closed() {
 fn logic_drains_a_forwarded_link_while_hidden() {
     let ctx = egui::Context::default();
     let (mut app, _data_dir_guard) = shell_app(&ctx);
-    let home = std::env::temp_dir().join("whatNext-shell-test-home");
+    let home = std::env::temp_dir().join("whatnext-shell-test-home");
     let _ = std::fs::remove_dir_all(crate::deep_link::inbox_dir(&home));
     assert!(crate::deep_link::forward_link(&home, "whatNext://chat/6281234567890@s.whatsapp.net"));
     let mut frame = eframe::Frame::_new_kittest();
@@ -300,7 +300,7 @@ fn inbox_watcher_wakes_the_app_for_a_forwarded_link() {
 fn logic_and_ui_share_one_inbox_budget_per_frame() {
     let ctx = egui::Context::default();
     let (mut app, _data_dir_guard) = shell_app(&ctx);
-    let home = std::env::temp_dir().join("whatNext-shell-budget-test-home");
+    let home = std::env::temp_dir().join("whatnext-shell-budget-test-home");
     let _ = std::fs::create_dir_all(&home);
     let count = |home: &std::path::Path| {
         std::fs::read_dir(crate::deep_link::inbox_dir(home))

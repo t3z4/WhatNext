@@ -553,7 +553,7 @@ impl App {
     }
 
     /// The App lock pointer page: the gate itself is a
-    /// whatNext setting (Settings > Advanced), separate
+    /// WhatNext setting (Settings > Advanced), separate
     /// from the WhatsApp settings, so this page states
     /// where it lives and takes the user there instead
     /// of duplicating its controls.

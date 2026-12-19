@@ -660,7 +660,7 @@ impl App {
         let unread: u64 = self.chatlist.chats.iter().map(|c| u64::from(c.unread)).sum();
         let dump = serde_json::json!({
             "schema": 1,
-            "app": "whatNext",
+            "app": "WhatNext",
             "version": env!("CARGO_PKG_VERSION"),
             "git": env!("WHATNEXT_GIT_HASH"),
             "target": env!("WHATNEXT_TARGET"),
@@ -877,7 +877,7 @@ impl App {
                 self.shell.debug.include_bodies = false;
                 self.export_debug_bundle();
                 Ok(serde_json::json!({
-                    "bundle": backend::data_dir().join("debug").join("whatNext-debug-bundle.zip").display().to_string()
+                    "bundle": backend::data_dir().join("debug").join("whatnext-debug-bundle.zip").display().to_string()
                 }))
             }
             "screenshot" => {
@@ -926,7 +926,7 @@ impl App {
             }
         }
         let build_info = format!(
-            "whatNext {}\ngit: {}\ntarget: {}\ndebug mode bundle",
+            "WhatNext {}\ngit: {}\ntarget: {}\ndebug mode bundle",
             env!("CARGO_PKG_VERSION"),
             env!("WHATNEXT_GIT_HASH"),
             env!("WHATNEXT_TARGET"),
@@ -945,7 +945,7 @@ impl App {
                 return;
             }
         };
-        let path = dir.join("whatNext-debug-bundle.zip");
+        let path = dir.join("whatnext-debug-bundle.zip");
         match crate::extras::write_file_atomic(&path, &bytes) {
             Ok(()) => {
                 // The bundle can hold redacted message bodies
