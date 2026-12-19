@@ -44634,3 +44634,57 @@ live window archive and unarchive restart, 42 on
 a paired profile frame with desktop and light, and
 60 on a real community. Checked parity stays 6 of
 110.
+## Near items, favorites sync ahead of the roster (batch 140)
+
+The near items 10, 11, 12, 13, 15, 42, 60 and 67
+were re-audited at head bf1517d55 for evidence that
+needs no owner frame and no live account. The real
+defect stood behind items 11 and 13: a
+`FavoritesSync` applied only to the chats already
+standing in the roster and retained nothing, so a
+first link delivering the app-state sync ahead of
+the history roster lost every favorite it named
+whose chat landed later, in the session and in the
+archive column alike, and the Favorites chip and
+the calls favorites read the roster without them.
+The synced set now stands retained beside the
+roster, the blocked set's shape: each landing row
+paints the standing the sync named, by roster row,
+by a message placeholder first, or by the self row,
+and files it in the archive column once its row
+stands to receive it. A write still in flight the
+seed did not confirm keeps its intent in the set
+beside its row, a local toggle and its failure
+restore move the set with the row, and a stray sync
+behind the logout drops whole so no favorite
+crosses into the next link. No paint at rest moved
+and no new UI wording stands, so the i18n pins
+stand and the demo copy stays English.
+
+Proof on the worker box at this lane's head (patch
+sha256 verified identical before applying): the
+favorite filter passes 10 of 10, the new test
+covering the sync ahead of the roster, the roster
+and message-placeholder landings filing the
+archive column, the toggle and failure restore
+moving the retained set, and the stray sync behind
+the logout filing nothing; the live suite passes
+262 of 262; the near suites across chat_list,
+communities, model, search, settings_deep, theme,
+avatar, storage and the bottom bar pass 290 with 1
+ignored; and the five settings mobile surfaces
+capture at 810 by 1440 dark English byte identical
+to the batch 138 final set, archived, settings,
+settings scrolled, chat settings and the profile
+editor, so no adopted anatomy moved and the
+profile editor stays unpaired. Stated remainder: a
+first link watched on the paired account, the sync
+and roster racing in the real order, stays
+UNVERIFIED. No item rises: 10 still waits on real
+touch and GPU, 11 on desktop, light and live
+profile photos, 12 on desktop, light and live
+search, 13 on desktop and light, 15 and 67 on the
+live window archive and unarchive restart, 42 on
+a paired profile frame with desktop and light, and
+60 on a real community. Checked parity stays 6 of
+110.

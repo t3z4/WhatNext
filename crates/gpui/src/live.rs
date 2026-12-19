@@ -163,7 +163,10 @@
 //!   `FavoritesSync` replace their sets wholesale, and the
 //!   blocked set plus both sticker-favorite sets persist
 //!   in the slot settings document so a relaunch paints
-//!   the last confirmed state before the seed lands.
+//!   the last confirmed state before the seed lands. The
+//!   synced favorite set stands retained beside the
+//!   roster, so a chat landing after its sync still
+//!   paints and files its favorite standing.
 //!   Typing, own presence and the presence subscription
 //!   send only on an actual change, the egui discipline.
 //! * Poll and event messages carry their whole standing
@@ -3251,6 +3254,17 @@ pub struct LiveBackend {
     /// keyed by chat JID; a favorite `ChatActionFailed`
     /// restores the snapshot, the egui pending rule.
     pending_favorites: BTreeMap<String, PendingQueue<bool, bool>>,
+    /// The last synced favorite set, retained whole:
+    /// `None` until a `FavoritesSync` lands this
+    /// session, when the archive seed overlay and the
+    /// standing rows govern. Once it stands it names
+    /// the painted standing of every chat, present or
+    /// still landing, local writes and their failure
+    /// restores moving it beside the rows, so a sync
+    /// that beats the roster to this adapter never
+    /// loses the chats it named, the blocked set's
+    /// retained shape.
+    favorite_jids: Option<HashSet<String>>,
     /// Pre-write channel reactions awaiting settlement,
     /// keyed by (channel JID, server id): my reaction and
     /// the tally snapshot, restored whole on failure.
@@ -3574,6 +3588,7 @@ impl LiveBackend {
             pending_blocks: BTreeMap::new(),
             pending_timers: BTreeMap::new(),
             pending_favorites: BTreeMap::new(),
+            favorite_jids: None,
             pending_channel_reactions: BTreeMap::new(),
             pending_follower_mutes: BTreeMap::new(),
             pending_channel_mutes: BTreeMap::new(),
@@ -4344,6 +4359,33 @@ impl LiveBackend {
             let messages = std::mem::take(&mut self.archive_pending_messages);
             if let Some(save_message) = &self.archive_save_message {
                 save_message(&messages);
+            }
+        }
+    }
+
+    /// The favorite standing one chat paints: the
+    /// retained synced set once it stands, naming
+    /// chats the roster has not delivered yet beside
+    /// the standing rows, and the row's own standing
+    /// before any sync lands, the archive seed's
+    /// overlay included.
+    fn favorite_standing(&self, chat_jid: &str, standing: bool) -> bool {
+        self.favorite_jids
+            .as_ref()
+            .map_or(standing, |favorites| favorites.contains(chat_jid))
+    }
+
+    /// One chat's painted favorite standing into the
+    /// retained set, once a sync has filed one: a
+    /// local write and its failure restore move the
+    /// set beside the row, so a chat landing again
+    /// after either paints the settled standing.
+    fn note_favorite_standing(&mut self, chat_jid: &str, favorite: bool) {
+        if let Some(favorites) = &mut self.favorite_jids {
+            if favorite {
+                favorites.insert(chat_jid.to_owned());
+            } else {
+                favorites.remove(chat_jid);
             }
         }
     }
@@ -5444,6 +5486,11 @@ impl LiveBackend {
         for chat_id in cleared_drafts {
             self.pending.push(PortEvent::DraftChanged { chat_id, draft: String::new() });
         }
+        // The retained favorite set is the ended
+        // account's: it leaves whole, so the next
+        // link's roster paints no standing from it
+        // before its own sync lands.
+        self.favorite_jids = None;
         let favorites_changed = !self.synced_sticker_favorites.is_empty();
         self.synced_sticker_favorites.clear();
         self.persist_account_sets();
@@ -7181,6 +7228,13 @@ impl LiveBackend {
                 self.last_error = Some(message.clone());
                 self.pending.push(PortEvent::ActionFailed(message));
             }
+            // A stray favorites seed behind the
+            // `LoggedOut` names the ended account:
+            // filing it would retain that account's
+            // set for the next link's roster to paint
+            // and write into the archive column, so
+            // it drops whole, the blocklist rule.
+            WireEvent::FavoritesSync { .. } if self.logged_out => {}
             WireEvent::FavoritesSync { chat_jids } => {
                 // The synced set is authoritative for
                 // every chat without a write in flight.
@@ -7212,6 +7266,29 @@ impl LiveBackend {
                 for (jid, settled) in settled_favorites {
                     self.archive_favorite(&jid, settled);
                 }
+                // The set stands retained for the
+                // chats it names that the roster has
+                // not delivered yet, a first link
+                // delivering the app-state sync ahead
+                // of the history roster: each landing
+                // row reads its standing from here
+                // and files it in the archive column.
+                // A write still in flight the seed
+                // did not confirm keeps its intent in
+                // the set beside its row, the painted
+                // standing whole.
+                let mut retained: HashSet<String> =
+                    chat_jids.iter().cloned().collect();
+                for (jid, queue) in &self.pending_favorites {
+                    if let Some(intent) = queue.final_intent() {
+                        if *intent {
+                            retained.insert(jid.clone());
+                        } else {
+                            retained.remove(jid);
+                        }
+                    }
+                }
+                self.favorite_jids = Some(retained);
                 let channel_jids: Vec<String> = self.channels.keys().cloned().collect();
                 for jid in channel_jids {
                     if let Some(snapshot) = self.channel_snapshot(&jid) {
@@ -7312,6 +7389,7 @@ impl LiveBackend {
                 match action {
                     ChatAction::Favorite | ChatAction::Unfavorite => {
                         if let Some(previous) = queue_fail(&mut self.pending_favorites, &chat_jid) {
+                            self.note_favorite_standing(&chat_jid, previous);
                             self.update_chat(&chat_jid, |chat| chat.favorite = previous);
                             self.archive_favorite(&chat_jid, previous);
                             if let Some(snapshot) = self.channel_snapshot(&chat_jid) {
@@ -11678,7 +11756,29 @@ impl LiveBackend {
         }
         let id = self.ids().chat(&live.jid);
         let previous = self.chats.get(&live.jid);
-        let favorite = previous.is_some_and(|entry| entry.chat.favorite);
+        // The retained synced set governs once it
+        // stands, so a chat landing after its sync
+        // paints the standing the sync named; before
+        // any sync the standing row (the archive
+        // seed's overlay included) carries it.
+        let favorite = self.favorite_standing(
+            &live.jid,
+            previous.is_some_and(|entry| entry.chat.favorite),
+        );
+        // A landing the archive column has not
+        // settled yet: no row stood, the standing
+        // row painted unfavorited, or only a
+        // placeholder stood (a message-first row
+        // under its address label, the self row at
+        // stamp zero), whose favorite no archive
+        // row ever received.
+        let favorite_landing = favorite
+            && self.favorite_jids.is_some()
+            && !previous.is_some_and(|entry| {
+                entry.chat.favorite
+                    && entry.timestamp != 0
+                    && !title_is_healable(&entry.chat.name, &live.jid)
+            });
         // An unreported unread count reports zero without
         // knowing it: the known count survives, the
         // contract's merge rule, because read changes
@@ -11899,6 +11999,15 @@ impl LiveBackend {
         let adopted = self.adopt_sender_avatar(&jid);
         let snapshot = self.chats.get(&jid).expect("just inserted").chat.clone();
         self.queue_archive_chat_row(&jid, live.timestamp, live.from_history);
+        if favorite_landing {
+            // The row just filed carries no favorite
+            // column of its own, so the standing the
+            // retained set named writes through now
+            // that the row stands to receive it, or
+            // the next launch seeds the chat
+            // unfavorited until the sync restates it.
+            self.archive_favorite(&jid, true);
+        }
         self.pending.push(PortEvent::ChatUpserted(snapshot));
         if adopted {
             self.pending.push(PortEvent::SenderAvatarChanged { jid });
@@ -12031,7 +12140,7 @@ impl LiveBackend {
                     pinned: false,
                     archived: false,
                     muted: false,
-                    favorite: false,
+                    favorite: self.favorite_standing(&live.chat_jid, false),
                     locked: false,
                     blocked: self.blocked_jids.contains(&live.chat_jid),
                     saved: self.chat_saved(&live.chat_jid),
@@ -16070,6 +16179,7 @@ impl BackendPort for LiveBackend {
         let action = if favorite { ChatAction::Favorite } else { ChatAction::Unfavorite };
         let jid = self.chat_action(id, action)?;
         self.pending_favorites.entry(jid.clone()).or_default().push(previous, favorite);
+        self.note_favorite_standing(&jid, favorite);
         if let Some(entry) = self.chats.get_mut(&jid) {
             entry.chat.favorite = favorite;
         }
@@ -22399,7 +22509,7 @@ impl BackendPort for LiveBackend {
                     pinned: false,
                     archived: false,
                     muted: false,
-                    favorite: false,
+                    favorite: self.favorite_standing(&jid, false),
                     locked: false,
                     blocked: false,
                     saved: self.chat_saved(&jid),
@@ -40835,6 +40945,122 @@ mod tests {
             store.lock().unwrap().chat_favorites().unwrap(),
             vec![DM.to_owned()],
             "the failure restore settles the archive column"
+        );
+    }
+
+    #[test]
+    fn a_favorites_sync_ahead_of_the_roster_settles_each_landing_chat() {
+        // A first link can deliver the app-state
+        // favorites sync before the history roster:
+        // the set stands retained, so each chat it
+        // names paints favorite as it lands, by
+        // roster row or by a message placeholder
+        // first, and files the standing in the
+        // archive column once its row stands. A
+        // local toggle and its failure restore move
+        // the retained set beside the row, and a
+        // stray sync behind the logout files
+        // nothing for the next link to inherit.
+        let saved_favorites: Arc<Mutex<Vec<(String, bool)>>> =
+            Arc::new(Mutex::new(Vec::new()));
+        let favorite_sink = saved_favorites.clone();
+        let access = ArchiveAccess {
+            save_favorite: Arc::new(move |chat_jid, favorite| {
+                favorite_sink
+                    .lock()
+                    .unwrap()
+                    .push((chat_jid.to_owned(), favorite));
+            }),
+            ..archive_access()
+        };
+        let (mut live, _cmd_rx) = manual();
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        let mut live = live.with_archive(access);
+        live.apply_wire_event(WireEvent::FavoritesSync {
+            chat_jids: vec![DM.to_owned(), GROUP.to_owned()],
+        });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_300,
+        )));
+        let dm_id = live.chat_id_for_jid(DM).unwrap();
+        assert!(
+            live.chat(dm_id).unwrap().favorite,
+            "the roster row landing after its sync paints favorite"
+        );
+        // The group lands by message first: the
+        // placeholder paints the standing, and the
+        // roster row behind it files the column.
+        live.apply_wire_event(WireEvent::MessageUpsert(LiveMessage::text(
+            "g1",
+            GROUP,
+            Some("Sarah Miller".to_owned()),
+            "lab at nine",
+            1_700_000_360,
+            false,
+        )));
+        let group_id = live.chat_id_for_jid(GROUP).unwrap();
+        assert!(
+            live.chat(group_id).unwrap().favorite,
+            "the message placeholder paints the synced standing"
+        );
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            GROUP,
+            "Study Group",
+            LiveChatKind::Group,
+            1_700_000_420,
+        )));
+        assert!(live.chat(group_id).unwrap().favorite, "the roster row keeps it");
+        assert_eq!(
+            saved_favorites.lock().unwrap().clone(),
+            vec![(DM.to_owned(), true), (GROUP.to_owned(), true)],
+            "each landing files its favorite in the archive column"
+        );
+        // A local unfavorite moves the retained
+        // set, so a re-landing row paints the
+        // toggle, and the failure restore moves
+        // it back beside the row.
+        live.set_favorite(dm_id, false).unwrap();
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_480,
+        )));
+        assert!(!live.chat(dm_id).unwrap().favorite, "the toggle stands");
+        live.apply_wire_event(WireEvent::ChatActionFailed {
+            chat_jid: DM.to_owned(),
+            action: ChatAction::Unfavorite,
+            message: "refused".to_owned(),
+        });
+        assert!(live.chat(dm_id).unwrap().favorite, "the restore paints");
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_540,
+        )));
+        assert!(live.chat(dm_id).unwrap().favorite, "the restore stands retained");
+        // The ended account's stray sync drops
+        // whole: the relinked roster paints no
+        // standing from it before its own sync.
+        live.apply_wire_event(WireEvent::LoggedOut);
+        live.apply_wire_event(WireEvent::FavoritesSync {
+            chat_jids: vec![DM.to_owned()],
+        });
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.apply_wire_event(WireEvent::ChatUpsert(live_chat(
+            DM,
+            "Sarah Miller",
+            LiveChatKind::Dm,
+            1_700_000_600,
+        )));
+        let dm_id = live.chat_id_for_jid(DM).unwrap();
+        assert!(
+            !live.chat(dm_id).unwrap().favorite,
+            "no favorite crosses the logout boundary"
         );
     }
 
