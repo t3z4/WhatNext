@@ -430,6 +430,9 @@ pub struct HistoryEntry {
     pub peer_id: String,
     /// Display name, when the roster still carries the peer.
     pub peer_name: Option<String>,
+    /// The peer chat's avatar tint seed, so the history
+    /// disc wears the chat list tint for that peer.
+    pub peer_avatar_seed: u8,
     /// Phone address for search matching, when known. A
     /// saved contact's name carries no digits, so without
     /// this its number could never match the search hint.
@@ -495,6 +498,9 @@ pub struct Contact {
     pub group: bool,
     /// A channel: never a favorite row, the egui rule.
     pub channel: bool,
+    /// The chat's avatar tint seed, so the default form
+    /// wears the chat list tint for that identity.
+    pub avatar_seed: u8,
     /// Profile photo once the caller fetched its bytes;
     /// `None` keeps the native default form, never a fake photo.
     pub avatar: Option<ImageSource>,
@@ -1180,6 +1186,10 @@ pub struct ActiveCall {
     pub peer_id: String,
     /// Stage title: peer or group name, caller-resolved.
     pub title: String,
+    /// The peer chat's avatar tint seed for the stage
+    /// disc; a link call keeps the name seed `fresh`
+    /// stands until the caller stamps the chat seed.
+    pub peer_avatar_seed: u8,
     /// Voice or video as placed or offered.
     pub kind: CallKind,
     /// Where the call stands.
@@ -1286,10 +1296,13 @@ impl ActiveCall {
         } else {
             CallPhase::Ringing
         };
+        let title = title.into();
+        let peer_avatar_seed = crate::avatar::seed_for(&title);
         Self {
             call_id: call_id.into(),
             peer_id: peer_id.into(),
-            title: title.into(),
+            title,
+            peer_avatar_seed,
             kind,
             phase,
             seconds: 0,
@@ -1408,6 +1421,7 @@ impl ActiveCall {
             id: self.call_id.clone(),
             peer_id: self.peer_id.clone(),
             peer_name: Some(self.title.clone()),
+            peer_avatar_seed: self.peer_avatar_seed,
             address: None,
             kind: self.kind,
             direction: if self.shape.outgoing { Direction::Outgoing } else { Direction::Incoming },
@@ -1956,6 +1970,8 @@ pub struct PendingIncoming {
     pub peer_id: String,
     /// Stage title, caller-resolved.
     pub title: String,
+    /// The peer chat's avatar tint seed.
+    pub peer_avatar_seed: u8,
     /// Voice or video as offered.
     pub kind: CallKind,
     /// A group call.
@@ -1968,14 +1984,16 @@ impl PendingIncoming {
     /// Presents it as the live call, incoming phase.
     #[must_use]
     pub fn present(self) -> ActiveCall {
-        ActiveCall::fresh(
+        let mut call = ActiveCall::fresh(
             self.call_id,
             self.peer_id,
             self.title,
             self.kind,
             CallShape { outgoing: false, group: self.group, link: false },
             self.started_at,
-        )
+        );
+        call.peer_avatar_seed = self.peer_avatar_seed;
+        call
     }
 }
 
@@ -3718,18 +3736,25 @@ fn see_all_pill<T: 'static>(
 /// when fetched, else the native default form. Never a
 /// fake photo, and the mark is decorative to assistive
 /// tech (the row names the person).
-fn avatar(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> AnyElement {
-    crate::avatar::element(theme, name, crate::avatar::AvatarKind::Person, photo, size)
+fn avatar(
+    theme: Theme,
+    name: &str,
+    seed: u8,
+    photo: Option<&ImageSource>,
+    size: f32,
+) -> AnyElement {
+    crate::avatar::seeded(theme, name, crate::avatar::AvatarKind::Person, photo, size, seed)
 }
 
 fn avatar_kind(
     theme: Theme,
     name: &str,
     kind: crate::avatar::AvatarKind,
+    seed: u8,
     photo: Option<&ImageSource>,
     size: f32,
 ) -> AnyElement {
-    crate::avatar::element(theme, name, kind, photo, size)
+    crate::avatar::seeded(theme, name, kind, photo, size, seed)
 }
 
 /// The default form a calls identity wears without a
@@ -4830,6 +4855,7 @@ fn favorite_row<T: 'static>(
             theme,
             &contact.name,
             contact_avatar_kind(contact),
+            contact.avatar_seed,
             contact.avatar.as_ref(),
             49.0,
         ))
@@ -4991,6 +5017,7 @@ fn history_row<T: 'static>(
             theme,
             history_avatar_name(contact, Some(entry)),
             history_avatar_kind(entry, contact),
+            contact.map_or(entry.peer_avatar_seed, |c| c.avatar_seed),
             contact.and_then(|c| c.avatar.as_ref()),
             49.0,
         ))
@@ -5447,6 +5474,15 @@ fn history_detail<T: 'static>(
                     theme,
                     history_avatar_name(contact, entries.first().copied()),
                     peer_kind,
+                    contact.map_or_else(
+                        || {
+                            entries.first().map_or_else(
+                                || crate::avatar::seed_for(&name),
+                                |e| e.peer_avatar_seed,
+                            )
+                        },
+                        |c| c.avatar_seed,
+                    ),
                     contact.and_then(|c| c.avatar.as_ref()),
                     80.0,
                 ))
@@ -6004,6 +6040,7 @@ fn picker_row<T: 'static>(
             theme,
             &contact.name,
             contact_avatar_kind(contact),
+            contact.avatar_seed,
             contact.avatar.as_ref(),
             28.0,
         ))
@@ -6642,7 +6679,7 @@ fn link_join_sheet<T: 'static>(
                     .flex()
                     .items_center()
                     .gap(px(theme.spacing.s3))
-                    .child(div().flex_none().child(avatar(theme, &preview.creator, None, 40.0)))
+                    .child(div().flex_none().child(avatar(theme, &preview.creator, crate::avatar::seed_for(&preview.creator), None, 40.0)))
                     .child(
                         div()
                             .flex_1()
@@ -7072,6 +7109,7 @@ fn contact_pick_row<T: 'static>(
             theme,
             &contact.name,
             contact_avatar_kind(contact),
+            contact.avatar_seed,
             contact.avatar.as_ref(),
             40.0,
         ))
@@ -7287,6 +7325,7 @@ fn stage_identity(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
                     theme,
                     &call.title,
                     peer_avatar_kind(call.shape.group),
+                    contact.map_or(call.peer_avatar_seed, |c| c.avatar_seed),
                     contact.and_then(|c| c.avatar.as_ref()),
                     STAGE_AVATAR,
                 )),
@@ -7426,6 +7465,7 @@ fn stage_frame(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
                 theme,
                 &call.title,
                 peer_avatar_kind(call.shape.group),
+                contact.map_or(call.peer_avatar_seed, |c| c.avatar_seed),
                 contact.and_then(|c| c.avatar.as_ref()),
                 STAGE_AVATAR,
             ))
@@ -7572,7 +7612,7 @@ fn participant_tile<T: 'static>(
             .flex()
             .items_center()
             .justify_center()
-            .child(avatar(theme, &participant.name, participant.avatar.as_ref(), 64.0))
+            .child(avatar(theme, &participant.name, crate::avatar::seed_for_identity(&participant.id), participant.avatar.as_ref(), 64.0))
             .into_any_element(),
     };
     let mut marks = div().flex().items_center().gap(px(theme.spacing.s1));
@@ -7767,7 +7807,7 @@ fn roster(
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s3))
-                .child(avatar(theme, &participant.name, participant.avatar.as_ref(), 28.0))
+                .child(avatar(theme, &participant.name, crate::avatar::seed_for_identity(&participant.id), participant.avatar.as_ref(), 28.0))
                 .child(
                     div()
                         .flex_1()
@@ -7850,7 +7890,7 @@ fn waiting_room<T: 'static>(
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s3))
-                .child(avatar(theme, &user.name, None, 32.0))
+                .child(avatar(theme, &user.name, crate::avatar::seed_for_identity(&user.id), None, 32.0))
                 .child(
                     div()
                         .flex_1()
@@ -8246,6 +8286,7 @@ mod tests {
             id: id.to_owned(),
             peer_id: peer.to_owned(),
             peer_name: Some(format!("Peer {peer}")),
+            peer_avatar_seed: crate::avatar::seed_for(peer),
             address: None,
             kind,
             direction,
@@ -8266,6 +8307,7 @@ mod tests {
             locked: false,
             group: false,
             channel: false,
+            avatar_seed: crate::avatar::seed_for(name),
             avatar: None,
         }
     }
@@ -8869,6 +8911,7 @@ mod tests {
             call_id: id.to_owned(),
             peer_id: "a".to_owned(),
             title: "Emma".to_owned(),
+            peer_avatar_seed: crate::avatar::seed_for("Emma"),
             kind: CallKind::Voice,
             group: false,
             started_at: 100,
@@ -9490,7 +9533,7 @@ mod tests {
         assert!(create.contains("link_create_enabled(props.live_mode, state.link_busy)"));
         assert!(create.contains("live_only_note(theme, locale)"));
         let join = slice("fn link_join_sheet<", "impl<'a> CallsProps<'a>");
-        assert!(join.contains("avatar(theme, &preview.creator, None, 40.0)"));
+        assert!(join.contains("avatar(theme, &preview.creator, crate::avatar::seed_for(&preview.creator), None, 40.0)"));
         assert!(join.contains("link_join_enabled(props.live_mode, props.call_in_progress())"));
         assert!(join.contains("live_only_note(theme, locale)"));
         let field = slice("fn link_field<", "fn link_send_sheet<");

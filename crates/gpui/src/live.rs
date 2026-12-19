@@ -1859,11 +1859,7 @@ fn normalize_handle(username: &str) -> String {
 /// one identity with one hue. Whether native assigns the
 /// same slot stays UNVERIFIED, as the egui table records.
 fn avatar_seed(jid: &str) -> u8 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in jid.bytes() {
-        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    (hash % 251) as u8
+    crate::avatar::seed_for_identity(jid)
 }
 
 /// The wire kind one address states by its server alone,

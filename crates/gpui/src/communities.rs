@@ -618,6 +618,9 @@ pub struct GroupRow {
     /// joinable row's member line reads it, and never
     /// guesses a count from free text.
     pub member_count: Option<u64>,
+    /// The group chat's avatar tint seed, so the disc
+    /// wears the chat list tint for that group.
+    pub avatar_seed: u8,
     /// Group photo once the caller fetched its bytes;
     /// `None` keeps the group glyph form, never a fake photo.
     pub photo: Option<ImageSource>,
@@ -681,6 +684,10 @@ pub struct Community {
     /// Description, when the server reported one; blank
     /// paints nothing.
     pub description: Option<String>,
+    /// The parent chat's avatar tint seed for the tile;
+    /// a community with no parent chat standing keeps
+    /// the name seed the caller stamps.
+    pub avatar_seed: u8,
     /// Community picture once fetched; `None` keeps the
     /// rounded-square tile with the communities glyph.
     pub photo: Option<ImageSource>,
@@ -2133,6 +2140,7 @@ struct GroupHarvestKey {
     pinned: bool,
     archived: bool,
     member_count: Option<u64>,
+    avatar_seed: u8,
 }
 
 fn group_harvest_key(group: &GroupRow) -> GroupHarvestKey {
@@ -2147,6 +2155,7 @@ fn group_harvest_key(group: &GroupRow) -> GroupHarvestKey {
         pinned: group.pinned,
         archived: group.archived,
         member_count: group.member_count,
+        avatar_seed: group.avatar_seed,
     }
 }
 
@@ -2162,6 +2171,7 @@ fn group_harvest_matches(key: &GroupHarvestKey, group: &GroupRow) -> bool {
         && key.pinned == group.pinned
         && key.archived == group.archived
         && key.member_count == group.member_count
+        && key.avatar_seed == group.avatar_seed
         && key.id.len() == group.id.len()
         && key.title.len() == group.title.len()
         && key.preview.as_ref().map(String::len) == group.preview.as_ref().map(String::len)
@@ -2730,6 +2740,7 @@ struct OverviewSnapshotKey {
 struct OverviewSnapshotBlock {
     id: String,
     name: String,
+    avatar_seed: u8,
     photo: Option<ImageSource>,
     announcement: Option<GroupSnapshotKey>,
     preview: Vec<GroupSnapshotKey>,
@@ -2764,6 +2775,7 @@ fn overview_snapshot_key(communities: &[Community]) -> OverviewSnapshotKey {
             .map(|community| OverviewSnapshotBlock {
                 id: community.id.clone(),
                 name: community.name.clone(),
+                avatar_seed: community.avatar_seed,
                 photo: community.photo.clone(),
                 announcement: community.announcement.as_ref().map(group_snapshot_key),
                 preview: community
@@ -2806,6 +2818,7 @@ fn overview_snapshot_matches(key: &OverviewSnapshotKey, communities: &[Community
                     == active.clone().take(INLINE_GROUP_PREVIEW).count()
                 && cached.id.len() == community.id.len()
                 && cached.name.len() == community.name.len()
+                && cached.avatar_seed == community.avatar_seed
                 && photo_same(&cached.photo, &community.photo)
         })
         && key.blocks.iter().zip(communities.iter()).all(|(cached, community)| {
@@ -3128,26 +3141,39 @@ fn pill_button<T: 'static>(
 /// when fetched, else the native default form. Never a
 /// fake photo, and the mark is decorative to assistive
 /// tech (the row names the person or group).
-fn avatar(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> AnyElement {
-    crate::avatar::element(theme, name, crate::avatar::AvatarKind::Person, photo, size)
+fn avatar(
+    theme: Theme,
+    name: &str,
+    seed: u8,
+    photo: Option<&ImageSource>,
+    size: f32,
+) -> AnyElement {
+    crate::avatar::seeded(theme, name, crate::avatar::AvatarKind::Person, photo, size, seed)
 }
 
 fn avatar_kind(
     theme: Theme,
     name: &str,
     kind: crate::avatar::AvatarKind,
+    seed: u8,
     photo: Option<&ImageSource>,
     size: f32,
 ) -> AnyElement {
-    crate::avatar::element(theme, name, kind, photo, size)
+    crate::avatar::seeded(theme, name, kind, photo, size, seed)
 }
 
 /// The community tile: the picture on the rounded
 /// square when fetched, else the communities glyph in
 /// the identity tint pair. Communities wear the square, groups
 /// and people wear the circle, the native distinction.
-fn community_tile(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> AnyElement {
-    crate::avatar::element(theme, name, crate::avatar::AvatarKind::Community, photo, size)
+fn community_tile(
+    theme: Theme,
+    name: &str,
+    seed: u8,
+    photo: Option<&ImageSource>,
+    size: f32,
+) -> AnyElement {
+    crate::avatar::seeded(theme, name, crate::avatar::AvatarKind::Community, photo, size, seed)
 }
 
 /// Section header: semibold label at the panel inset.
@@ -3434,6 +3460,7 @@ fn group_row<T: 'static>(
             theme,
             &group.title,
             crate::avatar::AvatarKind::Group,
+            group.avatar_seed,
             group.photo.as_ref(),
             leading_size,
         )
@@ -3767,7 +3794,7 @@ fn member_row<T: 'static>(
         .flex()
         .items_center()
         .gap(px(theme.spacing.s3))
-        .child(avatar(theme, &member.label, member.photo.as_ref(), AVATAR))
+        .child(avatar(theme, &member.label, crate::avatar::seed_for_identity(&member.address), member.photo.as_ref(), AVATAR))
         .child(text);
     let trailing = member_trailing(member.admin, detail);
     if !trailing.is_empty() {
@@ -4009,6 +4036,7 @@ fn overview_community<T: 'static>(
         .child(community_tile(
             theme,
             &community.name,
+            community.avatar_seed,
             community.photo.as_ref(),
             overview_tile(theme),
         ))
@@ -4216,7 +4244,7 @@ fn overview_empty<T: 'static>(
         .flex_col()
         .items_center()
         .gap(px(theme.spacing.s3))
-        .child(community_tile(theme, "", None, 96.0))
+        .child(community_tile(theme, "", crate::avatar::seed_for(""), None, 96.0))
         .child(
             div()
                 .max_w_full()
@@ -5467,7 +5495,7 @@ fn create_body<T: 'static>(
             );
         let node = a11y::button(label.clone()).with_disabled(state.create_pending);
         let disc: AnyElement = match props.create_photo {
-            Some(source) => avatar(theme, "", Some(source), CREATE_PHOTO),
+            Some(source) => avatar(theme, "", crate::avatar::seed_for(""), Some(source), CREATE_PHOTO),
             None => div()
                 .size(px(CREATE_PHOTO))
                 .flex_none()
@@ -5809,12 +5837,13 @@ fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> D
     let colors = theme.colors;
     let locale = props.locale;
     let leading: AnyElement = if preview.community {
-        community_tile(theme, &preview.title, preview.photo.as_ref(), 44.0)
+        community_tile(theme, &preview.title, crate::avatar::seed_for(&preview.title), preview.photo.as_ref(), 44.0)
     } else {
         avatar_kind(
             theme,
             &preview.title,
             crate::avatar::AvatarKind::Group,
+            crate::avatar::seed_for(&preview.title),
             preview.photo.as_ref(),
             44.0,
         )
@@ -6365,7 +6394,7 @@ fn panel_header<T: 'static>(
                     &cx.entity().downgrade(),
                     on_action,
                 ))
-                .child(community_tile(theme, &community.name, community.photo.as_ref(), TILE))
+                .child(community_tile(theme, &community.name, community.avatar_seed, community.photo.as_ref(), TILE))
                 .child(
                     div()
                         .flex_1()
@@ -6711,6 +6740,7 @@ mod tests {
             pinned: false,
             archived,
             member_count: Some(12),
+            avatar_seed: crate::avatar::seed_for(id),
             photo: None,
         }
     }
@@ -6720,6 +6750,7 @@ mod tests {
             id: "c1".to_owned(),
             name: "Weekend".to_owned(),
             description: None,
+            avatar_seed: crate::avatar::seed_for("Weekend"),
             photo: None,
             announcement: Some(group("ann", false)),
             groups: vec![

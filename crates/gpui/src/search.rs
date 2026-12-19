@@ -91,7 +91,8 @@ use crate::a11y;
 use crate::business::{label_color, Label};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
-use crate::model::{ChatFilter, ChatId, MessageId};
+use crate::avatar::AvatarKind;
+use crate::model::{ChatFilter, ChatId, MessageId, PhotoBytes};
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -595,6 +596,19 @@ pub struct ChatHit {
     /// Group chats stand under the Groups chip and wear the
     /// group avatar seat.
     pub group: bool,
+    /// The chat's avatar tint seed, so the disc wears
+    /// the chat list tint for that identity.
+    pub avatar_seed: u8,
+    /// The chat's profile photo bytes once delivered;
+    /// `None` keeps the native default form.
+    pub photo: Option<PhotoBytes>,
+    /// A profile photo fetch is in flight: the plain
+    /// loading disc stands, never the default form.
+    pub photo_loading: bool,
+    /// The native default form for this chat, the chat
+    /// list dispatch whole (Meta AI flower, group,
+    /// channel, own neutral, person).
+    pub avatar_kind: AvatarKind,
 }
 
 impl ChatHit {
@@ -602,9 +616,11 @@ impl ChatHit {
     /// caller raises the ones the chat carries.
     #[must_use]
     pub fn new(chat_id: ChatId, name: impl Into<String>, preview: impl Into<String>) -> Self {
+        let name = name.into();
         Self {
             chat_id,
-            name: name.into(),
+            avatar_seed: crate::avatar::seed_for(&name),
+            name,
             preview: preview.into(),
             time_label: String::new(),
             unread_count: 0,
@@ -614,6 +630,9 @@ impl ChatHit {
             archived: false,
             favorite: false,
             group: false,
+            photo: None,
+            photo_loading: false,
+            avatar_kind: AvatarKind::Person,
         }
     }
 }
@@ -654,6 +673,19 @@ pub struct MessageHit {
     pub chat_favorite: bool,
     /// The chat is a group, for the Groups chip.
     pub chat_group: bool,
+    /// The chat's avatar tint seed, so the disc wears
+    /// the chat list tint for that identity.
+    pub avatar_seed: u8,
+    /// The chat's profile photo bytes once delivered;
+    /// `None` keeps the native default form.
+    pub photo: Option<PhotoBytes>,
+    /// A profile photo fetch is in flight: the plain
+    /// loading disc stands, never the default form.
+    pub photo_loading: bool,
+    /// The native default form for this chat, the chat
+    /// list dispatch whole (Meta AI flower, group,
+    /// channel, own neutral, person).
+    pub avatar_kind: AvatarKind,
 }
 
 impl MessageHit {
@@ -666,10 +698,12 @@ impl MessageHit {
         chat_name: impl Into<String>,
         snippet: impl Into<String>,
     ) -> Self {
+        let chat_name = chat_name.into();
         Self {
             chat_id,
             message_id,
-            chat_name: chat_name.into(),
+            avatar_seed: crate::avatar::seed_for(&chat_name),
+            chat_name,
             sender_label: None,
             snippet: snippet.into(),
             date_label: String::new(),
@@ -680,6 +714,9 @@ impl MessageHit {
             chat_unread_count: 0,
             chat_favorite: false,
             chat_group: false,
+            photo: None,
+            photo_loading: false,
+            avatar_kind: AvatarKind::Person,
         }
     }
 }
@@ -728,6 +765,19 @@ pub struct LabelChat {
     pub pinned: bool,
     /// Group chats wear the group avatar seat.
     pub group: bool,
+    /// The chat's avatar tint seed, so the disc wears
+    /// the chat list tint for that identity.
+    pub avatar_seed: u8,
+    /// The chat's profile photo bytes once delivered;
+    /// `None` keeps the native default form.
+    pub photo: Option<PhotoBytes>,
+    /// A profile photo fetch is in flight: the plain
+    /// loading disc stands, never the default form.
+    pub photo_loading: bool,
+    /// The native default form for this chat, the chat
+    /// list dispatch whole (Meta AI flower, group,
+    /// channel, own neutral, person).
+    pub avatar_kind: AvatarKind,
 }
 
 /// One blocked contact. The id is opaque to this module; the
@@ -741,6 +791,8 @@ pub struct BlockedItem {
     /// Phone or username line under the name, when the name
     /// is not already the number.
     pub detail: Option<String>,
+    /// The chat's avatar tint seed.
+    pub avatar_seed: u8,
 }
 
 /// One archived chat on the Archived page.
@@ -764,6 +816,19 @@ pub struct ArchivedItem {
     pub pinned: bool,
     /// Group chats wear the group avatar seat.
     pub group: bool,
+    /// The chat's avatar tint seed, so the disc wears
+    /// the chat list tint for that identity.
+    pub avatar_seed: u8,
+    /// The chat's profile photo bytes once delivered;
+    /// `None` keeps the native default form.
+    pub photo: Option<PhotoBytes>,
+    /// A profile photo fetch is in flight: the plain
+    /// loading disc stands, never the default form.
+    pub photo_loading: bool,
+    /// The native default form for this chat, the chat
+    /// list dispatch whole (Meta AI flower, group,
+    /// channel, own neutral, person).
+    pub avatar_kind: AvatarKind,
 }
 
 /// Everything the pages paint, resolved by the caller per
@@ -2038,16 +2103,31 @@ fn icon_button_disabled(
         .child(icons::element_resting(icon, icons::SIZE_CONTROL, theme.colors.text_faint))
 }
 
-/// Avatar seat through the shared facade: the native
-/// default form until this surface's model carries photos.
-fn avatar(theme: Theme, name: &str, group: bool) -> AnyElement {
-    avatar_sized(theme, name, group, theme.layout.avatar_list)
-}
-
-fn avatar_sized(theme: Theme, name: &str, group: bool, size: f32) -> AnyElement {
-    let kind =
-        if group { crate::avatar::AvatarKind::Group } else { crate::avatar::AvatarKind::Person };
-    crate::avatar::element(theme, name, kind, None, size)
+/// Avatar seat through the shared facade: the chat's
+/// delivered photo, the plain loading disc while its
+/// fetch stands, else the native default form in the
+/// chat's own tint seed and kind, the chat list seat
+/// whole. Search once painted every row photo-less in
+/// a name-derived tint, Meta AI and the own chat
+/// included.
+#[allow(clippy::too_many_arguments)]
+fn avatar_sized(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    seed: u8,
+    photo: &Option<PhotoBytes>,
+    photo_loading: bool,
+    size: f32,
+) -> AnyElement {
+    crate::avatar::seeded_bytes_state(
+        theme,
+        name,
+        kind,
+        &crate::avatar::avatar_photo_state(photo.as_ref(), photo_loading),
+        size,
+        seed,
+    )
 }
 
 /// The mention circle beside the count pill, the chat
@@ -2742,10 +2822,18 @@ fn chat_row<T: 'static>(
             .flex_none()
             .flex()
             .pl(px(crate::chat_list::avatar_left(theme)))
-            .child(avatar_sized(theme, &hit.name, hit.group, avatar_size))
+            .child(avatar_sized(theme, &hit.name, hit.avatar_kind, hit.avatar_seed, &hit.photo, hit.photo_loading, avatar_size))
             .into_any_element()
     } else {
-        avatar(theme, &hit.name, hit.group)
+        avatar_sized(
+            theme,
+            &hit.name,
+            hit.avatar_kind,
+            hit.avatar_seed,
+            &hit.photo,
+            hit.photo_loading,
+            theme.layout.avatar_list,
+        )
     };
     let mut row = pressable_with_wash(
         global_row_hover(theme),
@@ -2917,7 +3005,15 @@ fn message_row<T: 'static>(
     .flex()
     .items_center()
     .gap(px(theme.spacing.s3))
-    .child(avatar(theme, &hit.chat_name, hit.chat_group))
+    .child(avatar_sized(
+            theme,
+            &hit.chat_name,
+            hit.avatar_kind,
+            hit.avatar_seed,
+            &hit.photo,
+            hit.photo_loading,
+            theme.layout.avatar_list,
+        ))
     .child(
         div()
             .flex_1()
@@ -3860,6 +3956,10 @@ fn search_label_chat_row<T: 'static>(
         archived: false,
         favorite: false,
         group: chat.group,
+        avatar_seed: chat.avatar_seed,
+        photo: chat.photo.clone(),
+        photo_loading: chat.photo_loading,
+        avatar_kind: chat.avatar_kind,
     };
     div()
         .flex()
@@ -4036,7 +4136,15 @@ fn search_blocked_row<T: 'static>(
     .flex()
     .items_center()
     .gap(px(theme.spacing.s3))
-    .child(avatar(theme, &item.name, false))
+    .child(avatar_sized(
+            theme,
+            &item.name,
+            AvatarKind::Person,
+            item.avatar_seed,
+            &None,
+            false,
+            theme.layout.avatar_list,
+        ))
     .child(text_col)
     .child(
         div()
@@ -4242,6 +4350,10 @@ fn search_archived_row<T: 'static>(
         archived: false,
         favorite: false,
         group: item.group,
+        avatar_seed: item.avatar_seed,
+        photo: item.photo.clone(),
+        photo_loading: item.photo_loading,
+        avatar_kind: item.avatar_kind,
     };
     let action = if selecting {
         SearchAction::ToggleArchivedSelected(item.chat_id)
@@ -5950,6 +6062,7 @@ mod tests {
                 id: "c1".into(),
                 name: "Liam".into(),
                 detail: Some("+62 812".into()),
+                avatar_seed: crate::avatar::seed_for("Liam"),
             }],
             archived: vec![ArchivedItem {
                 chat_id: ChatId(6),
@@ -5961,6 +6074,10 @@ mod tests {
                 muted: false,
                 pinned: false,
                 group: false,
+                avatar_seed: crate::avatar::seed_for("Noah"),
+                photo: None,
+                photo_loading: false,
+                avatar_kind: AvatarKind::Person,
             }],
             ..SearchProps::default()
         };
@@ -6012,11 +6129,16 @@ mod tests {
                 muted: false,
                 pinned: false,
                 group: false,
+                avatar_seed: crate::avatar::seed_for("Emma"),
+                photo: None,
+                photo_loading: false,
+                avatar_kind: AvatarKind::Person,
             }],
             blocked: vec![BlockedItem {
                 id: "c1".into(),
                 name: "Liam".into(),
                 detail: Some("@northgate".into()),
+                avatar_seed: crate::avatar::seed_for("Liam"),
             }],
             archived: vec![ArchivedItem {
                 chat_id: ChatId(6),
@@ -6028,6 +6150,10 @@ mod tests {
                 muted: false,
                 pinned: false,
                 group: false,
+                avatar_seed: crate::avatar::seed_for("Noah"),
+                photo: None,
+                photo_loading: false,
+                avatar_kind: AvatarKind::Person,
             }],
             ..SearchProps::default()
         };
