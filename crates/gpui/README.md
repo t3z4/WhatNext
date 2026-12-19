@@ -1,15 +1,16 @@
 # GPUI rewrite
 
-GPUI rewrite of the WhatNext interface. This crate (`gpui-app`,
-binary `whatnext-gpui`) is a workspace member but not a default
-member: plain `cargo build` still builds the shipping app
-(binary `whatnext`), and the GPUI app builds explicitly with
-`-p gpui-app`. WhatNext is the display name; `whatnext` and
-`whatnext-gpui` are the build and asset names. The GPUI app is
-not shipped yet and does not replace the shipping app until
-parity is proven in PARITY.md. The release path, the manual
-rehearsal workflow, and the egui replacement checklist live
-in RELEASE.md.
+The WhatNext interface on GPUI. Since 0.3.0 this crate
+(`gpui-app`, binary `whatnext`) is the shipped app and a
+default workspace member: the interface migrated from egui
+to GPUI, and every installer contains this build, compiled
+with the `whatsapp` feature. WhatNext is the display name;
+`whatnext` is the binary and asset name. The retired egui
+shell in `crates/app` builds as `whatnext-egui`, outside the
+default members and outside releases. Parity standing lives
+in PARITY.md; the release contract and known limits live in
+RELEASE.md. The migration shipped before parity is complete,
+and the open items there stay open until their proof lands.
 
 Modules: shell entity, chat list, conversation with Meta AI
 typeset math, composer with IME

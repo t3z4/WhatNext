@@ -428,7 +428,7 @@ impl Recorder {
         let device =
             host.default_input_device().ok_or_else(|| "voice.no_microphone")?;
         let supported = device.default_input_config().map_err(|e| {
-            eprintln!("whatnext-gpui: microphone config unavailable: {e}");
+            eprintln!("whatnext: microphone config unavailable: {e}");
             "voice.microphone_unavailable"
         })?;
         let capture = Arc::new(Mutex::new(Capture::default()));
@@ -669,7 +669,7 @@ fn spawn_capture_thread(
             }
         })
         .map_err(|e| {
-            eprintln!("whatnext-gpui: recorder thread did not start: {e}");
+            eprintln!("whatnext: recorder thread did not start: {e}");
             "voice.recorder_start_failed"
         })
 }
@@ -722,7 +722,7 @@ fn run_stream<T, F>(
             let mut guard = capture.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             push(data, &mut guard);
         },
-        |err| eprintln!("whatnext-gpui: microphone stream error: {err}"),
+        |err| eprintln!("whatnext: microphone stream error: {err}"),
         None,
     );
     match stream {
@@ -734,12 +734,12 @@ fn run_stream<T, F>(
                 }
             }
             Err(e) => {
-                eprintln!("whatnext-gpui: microphone stream did not start: {e}");
+                eprintln!("whatnext: microphone stream did not start: {e}");
                 let _ = ready.send(Err("voice.microphone_unavailable"));
             }
         },
         Err(e) => {
-            eprintln!("whatnext-gpui: microphone stream did not open: {e}");
+            eprintln!("whatnext: microphone stream did not open: {e}");
             let _ = ready.send(Err("voice.microphone_unavailable"));
         }
     }
@@ -1321,7 +1321,7 @@ impl VoicePlayer {
                 VoiceSink::Device => run_device(thread_state, thread_stop, ready_tx),
             })
             .map_err(|e| {
-                eprintln!("whatnext-gpui: voice player thread did not start: {e}");
+                eprintln!("whatnext: voice player thread did not start: {e}");
                 "voice.playback_start_failed"
             })?;
         match ready_rx.recv() {
@@ -1434,7 +1434,7 @@ fn run_device(
     let supported = match device.default_output_config() {
         Ok(config) => config,
         Err(e) => {
-            eprintln!("whatnext-gpui: audio output config unavailable: {e}");
+            eprintln!("whatnext: audio output config unavailable: {e}");
             let _ = ready.send(Err("voice.output_unavailable"));
             return;
         }
@@ -1450,7 +1450,7 @@ fn run_device(
             ((s.clamp(-1.0, 1.0) * 0.5 + 0.5) * 65535.0) as u16
         }),
         other => {
-            eprintln!("whatnext-gpui: audio output format {other:?} is not supported");
+            eprintln!("whatnext: audio output format {other:?} is not supported");
             Err("voice.output_unsupported")
         }
     };
@@ -1462,7 +1462,7 @@ fn run_device(
         }
     };
     if let Err(e) = stream.play() {
-        eprintln!("whatnext-gpui: audio output did not start: {e}");
+        eprintln!("whatnext: audio output did not start: {e}");
         let _ = ready.send(Err("voice.playback_start_failed"));
         return;
     }
@@ -1499,11 +1499,11 @@ where
                     }
                 }
             },
-            |err| eprintln!("whatnext-gpui: audio output stream error: {err}"),
+            |err| eprintln!("whatnext: audio output stream error: {err}"),
             None,
         )
         .map_err(|e| {
-            eprintln!("whatnext-gpui: audio output did not open: {e}");
+            eprintln!("whatnext: audio output did not open: {e}");
             "voice.output_unavailable"
         })
 }

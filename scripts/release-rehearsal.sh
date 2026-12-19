@@ -46,15 +46,11 @@
 #   --package     on x86_64 Linux, also run the shared Linux
 #                 packaging script and stage the RPM, .deb,
 #                 and AppImage.
-#   --binary P    stage this binary instead of building one.
-#                 Naming the GPUI rehearsal binary
-#                 (target/release/whatnext-gpui) stages it
-#                 under the canonical whatnext-* host asset,
-#                 which is the promotion rehearsal path; the
-#                 egui binary-name guard is skipped for it
-#                 and the report records the staged source.
-#                 The packaging leg still assumes the egui
-#                 layout, so --package refuses --binary.
+#   --binary P    stage this binary instead of building one,
+#                 under the canonical whatnext-* host asset.
+#                 The report records the staged source.
+#                 --package refuses --binary: the packaging
+#                 leg stages the built tree layout.
 #   --skip-build  stage target/release/whatnext as it stands.
 #   --out DIR     output directory (default rehearsal-out/,
 #                 which is gitignored).
@@ -102,14 +98,7 @@ fi
 for tool in $tools; do
     command -v "$tool" >/dev/null 2>&1 || { echo "missing prerequisite: $tool" >&2; exit 2; }
 done
-case "$(basename "${binary:-whatnext}")" in
-    whatnext-gpui|whatnext-gpui.exe)
-        echo "staging the GPUI rehearsal binary; the egui binary-name guard does not apply"
-        ;;
-    *)
-        scripts/ci/verify-binary-name.sh
-        ;;
-esac
+scripts/ci/verify-binary-name.sh
 
 if [ "$dry_run" -eq 1 ]; then
     echo "dry run: prerequisites ok. Plan:"
@@ -118,7 +107,7 @@ if [ "$dry_run" -eq 1 ]; then
     elif [ "$skip_build" -eq 1 ]; then
         echo "  1. stage target/release/whatnext as it stands (--skip-build)"
     else
-        echo "  1. build the release binary (cargo build --release -p app)"
+        echo "  1. build the release binary (cargo build --locked --release -p gpui-app --features whatsapp)"
     fi
     if [ "$do_package" -eq 1 ]; then
         echo "  2. package it (scripts/ci/package-linux.sh)"
@@ -145,7 +134,7 @@ elif [ "$skip_build" -eq 1 ]; then
     [ -f "$binary" ] || { echo "no built binary at $binary; build first or drop --skip-build" >&2; exit 2; }
 else
     echo "building the release binary (this is the slow step)"
-    cargo build --release -p app
+    cargo build --locked --release -p gpui-app --features whatsapp
     binary="target/release/whatnext"
 fi
 

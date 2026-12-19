@@ -258,7 +258,7 @@ fn open_archive(data_dir: &std::path::Path, slot: &str) -> Result<OpenedArchive,
         }
         Err(error) => {
             eprintln!(
-                "whatnext-gpui: chat archive unavailable ({error}); archive search off, \
+                "whatnext: chat archive unavailable ({error}); archive search off, \
                  session-cache search only"
             );
             Ok((key, None, None, None, None, None, None))
@@ -301,7 +301,7 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     // factory calls this same function, so a relink, slot
     // switch, or start fresh refuses the same way.
     if let Err(message) = gpui_app::backend::live_launch_decision(cfg!(feature = "whatsapp")) {
-        eprintln!("whatnext-gpui: live start refused: {message}");
+        eprintln!("whatnext: live start refused: {message}");
         return LiveBackend::failed_start(message)
             .with_settings_file(settings_path)
             .with_storage_roots(storage_roots);
@@ -312,7 +312,7 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
         // slot and the failed-start panel says so, the
         // egui `start_fresh` rule.
         if let Err(error) = gpui_app::backend::move_stranded_gpui_slot(&data_dir, slot) {
-            eprintln!("whatnext-gpui: start fresh could not set the old data aside: {error}");
+            eprintln!("whatnext: start fresh could not set the old data aside: {error}");
             return LiveBackend::failed_start(format!(
                 "WhatNext could not set the old data aside, so nothing was changed. {error}"
             ))
@@ -353,7 +353,7 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
         match open_archive(&data_dir, slot) {
             Ok(opened) => opened,
             Err(message) => {
-                eprintln!("whatnext-gpui: live start aborted: {message}");
+                eprintln!("whatnext: live start aborted: {message}");
                 return LiveBackend::failed_start(message)
                     .with_settings_file(settings_path)
                     .with_storage_roots(storage_roots);
@@ -365,7 +365,7 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     #[cfg(feature = "whatsapp")]
     let channels = {
         eprintln!(
-            "whatnext-gpui: live shell with the real WhatsApp session on the {slot} \
+            "whatnext: live shell with the real WhatsApp session on the {slot} \
              account slot; a stored session restores, otherwise the connect screen \
              pairs by QR or code"
         );
@@ -391,7 +391,7 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     #[cfg(feature = "archive")]
     let live = match archive_search {
         Some(access) => {
-            eprintln!("whatnext-gpui: archive search attached to the slot archive");
+            eprintln!("whatnext: archive search attached to the slot archive");
             live.with_archive(access)
         }
         None => live,
@@ -648,7 +648,7 @@ fn main() {
     }
     let demo = demo_requested();
     if demo {
-        eprintln!("whatnext-gpui: demo shell (--demo); a plain launch runs the live shell");
+        eprintln!("whatnext: demo shell (--demo); a plain launch runs the live shell");
     }
     // Arguments are read before the instance lock is
     // taken: reading argv has no side effects, and the
