@@ -1665,6 +1665,47 @@ pub fn attach_sender_photos(
     }
 }
 
+/// Stamp each open View votes expansion's voter seats
+/// with the voter's picture state whole, resolved by
+/// the caller from the wire address the ballot stated
+/// through the sender-avatar funnel, the group sender
+/// seat's rule: landed bytes paint the photo, a fetch
+/// in flight the plain loading disc, known-absent the
+/// identity-tinted default form. A closed expansion
+/// stamps nothing and the lookup never runs for it, so
+/// no fetch leaves for a seat nobody paints; a voter
+/// with no address (the demo fixture) keeps the
+/// name-seeded default form whole.
+pub fn attach_poll_voter_photos(
+    rows: &mut [ConversationRow],
+    lookup: impl Fn(&str) -> crate::avatar::AvatarPhotoBytes,
+) {
+    for row in rows {
+        let ConversationRow::Message(row) = row else { continue };
+        if !row.poll_votes_open {
+            continue;
+        }
+        let Some(poll) = &mut row.message.poll else { continue };
+        for voter in &mut poll.voters {
+            let Some(address) = voter.address.as_deref() else { continue };
+            match lookup(address) {
+                crate::avatar::AvatarPhotoBytes::Photo(bytes) => {
+                    voter.photo = Some(bytes);
+                    voter.photo_loading = false;
+                }
+                crate::avatar::AvatarPhotoBytes::Loading => {
+                    voter.photo = None;
+                    voter.photo_loading = true;
+                }
+                crate::avatar::AvatarPhotoBytes::Absent => {
+                    voter.photo = None;
+                    voter.photo_loading = false;
+                }
+            }
+        }
+    }
+}
+
 /// The photo and sticker message ids a shown-row fetch
 /// should ask about, in stream order: every image or
 /// sticker row that is not view-once, one shown set the
@@ -6999,12 +7040,34 @@ fn poll_votes_block<T: 'static>(
         // each paint of the open list.
         let mine = (!poll.my_votes.is_empty())
             .then(|| (i18n::t("profile.you", locale), poll.my_votes.as_slice()));
+        // Other voters paint through the avatar facade
+        // whole: the landed photo, the loading disc
+        // while its fetch stands, or the default form
+        // tinted by the wire identity seed the ballot
+        // carried, never a name seed beside a known
+        // address. My row keeps the standing form.
         let voters = poll
             .voters
             .iter()
-            .map(|(voter, picks)| (voter.as_str(), picks.as_slice()))
-            .chain(mine);
-        for (voter, picks) in voters {
+            .map(|voter| {
+                (
+                    voter.label.as_str(),
+                    voter.picks.as_slice(),
+                    Some(crate::avatar::seeded_bytes_state(
+                        theme,
+                        &voter.label,
+                        crate::avatar::AvatarKind::Person,
+                        &crate::avatar::avatar_photo_state(
+                            voter.photo.as_ref(),
+                            voter.photo_loading,
+                        ),
+                        18.0,
+                        voter.avatar_seed,
+                    )),
+                )
+            })
+            .chain(mine.map(|(label, picks)| (label, picks, None)));
+        for (voter, picks, seat) in voters {
             let pick_labels: Vec<&str> = picks
                 .iter()
                 .filter_map(|pick| poll.options.get(*pick).map(|(label, _)| label.as_str()))
@@ -7015,13 +7078,15 @@ fn poll_votes_block<T: 'static>(
                     .flex()
                     .items_center()
                     .gap(px(theme.spacing.s1_5))
-                    .child(crate::avatar::element(
-                        theme,
-                        voter,
-                        crate::avatar::AvatarKind::Person,
-                        None,
-                        18.0,
-                    ))
+                    .child(seat.unwrap_or_else(|| {
+                        crate::avatar::element(
+                            theme,
+                            voter,
+                            crate::avatar::AvatarKind::Person,
+                            None,
+                            18.0,
+                        )
+                    }))
                     .child(
                         div()
                             .flex_1()
@@ -9161,6 +9226,81 @@ mod tests {
         assert!(items.iter().all(|row| {
             row.avatar_column && matches!(row.sender_photo, AvatarPhotoBytes::Loading)
         }));
+    }
+
+    #[test]
+    fn poll_voter_seats_stamp_by_address_only_while_open() {
+        use crate::avatar::AvatarPhotoBytes;
+        use crate::model::PollVoter;
+        // The demo poll's voters carry no wire identity;
+        // the live ballot's voter carries the address and
+        // its identity seed. The stamp resolves by that
+        // address, only while the expansion stands open,
+        // and the addressless voter keeps its name-seeded
+        // default form with no lookup claimed.
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(2)).unwrap().clone();
+        let messages = model.messages_for(ChatId(2));
+        let mut rows = build_rows(&chat, &messages, model.now_minutes(), None);
+        let poll_row = rows
+            .iter_mut()
+            .filter_map(|row| match row {
+                ConversationRow::Message(row) => Some(row.as_mut()),
+                _ => None,
+            })
+            .find(|row| row.message.poll.is_some())
+            .expect("demo poll row");
+        poll_row.message.poll.as_mut().unwrap().voters.push(PollVoter {
+            label: "Ben".to_owned(),
+            picks: vec![0],
+            address: Some("10000000001@s.whatsapp.net".to_owned()),
+            avatar_seed: crate::avatar::seed_for_identity("10000000001@s.whatsapp.net"),
+            photo: None,
+            photo_loading: false,
+        });
+        let bytes: PhotoBytes = std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG);
+        let looked_up = std::cell::RefCell::new(Vec::new());
+        // Closed: no lookup, no stamp.
+        attach_poll_voter_photos(&mut rows, |address| {
+            looked_up.borrow_mut().push(address.to_owned());
+            AvatarPhotoBytes::Photo(bytes.clone())
+        });
+        assert!(looked_up.borrow().is_empty(), "a closed expansion asks nothing");
+        for row in rows.iter_mut().flat_map(|row| match row {
+            ConversationRow::Message(row) => Some(row.as_mut()),
+            _ => None,
+        }) {
+            if row.message.poll.is_some() {
+                row.poll_votes_open = true;
+            }
+        }
+        attach_poll_voter_photos(&mut rows, |address| {
+            looked_up.borrow_mut().push(address.to_owned());
+            AvatarPhotoBytes::Loading
+        });
+        assert_eq!(looked_up.borrow().as_slice(), ["10000000001@s.whatsapp.net"]);
+        let poll = rows
+            .iter()
+            .flat_map(|row| row.message_rows())
+            .find_map(|row| row.message.poll.as_ref())
+            .expect("demo poll");
+        let ben = poll.voters.iter().find(|voter| voter.label == "Ben").unwrap();
+        assert!(ben.photo.is_none() && ben.photo_loading, "the fetch stands, no silhouette");
+        assert_eq!(ben.avatar_seed, crate::avatar::seed_for_identity("10000000001@s.whatsapp.net"));
+        assert_ne!(ben.avatar_seed, crate::avatar::seed_for("Ben"));
+        let liam = poll.voters.iter().find(|voter| voter.label == "Liam Carter").unwrap();
+        assert!(liam.address.is_none() && liam.photo.is_none() && !liam.photo_loading);
+        assert_eq!(liam.avatar_seed, crate::avatar::seed_for("Liam Carter"));
+        // Landed bytes replace the loading disc whole.
+        attach_poll_voter_photos(&mut rows, |_| AvatarPhotoBytes::Photo(bytes.clone()));
+        let poll = rows
+            .iter()
+            .flat_map(|row| row.message_rows())
+            .find_map(|row| row.message.poll.as_ref())
+            .expect("demo poll");
+        let ben = poll.voters.iter().find(|voter| voter.label == "Ben").unwrap();
+        assert!(!ben.photo_loading);
+        assert!(matches!(&ben.photo, Some(got) if std::sync::Arc::ptr_eq(got, &bytes)));
     }
 
     #[test]

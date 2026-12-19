@@ -47808,3 +47808,114 @@ sixteen items still open are 18, 30, 35, 43, 58, 65, 83,
 core reason named in its lane section above, with
 desktop, light, GPU and touch variants recorded beside
 checked core items.
+
+## Batch 153 lane C: phone icon forms, poll voter avatar, device checklist
+
+Items 96 and 97 audited on base 8b032d404, plus the
+owner device stage written down whole.
+
+Item 96 first, inventoried again against every asset
+the repo carries today. The WDS set in packaging/wds
+now stands at seventeen SVG files behind eleven icons,
+the broadcast pair the latest drop; the egui WDS font
+slots in packaging/wds-icons.py name the same eleven;
+the Material outlines carry no updates tail and no
+resting communities outline people either, and the
+frozen WhatsApp Web icon manifest beside them carries
+neither, its people pair the two person group mark,
+not the three person phone mark. The bottom bar seats
+stand as batch 145 measured them, the updates mark at
+26.5 pt with its half point seat and the communities
+mark at 28.5 pt seated half a point left and one down,
+both painting their WDS asset whole in both states.
+Substituting the Material groups outline for the
+resting communities seat would trade the native asset
+family for a nearer silhouette nobody measured against
+the frame, and composing the updates tail from the
+channels bubble subpath would paint a full outer ring
+where the frame stands separate arcs; tracing either
+form is not slicing. No glyph changed in this lane,
+and the inventory above is the proof: the phone forms
+have no lawful source in the repo today, so the item
+waits on an asset drop, not on more code.
+
+Item 97 next, and one real defect stood in the audit.
+A poll ballot lands with the voter's wire address, and
+the adapter converted it to a display label alone: the
+View votes seat seeded its tint from the label, so a
+voter wore one tint in the chat list and another under
+the poll, a rename recolored the disc, and the picture
+never fetched at all. The voter row now carries the
+address and the identity seed beside the label, the
+shell resolves each open expansion's voter seats
+through the sender-avatar funnel by address, fetch
+once in the adapter, and a landing answer restamps
+through the same SenderAvatarChanged remeasure the
+group sender seat rides; a closed expansion asks
+nothing, and the demo fixture's addressless voters keep
+the name seed with no fetch claimed. The seat paints
+the landed photo, the plain loading disc while the
+fetch stands, or the identity tinted default form,
+the three state rule whole. The other name seeded
+seats the audit read stand honest: the channel follower
+sample carries names only with synthetic ids, the
+contact card and the own status seat carry no wire
+identity of their own, and the call peer seeds resolve
+through the roster chat where one stands.
+
+The device stage now stands written in DEVICE-TEST.md,
+linked from the crate README beside OWNER-CAPTURE.md:
+Windows first, because the owner is on Windows now,
+with the MSVC, CMake, Perl and vcpkg OpenSSL
+prerequisites, the release run command with the
+whatsapp feature, and eighteen rows from pairing on
+the gpui slot against the second number only through
+GPU cadence, IME, microphone, live call media, tray
+and notifications, Narrator, scaling, dark and light
+captures and a day of daily use; then the Fedora pass
+repeating the rows across Wayland and X11 with
+fractional scaling. Every row names the open item it
+opens, and the file states plainly what no sitting
+closes: items 43, 58 and 83 wait on backend contracts,
+96 on an asset, 109 and 110 on the device results plus
+the release rehearsal, and the macOS half of 92 on a
+macOS runtime no owner device here can stand.
+
+Proof on the worker box adequate-dodo-14135 only, no
+VM build: a fresh clone at 8b032d404, the lane patch
+sha256 verified identical before applying, shared
+target repo-b138-integrate. The poll, avatar, icons,
+conversation and sender seat filters pass 131 of 131,
+including the voter seat stamp test (closed asks
+nothing, open resolves by address, loading then landed
+bytes whole, the addressless voter untouched) and the
+adapter assert that the voter row carries the ballot
+address and its identity seed. The batch 153 capture
+set passes 1 of 1 ignored with all six frames painted
+in English dark and light at 810x1440, no missing
+tiles, no black and no translucent pixels: the shell
+and communities surfaces with the bottom bar glyphs at
+their seats, and the demo group conversation with the
+poll voters expanded.
+
+Verdicts per item. Item 96 stays unchecked: every icon
+path stands proven on the grid and the navbar glyphs
+stand unmasked and seat measured per path, but the
+updates tail and resting communities outline phone
+forms have no repo or frozen asset and the full set
+has no per icon native diff. Item 97 stays unchecked:
+the avatar facade, identity tint seats and photo
+states stand tested and paint in both schemes, the
+poll voter seat now among them, but a live profile
+photo end to end and the tint slot assignment against
+native stay unproven until the device sitting runs.
+Checked parity stands at 94 of 110 items, 85.5
+percent, unchanged in this lane; the pipeline
+statistics stand 110/110 touched, 6 VERIFIED, 77
+REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM. The device
+stage is ready to run, Windows first, and it is not
+the whole remainder: after this lane the open set
+still holds the contract items 43, 58 and 83 and the
+asset item 96 beside the device, live and release
+items, so a finished sitting alone does not finish
+parity.
