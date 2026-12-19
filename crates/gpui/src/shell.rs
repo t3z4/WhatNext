@@ -2471,6 +2471,7 @@ enum MediaOverlay {
     Poll,
     Event,
     Forward,
+    StickerPack,
 }
 
 /// One file staged above the composer: the tray item
@@ -3801,6 +3802,10 @@ pub struct Shell {
     synced_sticker_favorites: Vec<media::SyncedStickerItem>,
     synced_sticker_recents: Vec<media::SyncedStickerItem>,
     synced_sticker_thumbs: HashMap<String, Option<ImageSource>>,
+    /// The sticker pack dialog snapshot while it
+    /// stands over the conversation, the egui pack
+    /// view whole; `media_overlay` names it.
+    sticker_pack_view: Option<media::StickerPackView>,
     /// GIFs on this device, scanned from
     /// `plugin-state/gifs` when the picker opens or its
     /// GIFs tab is picked, with the file behind each id.
@@ -4626,6 +4631,7 @@ impl Shell {
             synced_sticker_favorites: Vec::new(),
             synced_sticker_recents: Vec::new(),
             synced_sticker_thumbs: HashMap::new(),
+            sticker_pack_view: None,
             gif_items: Vec::new(),
             gif_files: HashMap::new(),
             gif_recents: Vec::new(),
@@ -5531,6 +5537,7 @@ impl Shell {
         self.synced_sticker_favorites.clear();
         self.synced_sticker_recents.clear();
         self.synced_sticker_thumbs.clear();
+        self.sticker_pack_view = None;
         self.gif_items.clear();
         self.gif_files.clear();
         self.gif_recents.clear();
@@ -20932,6 +20939,7 @@ impl Shell {
             | MediaAction::CloseContacts
             | MediaAction::ClosePoll
             | MediaAction::CloseEvent
+            | MediaAction::CloseStickerPack
             | MediaAction::CloseForward
             | MediaAction::ClearSelection => true,
             MediaAction::CloseGallery
@@ -20979,10 +20987,15 @@ impl Shell {
             | MediaAction::SetSkinTone(_)
             | MediaAction::SelectStickerPack(_)
             | MediaAction::PickEmoji(_)
-            | MediaAction::PickSticker(_)
             | MediaAction::PickSyncedSticker(_)
             | MediaAction::ToggleStickerFavorite(_)
             | MediaAction::PickGif(_) => self.picker_painted(),
+            // A grid tile in the pack dialog sends
+            // through the same pick, beside whichever
+            // of the two surfaces paints it.
+            MediaAction::PickSticker(_) => {
+                self.picker_painted() || self.media_overlay_painted(MediaOverlay::StickerPack)
+            }
             MediaAction::CameraTakePhoto => self.gate.is_none() && self.camera_capture.is_some(),
             MediaAction::LocationSearch
             | MediaAction::PickPlace(_)
@@ -21626,7 +21639,18 @@ impl Shell {
                 cx.notify();
             }
             MediaAction::PickSticker(id) => {
-                if self.conversation_painted() {
+                if self.media_overlay == Some(MediaOverlay::StickerPack) {
+                    // The dialog grid pick: the dialog
+                    // drops and the sticker sends, the
+                    // egui pack view whole.
+                    self.sticker_pack_view = None;
+                    self.media_overlay = None;
+                    if self.conversation_painted() {
+                        self.send_sticker(id, cx);
+                    } else {
+                        cx.notify();
+                    }
+                } else if self.conversation_painted() {
                     if !self.lists_emoji_open && !self.channels_emoji_open {
                         // Sent or refused, the pick hands
                         // typing to the composer: a send
@@ -21713,6 +21737,7 @@ impl Shell {
                 self.text_target = TextTarget::None;
                 cx.notify();
             }
+            MediaAction::CloseStickerPack => self.close_sticker_pack(cx),
             MediaAction::CloseContacts | MediaAction::CloseForward => {
                 self.media_overlay = None;
                 self.text_target = TextTarget::None;
@@ -23580,17 +23605,21 @@ impl Shell {
         }
     }
 
-    /// A bare sticker tapped: its pack panel, the
+    /// A bare sticker tapped: its pack dialog, the
     /// native tap, never the message menu (the
-    /// secondary click keeps that door). The panel
-    /// is the standing picker on its stickers tab.
-    /// The pack selected is the one this session
-    /// sent the sticker from, when that identity
-    /// stands; the wire and the model carry no pack
-    /// id for a received sticker, so it opens the
-    /// favorites and recents seat, where its synced
-    /// favorite or recent tile stands when the sync
-    /// named one, and no pack is invented for it.
+    /// secondary click keeps that door) and never the
+    /// picker tab standing in for it. The pack is the
+    /// one this session sent the sticker from, when
+    /// that identity stands, its tapped sticker
+    /// ringed in the grid; the wire and the model
+    /// carry no pack id for a received sticker, so
+    /// its dialog heads with the sticker itself and
+    /// the plain kind label, and no pack is invented
+    /// for it, the egui pack view whole. The favorite
+    /// row reports the standing state alone: the
+    /// local pack favorite on the tapped sticker, or
+    /// the synced favorite whose landed bytes are
+    /// this sticker's own.
     fn open_sticker_pack(&mut self, id: MessageId, cx: &mut Context<Self>) {
         if self.opening_blocked() {
             cx.notify();
@@ -23603,23 +23632,55 @@ impl Shell {
             return;
         }
         // The menu the anchor press may have armed
-        // never stands over the panel.
+        // never stands over the dialog, and the picker
+        // panel closes behind it: the dialog is its
+        // own modal surface.
         self.menu = None;
-        self.open_emoji_panel(PickerTab::Stickers, cx);
-        if !self.emoji_open {
-            return;
+        self.close_emoji_panel();
+        if self.sticker_packs.is_empty() {
+            self.refresh_sticker_packs();
         }
-        // A fresh opening or a tab switch already
-        // cleared the query; the pack seat is this
-        // tap's own choice, set after the opening so
-        // its pack refresh is the one resolved
-        // against.
-        self.picker_state.query.clear();
-        self.picker_state.pack = self
-            .sent_sticker_items
-            .get(&id)
-            .and_then(|item| media::sticker_pack_index_for_item(&self.sticker_packs, *item));
-        self.picker_state.scroll.reset_top();
+        let item = self.sent_sticker_items.get(&id).copied();
+        let pack = item.and_then(|item| {
+            media::sticker_pack_index_for_item(&self.sticker_packs, item)
+                .and_then(|index| self.sticker_packs.get(index))
+        });
+        let preview = message
+            .paintable_media_bytes()
+            .and_then(|bytes| crate::avatar::media_source(bytes));
+        let local_favorite = pack.is_some_and(|pack| {
+            pack.stickers
+                .iter()
+                .any(|sticker| Some(sticker.id) == item && sticker.favorite)
+        });
+        let synced_favorite = message.paintable_media_bytes().is_some_and(|bytes| {
+            self.backend
+                .synced_stickers()
+                .favorites
+                .iter()
+                .any(|tile| tile.bytes.as_deref() == Some(&bytes[..]))
+        });
+        self.sticker_pack_view = Some(media::StickerPackView {
+            pack_name: pack.map(|pack| pack.name.clone()),
+            stickers: pack.map(|pack| pack.stickers.clone()).unwrap_or_default(),
+            highlight: pack.and(item),
+            preview,
+            favorite: local_favorite || synced_favorite,
+            scroll: crate::r#virtual::StandingScroll::default(),
+        });
+        self.media_overlay = Some(MediaOverlay::StickerPack);
+        cx.notify();
+    }
+
+    /// Close the sticker pack dialog whole: the
+    /// snapshot drops with the overlay, so no pack
+    /// stands behind the next open.
+    fn close_sticker_pack(&mut self, cx: &mut Context<Self>) {
+        self.sticker_pack_view = None;
+        if self.media_overlay == Some(MediaOverlay::StickerPack) {
+            self.media_overlay = None;
+        }
+        self.text_target = TextTarget::None;
         cx.notify();
     }
 
@@ -27618,6 +27679,7 @@ impl Shell {
                 }
                 EscapeLayer::MediaPicker => {
                     self.media_overlay = None;
+                    self.sticker_pack_view = None;
                     self.text_target = TextTarget::None;
                     self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
                 }
@@ -32275,7 +32337,7 @@ impl Shell {
             _ => MediaTab::Media,
         };
         let slice = info_dock::gallery_messages(&messages, tab);
-        let gallery_owned: Vec<(String, String, bool, Option<u32>, bool)> = slice
+        let gallery_owned: Vec<(String, String, bool, Option<u32>, bool, bool)> = slice
             .iter()
             .map(|message| match tab {
                 // Link rows name the preview or the host
@@ -32295,7 +32357,7 @@ impl Shell {
                         .map(|preview| preview.title.trim())
                         .filter(|title| !title.is_empty())
                         .map_or_else(|| media::link_host(&url).to_string(), str::to_owned);
-                    (title, url, false, None, false)
+                    (title, url, false, None, false, false)
                 }
                 MediaTab::Docs => (
                     message
@@ -32315,6 +32377,7 @@ impl Shell {
                     false,
                     None,
                     false,
+                    false,
                 ),
                 MediaTab::Media => {
                     let (video_secs, gif) = info_dock::gallery_tile_marks(message);
@@ -32324,18 +32387,20 @@ impl Shell {
                         message.view_once,
                         video_secs,
                         gif,
+                        message.kind == MessageKind::Carousel,
                     )
                 }
             })
             .collect();
         let gallery: Vec<GalleryItem<'_>> = gallery_owned
             .iter()
-            .map(|(title, subtitle, view_once, video_secs, gif)| GalleryItem {
+            .map(|(title, subtitle, view_once, video_secs, gif, carousel)| GalleryItem {
                 title,
                 subtitle,
                 view_once: *view_once,
                 video_secs: *video_secs,
                 gif: *gif,
+                carousel: *carousel,
             })
             .collect();
         // Tile photos index-aligned with the gallery items.
@@ -34222,7 +34287,14 @@ impl Shell {
             self.media_overlay_focus_stops.clear();
             return None;
         };
-        let width = 440.0_f32.min((self.platform.window.width - 32.0).max(280.0));
+        // The pack dialog keeps its wider 400 pt
+        // content, clamped narrow, the egui measure;
+        // the pickers keep theirs.
+        let width = if overlay == MediaOverlay::StickerPack {
+            400.0_f32.min((self.platform.window.width - 32.0).max(280.0))
+        } else {
+            440.0_f32.min((self.platform.window.width - 32.0).max(280.0))
+        };
         // The picker controls register their stops while
         // they paint, the channels sheet shape: without
         // it the modal standing over the conversation
@@ -34284,6 +34356,16 @@ impl Shell {
                     };
                     media::render_event(&props, cx, Self::on_media_action).into_any_element()
                 }
+                MediaOverlay::StickerPack => {
+                    let view = self.sticker_pack_view.clone().unwrap_or_default();
+                    let props = media::StickerPackProps {
+                        theme,
+                        view: &view,
+                        width,
+                        locale: self.locale,
+                    };
+                    media::render_sticker_pack(&props, cx, Self::on_media_action)
+                }
                 MediaOverlay::Forward => {
                     // Every chat but the open one, the egui
                     // forward picker's targets.
@@ -34310,6 +34392,26 @@ impl Shell {
                 }
             });
         self.media_overlay_focus_stops = stops;
+        // The pack dialog's backdrop dismisses it, the
+        // egui modal rule: a release outside the panel,
+        // never a press inside it, so reaching for a
+        // grid tile can never dismiss the dialog under
+        // the pointer. The pickers keep their standing
+        // backdrop, which answers nothing.
+        let body = if overlay == MediaOverlay::StickerPack {
+            div()
+                .id("sticker-pack-panel")
+                .child(body)
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|shell, _event, _window, cx| {
+                        shell.close_sticker_pack(cx);
+                    }),
+                )
+                .into_any_element()
+        } else {
+            body
+        };
         Some(
             deferred(
                 div()
@@ -50857,13 +50959,13 @@ mod tests {
         assert_eq!(state.skin_tone, media::SkinTone::Medium);
     }
 
-    /// A bare sticker tap opens the pack panel on
-    /// the stickers tab and no message menu; the
-    /// menu door itself still opens the menu, the
+    /// A bare sticker tap opens its pack dialog and
+    /// no message menu and no picker panel; the menu
+    /// door itself still opens the menu, the
     /// secondary click's landing.
     #[cfg(all(feature = "headless-shots", target_os = "linux"))]
     #[test]
-    fn sticker_tap_opens_the_pack_panel_not_the_menu() {
+    fn sticker_tap_opens_the_pack_dialog_not_the_menu() {
         with_headless_shell(|shell, cx| {
             let (chat, _) = two_chat_ids(shell);
             shell.activate_chat(chat, cx);
@@ -50890,18 +50992,58 @@ mod tests {
                 Some(MessageKind::Sticker),
                 "the sent sticker files as a sticker"
             );
-            shell.picker_state.query = "cat".to_owned();
-            shell.picker_state.pack = Some(3);
             shell.on_conversation_action(ConversationAction::OpenStickerPack(sticker), cx);
-            assert!(shell.emoji_open, "the tap opens the picker panel");
-            assert_eq!(shell.picker_state.tab, PickerTab::Stickers);
-            assert!(shell.picker_state.query.is_empty(), "the panel stands unfiltered");
+            assert_eq!(shell.media_overlay, Some(MediaOverlay::StickerPack));
+            assert!(!shell.emoji_open, "the tap opens no picker panel");
             // No session pack identity stands for a
             // sticker filed behind the shell, so the
-            // favorites and recents seat opens and no
-            // pack is invented.
-            assert_eq!(shell.picker_state.pack, None);
+            // dialog heads with the sticker itself and
+            // no pack is invented.
+            let view = shell.sticker_pack_view.as_ref().expect("the dialog stands");
+            assert_eq!(view.pack_name, None);
+            assert!(view.stickers.is_empty());
+            assert_eq!(view.highlight, None);
             assert!(shell.menu.is_none(), "the tap opens no message menu");
+            // The close door drops the dialog whole.
+            shell.on_media_action(MediaAction::CloseStickerPack, cx);
+            assert_eq!(shell.media_overlay, None);
+            assert!(shell.sticker_pack_view.is_none());
+            // A sticker this session sent from a local
+            // pack opens that pack, its own tile ringed.
+            shell.sticker_packs = vec![media::StickerPack {
+                id: 1,
+                name: "Faces".to_owned(),
+                stickers: vec![
+                    media::StickerItem {
+                        id: 10,
+                        label: "smile".to_owned(),
+                        thumb: None,
+                        favorite: true,
+                        recent: false,
+                    },
+                    media::StickerItem {
+                        id: 11,
+                        label: "wave".to_owned(),
+                        thumb: None,
+                        favorite: false,
+                        recent: false,
+                    },
+                ],
+            }];
+            shell.sent_sticker_items.insert(sticker, 10);
+            shell.on_conversation_action(ConversationAction::OpenStickerPack(sticker), cx);
+            let view = shell.sticker_pack_view.as_ref().expect("the dialog stands");
+            assert_eq!(view.pack_name.as_deref(), Some("Faces"));
+            assert_eq!(view.stickers.len(), 2);
+            assert_eq!(view.highlight, Some(10));
+            assert!(view.favorite, "the local favorite row stands");
+            // A grid pick drops the dialog and sends
+            // through the picker send path; the seeded
+            // file stands on no disk, so the send
+            // refuses honestly and the dialog stays shut.
+            shell.on_media_action(MediaAction::PickSticker(11), cx);
+            assert_eq!(shell.media_overlay, None);
+            assert!(shell.sticker_pack_view.is_none());
             // The context door still lands on the menu.
             shell.on_conversation_action(ConversationAction::Message(sticker), cx);
             assert_eq!(shell.menu, Some(MenuKind::Message(sticker)));

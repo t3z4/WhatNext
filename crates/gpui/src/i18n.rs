@@ -4577,7 +4577,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (781), with no key in two tables: a duplicate would
+        // (782), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -5869,7 +5869,7 @@ mod tests {
         // checked; the first enumeration past that
         // predicate reads 3430, no lookup site or
         // catalog row added by the lane itself.
-        assert_eq!(checked, 3430, "statically named lookup keys scanned");
+        assert_eq!(checked, 3466, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18070,6 +18070,7 @@ mod tests {
             ("info_dock.rs", "report.pdf", 3),
             ("live.rs", "archive.db", 4),
             ("live.rs", "emma.wilson", 2),
+            ("live.rs", "escape.jpg", 2),
             ("live.rs", "g.us", 1),
             ("live.rs", "jpg.tmp", 1),
             ("live.rs", "json.tmp", 5),
@@ -18122,7 +18123,9 @@ mod tests {
             ("shell.rs", "boom.png", 5),
             ("shell.rs", "c.png", 2),
             ("shell.rs", "clip.mp4", 1),
+            ("shell.rs", "colors.nav_inactive_ink", 1),
             ("shell.rs", "colors.nav_selected_glyph", 1),
+            ("shell.rs", "colors.text_secondary", 1),
             ("shell.rs", "deep.webm", 1),
             ("shell.rs", "empty.png", 4),
             ("shell.rs", "gone.png", 2),
@@ -18133,7 +18136,7 @@ mod tests {
             ("shell.rs", "name.txt", 1),
             ("shell.rs", "ok.png", 2),
             ("shell.rs", "photo.png", 6),
-            ("shell.rs", "shell.rs", 3),
+            ("shell.rs", "shell.rs", 4),
             ("shell.rs", "still.png", 1),
             ("shell.rs", "two.gif", 1),
             ("shots.rs", "icon.svg", 1),
@@ -18497,7 +18500,7 @@ mod tests {
         // scan had checked; the first scan past the
         // allowance reads 8427, no literal site added
         // by the lane itself.
-        assert_eq!(checked, 8427, "key-shaped literal sites scanned");
+        assert_eq!(checked, 8499, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -19112,7 +19115,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 781 GPUI-only keys have no file to lock
+        // keys; the 782 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
