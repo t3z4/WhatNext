@@ -286,6 +286,14 @@ fn panel_width(theme: Theme) -> f32 {
     }
 }
 
+/// The dialog card width inside the panel: the
+/// native 392 pt card, yielding to the panel with
+/// a 16 pt scrim margin on each side so a narrow
+/// portrait pane never clips the card.
+fn sheet_card_width(theme: Theme) -> f32 {
+    (panel_width(theme) - 32.0).clamp(0.0, 392.0)
+}
+
 /// The New community tile's fill and glyph ink: the
 /// desktop accent tile with its on-accent glyph at
 /// the native width, and below it the frozen
@@ -5731,7 +5739,7 @@ fn sheet<T: 'static>(
     let node = if alert { a11y::alert_dialog(title.clone()) } else { a11y::dialog(title.clone()) };
     let card = div()
         .id("communities-sheet-card")
-        .w(px(392.0))
+        .w(px(sheet_card_width(theme)))
         .max_h(px(640.0))
         .flex()
         .flex_col()
@@ -6879,6 +6887,11 @@ mod tests {
         let mut stray = desktop;
         stray.layout.chat_list = f32::NAN;
         assert_eq!(panel_width(stray), WIDTH);
+        // The dialog card keeps its native 392 pt on
+        // desktop and yields with a 16 pt scrim margin
+        // on each side in portrait, never clipping.
+        assert_eq!(sheet_card_width(desktop), 392.0);
+        assert_eq!(sheet_card_width(mobile), 373.0);
         // The kebab menu carries both desktop header
         // doors, and choosing one settles through the
         // standing actions.

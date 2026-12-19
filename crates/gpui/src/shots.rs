@@ -1836,6 +1836,7 @@ mod driver {
         composer: Entity<ComposerView>,
         photo_editor: photo_editor::PhotoEditor,
         settings_scroll_offset: f32,
+        portrait: bool,
     }
 
     impl ShotView {
@@ -1853,6 +1854,7 @@ mod driver {
             let mut view = Self::new(kind, scheme, cx);
             view.theme = view.theme.portrait_ground();
             view.theme.layout.chat_list = 405.0;
+            view.portrait = true;
             view
         }
 
@@ -1870,6 +1872,7 @@ mod driver {
             let mut view = Self::with_locale(kind, scheme, locale, cx);
             view.theme = view.theme.portrait_ground();
             view.theme.layout.chat_list = 405.0;
+            view.portrait = true;
             view
         }
 
@@ -2886,6 +2889,7 @@ mod driver {
                 composer,
                 photo_editor,
                 settings_scroll_offset: 0.0,
+                portrait: false,
             }
         }
 
@@ -3653,13 +3657,13 @@ mod driver {
                         contacts: &self.call_contacts,
                         history: &self.call_history,
                         history_load: &load,
-                        portrait: false,
+                        portrait: self.portrait,
                         live_mode: false,
                         camera_available: false,
                         now_unix: demo_unix(self.model.now_minutes()),
                         tz_offset_minutes: 0,
-                        e2ee_footer: true,
-                        width: calls::WIDTH,
+                        e2ee_footer: !self.portrait,
+                        width: if self.portrait { 405.0 } else { calls::WIDTH },
                     };
                     calls::render(&props, cx, ignore_calls).into_any_element()
                 }
@@ -3678,7 +3682,7 @@ mod driver {
                         now_unix: demo_unix(self.model.now_minutes()),
                         tz_offset_minutes: 0,
                         e2ee_footer: true,
-                        width: 1000.0,
+                        width: if self.portrait { 405.0 } else { 1000.0 },
                     };
                     calls::render_overlay(&props, cx, ignore_calls)
                         .expect("an active call paints its stage")
@@ -5426,6 +5430,119 @@ mod driver {
     /// presented cadence stands behind it, and a
     /// real GPU frame time stays UNVERIFIED until a
     /// window on GPU hardware runs the frame probe.
+
+    /// Batch 151 communities and calls proof, items
+    /// 61 to 66, English dark at the mobile 9:16
+    /// framing: the community home, create page and
+    /// join dialog, the calls list in its portrait
+    /// construction with the favorites section over
+    /// recent, the full favorites page, one peer's
+    /// history detail, the dialpad, the call-link
+    /// create, join and send dialogs, and the call
+    /// stage incoming, outgoing ringing and active.
+    /// The stage frames paint the demo fixture call;
+    /// they prove the stage anatomy paints, never
+    /// that live call media flows.
+    pub fn capture_community151_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (kind, slug) in [
+            (ShotKind::CommunityHome, "community-home-dark-mobile"),
+            (ShotKind::CommunityCreate, "community-create-dark-mobile"),
+            (ShotKind::Calls, "calls-dark-mobile"),
+            (ShotKind::CallDialpad, "call-dialpad-dark-mobile"),
+            (ShotKind::CallLinkCreate, "call-link-create-dark-mobile"),
+            (ShotKind::CallLinkJoin, "call-link-join-dark-mobile"),
+            (ShotKind::CallLinkSend, "call-link-send-dark-mobile"),
+        ] {
+            reports.push(capture_one(out_dir, slug, 405.0, 720.0, move |_, cx| {
+                cx.new(|cx| ShotView::mobile(kind, Scheme::Dark, cx))
+            })?);
+        }
+        reports.push(capture_one(
+            out_dir,
+            "community-join-dark-mobile",
+            405.0,
+            720.0,
+            |_, cx| {
+                cx.new(|cx| {
+                    let mut view = ShotView::mobile(ShotKind::Communities, Scheme::Dark, cx);
+                    view.communities_state.sheet = communities::Sheet::JoinLink;
+                    view.communities_state.join_link =
+                        "https://chat.whatsapp.com/shot-fixture".to_owned();
+                    view
+                })
+            },
+        )?);
+        reports.push(capture_one(
+            out_dir,
+            "calls-favorites-dark-mobile",
+            405.0,
+            720.0,
+            |_, cx| {
+                cx.new(|cx| {
+                    let mut view = ShotView::mobile(ShotKind::Calls, Scheme::Dark, cx);
+                    view.calls_state.page = calls::CallsPage::FavoritesAll;
+                    view
+                })
+            },
+        )?);
+        reports.push(capture_one(
+            out_dir,
+            "calls-history-detail-dark-mobile",
+            405.0,
+            720.0,
+            |_, cx| {
+                cx.new(|cx| {
+                    let mut view = ShotView::mobile(ShotKind::Calls, Scheme::Dark, cx);
+                    if let Some(entry) = view.call_history.first() {
+                        view.calls_state.page = calls::CallsPage::HistoryDetail {
+                            peer_id: entry.peer_id.clone(),
+                        };
+                    }
+                    view
+                })
+            },
+        )?);
+        for (slug, phase, outgoing) in [
+            ("call-stage-incoming-dark-mobile", calls::CallPhase::Incoming, false),
+            ("call-stage-ringing-dark-mobile", calls::CallPhase::Ringing, true),
+            ("call-stage-active-dark-mobile", calls::CallPhase::Active, true),
+        ] {
+            reports.push(capture_one(out_dir, slug, 405.0, 720.0, move |_, cx| {
+                cx.new(|cx| {
+                    let mut view = ShotView::mobile(ShotKind::CallStage, Scheme::Dark, cx);
+                    if let Some(call) = view.calls_state.active.as_mut() {
+                        call.phase = phase;
+                        call.shape.outgoing = outgoing;
+                        if phase != calls::CallPhase::Active {
+                            call.seconds = 0;
+                            call.connected = false;
+                        }
+                    }
+                    view
+                })
+            })?);
+        }
+        Ok(reports)
+    }
+
+    /// CPU headless frame proxy for the mobile home
+    /// surface: one shell window at the 405x720
+    /// framing, warmed up, then repainted and
+    /// rasterized on the CPU for `samples` frames.
+    /// Each report carries the scene build (element
+    /// build, layout, paint into the headless
+    /// renderer) and the CPU raster of the captured
+    /// scene, PNG encoding left out of the raster
+    /// leg and paid once on the last frame, which
+    /// lands in `out_dir` for a byte comparison
+    /// against the standing capture. This is a CPU
+    /// proxy only: no GPU adapter, display tick or
+    /// presented cadence stands behind it, and a
+    /// real GPU frame time stays UNVERIFIED until a
+    /// window on GPU hardware runs the frame probe.
+
     pub fn capture_mobile_frame_proxy(
         out_dir: &Path,
         samples: usize,
@@ -5652,6 +5769,8 @@ pub use driver::{
     capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
     capture_status151_shots,
     capture_mobile_frame_proxy,
+    capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots, capture_lane148_shots,
+    capture_community151_shots,
     capture_near143_shots, capture_near146_shots, capture_notif145_shots,
     capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots,
     capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
@@ -5666,6 +5785,8 @@ mod capture_tests {
         capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
         capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
         capture_status151_shots, capture_mobile_frame_proxy,
+        capture_community151_shots,
+        capture_mobile_frame_proxy,
         capture_near143_shots, capture_near146_shots, capture_notif145_shots,
         capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots,
         capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
@@ -6320,6 +6441,51 @@ mod capture_tests {
             assert_eq!(
                 (report.pixels.width, report.pixels.height),
                 (width, height),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    /// The batch 151 communities and calls set,
+    /// items 61 to 66, English dark at the mobile
+    /// framing. Ignored by default for the same
+    /// reason as the core run; each shot must prove
+    /// it painted at 810x1440 device pixels with no
+    /// missing tiles.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_community151_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_community151_shots(&out_dir).expect("lane151 capture");
+        assert_eq!(reports.len(), 13);
+        let want = [
+            "community-home-dark-mobile",
+            "community-create-dark-mobile",
+            "calls-dark-mobile",
+            "call-dialpad-dark-mobile",
+            "call-link-create-dark-mobile",
+            "call-link-join-dark-mobile",
+            "call-link-send-dark-mobile",
+            "community-join-dark-mobile",
+            "calls-favorites-dark-mobile",
+            "calls-history-detail-dark-mobile",
+            "call-stage-incoming-dark-mobile",
+            "call-stage-ringing-dark-mobile",
+            "call-stage-active-dark-mobile",
+        ];
+        for (report, name) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (810, 1440),
                 "framing drifted: {}",
                 report.summary()
             );
