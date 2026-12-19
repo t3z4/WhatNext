@@ -870,7 +870,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.order_items", "{count} items"),
     ("business.order_no_token", "This order's message carried no token, so its details cannot be loaded."),
     ("business.order_one_item", "1 item"),
-    ("business.order_place_unavailable", "Placing an order is not available in WhatNext yet"),
+    ("business.order_place_unavailable", "Placing an order is not available in WhatNext yet."),
     ("business.order_status_accepted", "Accepted"),
     ("business.order_status_declined", "Declined"),
     ("business.order_status_inquiry", "Inquiry"),
@@ -878,7 +878,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.order_total", "Total"),
     ("business.order_unavailable", "Order unavailable"),
     ("business.order_unavailable_caption", "This order is no longer available."),
-    ("business.order_update_unavailable", "Updating an order is not available in WhatNext yet"),
+    ("business.order_update_unavailable", "Updating an order is not available in WhatNext yet."),
     ("business.orders_caption", "Track orders from your catalog"),
     ("business.orders_empty", "No orders yet"),
     ("business.orders_empty_caption", "Orders from your catalog will show here."),
@@ -902,6 +902,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.payments_history_empty", "No payment history"),
     ("business.payments_history_empty_caption", "Payments you send and receive will show here."),
     ("business.payments_methods", "Payment methods"),
+    ("business.payments_unavailable_body", "Payment methods and history cannot be shown here, and no payment can be sent or received from WhatNext yet. Orders from your catalog still show under Orders."),
     ("business.product", "Product"),
     ("business.product_sold_by", "Sold by {name}"),
     ("business.profile_caption", "Address, hours, email, websites"),
@@ -2261,7 +2262,7 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.channel_create_failed", "Creating the channel failed"),
     ("shell.channel_invite_unavailable", "Invite link is not available for this channel yet"),
     ("shell.channel_post_copied", "Post copied"),
-    ("shell.channel_report_unavailable", "Reporting a channel is not available in this client yet."),
+    ("shell.channel_report_unavailable", "Reporting a channel is not available in WhatNext yet."),
     ("shell.channel_save_failed", "Saving channel changes failed"),
     ("shell.chat_archived", "Chat archived"),
     ("shell.chat_menu", "Chat menu"),
@@ -2342,7 +2343,7 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.own_business_profile", "This is your own business profile"),
     ("shell.passkey_check_failed", "the passkey check could not be started"),
     ("shell.passkey_check_stopped", "the passkey check stopped unexpectedly"),
-    ("shell.payments_unavailable", "Payments are not available in this build"),
+    ("shell.payments_unavailable", "Payments are not available in WhatNext yet."),
     ("shell.phone_copied", "Phone number copied"),
     ("shell.pin_limit", "You can pin up to {count} chats"),
     ("shell.place_search_failed", "Place search failed. Check your connection."),
@@ -2990,7 +2991,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.order_items", "{count} item"),
     ("business.order_no_token", "Pesan pesanan ini tidak membawa token, jadi detailnya tidak dapat dimuat."),
     ("business.order_one_item", "1 item"),
-    ("business.order_place_unavailable", "Membuat pesanan belum tersedia di WhatNext"),
+    ("business.order_place_unavailable", "Membuat pesanan belum tersedia di WhatNext."),
     ("business.order_status_accepted", "Diterima"),
     ("business.order_status_declined", "Ditolak"),
     ("business.order_status_inquiry", "Pertanyaan"),
@@ -2998,7 +2999,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.order_total", "Total"),
     ("business.order_unavailable", "Pesanan tidak tersedia"),
     ("business.order_unavailable_caption", "Pesanan ini tidak lagi tersedia."),
-    ("business.order_update_unavailable", "Memperbarui pesanan belum tersedia di WhatNext"),
+    ("business.order_update_unavailable", "Memperbarui pesanan belum tersedia di WhatNext."),
     ("business.orders_caption", "Lacak pesanan dari katalog Anda"),
     ("business.orders_empty", "Belum ada pesanan"),
     ("business.orders_empty_caption", "Pesanan dari katalog Anda akan muncul di sini."),
@@ -3022,6 +3023,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.payments_history_empty", "Tidak ada riwayat pembayaran"),
     ("business.payments_history_empty_caption", "Pembayaran yang Anda kirim dan terima akan muncul di sini."),
     ("business.payments_methods", "Metode pembayaran"),
+    ("business.payments_unavailable_body", "Metode pembayaran dan riwayat tidak dapat ditampilkan di sini, dan pembayaran belum dapat dikirim atau diterima dari WhatNext. Pesanan dari katalog Anda tetap tampil di Pesanan."),
     ("business.product", "Produk"),
     ("business.product_sold_by", "Dijual oleh {name}"),
     ("business.profile_caption", "Alamat, jam buka, email, situs web"),
@@ -4381,7 +4383,7 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.channel_create_failed", "Gagal membuat saluran"),
     ("shell.channel_invite_unavailable", "Tautan undangan belum tersedia untuk saluran ini"),
     ("shell.channel_post_copied", "Postingan disalin"),
-    ("shell.channel_report_unavailable", "Melaporkan saluran belum tersedia di klien ini."),
+    ("shell.channel_report_unavailable", "Melaporkan saluran belum tersedia di WhatNext."),
     ("shell.channel_save_failed", "Gagal menyimpan perubahan saluran"),
     ("shell.chat_archived", "Chat diarsipkan"),
     ("shell.chat_menu", "Menu chat"),
@@ -4462,7 +4464,7 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.own_business_profile", "Ini profil bisnis Anda sendiri"),
     ("shell.passkey_check_failed", "pemeriksaan passkey tidak dapat dimulai"),
     ("shell.passkey_check_stopped", "pemeriksaan passkey berhenti tiba-tiba"),
-    ("shell.payments_unavailable", "Pembayaran tidak tersedia di build ini"),
+    ("shell.payments_unavailable", "Pembayaran belum tersedia di WhatNext."),
     ("shell.phone_copied", "Nomor telepon disalin"),
     ("shell.pin_limit", "Anda dapat menyematkan hingga {count} chat"),
     ("shell.place_search_failed", "Pencarian tempat gagal. Periksa koneksi Anda."),
@@ -4730,7 +4732,9 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1483) and the GPUI-only keys
-        // (849), with no key in two tables: a duplicate would
+        // (852, the batch 153 report reason, report
+        // unavailable body and payments unavailable body
+        // rows the last three), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4750,7 +4754,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2332, "1483 egui keys plus 849 GPUI-only");
+        assert_eq!(seen.len(), 2335, "1483 egui keys plus 852 GPUI-only");
     }
 
     #[test]
@@ -6060,8 +6064,12 @@ mod tests {
         // and the enumeration reads 3558. 3560 at
         // batch 152: the increase contrast row names
         // its two keys through the label lookup (+2),
-        // two catalog rows added.
-        assert_eq!(checked, 3560, "statically named lookup keys scanned");
+        // two catalog rows added. 3570 at batch 153:
+        // the report and payments notice pages name
+        // their three new rows at the paint sites and
+        // the anatomy tests name them again (+10 net),
+        // three catalog rows added.
+        assert_eq!(checked, 3570, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18745,8 +18753,11 @@ mod tests {
         // combined scan reads 8778. 8784 at batch 152:
         // the increase contrast row names its two keys
         // at the paint site and both catalog rows stand
-        // in both tables (+6).
-        assert_eq!(checked, 8784, "key-shaped literal sites scanned");
+        // in both tables (+6). 8809 at batch 153: the
+        // three new notice rows stand in both tables
+        // and the paint and test sites name their keys
+        // and row ids (+25 net).
+        assert_eq!(checked, 8809, "key-shaped literal sites scanned");
     }
 
     #[test]

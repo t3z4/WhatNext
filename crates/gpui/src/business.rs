@@ -32,16 +32,20 @@
 //! catalog in the shell locale: egui keys where they carry
 //! the line, GPUI-only keys (English the standing paint,
 //! Indonesian authored in the catalogs' style) for the rest. Payments has no contract command in this
-//! client, so while it stands unavailable or loading the page
-//! paints only that state, never method or history sections
-//! over empty lists; the native sections paint only when a
-//! caller answers available with its real lists. Order
+//! client, so while it stands unavailable the page paints
+//! the native empty anatomy over that truth (the payments
+//! disc, the reason as its title, and what still stands
+//! instead), never method or history sections over empty
+//! lists; the native sections paint only when a caller
+//! answers available with its real lists. Order
 //! placement, order status updates, catalog item edits and
 //! automatic message saves likewise have no contract
-//! command: the cart, the order detail, the catalog item
-//! editor and the away and greeting pages state the reason
-//! up front and offer no enabled control for them until a
-//! caller answers available.
+//! command: the cart and the order detail state the reason
+//! in the notice card over their resting disabled controls,
+//! and the catalog item editor and the away and greeting
+//! pages state theirs up front, offering no enabled
+//! control for any of them until a caller answers
+//! available.
 //!
 //! No fake final data anywhere: every list is caller-supplied
 //! and an empty list renders its native empty state, a fetch
@@ -3898,6 +3902,53 @@ fn empty_state(theme: Theme, icon: Icon, title: &'static str, body: &'static str
         )
 }
 
+/// The unavailable state in the empty anatomy: the
+/// surface disc, the caller's reason as the centred
+/// title, and the body naming what still stands instead.
+/// It paints where a whole page has no contract behind
+/// it (payments), so the page reads as a native surface
+/// stating its limit, never as sections over lists
+/// nobody fetched.
+fn unavailable_state(theme: Theme, icon: Icon, title: String, body: String) -> Div {
+    let colors = theme.colors;
+    div()
+        .flex_1()
+        .w_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(theme.spacing.s2))
+        .px(px(theme.spacing.s6))
+        .py(px(theme.spacing.s6))
+        .child(
+            div()
+                .size(px(64.0))
+                .rounded_full()
+                .bg(colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element_resting(icon, icons::SIZE_LARGE, colors.text_secondary)),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.heading))
+                .line_height(px(theme.type_scale.leading_title))
+                .text_center()
+                .text_color(colors.text_primary.gpui())
+                .child(title),
+        )
+        .child(
+            div()
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .text_center()
+                .text_color(colors.text_secondary.gpui())
+                .child(body),
+        )
+}
+
 /// Loading rows: neutral blocks at row geometry, so a fetch
 /// in flight never reads as an empty list and layout does
 /// not shift when the answer lands.
@@ -6014,19 +6065,20 @@ fn cart_body<T: 'static>(
         // stands where the sent-as-message promise stood and
         // the pill rests disabled, so the cart never claims
         // an order it cannot send.
-        let line = match placement.reason() {
-            Some(reason) => reason.to_owned(),
-            None => text(
-                "business.cart_sent_as_message",
-                locale,
-                "Your order will be sent to the business as a message.",
+        let head = match placement.reason() {
+            Some(reason) => notice_card(theme, reason.to_owned()).into_any_element(),
+            None => prose(
+                theme,
+                text(
+                    "business.cart_sent_as_message",
+                    locale,
+                    "Your order will be sent to the business as a message.",
+                )
+                .to_owned(),
             )
-            .to_owned(),
+            .into_any_element(),
         };
-        div()
-            .flex()
-            .flex_col()
-            .child(prose(theme, line))
+        div().flex().flex_col().child(head)
             .child(div().flex().justify_center().py(px(theme.spacing.s4)).child(pill_button(
                 theme,
                 "business-cart-place-order",
@@ -6538,10 +6590,40 @@ fn order_detail_body<T: 'static>(
     if props.own && order.status == OrderStatus::Inquiry {
         if let Some(reason) = props.order_update.reason() {
             // No contract command answers this order: the
-            // reason stands instead of Accept and Decline
-            // controls that could only refuse the tap.
+            // reason stands in the notice card over the
+            // resting Accept and Decline anatomy, both
+            // disabled with no focus stop, so the detail
+            // reads whole without a control that could
+            // only refuse the tap.
             push_standing_piece(&mut children, &mut focused_child, || {
                 notice_card(theme, reason.to_owned()).into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                div()
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s5))
+                    .flex()
+                    .gap(px(theme.spacing.s3))
+                    .child(pill_button(
+                        theme,
+                        "business-order-accept",
+                        text("business.accept_order", props.locale, "Accept order").to_owned(),
+                        false,
+                        BusinessAction::SetOrderAccepted(true),
+                        weak,
+                        on_action,
+                    ))
+                    .child(text_button_enabled(
+                        theme,
+                        "business-order-decline",
+                        text("call.decline", props.locale, "Decline"),
+                        true,
+                        false,
+                        BusinessAction::SetOrderAccepted(false),
+                        weak,
+                        on_action,
+                    ))
+                    .into_any_element()
             });
         } else {
             push_standing_piece(&mut children, &mut focused_child, || {
@@ -9248,8 +9330,20 @@ fn payments_body<T: 'static>(
             }
             PaymentsAvailability::Unavailable(reason) => {
                 let reason = reason.clone();
-                items
-                    .push(item(move |_weak| notice_card(theme, reason.clone()).into_any_element()));
+                items.push(item(move |_weak| {
+                    unavailable_state(
+                        theme,
+                        Icon::Bolt,
+                        reason.clone(),
+                        text(
+                            "business.payments_unavailable_body",
+                            locale,
+                            "Payment methods and history cannot be shown here, and no payment can be sent or received from WhatNext yet. Orders from your catalog still show under Orders.",
+                        )
+                        .to_owned(),
+                    )
+                    .into_any_element()
+                }));
             }
             PaymentsAvailability::Available => {}
         }
@@ -9769,6 +9863,56 @@ mod tests {
         assert!(!PaymentsAvailability::Loading.shows_sections());
         assert!(!PaymentsAvailability::Unavailable("not here".to_owned()).shows_sections());
         assert!(PaymentsAvailability::Available.shows_sections());
+    }
+
+    #[test]
+    fn payments_and_orders_unavailable_paint_resting_anatomy() {
+        // Batch 153 audit: order placement stands only
+        // as a generated MEX mutation whose products
+        // string no pinned facade or test documents, no
+        // order status update or payments operation
+        // stands at all, so these pages state the limit
+        // over the native anatomy resting disabled and
+        // never dispatch a guessed purchase.
+        let source = include_str!(concat!("business", ".rs"));
+        let payments = source
+            .split("fn payments_body<")
+            .nth(1)
+            .expect("the payments body stands in this file")
+            .split("items.push(item(move |_weak| {\n        section_label")
+            .next()
+            .expect("the available sections follow the unavailable branch");
+        assert!(payments.contains("unavailable_state"), "payments paints the empty anatomy");
+        assert!(
+            payments.contains("business.payments_unavailable_body"),
+            "payments names what still stands instead"
+        );
+        let detail = source
+            .split("fn order_detail_body<")
+            .nth(1)
+            .expect("the order detail body stands in this file");
+        let inquiry = detail
+            .split("if let Some(reason) = props.order_update.reason()")
+            .nth(1)
+            .expect("the unavailable inquiry branch stands")
+            .split("} else {")
+            .next()
+            .expect("the available inquiry controls follow");
+        for needle in ["notice_card", "business-order-accept", "business-order-decline"] {
+            assert!(inquiry.contains(needle), "unavailable inquiry paints {needle}");
+        }
+        let cart = source
+            .split("fn cart_body<")
+            .nth(1)
+            .expect("the cart body stands in this file");
+        assert!(
+            cart.contains("notice_card(theme, reason.to_owned())"),
+            "the cart states its placement limit in the notice card"
+        );
+        assert_eq!(
+            text("business.payments_unavailable_body", Locale::Id, ""),
+            "Metode pembayaran dan riwayat tidak dapat ditampilkan di sini, dan pembayaran belum dapat dikirim atau diterima dari WhatNext. Pesanan dari katalog Anda tetap tampil di Pesanan."
+        );
     }
 
     #[test]

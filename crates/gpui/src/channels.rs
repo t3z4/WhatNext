@@ -72,7 +72,11 @@
 //! over caller-supplied data only, and the report submit
 //! is offered only while
 //! [`ChannelsProps::report_available`]: while it is not,
-//! the page paints the honest notice instead of a submit
+//! the page paints the honest notice first, the native
+//! reason list and also-block row resting muted with no
+//! focus stop or tap, a disabled submit, and the block
+//! and unfollow rows that do stand in the contract, so
+//! the anatomy reads whole without promising a report
 //! that could only refuse or misreport. The directory
 //! stands the same way while its load state is
 //! [`LoadState::Unavailable`], the state a caller with
@@ -145,6 +149,20 @@ use crate::theme::{Color, Theme};
 /// The caller places the panel; this module never
 /// positions itself.
 pub const WIDTH: f32 = 440.0;
+
+/// The painted panel width: the caller width clamped to
+/// the native measure, the business and calls rule. A
+/// portrait phone hands 405 and the roots paint 405, so
+/// the notice card and the reason rings stand inside
+/// the right edge instead of clipping at the fixed 440;
+/// a stray width rests at the native measure.
+fn panel_width(width: f32) -> f32 {
+    if width.is_finite() && width > 0.0 {
+        width.min(WIDTH)
+    } else {
+        WIDTH
+    }
+}
 /// Channel row height: the shared chat row the egui panel
 /// renders its channels with.
 pub const ROW_H: f32 = 72.0;
@@ -252,6 +270,7 @@ pub const EN: &[(&str, &str)] = &[
     ("channels.report_also_block", "Block this channel"),
     ("channels.report_body", "Tell WhatsApp why you are reporting this channel. The channel admins will not be notified."),
     ("channels.report_details_hint", "Add details (optional)"),
+    ("channels.report_reason", "Reason"),
     ("channels.report_reason_harassment", "Harassment or bullying"),
     ("channels.report_reason_hate", "Hate speech"),
     ("channels.report_reason_misinformation", "Misinformation"),
@@ -260,7 +279,8 @@ pub const EN: &[(&str, &str)] = &[
     ("channels.report_reason_sexual", "Sexual content"),
     ("channels.report_reason_spam", "Spam"),
     ("channels.report_reason_violence", "Violence"),
-    ("channels.report_unavailable", "Reporting a channel is not available in this client yet."),
+    ("channels.report_unavailable", "Reporting a channel is not available in WhatNext yet."),
+    ("channels.report_unavailable_body", "You can still block or unfollow this channel. Nothing you pick here is sent."),
     ("channels.role_admin", "You admin this channel"),
     ("channels.role_owner", "Your channel"),
     ("channels.see_all_followers", "See all followers"),
@@ -325,6 +345,7 @@ pub const ID: &[(&str, &str)] = &[
     ("channels.report_also_block", "Blokir saluran ini"),
     ("channels.report_body", "Beri tahu WhatsApp alasan Anda melaporkan saluran ini. Admin saluran tidak akan diberi tahu."),
     ("channels.report_details_hint", "Tambahkan detail (opsional)"),
+    ("channels.report_reason", "Alasan"),
     ("channels.report_reason_harassment", "Pelecehan atau perundungan"),
     ("channels.report_reason_hate", "Ujaran kebencian"),
     ("channels.report_reason_misinformation", "Misinformasi"),
@@ -333,7 +354,8 @@ pub const ID: &[(&str, &str)] = &[
     ("channels.report_reason_sexual", "Konten seksual"),
     ("channels.report_reason_spam", "Spam"),
     ("channels.report_reason_violence", "Kekerasan"),
-    ("channels.report_unavailable", "Melaporkan saluran belum tersedia di klien ini."),
+    ("channels.report_unavailable", "Melaporkan saluran belum tersedia di WhatNext."),
+    ("channels.report_unavailable_body", "Anda tetap dapat memblokir atau berhenti mengikuti saluran ini. Pilihan di halaman ini tidak dikirim."),
     ("channels.role_admin", "Anda adalah admin saluran ini"),
     ("channels.role_owner", "Saluran Anda"),
     ("channels.see_all_followers", "Lihat semua pengikut"),
@@ -2313,11 +2335,11 @@ pub struct ChannelsProps<'a> {
     /// only, the egui menu's rule.
     pub live_mode: bool,
     /// Whether a channel report can truly be sent. While
-    /// false the report page paints its honest notice and
-    /// no submit (module note).
+    /// false the report page paints its honest notice
+    /// over the resting anatomy (module note).
     pub report_available: bool,
-    /// Content width the guest notice stacks off, padding
-    /// excluded.
+    /// Painted panel width the caller hands this surface,
+    /// clamped to the native measure at the roots.
     pub width: f32,
 }
 
@@ -3811,7 +3833,7 @@ pub fn render<T: 'static>(
         );
     }
     let panel = div()
-        .w(px(WIDTH))
+        .w(px(panel_width(props.width)))
         .h_full()
         .flex()
         .flex_col()
@@ -5651,7 +5673,7 @@ fn channel_view<T: 'static>(
     let Some(entry) = props.open_channel else {
         props.state.posts_scroll.reset_top();
         return div()
-            .w(px(WIDTH))
+            .w(px(panel_width(props.width)))
             .h_full()
             .flex()
             .flex_col()
@@ -5755,7 +5777,7 @@ fn channel_view<T: 'static>(
         .bg(colors.bg_chat.gpui())
         .children(children);
     div()
-        .w(px(WIDTH))
+        .w(px(panel_width(props.width)))
         .h_full()
         .flex()
         .flex_col()
@@ -6515,12 +6537,87 @@ fn followers_body<T: 'static>(
 // Report
 // ----------------------------------------------------------------
 
+/// One resting report reason row: the native radio
+/// anatomy in the faint voice, announced disabled, with
+/// no focus stop and no tap. It paints while no channel
+/// report can be sent, so the page reads whole without
+/// a choice that settles nothing.
+fn resting_report_reason_row(
+    theme: Theme,
+    label: String,
+    position: usize,
+    size: usize,
+) -> Stateful<Div> {
+    let colors = theme.colors;
+    let node = a11y::radio(label.clone(), false, position, size).with_disabled(true);
+    let row = div()
+        .id(format!("channels-report-reason-rest-{position}"))
+        .min_h(px(ROW_MIN_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body))
+                .text_color(colors.text_faint.gpui())
+                .child(label),
+        )
+        .child(
+            div()
+                .size(px(20.0))
+                .flex_none()
+                .rounded_full()
+                .border_1()
+                .border_color(colors.text_faint.gpui()),
+        );
+    node.apply(row)
+}
+
+/// The resting also-block row beside the resting
+/// reasons: the native toggle anatomy, off and faint,
+/// announced disabled, answering no tap.
+fn resting_report_block_row(theme: Theme, label: String) -> Stateful<Div> {
+    let colors = theme.colors;
+    let node = a11y::switch(label.clone(), false).with_disabled(true);
+    let row = div()
+        .id("channels-report-block-rest")
+        .min_h(px(ROW_MIN_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .child(icons::element(Icon::Cancel, icons::SIZE_MENU, colors.text_faint, false))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body))
+                .text_color(colors.text_faint.gpui())
+                .child(label),
+        )
+        .child(switch(theme, false));
+    node.apply(row)
+}
+
 /// The report page: the channel identity, what reporting
 /// means, the reason radios, the optional details field,
 /// the also-block switch, and the submit, live once a
 /// reason stands. While no report can truly be sent the
-/// page paints the honest notice and no submit, so the
-/// flow never promises a report that cannot land.
+/// page paints the honest notice first, the reason list
+/// and also-block row resting muted, a disabled submit
+/// beside Close, and the block and unfollow rows the
+/// contract does carry, so the flow never promises a
+/// report that cannot land and still leaves the reader
+/// a real way out.
 fn report_body<T: 'static>(
     props: &ChannelsProps<'_>,
     cx: &mut Context<T>,
@@ -6565,43 +6662,147 @@ fn report_body<T: 'static>(
                 .into_any_element()
         });
     }
-    push_standing_piece(&mut children, &mut focused_child, || {
-        prose(theme, s("channels.report_body", locale).to_owned()).into_any_element()
-    });
     if !props.report_available {
         push_standing_piece(&mut children, &mut focused_child, || {
-                div()
-                    .mx(px(theme.spacing.s4))
-                    .my(px(theme.spacing.s3))
-                    .px(px(theme.spacing.s4))
-                    .py(px(theme.spacing.s3))
-                    .rounded(px(theme.radius.panel))
-                    .bg(colors.notice_system.gpui())
-                    .text_size(px(theme.type_scale.body2))
-                    .line_height(px(theme.type_scale.leading_body2))
-                    .text_color(colors.notice_system_text.gpui())
-                .child(s("channels.report_unavailable", locale).to_owned())
+            div()
+                .mx(px(theme.spacing.s4))
+                .my(px(theme.spacing.s3))
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s3))
+                .rounded(px(theme.radius.panel))
+                .bg(colors.notice_system.gpui())
+                .flex()
+                .flex_col()
+                .gap(px(theme.spacing.s1))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body))
+                        .line_height(px(theme.type_scale.leading_body))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(colors.notice_system_text.gpui())
+                        .child(s("channels.report_unavailable", locale).to_owned()),
+                )
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .text_color(colors.notice_system_text.gpui())
+                        .child(s("channels.report_unavailable_body", locale).to_owned()),
+                )
                 .into_any_element()
+        });
+        push_standing_piece(&mut children, &mut focused_child, || {
+            section_label(theme, s("channels.report_reason", locale).to_owned())
+                .into_any_element()
+        });
+        for (index, reason) in ReportReason::ALL.iter().enumerate() {
+            push_standing_piece(&mut children, &mut focused_child, || {
+                resting_report_reason_row(
+                    theme,
+                    s(reason.label_key(), locale).to_owned(),
+                    index + 1,
+                    ReportReason::ALL.len(),
+                )
+                .into_any_element()
+            });
+        }
+        push_standing_piece(&mut children, &mut focused_child, || {
+            divider(theme).into_any_element()
+        });
+        push_standing_piece(&mut children, &mut focused_child, || {
+            resting_report_block_row(
+                theme,
+                s("channels.report_also_block", locale).to_owned(),
+            )
+            .into_any_element()
         });
         push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .flex()
                 .justify_center()
-                .pt(px(theme.spacing.s3))
+                .gap(px(theme.spacing.s3))
+                .pt(px(theme.spacing.s5))
                 .child(pill_button(
-                theme,
-                "channels-report-close",
-                s("common.close", locale).to_owned(),
-                true,
-                false,
-                ChannelsAction::Back,
-                cx,
-                on_action,
+                    theme,
+                    "channels-report-submit",
+                    s("menu.report", locale).to_owned(),
+                    false,
+                    true,
+                    ChannelsAction::ReportSubmit,
+                    cx,
+                    on_action,
+                ))
+                .child(pill_button(
+                    theme,
+                    "channels-report-close",
+                    s("common.close", locale).to_owned(),
+                    true,
+                    false,
+                    ChannelsAction::Back,
+                    cx,
+                    on_action,
                 ))
                 .into_any_element()
         });
+        if let Some(entry) = props.open_channel {
+            if entry.role.can_unfollow() || !entry.role.is_owner() {
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    divider(theme).into_any_element()
+                });
+            }
+            if entry.role.can_unfollow() {
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    nav_row(
+                        theme,
+                        "channels-report-unfollow",
+                        Icon::RemoveCircleOutline,
+                        s("channels.unfollow", locale).to_owned(),
+                        None,
+                        true,
+                        ChannelsAction::UnfollowRequest {
+                            id: entry.id.clone(),
+                            name: entry.name.clone(),
+                        },
+                        cx,
+                        on_action,
+                    )
+                    .into_any_element()
+                });
+            }
+            if !entry.role.is_owner() {
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    nav_row(
+                        theme,
+                        "channels-report-block",
+                        Icon::Cancel,
+                        s(
+                            if entry.blocked {
+                                "channels.unblock_channel"
+                            } else {
+                                "channels.block_channel"
+                            },
+                            locale,
+                        )
+                        .to_owned(),
+                        None,
+                        true,
+                        ChannelsAction::BlockRequest {
+                            id: entry.id.clone(),
+                            name: entry.name.clone(),
+                            blocked: entry.blocked,
+                        },
+                        cx,
+                        on_action,
+                    )
+                    .into_any_element()
+                });
+            }
+        }
         return (children, focused_child);
     }
+    push_standing_piece(&mut children, &mut focused_child, || {
+        prose(theme, s("channels.report_body", locale).to_owned()).into_any_element()
+    });
     for (index, reason) in ReportReason::ALL.iter().enumerate() {
         push_standing_piece(&mut children, &mut focused_child, || {
             radio_row(
@@ -7813,6 +8014,78 @@ mod tests {
         state.note_report_sent();
         assert_eq!(state.page, ChannelsPage::Info);
         assert_eq!(state.report.reason, None);
+    }
+
+    #[test]
+    fn channels_panel_width_follows_the_painted_measure() {
+        // Batch 153 capture: the report page at the
+        // 405 pt portrait framing clipped its notice
+        // card and reason rings at the fixed 440 pt
+        // root. The roots now declare the painted
+        // measure itself, the business and calls rule;
+        // the desktop construction stands native.
+        assert_eq!(panel_width(WIDTH), WIDTH);
+        assert_eq!(panel_width(405.0), 405.0);
+        assert_eq!(panel_width(900.0), WIDTH);
+        assert_eq!(panel_width(f32::NAN), WIDTH);
+        assert_eq!(panel_width(0.0), WIDTH);
+        let source = include_str!(concat!("channels", ".rs"));
+        assert_eq!(
+            source.matches(concat!("panel_width", "(props")).count(),
+            3,
+            "every root declares the painted panel width"
+        );
+    }
+
+    #[test]
+    fn report_unavailable_paints_resting_anatomy_and_recourse() {
+        // Batch 153 audit: no channel report filing
+        // stands in the backend contract, the newsletter
+        // facade, or the pinned MEX operations, so the
+        // page states that first, paints the native
+        // reason list and also-block row resting muted
+        // with a disabled submit, and leaves the block
+        // and unfollow rows the contract does carry.
+        let source = include_str!(concat!("channels", ".rs"));
+        let body = source
+            .split("fn report_body<")
+            .nth(1)
+            .expect("the report body stands in this file");
+        let unavailable = body
+            .split("if !props.report_available")
+            .nth(1)
+            .expect("the unavailable branch stands")
+            .split("push_standing_piece(&mut children, &mut focused_child, || {\n        prose")
+            .next()
+            .expect("the available prose follows the branch");
+        for needle in [
+            "channels.report_unavailable",
+            "channels.report_unavailable_body",
+            "channels.report_reason",
+            "resting_report_reason_row",
+            "resting_report_block_row",
+            "channels-report-unfollow",
+            "channels-report-block",
+        ] {
+            assert!(unavailable.contains(needle), "unavailable report paints {needle}");
+        }
+        assert!(
+            !unavailable.contains("ReportPickReason"),
+            "resting reasons raise no pick action"
+        );
+        assert!(
+            !unavailable.contains("channels.report_body"),
+            "the available prose never promises a report here"
+        );
+        assert_eq!(
+            s("channels.report_unavailable", Locale::En),
+            "Reporting a channel is not available in WhatNext yet."
+        );
+        assert_eq!(
+            s("channels.report_unavailable", Locale::Id),
+            "Melaporkan saluran belum tersedia di WhatNext."
+        );
+        assert_eq!(s("channels.report_reason", Locale::Id), "Alasan");
     }
 
     #[test]
