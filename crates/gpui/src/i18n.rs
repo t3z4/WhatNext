@@ -878,6 +878,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.payments_history_empty", "No payment history"),
     ("business.payments_history_empty_caption", "Payments you send and receive will show here."),
     ("business.payments_methods", "Payment methods"),
+    ("business.product", "Product"),
     ("business.product_sold_by", "Sold by {name}"),
     ("business.profile_caption", "Address, hours, email, websites"),
     ("business.profile_copied", "Business profile copied."),
@@ -1617,6 +1618,7 @@ pub const EN: &[(&str, &str)] = &[
     ("menu.unpin_message", "Unpin message"),
     ("menu.unstar", "Unstar"),
     ("message.audio_file", "Audio file"),
+    ("message.carousel", "Carousel"),
     ("message.deleted", "This message was deleted"),
     ("message.deleted_mine", "You deleted this message"),
     ("message.document", "Document"),
@@ -2929,6 +2931,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.payments_history_empty", "Tidak ada riwayat pembayaran"),
     ("business.payments_history_empty_caption", "Pembayaran yang Anda kirim dan terima akan muncul di sini."),
     ("business.payments_methods", "Metode pembayaran"),
+    ("business.product", "Produk"),
     ("business.product_sold_by", "Dijual oleh {name}"),
     ("business.profile_caption", "Alamat, jam buka, email, situs web"),
     ("business.profile_copied", "Profil bisnis disalin."),
@@ -3668,6 +3671,7 @@ pub const ID: &[(&str, &str)] = &[
     ("menu.unpin_message", "Lepas sematan pesan"),
     ("menu.unstar", "Batalkan bintang"),
     ("message.audio_file", "File audio"),
+    ("message.carousel", "Karosel"),
     ("message.deleted", "Pesan ini telah dihapus"),
     ("message.deleted_mine", "Anda menghapus pesan ini"),
     ("message.document", "Dokumen"),
@@ -4531,7 +4535,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2027, "central catalog key count");
+            assert_eq!(table.len(), 2029, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4593,7 +4597,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2263, "1482 egui keys plus 781 GPUI-only");
+        assert_eq!(seen.len(), 2265, "1483 egui keys plus 782 GPUI-only");
     }
 
     #[test]
@@ -5018,7 +5022,7 @@ mod tests {
                 egui.push((key, en, id));
             }
         }
-        assert_eq!(egui.len(), 1482, "egui catalog key count");
+        assert_eq!(egui.len(), 1483, "egui catalog key count");
         let tables = all_tables();
         let resolve = |key: &str| -> Option<(&str, &str)> {
             tables.iter().find_map(|(_, en, id)| {
@@ -19132,6 +19136,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xfe87_532b_2fa7_7e56, "a table value changed; see the test note");
+        assert_eq!(hash, 0x456a_4b3a_41ed_b7b3, "a table value changed; see the test note");
     }
 }

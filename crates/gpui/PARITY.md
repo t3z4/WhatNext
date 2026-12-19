@@ -44281,3 +44281,47 @@ frame for the wrapped chip stay UNVERIFIED, the wrap
 anatomy standing on the egui event pill alone. No
 parity item rises on this lane; checked parity stays
 6 of 110.
+
+## Batch 138: standalone product kind and carousel gallery
+
+A standalone product message filed as plain text in the
+backend and core, so its preview, quote and search
+identity read as bare words and no card could stand.
+It now files as its own kind whole: the backend reads
+the snapshot title, description, price, currency,
+retailer, url and embedded thumbnail with the catalog
+title and footer, core carries the same standing with
+a Product preview label, and GPUI paints a product
+card, picture tile, title, price, description and
+catalog foot, with Product-labelled preview, quote
+and search identity. The egui fallback paints the
+same kind as a storefront card. An English demo
+product stands in the demo group before its last
+message, so the group preview keeps naming that last
+message. A carousel message stood on no media gallery
+tab while core counted it as media; it now stands as
+one tile on the dock Media tab and the full gallery
+Photos tab, painting its first card picture, and
+opening it locates the message in chat, with no
+viewer or download seat for the tile.
+
+Proof on the worker box at this lane's head: the
+backend product classification test passes 1 of 1,
+core passes 276 of 276, the GPUI product and carousel
+filters pass 9 and 4, the combined GPUI pin set
+(group rows and sender seats, gallery slice, i18n
+tables and catalog, product and carousel) passes 23
+of 23, and the egui app product filter passes 8 of
+8. The settings mobile capture passes 1 of 1 at 810
+by 1440 dark English. Wider module filters still
+carry standing failures in bubble geometry, poll card
+cap, media byte pins and staged cache pins that the
+lane did not touch. Stated remainders: a live
+standalone product on the paired account stays
+UNVERIFIED, no product picture fetch stands beyond
+the embedded thumbnail, the product description is
+not independently searchable while a title stands,
+the egui product card has no click door, and the
+carousel gallery tile is one per message, not per
+card. No parity item rises on this lane; checked
+parity stays 6 of 110.

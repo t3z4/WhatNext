@@ -1621,6 +1621,7 @@ mod driver {
             MessageKind::Poll => search::HitKind::Poll,
             MessageKind::Event => search::HitKind::Event,
             MessageKind::Contact => search::HitKind::Contact,
+            MessageKind::Product => search::HitKind::Product,
             MessageKind::Unsupported => search::HitKind::Text,
             MessageKind::Text if message.body.contains("http") => search::HitKind::Link,
             MessageKind::Text

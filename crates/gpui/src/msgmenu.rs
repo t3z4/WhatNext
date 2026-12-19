@@ -457,6 +457,7 @@ mod tests {
             document_page_count: None,
             event: None,
             order: None,
+            product: None,
             link_preview: None,
             interactive: None,
             notice: None,

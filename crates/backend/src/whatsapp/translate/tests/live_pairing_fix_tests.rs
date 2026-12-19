@@ -1680,6 +1680,44 @@ fn template_carousel_becomes_the_carousel_kind() {
     assert_eq!(cards[0].image, None, "a card with no header media stands label-less");
 }
 
+/// A standalone product message files as its own
+/// kind with the snapshot whole, never as text
+/// carrying only its title.
+#[test]
+fn a_standalone_product_files_as_its_own_kind() {
+    let mut image = wa::message::ImageMessage::default();
+    image.jpeg_thumbnail = Some(vec![0xFF, 0xD8, 0xFF, 9]);
+    let mut snapshot = wa::message::product_message::ProductSnapshot::default();
+    snapshot.title = Some("Demo Trail Shoes".to_owned());
+    snapshot.description = Some("Lightweight shoes.".to_owned());
+    snapshot.price_amount1000 = Some(450_000);
+    snapshot.currency_code = Some("IDR".to_owned());
+    snapshot.retailer_id = Some("demo-trail-shoes".to_owned());
+    snapshot.product_image = MessageField::some(image);
+    let mut product = wa::message::ProductMessage::default();
+    product.product = MessageField::some(snapshot);
+    product.body = Some("New in the catalog".to_owned());
+    let mut msg = wa::Message::default();
+    msg.product_message = MessageField::some(product);
+    let (kind, _) = classify_message(&msg);
+    let LiveMessageKind::Product {
+        title,
+        price_amount_1000,
+        currency,
+        retailer_id,
+        thumbnail,
+        ..
+    } = &kind
+    else {
+        panic!("a standalone product is a product, got {kind:?}");
+    };
+    assert_eq!(title, "Demo Trail Shoes");
+    assert_eq!(*price_amount_1000, Some(450_000));
+    assert_eq!(currency, "IDR");
+    assert_eq!(retailer_id, "demo-trail-shoes");
+    assert_eq!(thumbnail.as_deref(), Some(&[0xFF, 0xD8, 0xFF, 9][..]));
+}
+
 /// A carousel card's image label comes off its header media
 /// whole: the accessibility label wins over the caption and
 /// the URL, a product header names its snapshot, a bare

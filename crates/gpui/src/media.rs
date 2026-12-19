@@ -166,6 +166,12 @@ pub enum MediaKind {
     },
     /// A sticker.
     Sticker,
+    /// A carousel message, one tile for the whole
+    /// message on the Photos tab, the core gallery
+    /// set whole. Its tile paints the first card
+    /// picture that stands; opening it locates the
+    /// message, whose cards are the content.
+    Carousel,
     /// A document row.
     Document {
         /// File name as shared.
@@ -196,6 +202,7 @@ impl MediaKind {
                 Self::Video { .. } => "message.video",
                 Self::Gif { .. } => "message.gif",
                 Self::Sticker => "stickers.sticker",
+                Self::Carousel => "message.carousel",
                 Self::Document { .. } => "message.document",
                 Self::Link { .. } => "event.link",
             },
@@ -249,6 +256,10 @@ impl MediaKind {
             // its own kind and label, the core gallery
             // set whole, never as a photo.
             MessageKind::Sticker => Some(Self::Sticker),
+            // A carousel stands on the media tab as
+            // one tile, the core gallery set whole,
+            // never only as the link its text carries.
+            MessageKind::Carousel => Some(Self::Carousel),
             MessageKind::Video if message.gif_playback => {
                 Some(Self::Gif { duration_secs: message.video_secs })
             }
@@ -271,9 +282,9 @@ impl MediaKind {
             | MessageKind::Poll
             | MessageKind::Event
             | MessageKind::Order
+            | MessageKind::Product
             | MessageKind::Buttons
             | MessageKind::ListMsg
-            | MessageKind::Carousel
             | MessageKind::Unavailable
             | MessageKind::Notice
             | MessageKind::System => {
@@ -512,7 +523,18 @@ impl MediaItem {
                 *page_count = message.document_page_count;
             }
         }
-        if matches!(
+        if self.kind == MediaKind::Carousel {
+            // The tile paints the first card picture
+            // that stands, the same bytes the card
+            // tile paints in the stream.
+            let bytes = match &message.interactive {
+                Some(crate::model::InteractiveMessage::Carousel { cards }) => cards
+                    .iter()
+                    .find_map(|card| card.thumbnail.as_deref()),
+                _ => None,
+            };
+            self.set_photo_bytes(bytes);
+        } else if matches!(
             self.kind,
             MediaKind::Photo | MediaKind::Video { .. } | MediaKind::Sticker | MediaKind::Gif { .. }
         ) {
@@ -624,6 +646,10 @@ pub fn open_route(item: &MediaItem) -> OpenRoute {
             OpenRoute::Viewer
         }
         MediaKind::Document { .. } => OpenRoute::Download,
+        // The cards are the content; the tile locates
+        // the message instead of opening one card
+        // picture as if it were the message.
+        MediaKind::Carousel => OpenRoute::LocateInChat,
         MediaKind::Link { url, .. } => link_route(url),
     }
 }
@@ -821,7 +847,7 @@ impl GalleryTab {
     pub const fn matches(self, kind: &MediaKind) -> bool {
         match self {
             Self::Photos => {
-                matches!(kind, MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. })
+                matches!(kind, MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. } | MediaKind::Carousel)
             }
             Self::Videos => matches!(kind, MediaKind::Video { .. }),
             Self::Documents => matches!(kind, MediaKind::Document { .. }),
@@ -994,7 +1020,7 @@ pub const fn star_eligible(item: &MediaItem) -> bool {
 /// bytes are the item's own kind, not the link's.
 #[must_use]
 pub const fn download_eligible(item: &MediaItem) -> bool {
-    !item.view_once && !matches!(item.kind, MediaKind::Link { .. })
+    !item.view_once && !matches!(item.kind, MediaKind::Link { .. } | MediaKind::Carousel)
 }
 
 /// Whether one item may be deleted from the gallery at
@@ -1367,7 +1393,7 @@ impl GalleryState {
         let mut counts = TabCounts::default();
         for item in items.iter().filter(|item| self.scope.contains(item)) {
             match item.kind {
-                MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. } => counts.photos = counts.photos.saturating_add(1),
+                MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. } | MediaKind::Carousel => counts.photos = counts.photos.saturating_add(1),
                 MediaKind::Video { .. } => counts.videos = counts.videos.saturating_add(1),
                 MediaKind::Document { .. } => counts.documents = counts.documents.saturating_add(1),
                 MediaKind::Link { .. } => counts.links = counts.links.saturating_add(1),
@@ -4973,6 +4999,7 @@ fn gallery_kind_tag(kind: &MediaKind) -> u8 {
         MediaKind::Sticker => 3,
         MediaKind::Document { .. } => 4,
         MediaKind::Link { .. } => 5,
+        MediaKind::Carousel => 6,
     }
 }
 
@@ -13048,6 +13075,28 @@ mod tests {
         assert!(download_eligible(&captioned));
         assert!(item_menu_rows(&captioned).contains(&ItemAction::Download));
         assert!(item_menu_rows(&captioned).contains(&ItemAction::CopyLink));
+    }
+
+    #[test]
+    fn a_carousel_message_stands_on_the_photos_tab() {
+        let model = crate::model::DemoModel::demo();
+        let message = model
+            .messages_for(ChatId(2))
+            .into_iter()
+            .find(|message| message.kind == MessageKind::Carousel)
+            .expect("demo dataset carries a carousel")
+            .clone();
+        let kind = MediaKind::from_message(&message, None).expect("a carousel stands on a tab");
+        assert_eq!(kind, MediaKind::Carousel);
+        assert!(GalleryTab::Photos.matches(&kind));
+        assert!(!kind.viewable(), "the cards open in chat, not the viewer");
+        let mut item = item(message.id.0, kind);
+        item.apply_message_media(&message);
+        assert!(item.tile_source().is_some(), "the first card picture paints the tile");
+        assert_eq!(open_route(&item), OpenRoute::LocateInChat);
+        assert!(!download_eligible(&item), "no single bytes stand to download");
+        let counts = GalleryState::global().counts(std::slice::from_ref(&item));
+        assert_eq!(counts.photos, 1);
     }
 
     #[test]

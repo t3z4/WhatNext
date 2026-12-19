@@ -262,11 +262,11 @@ impl MediaTab {
     /// (`conversation_counts` and the `gallery_*`
     /// collectors the egui dock paints from) without
     /// matching it. A deleted message stands on no tab
-    /// in both. Media here is the image, video and
-    /// sticker kinds and docs the document kind, a
-    /// view-once photo still standing as its
-    /// placeholder tile, as in core, while a carousel
-    /// stands on no media tab where core
+    /// in both. Media here is the image, video,
+    /// sticker and carousel kinds and docs the
+    /// document kind, a view-once photo still
+    /// standing as its placeholder tile, as in core,
+    /// a carousel standing as one tile the way core
     /// counts and collects it as media. A link is an
     /// attached link preview or an http(s) href the
     /// bubble linkify finds in the painted text (the
@@ -292,7 +292,10 @@ impl MediaTab {
         match self {
             Self::Media => matches!(
                 message.kind,
-                MessageKind::Image | MessageKind::Video | MessageKind::Sticker
+                MessageKind::Image
+                    | MessageKind::Video
+                    | MessageKind::Sticker
+                    | MessageKind::Carousel
             ),
             Self::Links => !message.view_once && gallery_link_url(message).is_some(),
             Self::Docs => message.kind == MessageKind::Document,
@@ -366,6 +369,12 @@ pub fn gallery_tap(messages: &[&Message], tab: MediaTab, index: usize) -> Option
         // tap locates the message instead of dumping
         // the reader into the gallery with no viewer.
         MediaTab::Media if message.view_once => Some(GalleryTap::Locate(message.id)),
+        // A carousel tile locates its message: the
+        // cards are the content, and no single card
+        // picture opens as the message in the viewer.
+        MediaTab::Media if message.kind == MessageKind::Carousel => {
+            Some(GalleryTap::Locate(message.id))
+        }
         MediaTab::Media => Some(GalleryTap::Media(message.id)),
         MediaTab::Links => gallery_link_url(message).map(GalleryTap::Link),
         MediaTab::Docs => Some(GalleryTap::Document(message.id)),
@@ -382,7 +391,22 @@ pub fn gallery_tap(messages: &[&Message], tab: MediaTab, index: usize) -> Option
 /// same bytes the conversation tile paints.
 #[must_use]
 pub fn gallery_photos<'a>(messages: &[&'a Message]) -> Vec<Option<&'a [u8]>> {
-    messages.iter().map(|message| message.paintable_media_bytes().map(|bytes| &bytes[..])).collect()
+    messages
+        .iter()
+        .map(|message| {
+            // A carousel tile paints the first card
+            // picture that stands, the full gallery's
+            // rule whole.
+            if message.kind == MessageKind::Carousel && !message.view_once {
+                if let Some(crate::model::InteractiveMessage::Carousel { cards }) =
+                    &message.interactive
+                {
+                    return cards.iter().find_map(|card| card.thumbnail.as_deref());
+                }
+            }
+            message.paintable_media_bytes().map(|bytes| &bytes[..])
+        })
+        .collect()
 }
 
 /// Disappearing-messages duration, the native four-step set.
@@ -7956,11 +7980,14 @@ mod tests {
             assert_eq!(slice.len(), counts.of(tab), "{tab:?} slice matches its count");
             assert_eq!(gallery_photos(&slice).len(), slice.len());
         }
-        // The demo media carries no bytes, so both
-        // drawer tiles stand on the placeholder, the
-        // same field the conversation tile reads.
+        // The demo carousel tile paints its first card
+        // picture and the demo photo paints its bytes,
+        // the same fields the conversation tiles read.
         let slice = gallery_messages(&messages, MediaTab::Media);
-        assert_eq!(gallery_photos(&slice), vec![None, None]);
+        let photos = gallery_photos(&slice);
+        assert_eq!(photos.len(), 2);
+        assert!(photos[0].is_some(), "carousel tile paints its card picture");
+        assert!(photos[1].is_some(), "photo tile paints its bytes");
         // View-once never hands bytes to a drawer tile,
         // even with bytes on the message by mistake.
         let mut once = slice[0].clone();
@@ -8050,6 +8077,26 @@ mod tests {
                 counts.of(tab)
             );
         }
+    }
+
+    #[test]
+    fn a_carousel_stands_on_the_media_tab_and_locates() {
+        let model = crate::model::DemoModel::demo();
+        let carousel = model
+            .messages_for(crate::model::ChatId(2))
+            .into_iter()
+            .find(|message| message.kind == MessageKind::Carousel)
+            .expect("demo dataset carries a carousel")
+            .clone();
+        assert!(MediaTab::Media.includes(&carousel));
+        let counts = MediaCounts::from_messages([&carousel].into_iter());
+        assert_eq!(counts.media, 1);
+        let messages: Vec<&Message> = vec![&carousel];
+        assert_eq!(
+            gallery_tap(&messages, MediaTab::Media, 0),
+            Some(GalleryTap::Locate(carousel.id))
+        );
+        assert!(gallery_photos(&messages)[0].is_some(), "first card picture paints");
     }
 
     #[test]

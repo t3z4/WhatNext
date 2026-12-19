@@ -405,6 +405,16 @@ pub(super) fn derived_labels(
         MessageKind::Order { item_count, total_amount_1000, currency, status, .. } => {
             Some(order_summary_line(*item_count, *total_amount_1000, currency, status))
         }
+        // The product card's summary line: the price
+        // when stated, else the catalog, else the
+        // description, never an invented price.
+        MessageKind::Product { price_amount_1000, currency, catalog_title, description, .. } => {
+            Some(match price_amount_1000 {
+                Some(price) => crate::live::format_money(*price, currency),
+                None if !catalog_title.trim().is_empty() => catalog_title.clone(),
+                None => description.clone(),
+            })
+        }
         _ => None,
     };
     let location_coords = match &msg.kind {

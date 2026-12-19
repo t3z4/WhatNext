@@ -180,6 +180,26 @@ pub(crate) fn to_kind(kind: &backend::LiveMessageKind) -> MessageKind {
             currency: currency.clone(),
             status: status.clone(),
         },
+        backend::LiveMessageKind::Product {
+            title,
+            description,
+            price_amount_1000,
+            currency,
+            retailer_id,
+            url,
+            catalog_title,
+            footer,
+            ..
+        } => MessageKind::Product {
+            title: title.clone(),
+            description: description.clone(),
+            price_amount_1000: *price_amount_1000,
+            currency: currency.clone(),
+            retailer_id: retailer_id.clone(),
+            url: url.clone(),
+            catalog_title: catalog_title.clone(),
+            footer: footer.clone(),
+        },
         backend::LiveMessageKind::Carousel { body, cards } => MessageKind::Carousel {
             body: body.clone(),
             cards: cards

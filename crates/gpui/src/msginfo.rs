@@ -294,7 +294,8 @@ pub fn visible_text(message: &Message) -> &str {
         | MessageKind::Video
         | MessageKind::Buttons
         | MessageKind::ListMsg
-        | MessageKind::Carousel => &message.body,
+        | MessageKind::Carousel
+        | MessageKind::Product => &message.body,
         // The file name, never the caption the body
         // carries: the core rule names the document
         // itself, and a document with no name standing
@@ -409,6 +410,7 @@ mod tests {
             contact: None,
             event: None,
             order: None,
+            product: None,
             link_preview: None,
             interactive: None,
             notice: None,

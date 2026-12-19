@@ -442,6 +442,11 @@ pub enum MessageKind {
     /// whole. The card opens the order details, the
     /// egui order bubble.
     Order,
+    /// A standalone product message; the standing
+    /// rides [`Message::product`], the core `Product`
+    /// kind whole. The body carries the title for
+    /// previews, quotes and search.
+    Product,
     /// A quick-reply buttons message; the standing
     /// rides [`Message::interactive`], the core
     /// `Buttons` kind whole. A received message's
@@ -670,6 +675,27 @@ pub struct OrderMessage {
     pub status: String,
 }
 
+
+/// A standalone product message's standing, the wire
+/// `LiveMessageKind::Product` whole: the snapshot a
+/// business sent into the chat. The thumbnail is the
+/// picture the sender embedded; a product without one
+/// stands on its labelled tile, nothing is fetched to
+/// fill it. The body carries the title for previews,
+/// quotes and search.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProductMessage {
+    pub title: String,
+    pub description: String,
+    /// Price in thousandths of the currency unit.
+    pub price_amount_1000: Option<i64>,
+    pub currency: String,
+    pub retailer_id: String,
+    pub url: String,
+    pub catalog_title: String,
+    pub footer: String,
+    pub thumbnail: Option<PhotoBytes>,
+}
 
 /// Which wire family a [`MessageKind::Buttons`]
 /// message arrived as, the core `ButtonsFlavor`
@@ -1033,6 +1059,9 @@ pub struct Message {
     /// The order standing; `Some` exactly for
     /// [`MessageKind::Order`].
     pub order: Option<OrderMessage>,
+    /// The product standing; `Some` exactly for
+    /// [`MessageKind::Product`].
+    pub product: Option<ProductMessage>,
     /// The interactive standing; `Some` exactly for
     /// [`MessageKind::Buttons`], [`MessageKind::ListMsg`]
     /// and [`MessageKind::Carousel`].
@@ -1092,6 +1121,7 @@ impl Message {
             contact: None,
             event: None,
             order: None,
+            product: None,
             interactive: None,
             link_preview: None,
             notice: None,
@@ -1174,6 +1204,7 @@ impl Message {
             | MessageKind::Buttons
             | MessageKind::ListMsg
             | MessageKind::Carousel
+            | MessageKind::Product
             | MessageKind::Unsupported => Some(&self.body),
             MessageKind::Document => self.document_name.as_deref().filter(|name| !name.is_empty()),
             // An audio file searches by its file name
@@ -1260,6 +1291,7 @@ impl Message {
                 | MessageKind::Poll
                 | MessageKind::Event
                 | MessageKind::Order
+                | MessageKind::Product
                 | MessageKind::Buttons
                 | MessageKind::ListMsg
                 | MessageKind::Carousel
@@ -1328,6 +1360,7 @@ impl Message {
                 label("event.canceled").to_owned()
             }
             MessageKind::Event => labelled(label("starred.kind_event"), &painted),
+            MessageKind::Product => labelled(label("business.product"), &painted),
             MessageKind::Contact
             | MessageKind::Unsupported
             | MessageKind::Order
@@ -2957,6 +2990,30 @@ impl DemoModel {
             ],
         });
 
+        // Labelled demo product in the same standing
+        // the live adapter fills from the wire kind, so
+        // the card, preview, quote and search paint
+        // demo and live through one path, in English.
+        let mut product = Message::incoming(
+            20,
+            2,
+            "Liam Carter",
+            "Demo Trail Shoes",
+            at(3, 17, 4),
+        );
+        product.kind = MessageKind::Product;
+        product.product = Some(ProductMessage {
+            title: "Demo Trail Shoes".to_owned(),
+            description: "Lightweight shoes for the ridge loop.".to_owned(),
+            price_amount_1000: Some(450_000),
+            currency: "IDR".to_owned(),
+            retailer_id: "demo-trail-shoes".to_owned(),
+            url: String::new(),
+            catalog_title: "Demo Outdoor Catalog".to_owned(),
+            footer: String::new(),
+            thumbnail: Some(Arc::from(DEMO_MEDIA_PHOTO_JPEG)),
+        });
+
         // Labelled demo system chip with a long English
         // typed summary, in the same kind and label field
         // the live adapter files a pin notice under, so
@@ -2999,6 +3056,7 @@ impl DemoModel {
             buttons,
             list,
             carousel,
+            product,
             pinned_notice,
             Message::incoming(
                 7,
@@ -6742,6 +6800,18 @@ mod tests {
         assert_eq!(event.preview(), "Event: Trail day");
         event.event = Some(EventMessage { canceled: true, ..EventMessage::default() });
         assert_eq!(event.preview(), "Event canceled");
+        // A product previews under its kind label
+        // beside its title and searches by that title,
+        // never as plain text the sender typed.
+        let product = DemoModel::demo()
+            .messages_for(ChatId(2))
+            .into_iter()
+            .find(|message| message.kind == MessageKind::Product)
+            .expect("demo dataset carries a product")
+            .clone();
+        assert_eq!(product.preview(), "Product: Demo Trail Shoes");
+        assert!(product.matches_search("trail"));
+        assert!(product.product.is_some());
     }
 
     #[test]

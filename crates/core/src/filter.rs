@@ -257,6 +257,10 @@ pub fn visible_text(message: &crate::model::Message) -> &str {
             }
         }
         crate::model::MessageKind::Document { name, .. } => name,
+        // A product searches by the words its card and
+        // preview state: the body, which carries the
+        // title or the product's own words.
+        crate::model::MessageKind::Product { .. } => &message.body,
         _ => "",
     }
 }

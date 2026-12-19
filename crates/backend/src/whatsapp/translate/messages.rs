@@ -1146,6 +1146,9 @@ pub(in super::super) fn body_for(
         }
         LiveMessageKind::Location { name, .. } => name.clone(),
         LiveMessageKind::Order { .. } => "Order".to_owned(),
+        LiveMessageKind::Product { title, .. } => {
+            if title.is_empty() { "Product".to_owned() } else { title.clone() }
+        }
         LiveMessageKind::Contact { name, .. } => name.clone(),
         LiveMessageKind::Carousel { body, .. } => body.clone(),
         LiveMessageKind::Buttons { .. } => "Buttons".to_owned(),
@@ -1253,8 +1256,8 @@ pub(in super::super) fn structured_text(
     }
     if let Some(product) = base.product_message.as_option() {
         let snapshot = product.product.as_option();
-        if let Some(text) = clean(product.body.clone())
-            .or_else(|| clean(snapshot.and_then(|p| p.title.clone())))
+        if let Some(text) = clean(snapshot.and_then(|p| p.title.clone()))
+            .or_else(|| clean(product.body.clone()))
             .or_else(|| clean(snapshot.and_then(|p| p.description.clone())))
         {
             return Some(text);
@@ -2794,6 +2797,46 @@ fn classify_unwrapped_deep(
                 total_amount_1000: order.total_amount1000.unwrap_or(0),
                 currency: order.total_currency_code.clone().unwrap_or_default(),
                 status: status.to_owned(),
+            },
+            false,
+        );
+    }
+    if let Some(product) = msg.product_message.as_option() {
+        // A standalone product keeps its snapshot whole:
+        // filing it as text painted the title as a bubble
+        // the sender typed and lost the price, catalog
+        // and picture the payload stated. The body still
+        // comes from the text recovery (the product body,
+        // title or description), so previews and search
+        // keep the words.
+        let snapshot = product.product.as_option();
+        let thumbnail = snapshot
+            .and_then(|s| s.product_image.as_option())
+            .and_then(|image| image.jpeg_thumbnail.clone())
+            .filter(|bytes| {
+                !bytes.is_empty() && bytes.len() <= super::util::MAX_PHOTO_THUMBNAIL_BYTES
+            });
+        return (
+            LiveMessageKind::Product {
+                title: snapshot.and_then(|s| s.title.clone()).unwrap_or_default(),
+                description: snapshot
+                    .and_then(|s| s.description.clone())
+                    .unwrap_or_default(),
+                price_amount_1000: snapshot.and_then(|s| s.price_amount1000),
+                currency: snapshot
+                    .and_then(|s| s.currency_code.clone())
+                    .unwrap_or_default(),
+                retailer_id: snapshot
+                    .and_then(|s| s.retailer_id.clone())
+                    .unwrap_or_default(),
+                url: snapshot.and_then(|s| s.url.clone()).unwrap_or_default(),
+                catalog_title: product
+                    .catalog
+                    .as_option()
+                    .and_then(|c| c.title.clone())
+                    .unwrap_or_default(),
+                footer: product.footer.clone().unwrap_or_default(),
+                thumbnail,
             },
             false,
         );

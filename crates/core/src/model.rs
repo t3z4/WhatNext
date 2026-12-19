@@ -226,6 +226,31 @@ pub enum MessageKind {
         /// `ACCEPTED`, `DECLINED`; empty when unstated).
         status: String,
     },
+    /// A standalone product: one catalog item a business
+    /// sent into the chat, rendered as its own card with
+    /// the snapshot's title, price and catalog, never as
+    /// a text bubble carrying only its title. The message
+    /// body carries the title (else the product's own
+    /// words) for previews, quotes and search.
+    Product {
+        /// Product title (may be empty).
+        title: String,
+        /// Product description (may be empty).
+        description: String,
+        /// Price in thousandths of the currency unit,
+        /// when the snapshot states one.
+        price_amount_1000: Option<i64>,
+        /// ISO 4217 currency code of the price.
+        currency: String,
+        /// Retailer id (may be empty).
+        retailer_id: String,
+        /// Product URL (may be empty).
+        url: String,
+        /// Catalog title (may be empty).
+        catalog_title: String,
+        /// Footer line (may be empty).
+        footer: String,
+    },
     /// A sticker: a small square image rendered at sticker
     /// size inside the bubble, never as a photo card. Its bytes
     /// are fetched on demand like a photo's, through the sticker
@@ -860,6 +885,8 @@ pub enum PreviewMedia {
     Event,
     /// A sticker.
     Sticker,
+    /// A standalone product.
+    Product,
 }
 
 impl PreviewMedia {
@@ -876,6 +903,7 @@ impl PreviewMedia {
             Self::Poll => "Poll".to_owned(),
             Self::Event => "Event".to_owned(),
             Self::Sticker => "Sticker".to_owned(),
+            Self::Product => "Product".to_owned(),
         }
     }
 
@@ -892,6 +920,7 @@ impl PreviewMedia {
             MessageKind::Poll { .. } => Some(Self::Poll),
             MessageKind::Event { .. } => Some(Self::Event),
             MessageKind::Sticker => Some(Self::Sticker),
+            MessageKind::Product { .. } => Some(Self::Product),
             // No media summary: the chat row shows the message
             // body, which for an unsupported message is the
             // payload label itself, the most truthful one-line
