@@ -69,6 +69,18 @@ serde_json = "1"
 # same fallback upstream; 0.3.0 still has the old logic.
 [patch.crates-io]
 gpui_ce_windows = { path = "vendor/gpui_ce_windows" }
+# The vendored OpenSSL build needs a full Perl on Windows
+# (OpenSSL's Configure), which made a plain cargo run fail on
+# a machine without Strawberry Perl. The replacement crate
+# keeps the openssl-src API the openssl-sys build script
+# calls but compiles a SQLCipher crypto provider over Windows
+# CNG (bcrypt) instead of OpenSSL, so Windows needs no Perl,
+# no vcpkg, and no OpenSSL install, and the shipped exe still
+# imports Windows system DLLs only. It is inert off Windows:
+# crates/store enables the vendored feature only under
+# cfg(windows). See vendor/openssl-src/README.md for the
+# options considered and the removal condition.
+openssl-src = { path = "vendor/openssl-src" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -312,15 +312,16 @@ jobs:
       - name: Verify the checkout builds the whatnext binary
         run: scripts/ci/verify-binary-name.sh
 
-      # No OpenSSL step: crates/store vendors OpenSSL on
-      # Windows and links it statically. Static is
-      # load-bearing: the installer ships whatnext.exe alone,
-      # and a dynamic OpenSSL made 0.3.0 import
-      # libcrypto-3-x64.dll, which no clean Windows install
-      # has, so the app failed to start. The Build step pairs
-      # the vendored copy with a static CRT, so the exe
-      # imports Windows system DLLs only; the verify step
-      # after the build fails the job if that regresses.
+      # No Perl or OpenSSL step: the SQLCipher crypto
+      # provider runs over Windows CNG (vendor/openssl-src)
+      # and links statically. Static is load-bearing: the
+      # installer ships whatnext.exe alone, and a dynamic
+      # OpenSSL made 0.3.0 import libcrypto-3-x64.dll, which
+      # no clean Windows install has, so the app failed to
+      # start. The Build step pairs the provider with a
+      # static CRT, so the exe imports Windows system DLLs
+      # only; the verify step after the build fails the job
+      # if that regresses.
       - name: Rust toolchain (stable)
         uses: dtolnay/rust-toolchain@stable
 

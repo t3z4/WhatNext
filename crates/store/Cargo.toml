@@ -47,14 +47,22 @@ keyring = { version = "3", features = ["windows-native"] }
 [target.'cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))'.dependencies]
 keyring = "3"
 
-# Every Windows build vendors the OpenSSL its SQLCipher build
-# needs: the MSVC build on a Windows machine, the MSVC release
-# build in the workflow, and the GNU cross-check from a
-# non-Windows host alike. That keeps a local Windows build to
-# the toolchain, CMake, and Perl, with no vcpkg install and no
-# OPENSSL_* variables to point anywhere, and the vendored copy
-# links statically, so the installer still ships whatnext.exe
-# alone with no libcrypto DLL import. Linux and macOS keep
-# their system OpenSSL and never build the vendored copy.
+# Every Windows build gets its SQLCipher crypto provider from
+# the vendored-openssl feature, but no OpenSSL is built: the
+# workspace patches openssl-src with a provider over Windows
+# CNG (bcrypt), the same arrangement SQLCipher uses with
+# CommonCrypto on Apple platforms, because building a real
+# vendored OpenSSL needs a full Perl and made cargo run fail
+# on a Windows machine without Strawberry Perl. That keeps a
+# local Windows build to the toolchain and CMake, with no
+# Perl, no vcpkg install, and no OPENSSL_* variables to point
+# anywhere, and the provider links statically, so the
+# installer still ships whatnext.exe alone, importing Windows
+# system DLLs only. The GNU cross-check from a non-Windows
+# host compiles the same provider with mingw-w64. Linux keeps
+# its system OpenSSL and macOS the Security framework;
+# neither builds the vendored copy. Database files are
+# interchangeable across all three providers. See
+# vendor/openssl-src/README.md.
 [target.'cfg(windows)'.dependencies]
 rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl"] }

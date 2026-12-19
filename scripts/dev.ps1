@@ -1,9 +1,9 @@
 # Fast inner dev loop on Windows. See docs/DEVELOPMENT.md.
 # The PowerShell mirror of scripts/dev.sh, with the same
-# commands. No OpenSSL setup is needed before any of them:
-# crates/store vendors the OpenSSL its SQLCipher build needs
-# on Windows, so there is no vcpkg install and no OPENSSL_*
-# variables to set.
+# commands. No Perl or OpenSSL setup is needed before any of
+# them: the SQLCipher crypto provider runs over Windows CNG
+# (vendor/openssl-src), so there is no vcpkg install and no
+# OPENSSL_* variables to set.
 #
 # Every command here builds into target-fast/ (already in
 # .gitignore), the throwaway dev target dir, with the dev

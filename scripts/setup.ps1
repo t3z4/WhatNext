@@ -6,8 +6,9 @@
 # Visual Studio Build Tools (Desktop development with C++) is a
 # manual install: its workload selection needs the installer UI, so
 # this script reports it instead of pretending to install it. No
-# OpenSSL install is needed on Windows: crates/store vendors the
-# OpenSSL its SQLCipher build needs, for dev and release alike.
+# Perl or OpenSSL install is needed on Windows: the SQLCipher
+# crypto provider runs over Windows CNG (bcrypt) from
+# vendor/openssl-src, for dev and release alike.
 param([switch]$Doctor)
 
 $ErrorActionPreference = "Continue"
@@ -26,12 +27,8 @@ if (-not $Doctor) {
             Write-Host "+ winget install Kitware.CMake"
             winget install --id Kitware.CMake -e --accept-source-agreements --accept-package-agreements
         }
-        if (-not (Have "perl")) {
-            Write-Host "+ winget install StrawberryPerl.StrawberryPerl"
-            winget install --id StrawberryPerl.StrawberryPerl -e --accept-source-agreements --accept-package-agreements
-        }
     } else {
-        Write-Host "setup: winget not found; install CMake and Strawberry Perl by hand (docs/DEVELOPMENT.md)"
+        Write-Host "setup: winget not found; install CMake by hand (docs/DEVELOPMENT.md)"
     }
     if (Have "rustup") {
         Write-Host "+ rustup component add rustfmt clippy"
@@ -55,7 +52,6 @@ if ((Have "cargo") -and (Have "rustc")) {
     Missing "rust toolchain (cargo/rustc)" "install rustup from https://rustup.rs"
 }
 if (Have "cmake") { Ok "command cmake" } else { Missing "command cmake" "winget install Kitware.CMake" }
-if (Have "perl") { Ok "command perl" } else { Missing "command perl" "winget install StrawberryPerl.StrawberryPerl" }
 
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $vsFound = $false

@@ -256,9 +256,10 @@ jobs:
         run: scripts/ci/feature-matrix.sh
 
   # Windows: fmt, clippy with warnings denied, and tests.
-  # crates/store vendors OpenSSL on Windows, so there is no
-  # OpenSSL setup step here or in the release workflow. Every
-  # leg is required; there is no informational leg.
+  # The SQLCipher crypto provider runs over Windows CNG
+  # (vendor/openssl-src), so there is no Perl or OpenSSL
+  # setup step here or in the release workflow. Every leg is
+  # required; there is no informational leg.
   windows:
     if: github.event_name != 'pull_request' && github.ref != 'refs/heads/staging'
     runs-on: windows-latest
@@ -270,11 +271,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # No OpenSSL step: crates/store vendors OpenSSL on
-      # Windows and links it statically, matching the release
-      # workflow, so no OpenSSL DLL may be an import (the
-      # 0.3.0 start failure). The job env pairs it with a
-      # static CRT for the same reason.
+      # No Perl or OpenSSL step: the SQLCipher crypto
+      # provider runs over Windows CNG (vendor/openssl-src)
+      # and links statically, matching the release workflow,
+      # so no libcrypto DLL may be an import (the 0.3.0 start
+      # failure). The job env pairs it with a static CRT for
+      # the same reason.
       - name: Rust toolchain (stable + rustfmt + clippy)
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -360,8 +362,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # No OpenSSL step, same as the x64 windows job above:
-      # crates/store vendors OpenSSL on Windows, statically.
+      # No Perl or OpenSSL step, same as the x64 windows job
+      # above: the SQLCipher provider is Windows CNG, static.
       - name: Rust toolchain (stable)
         uses: dtolnay/rust-toolchain@stable
 
