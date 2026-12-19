@@ -4705,6 +4705,9 @@ mod driver {
                 shell
             })
         })?);
+        Ok(reports)
+    }
+
     /// The batch 144 appearance and glyph set at the
     /// mobile 9:16 framing, dark, English demo: the
     /// native Appearance page behind its root door, the
