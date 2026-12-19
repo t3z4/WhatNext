@@ -357,7 +357,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $subsystem = $headers | Where-Object { $_ -match 'subsystem' }
           $subsystem | Write-Host
-          if ($subsystem -notmatch 'Windows GUI') {
+          if (($subsystem -join "`n") -notmatch 'subsystem \(Windows GUI\)') {
             Write-Error "whatnext.exe is not a Windows GUI subsystem binary: $subsystem"
             exit 1
           }
