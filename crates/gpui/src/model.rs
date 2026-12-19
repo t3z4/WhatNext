@@ -1338,15 +1338,17 @@ impl Message {
                 }
             }
         }
-        // An invite summary carries its fixed label
-        // beside the name and caption the sender stated
-        // (the backend composition): the label localizes
-        // and the own words stand as stated, the audio
-        // format rule whole.
-        if self.kind == MessageKind::System {
+        // A labelled summary carries its fixed label
+        // beside the words the sender stated (an
+        // invite's name and caption, a live location
+        // share's caption; the backend composition):
+        // the label localizes and the own words stand
+        // as stated, the audio format rule whole.
+        if matches!(self.kind, MessageKind::System | MessageKind::Unsupported) {
             for (prefix, key) in [
                 ("Group invite: ", "conversation.summary_group_invite"),
                 ("Channel invite: ", "conversation.summary_channel_invite"),
+                ("Live location: ", "conversation.summary_live_location"),
             ] {
                 if let Some(words) =
                     self.body.strip_prefix(prefix).filter(|words| !words.trim().is_empty())
@@ -7720,6 +7722,12 @@ mod tests {
                 "Undangan saluran: City News",
             ),
             (MessageKind::Unsupported, "Live location", "Live location", "Lokasi langsung"),
+            (
+                MessageKind::Unsupported,
+                "Live location: On my way",
+                "Live location: On my way",
+                "Lokasi langsung: On my way",
+            ),
             (
                 MessageKind::Unsupported,
                 "Encrypted message",

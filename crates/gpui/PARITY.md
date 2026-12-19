@@ -45237,3 +45237,47 @@ still read the roster entry alone, so they ask
 only once the first messages land the row. No
 parity item rises on this lane; checked parity
 stands at 14 of 110 after the batch 142 recount above.
+
+## Batch 143 audit: location words the classifier dropped
+
+The batch 140 audit remainder stands closed: a static
+pin's address beside its name and the sender's comment
+dropped whole, because the classifier filed only the
+name (or the address alone) on the kind, and a live
+location share's caption dropped with its unsupported
+placeholder. The structured recovery now states a
+pin's name, address and comment whole as its body, a
+repeated part never stating twice and a wordless pin
+keeping the shared label, and a live share's caption
+stands as its body beside the placeholder label
+through the one labelled summary composition both
+shells read, the invite door generalized. The GPUI
+card and preview state the recovered words where the
+kind's name alone stood, a row stating none (the demo
+and fake fixtures) keeping its name, and the live
+caption localizes its label in the preview while the
+sender's words stand as stated. Demo content stays
+English and no catalog row moves; the lookup and
+dotted-key guards recount to 3480 and 8715 for the one
+standing live location key the prefix table now names.
+
+Proof on the worker box adequate-dodo-14135 only, at
+this lane's head (patch sha256 verified identical
+before applying): the backend location test passes 1
+of 1, covering the live caption beside its label, the
+pin's name, address and comment whole, the
+address-only pin stating it once and the wordless pin
+keeping the shared label; the GPUI typed summary tests
+pass 2 of 2, covering the pin words on the card body
+and the live caption composed and localized in the
+preview; the egui convert tests pass 6 of 6; the
+i18n suite passes 18 of 18 at the
+recounted pins; and the five settings mobile surfaces
+capture at 810 by 1440 dark English byte identical to
+the shots121-final set, so no adopted anatomy moved.
+Stated remainders: a live pin
+with a comment and a live location caption watched on
+the paired account stay UNVERIFIED, and rows archived
+before this lane keep the name alone until a re-sync
+rewrites them. No parity item rises on this lane;
+checked parity stands at 14 of 110.

@@ -6031,8 +6031,12 @@ mod tests {
         // composer door names its unavailable key and
         // the invite summary names its two kind keys
         // (+3), no catalog row added or removed, and
-        // the combined enumeration reads 3479.
-        assert_eq!(checked, 3479, "statically named lookup keys scanned");
+        // the combined enumeration reads 3479. 3480 at
+        // the batch 143 audit lane: the labelled summary
+        // prefix table names the standing live location
+        // key (+1), no catalog row added or removed, and
+        // the enumeration reads 3480.
+        assert_eq!(checked, 3480, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18686,8 +18690,12 @@ mod tests {
         // batch 142 integrator: the staged document
         // audit test names its four fixture files
         // (+4), no catalog row added or removed, and
-        // the combined scan reads 8714.
-        assert_eq!(checked, 8714, "key-shaped literal sites scanned");
+        // the combined scan reads 8714. 8715 at the
+        // batch 143 audit lane: the labelled summary
+        // prefix table names the standing live location
+        // key (+1), no catalog row added or removed, and
+        // the combined scan reads 8715.
+        assert_eq!(checked, 8715, "key-shaped literal sites scanned");
     }
 
     #[test]

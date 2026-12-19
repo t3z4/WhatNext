@@ -1447,8 +1447,12 @@ fn contacts_array_becomes_a_contact_card() {
 
 /// A live location share files as the unsupported
 /// placeholder on a linked device (WhatsApp keeps live
-/// location on the phone); a static pin still classifies
-/// as a location.
+/// location on the phone), its caption recovered as the
+/// body beside the label instead of dropping whole; a
+/// static pin still classifies as a location, and its
+/// name, address and the sender's comment all stand in
+/// the recovered words, where the kind alone filed only
+/// the name.
 #[test]
 fn live_location_files_as_unsupported() {
     let mut location = wa::message::LiveLocationMessage::default();
@@ -1462,15 +1466,42 @@ fn live_location_files_as_unsupported() {
         kind,
         LiveMessageKind::Unsupported(ref label) if label == "Live location"
     ));
+    assert_eq!(
+        body_for(&kind, false, structured_text(&msg).as_deref()),
+        "on my way"
+    );
+    assert_eq!(body_for(&kind, false, None), "Live location");
 
     let mut pin = wa::message::LocationMessage::default();
     pin.degrees_latitude = Some(-0.5);
     pin.degrees_longitude = Some(117.1);
-    pin.name = Some("Somewhere".to_owned());
+    pin.name = Some("Harbor steps".to_owned());
+    pin.address = Some("Jalan Pelabuhan 4".to_owned());
+    pin.comment = Some("Meet by the gate".to_owned());
     let mut msg = wa::Message::default();
     msg.location_message = MessageField::some(pin);
     let (kind, _) = classify_message(&msg);
     assert!(matches!(kind, LiveMessageKind::Location { .. }), "got {kind:?}");
+    assert_eq!(
+        body_for(&kind, false, structured_text(&msg).as_deref()),
+        "Harbor steps\nJalan Pelabuhan 4\nMeet by the gate"
+    );
+
+    // A pin stating only an address keeps it once, and a
+    // pin stating nothing keeps the shared label.
+    let mut pin = wa::message::LocationMessage::default();
+    pin.address = Some("Jalan Pelabuhan 4".to_owned());
+    let mut msg = wa::Message::default();
+    msg.location_message = MessageField::some(pin);
+    let (kind, _) = classify_message(&msg);
+    assert_eq!(
+        body_for(&kind, false, structured_text(&msg).as_deref()),
+        "Jalan Pelabuhan 4"
+    );
+    let mut msg = wa::Message::default();
+    msg.location_message = MessageField::some(wa::message::LocationMessage::default());
+    let (kind, _) = classify_message(&msg);
+    assert_eq!(body_for(&kind, false, structured_text(&msg).as_deref()), "Shared location");
 }
 
 /// Structured kinds carry their words in their own fields:

@@ -555,19 +555,21 @@ pub enum LiveMessageKind {
     Notice(LiveNoticeKind),
 }
 
-/// The display body of an invite typed summary: its fixed
-/// kind label beside the words the invite itself stated
-/// (the group or channel name, then the sender's caption).
-/// An invite's name alone reads as a system notice naming
-/// a group, so the label stands beside it on every surface
-/// that paints the body; the archive keeps the label on
-/// the kind and the own words on the body, and this is the
+/// The display body of a labelled typed summary: its
+/// fixed kind label beside the words the payload itself
+/// stated (an invite's group or channel name, then the
+/// sender's caption; a live location share's caption).
+/// The own words alone read as a system notice naming a
+/// group, or as a bare sentence with no share behind it,
+/// so the label stands beside them on every surface that
+/// paints the body; the archive keeps the label on the
+/// kind and the own words on the body, and this is the
 /// one composition both shells read. `None` for every
-/// other summary and for an invite stating no words, whose
-/// body already is the label.
+/// other summary and for a payload stating no words,
+/// whose body already is the label.
 #[must_use]
-pub fn invite_summary_body(label: &str, body: &str) -> Option<String> {
-    if !matches!(label, "Group invite" | "Channel invite") {
+pub fn labelled_summary_body(label: &str, body: &str) -> Option<String> {
+    if !matches!(label, "Group invite" | "Channel invite" | "Live location") {
         return None;
     }
     let words = body.trim();

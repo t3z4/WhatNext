@@ -1381,6 +1381,43 @@ pub(in super::super) fn structured_text(
         let parts: Vec<String> = [clean(name), clean(caption)].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join("\n"))
     };
+    // A static pin carries its place name, its address
+    // and the sender's comment as separate fields: the
+    // classifier files only the name (or the address
+    // alone) on the kind, so without this recovery the
+    // address beside a name and the comment whole
+    // dropped, and the card, preview and quote never
+    // stated where the pin actually is or what the
+    // sender said about it. A part repeating the one
+    // before it states nothing twice.
+    if let Some(location) = base.location_message.as_option() {
+        let mut parts: Vec<String> = Vec::new();
+        for part in [
+            clean(location.name.clone()),
+            clean(location.address.clone()),
+            clean(location.comment.clone()),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if parts.last() != Some(&part) {
+                parts.push(part);
+            }
+        }
+        if !parts.is_empty() {
+            return Some(parts.join("\n"));
+        }
+    }
+    // A live location share files as the unsupported
+    // placeholder on a linked device, but its caption
+    // is the sender's own words: recovering it keeps
+    // what they said beside the placeholder label
+    // instead of dropping it whole.
+    if let Some(live) = base.live_location_message.as_option() {
+        if let Some(caption) = clean(live.caption.clone()) {
+            return Some(caption);
+        }
+    }
     if let Some(invite) = base.group_invite_message.as_option() {
         if let Some(words) = invite_words(invite.group_name.clone(), invite.caption.clone()) {
             return Some(words);
