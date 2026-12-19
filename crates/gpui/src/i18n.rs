@@ -870,7 +870,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.order_items", "{count} items"),
     ("business.order_no_token", "This order's message carried no token, so its details cannot be loaded."),
     ("business.order_one_item", "1 item"),
-    ("business.order_place_unavailable", "Placing an order is not available in WhatNext yet."),
+    ("business.order_place_unavailable", "Placing an order is not available in WhatNext yet. You can place it from WhatsApp on your phone."),
     ("business.order_status_accepted", "Accepted"),
     ("business.order_status_declined", "Declined"),
     ("business.order_status_inquiry", "Inquiry"),
@@ -878,7 +878,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.order_total", "Total"),
     ("business.order_unavailable", "Order unavailable"),
     ("business.order_unavailable_caption", "This order is no longer available."),
-    ("business.order_update_unavailable", "Updating an order is not available in WhatNext yet."),
+    ("business.order_update_unavailable", "Updating an order is not available in WhatNext yet. You can update it from WhatsApp on your phone."),
     ("business.orders_caption", "Track orders from your catalog"),
     ("business.orders_empty", "No orders yet"),
     ("business.orders_empty_caption", "Orders from your catalog will show here."),
@@ -902,7 +902,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.payments_history_empty", "No payment history"),
     ("business.payments_history_empty_caption", "Payments you send and receive will show here."),
     ("business.payments_methods", "Payment methods"),
-    ("business.payments_unavailable_body", "Payment methods and history cannot be shown here, and no payment can be sent or received from WhatNext yet. Orders from your catalog still show under Orders."),
+    ("business.payments_unavailable_body", "Payment methods and history cannot be shown here, and payments cannot be sent or requested from WhatNext yet. Catalog orders still show under Orders."),
     ("business.product", "Product"),
     ("business.product_sold_by", "Sold by {name}"),
     ("business.profile_caption", "Address, hours, email, websites"),
@@ -2037,7 +2037,7 @@ pub const EN: &[(&str, &str)] = &[
     ("profile.my_photo_error", "That file could not be read as an image."),
     ("profile.my_saving", "Saving to your account…"),
     ("profile.my_title", "My profile"),
-    ("profile.my_username", "Reserved username"),
+    ("profile.my_username", "Username"),
     ("profile.my_username_unavailable", "Username editing is not available in WhatNext yet."),
     ("profile.name_label", "Name"),
     ("profile.no_contacts_to_add", "No contacts to add"),
@@ -2208,7 +2208,7 @@ pub const EN: &[(&str, &str)] = &[
     ("settings.save_failed", "Could not save settings: {error}"),
     ("settings.security_notifications", "Security notifications"),
     ("settings.security_notifications_caption", "Get notified when a contact's security code changes"),
-    ("settings.security_notifications_unavailable", "WhatNext cannot watch security code changes yet, so this notification cannot be turned on here. WhatsApp on your phone still reports them."),
+    ("settings.security_notifications_local", "This switch is only for WhatNext. It does not change the security notifications setting on your phone."),
     ("settings.storage_cached_videos", "Cached videos"),
     ("settings.storage_data", "Storage and data"),
     ("settings.storage_downloads", "Downloads"),
@@ -2359,6 +2359,7 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.report_body", "The last messages from this chat will be forwarded for review."),
     ("shell.report_title", "Report {name}?"),
     ("shell.saved_to", "Saved to {path}"),
+    ("shell.security_code_changed", "Your security code with {name} changed."),
     ("shell.select_chat_first", "Select a chat first"),
     ("shell.settings_account_info_unavailable", "Requesting account info is not available in WhatNext yet. Use WhatsApp on your phone to request your account report."),
     ("shell.settings_action_unavailable", "That settings action is not available in this build yet."),
@@ -2385,6 +2386,7 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.unblock_body", "This contact will be able to call and message you again."),
     ("shell.unblock_title", "Unblock {name}?"),
     ("shell.update_in_progress", "Update already in progress"),
+    ("shell.username_copied", "Username copied"),
     ("shell.view_once_opens_chat", "View-once media opens in its chat"),
     ("shell.view_once_voice", "View once voice message. For your privacy, it opens only on your phone."),
     ("shell.webp_encode_failed", "WebP encode failed: {error}"),
@@ -2991,7 +2993,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.order_items", "{count} item"),
     ("business.order_no_token", "Pesan pesanan ini tidak membawa token, jadi detailnya tidak dapat dimuat."),
     ("business.order_one_item", "1 item"),
-    ("business.order_place_unavailable", "Membuat pesanan belum tersedia di WhatNext."),
+    ("business.order_place_unavailable", "Membuat pesanan belum tersedia di WhatNext. Pesanan dapat dibuat dari WhatsApp di telepon Anda."),
     ("business.order_status_accepted", "Diterima"),
     ("business.order_status_declined", "Ditolak"),
     ("business.order_status_inquiry", "Pertanyaan"),
@@ -2999,7 +3001,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.order_total", "Total"),
     ("business.order_unavailable", "Pesanan tidak tersedia"),
     ("business.order_unavailable_caption", "Pesanan ini tidak lagi tersedia."),
-    ("business.order_update_unavailable", "Memperbarui pesanan belum tersedia di WhatNext."),
+    ("business.order_update_unavailable", "Memperbarui pesanan belum tersedia di WhatNext. Pesanan dapat diperbarui dari WhatsApp di telepon Anda."),
     ("business.orders_caption", "Lacak pesanan dari katalog Anda"),
     ("business.orders_empty", "Belum ada pesanan"),
     ("business.orders_empty_caption", "Pesanan dari katalog Anda akan muncul di sini."),
@@ -3023,7 +3025,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.payments_history_empty", "Tidak ada riwayat pembayaran"),
     ("business.payments_history_empty_caption", "Pembayaran yang Anda kirim dan terima akan muncul di sini."),
     ("business.payments_methods", "Metode pembayaran"),
-    ("business.payments_unavailable_body", "Metode pembayaran dan riwayat tidak dapat ditampilkan di sini, dan pembayaran belum dapat dikirim atau diterima dari WhatNext. Pesanan dari katalog Anda tetap tampil di Pesanan."),
+    ("business.payments_unavailable_body", "Metode pembayaran dan riwayat tidak dapat ditampilkan di sini, dan pembayaran belum dapat dikirim atau diminta dari WhatNext. Pesanan katalog tetap tampil di Pesanan."),
     ("business.product", "Produk"),
     ("business.product_sold_by", "Dijual oleh {name}"),
     ("business.profile_caption", "Alamat, jam buka, email, situs web"),
@@ -4158,7 +4160,7 @@ pub const ID: &[(&str, &str)] = &[
     ("profile.my_photo_error", "File tersebut tidak dapat dibaca sebagai gambar."),
     ("profile.my_saving", "Menyimpan ke akun Anda…"),
     ("profile.my_title", "Profil saya"),
-    ("profile.my_username", "Nama pengguna yang dicadangkan"),
+    ("profile.my_username", "Nama pengguna"),
     ("profile.my_username_unavailable", "Pengeditan nama pengguna belum tersedia di WhatNext."),
     ("profile.name_label", "Nama"),
     ("profile.no_contacts_to_add", "Tidak ada kontak yang bisa ditambahkan"),
@@ -4329,7 +4331,7 @@ pub const ID: &[(&str, &str)] = &[
     ("settings.save_failed", "Tidak dapat menyimpan pengaturan: {error}"),
     ("settings.security_notifications", "Notifikasi keamanan"),
     ("settings.security_notifications_caption", "Dapatkan notifikasi saat kode keamanan kontak berubah"),
-    ("settings.security_notifications_unavailable", "WhatNext belum dapat memantau perubahan kode keamanan, jadi notifikasi ini belum dapat diaktifkan di sini. WhatsApp di telepon Anda tetap melaporkannya."),
+    ("settings.security_notifications_local", "Sakelar ini hanya untuk WhatNext. Pengaturan notifikasi keamanan di telepon Anda tidak berubah."),
     ("settings.storage_cached_videos", "Video dalam cache"),
     ("settings.storage_data", "Penyimpanan dan data"),
     ("settings.storage_downloads", "Unduhan"),
@@ -4480,6 +4482,7 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.report_body", "Pesan terakhir dari chat ini akan diteruskan untuk ditinjau."),
     ("shell.report_title", "Laporkan {name}?"),
     ("shell.saved_to", "Disimpan ke {path}"),
+    ("shell.security_code_changed", "Kode keamanan Anda dengan {name} berubah."),
     ("shell.select_chat_first", "Pilih chat terlebih dahulu"),
     ("shell.settings_account_info_unavailable", "Meminta info akun belum tersedia di WhatNext. Gunakan WhatsApp di telepon Anda untuk meminta laporan akun."),
     ("shell.settings_action_unavailable", "Tindakan pengaturan itu belum tersedia di build ini."),
@@ -4506,6 +4509,7 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.unblock_body", "Kontak ini akan bisa menelepon dan mengirimi Anda pesan lagi."),
     ("shell.unblock_title", "Buka blokir {name}?"),
     ("shell.update_in_progress", "Pembaruan sedang berjalan"),
+    ("shell.username_copied", "Nama pengguna disalin"),
     ("shell.view_once_opens_chat", "Media sekali lihat dibuka di chatnya"),
     ("shell.view_once_voice", "Pesan suara sekali dengar. Demi privasi Anda, pesan ini hanya dibuka di telepon Anda."),
     ("shell.webp_encode_failed", "Gagal mengenkode WebP: {error}"),
@@ -4690,7 +4694,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2096, "central catalog key count");
+            assert_eq!(table.len(), 2098, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4732,9 +4736,8 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1483) and the GPUI-only keys
-        // (852, the batch 153 report reason, report
-        // unavailable body and payments unavailable body
-        // rows the last three), with no key in two tables: a duplicate would
+        // (854, the batch 154 security code changed and
+        // username copied rows the last two), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4754,7 +4757,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2335, "1483 egui keys plus 852 GPUI-only");
+        assert_eq!(seen.len(), 2337, "1483 egui keys plus 854 GPUI-only");
     }
 
     #[test]

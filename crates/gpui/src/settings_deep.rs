@@ -42,12 +42,15 @@
 //! port the egui pages (`crates/app/src/settings/`) and
 //! their English locale strings. Rows the egui shell ruled
 //! out stay out: no font size, backup or chat history page
-//! under Chats, no keep-chats-archived switch (its home
-//! is the phone), and no Account page (the identity
-//! read-back lives on the profile editor and the
-//! phone-managed security rows are dead ends a linked
-//! device cannot answer); the stored values still load
-//! and apply through the caller, exactly as in egui.
+//! under Chats, and no keep-chats-archived switch (its
+//! home is the phone). The mobile Account door paints
+//! the native row set: security notifications as a real
+//! local switch (the library reports a contact's
+//! identity rotation; the phone's switch never syncs
+//! here, so the row says the two stand apart) and the
+//! remaining phone-managed rows stating their own
+//! reason on tap. The stored values still load and
+//! apply through the caller, exactly as in egui.
 //!
 //! Stateless, like `primitives` and `info_dock`: the caller
 //! entity owns [`SettingsDeepState`] plus the loaded account
@@ -4348,6 +4351,10 @@ pub enum SettingToggle {
     NotifyStatus,
     /// Notifications: calls.
     NotifyCalls,
+    /// Account: report security code changes in
+    /// WhatNext. Local only; the phone switch never
+    /// syncs to a linked device.
+    SecurityNotifications,
     /// Notifications: notification sound.
     NotificationSound,
     /// Notifications: show preview.
@@ -4843,6 +4850,9 @@ pub struct SettingsDeepState {
     pub notify_status: bool,
     /// Notifications: calls switch.
     pub notify_calls: bool,
+    /// Account: security code change reports in
+    /// WhatNext, off until asked here.
+    pub security_notifications: bool,
     /// Notifications: sound switch.
     pub notification_sound: bool,
     /// Notifications: preview switch.
@@ -4957,6 +4967,7 @@ impl Default for SettingsDeepState {
             notify_groups: true,
             notify_status: false,
             notify_calls: true,
+            security_notifications: false,
             notification_sound: true,
             notification_preview: false,
             outgoing_sound: false,
@@ -5047,6 +5058,7 @@ impl SettingsDeepState {
             SettingToggle::NotifyGroups => self.notify_groups,
             SettingToggle::NotifyStatus => self.notify_status,
             SettingToggle::NotifyCalls => self.notify_calls,
+            SettingToggle::SecurityNotifications => self.security_notifications,
             SettingToggle::NotificationSound => self.notification_sound,
             SettingToggle::NotificationPreview => self.notification_preview,
             SettingToggle::OutgoingSound => self.outgoing_sound,
@@ -5078,6 +5090,7 @@ impl SettingsDeepState {
             SettingToggle::NotifyGroups => &mut self.notify_groups,
             SettingToggle::NotifyStatus => &mut self.notify_status,
             SettingToggle::NotifyCalls => &mut self.notify_calls,
+            SettingToggle::SecurityNotifications => &mut self.security_notifications,
             SettingToggle::NotificationSound => &mut self.notification_sound,
             SettingToggle::NotificationPreview => &mut self.notification_preview,
             SettingToggle::OutgoingSound => &mut self.outgoing_sound,
@@ -5384,6 +5397,7 @@ impl SettingsDeepState {
             | SettingsAction::ConfirmAboutDialog
             | SettingsAction::ChangeProfilePhoto
             | SettingsAction::CopyProfilePhone
+            | SettingsAction::CopyProfileUsername
             | SettingsAction::BlockContact
             | SettingsAction::UnblockContact(_)
             | SettingsAction::OpenLockedChat(_)
@@ -5518,6 +5532,8 @@ pub enum SettingsAction {
     ChangeProfilePhoto,
     /// Profile: copy the phone row's number.
     CopyProfilePhone,
+    /// Profile: copy the username row's handle.
+    CopyProfileUsername,
     /// An audience was picked for a privacy row. List
     /// audiences still need the caller's contact picker.
     SetAudience {
@@ -7293,20 +7309,51 @@ fn root_door_body<T: 'static>(
         }
         RootDoorKind::Account => {
             // The native Account row set in its order.
-            // A linked device answers none of these
-            // writes, so each row's tap states that
+            // Security notifications stand as a real
+            // switch: the library reports a contact's
+            // identity rotation, and this local choice
+            // decides whether WhatNext speaks it. The
+            // phone's own switch never syncs to a linked
+            // device, so the prose under the row says
+            // the two stand apart. The remaining rows
+            // are phone-managed writes a linked device
+            // cannot answer, so each tap states that
             // row's own reason, the specific wording
             // the catalog already carries.
-            for (index, (id, icon, title_key, title, caption_key, caption, notice_key)) in [
-                (
-                    "settings-door-account-security",
-                    Icon::Lock,
+            children.push(row(
+                props,
+                "settings-door-account-security".into(),
+                Some(Icon::Lock.into()),
+                label(
                     "settings.security_notifications",
                     "Security notifications",
+                    locale,
+                )
+                .to_owned(),
+                label(
                     "settings.security_notifications_caption",
                     "Get notified when a contact's security code changes",
-                    "settings.security_notifications_unavailable",
-                ),
+                    locale,
+                )
+                .to_owned(),
+                Trailing::Switch(props.state.security_notifications),
+                false,
+                SettingsAction::Toggle(SettingToggle::SecurityNotifications),
+                cx,
+                on_action,
+            ));
+            children.push(
+                prose(
+                    theme,
+                    label(
+                        "settings.security_notifications_local",
+                        "This switch is only for WhatNext. It does not change the security notifications setting on your phone.",
+                        locale,
+                    ),
+                )
+                .into_any_element(),
+            );
+            for (index, (id, icon, title_key, title, caption_key, caption, notice_key)) in [
                 (
                     "settings-door-account-two-step",
                     Icon::Key,
@@ -7347,9 +7394,8 @@ fn root_door_body<T: 'static>(
             .into_iter()
             .enumerate()
             {
-                if index > 0 {
-                    children.push(divider(theme).into_any_element());
-                }
+                let _ = index;
+                children.push(divider(theme).into_any_element());
                 children.push(row(
                     props,
                     id.into(),
@@ -8151,15 +8197,15 @@ fn profile_body<T: 'static>(
     children.push(profile_field_section(props, ProfileField::Name, cx, on_action));
     if let Some(username) = props.username.filter(|name| !name.trim().is_empty()) {
         children.push(
-            section_label(theme, label("profile.my_username", "Reserved username", props.locale))
+            section_label(theme, label("profile.my_username", "Username", props.locale))
                 .into_any_element(),
         );
         children.push(profile_readout_row(
             props,
             Some(Icon::AtSign),
             username.trim().to_owned(),
-            Icon::ChevronRight,
-            None,
+            Icon::Copy,
+            Some(SettingsAction::CopyProfileUsername),
             cx,
             on_action,
         ));
@@ -8598,17 +8644,22 @@ fn profile_readout_row<T: 'static>(
     let theme = props.theme;
     let copy_label = action.map(|action| {
         register_joined_button_stop(
-            "settings-profile-phone",
+            if action == SettingsAction::CopyProfileUsername {
+                "settings-profile-username"
+            } else {
+                "settings-profile-phone"
+            },
             &[label("common.copy", "Copy", props.locale), ": ", &value],
             action,
         )
     });
-    let focused = action.is_some() && stop_focused(props, "settings-profile-phone");
-    let base = div().id(if action.is_some() {
-        "settings-profile-phone"
-    } else {
+    let row_id = if action == Some(SettingsAction::CopyProfileUsername) {
         "settings-profile-username"
-    });
+    } else {
+        "settings-profile-phone"
+    };
+    let focused = action.is_some() && stop_focused(props, row_id);
+    let base = div().id(row_id);
     let row = if let Some(copy_label) = copy_label {
         base.role(Role::Button).aria_label(copy_label)
     } else {
@@ -14899,6 +14950,8 @@ mod tests {
             "contact_qr_payload",
             "SettingsAction::DoorNotice(notice_key)",
             "shell.settings_two_step_unavailable",
+            "SettingToggle::SecurityNotifications",
+            "settings.security_notifications_local",
         ] {
             assert!(body.contains(paint), "{paint} stands on its door page");
         }

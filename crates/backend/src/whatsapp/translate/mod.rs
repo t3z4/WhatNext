@@ -130,6 +130,24 @@ pub(super) fn translate_event(
             // locally at once.
             sink.emit(BackendEvent::LinkPreviewsChanged { enabled: !update.previews_disabled });
         }
+        Event::IdentityChange(change) => {
+            // The contact's identity key rotated (a reinstall
+            // or a new primary device), so their security
+            // code changed. This event is the whole wire
+            // path: the phone's security-notifications switch
+            // never syncs to a linked device in the pinned
+            // library, so the client decides locally whether
+            // it speaks. Our own rotation is not a contact
+            // change and stays silent here.
+            let chat_jid = change
+                .lid_user
+                .as_ref()
+                .unwrap_or(&change.user)
+                .to_string();
+            if !own_jids.iter().any(|own| own == &chat_jid || own == &change.user.to_string()) {
+                sink.emit(BackendEvent::SecurityCodeChanged { chat_jid });
+            }
+        }
         Event::MuteUpdate(update) => {
             // App-state sync reporting the account's mute state for one chat: a mute or unmute from another device,
             // or the state as a full sync delivers it. This is the only wire path that knows mute; message arrivals
@@ -739,6 +757,8 @@ mod creation_upsert_tests;
 #[path = "tests/embedded_link_preview_tests.rs"]
 mod embedded_link_preview_tests;
 #[cfg(test)]
+#[path = "tests/identity_change_translate_tests.rs"]
+mod identity_change_translate_tests;
 #[path = "tests/link_previews_translate_tests.rs"]
 mod link_previews_translate_tests;
 #[cfg(test)]
