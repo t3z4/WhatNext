@@ -45,6 +45,15 @@ record for contributors; per-feature status lives in
   codec-neutral design intends.
 - **Passkey linking** uses the library's passkey feature
   behind the app's own ceremony UI.
+- **Server acks settle own sends.** A chat send's library
+  call resolving `Ok` proves the stanza was written, not
+  that the server accepted it. The backend registers each
+  queued send under its protocol ID and reads the
+  observe-only `ServerAck` event: an ack carrying an error
+  code for a registered message stanza fails that exact
+  send, exactly once, whichever order the nack and the
+  send's own settlement land in. The same ack read drives
+  the account-restriction recheck on the 463 code.
 
 ## Deliberate differences
 

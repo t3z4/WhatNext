@@ -102,7 +102,17 @@ pub(super) fn build_message_target(
     let chat = chat_jid
         .parse::<Jid>()
         .map_err(|e| format!("Invalid chat address: {}", error_words(&e)))?;
-    let sender = sender_jid.and_then(|s| s.parse::<Jid>().ok());
+    // A present sender that does not parse is an error,
+    // not an absent one: the reference would otherwise
+    // name the wrong participant (or none) for a group
+    // message, and the action would refuse opaquely or
+    // land against the wrong sender.
+    let sender = sender_jid
+        .map(|s| {
+            s.parse::<Jid>()
+                .map_err(|e| format!("Invalid sender address: {}", error_words(&e)))
+        })
+        .transpose()?;
     let mid = whatsapp_rust::MessageId::new(message_id)
         .map_err(|e| format!("Invalid message id: {}", error_words(&e)))?;
     Ok((chat, sender, mid))
