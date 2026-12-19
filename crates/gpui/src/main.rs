@@ -763,7 +763,7 @@ fn main() {
                 cx.register_url_scheme(scheme).detach();
             }
         }
-        cx.open_window(shell::window_options(), move |window, cx| {
+        cx.open_window(shell::window_options(cx), move |window, cx| {
             let entity = cx.new(|cx| {
                 if demo {
                     shell::Shell::new(window, cx).with_launch_diagnostics(diagnostics.clone())
