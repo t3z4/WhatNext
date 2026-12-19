@@ -14,7 +14,11 @@ versioning.
   surface SQLCipher calls, instead of compiling a vendored
   OpenSSL whose Configure step required Strawberry Perl.
   Existing encrypted archives open unchanged, and database
-  files stay interchangeable with the Linux and macOS builds
+  files stay interchangeable with the Linux and macOS builds.
+  The provider also carries honest link stubs for the
+  OpenSSL symbols the openssl-sys bindings reference but
+  nothing calls, so the MSVC link resolves instead of
+  failing with unresolved externals
 
 - Session failures the protocol library reports only as
   events no longer vanish: a connect failure, a session
