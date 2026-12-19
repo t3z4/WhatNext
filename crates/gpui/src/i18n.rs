@@ -18262,8 +18262,8 @@ mod tests {
             ("live.rs", "loop.gif", 1),
             ("live.rs", "missing.json", 1),
             ("live.rs", "s.whatsapp.net", 2),
-            ("live.rs", "settings.json", 9),
-            ("live.rs", "wallpaper.jpg", 5),
+            ("live.rs", "settings.json", 10),
+            ("live.rs", "wallpaper.jpg", 6),
             ("main.rs", "archive.db", 1),
             ("main.rs", "settings.json", 2),
             ("media.rs", "a.pdf", 1),
@@ -18731,7 +18731,12 @@ mod tests {
         // mobile Appearance rows name their three
         // standing row keys (+3), no catalog row added
         // or removed, and the combined scan reads 8776.
-        assert_eq!(checked, 8776, "key-shaped literal sites scanned");
+        // 8778 at the batch 150 settings lane: the
+        // preference round-trip test names its settings
+        // document and wallpaper photo files (+2), no
+        // catalog row added or removed, and the
+        // combined scan reads 8778.
+        assert_eq!(checked, 8778, "key-shaped literal sites scanned");
     }
 
     #[test]

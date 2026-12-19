@@ -34810,6 +34810,157 @@ mod tests {
     }
 
     #[test]
+    fn every_settings_preference_round_trips_through_the_document() {
+        // Batch 150, items 43 to 45: every lever the
+        // account, privacy, chats, notifications,
+        // appearance and storage pages paint, flipped
+        // away from its default in one settings copy,
+        // persisted through the real slot document, and
+        // read back whole by a fresh adapter, the
+        // restart the pages promise. The wire-owned
+        // standings riding the same copy dispatch their
+        // commands and persist their standing beside
+        // the local choices; last seen is the one
+        // read-back-only field, so the fresh adapter
+        // rests it at the default until the account
+        // answers, never at a stale document value.
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-settings-round-trip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        std::fs::write(&path, "{\"future_key\":7}").unwrap();
+        let (live, cmd_rx) = manual();
+        let mut live = live.with_settings_file(path.clone());
+        live.apply_wire_event(WireEvent::Connected { account: "me".to_owned() });
+        live.drain_events();
+
+        let mut flipped = live.settings().clone();
+        flipped.theme = crate::model::Theme::Light;
+        flipped.theme_system = false;
+        flipped.notify_messages = false;
+        flipped.notify_groups = false;
+        flipped.notify_status = true;
+        flipped.notify_calls = false;
+        flipped.notification_sound = false;
+        flipped.message_preview_in_notifications = true;
+        flipped.notify_outgoing_sound = true;
+        flipped.enter_to_send = false;
+        flipped.animated_autoplay = false;
+        flipped.keep_chats_archived = false;
+        flipped.update_last_check = 123;
+        flipped.update_auto_check = false;
+        flipped.tray_residence = false;
+        flipped.autostart = true;
+        flipped.lock_code = core::lockcode::LockCode::try_new("2468");
+        flipped.app_lock_enabled = true;
+        flipped.auto_download_photos = MediaAutoDownload::Never;
+        flipped.auto_download_audio = MediaAutoDownload::WifiAndMobile;
+        flipped.auto_download_videos = MediaAutoDownload::Wifi;
+        flipped.auto_download_documents = MediaAutoDownload::Never;
+        flipped.chat_doodle = false;
+        flipped.font_size_points = 18;
+        flipped.replace_emoticons = false;
+        flipped.spell_check = false;
+        flipped.spell_personal = vec!["WhatNext".to_owned(), "Rifan".to_owned()];
+        flipped.language = Some(crate::i18n::Locale::Id);
+        flipped.advanced_render_scale = 125;
+        flipped.advanced_frame_cap = 60;
+        flipped.advanced_animations = false;
+        flipped.advanced_debug = true;
+        flipped.advanced_media_cap = 2048;
+        flipped.advanced_cache_scale = 200;
+        flipped.custom_theme = core::theme::CustomTheme {
+            enabled: true,
+            accent: core::theme::AccentChoice::Blue,
+            gradient_enabled: true,
+            gradient_from: "#112233".to_owned(),
+            gradient_to: "#445566".to_owned(),
+            radius_scale_x100: 150,
+            surface: Some("#101418".to_owned()),
+            bubble_in: Some("#1c2128".to_owned()),
+            bubble_out: Some("#0b3d5c".to_owned()),
+            text_primary: Some("#f2f4f6".to_owned()),
+        };
+        flipped.chat_wallpaper = "photo".to_owned();
+        flipped.wallpaper_photo = Some(std::sync::Arc::from(vec![0xff, 0xd8, 0xff, 7]));
+        flipped.read_receipts = false;
+        flipped.link_previews = false;
+        flipped.default_ephemeral_secs = 604_800;
+        flipped.last_seen_privacy = Privacy::MyContacts;
+        live.update_settings(flipped.clone()).unwrap();
+
+        // The wire legs left in their order: the timer,
+        // the last seen audience, the read receipts.
+        // Link previews stand behind the first completed
+        // sync, so no patch leaves yet and the standing
+        // persists for the handover.
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetDefaultDisappearingTimer { duration_secs: 604_800 })
+        ));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetPrivacy { ref category, ref value })
+                if category == "last" && value == "contacts"
+        ));
+        assert!(matches!(
+            cmd_rx.try_recv(),
+            Ok(WireCommand::SetPrivacy { ref category, ref value })
+                if category == "readreceipts" && value == "none"
+        ));
+        assert!(cmd_rx.try_recv().is_err(), "no further wire leg leaves");
+
+        // The document carries the egui spellings and
+        // keeps the newer build's key beside them.
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(doc["future_key"], 7);
+        assert_eq!(doc["theme"], "Light");
+        assert_eq!(doc["enter_sends"], false);
+        assert_eq!(doc["keep_archived"], false);
+        assert_eq!(doc["notify_preview"], true);
+        assert_eq!(doc["auto_download_photos"], "never");
+        assert_eq!(doc["auto_download_audio"], "wifi_and_mobile");
+        assert_eq!(doc["auto_download_videos"], "wifi");
+        assert_eq!(doc["auto_download_documents"], "never");
+        assert_eq!(doc["font_size"], 18);
+        assert_eq!(doc["language"], "id");
+        assert_eq!(doc["chat_wallpaper"], "photo");
+        assert_eq!(
+            std::fs::read(dir.join("wallpaper.jpg")).unwrap(),
+            [0xff, 0xd8, 0xff, 7],
+            "the wallpaper photo rides beside the document"
+        );
+
+        // The restart: a fresh adapter over the same
+        // document reads every flipped choice back
+        // whole, the lock verifier and the wallpaper
+        // photo included.
+        let (fresh, _fresh_rx) = manual();
+        let fresh = fresh.with_settings_file(path.clone());
+        let mut expected = flipped;
+        expected.last_seen_privacy = Privacy::Everyone;
+        assert_eq!(fresh.settings(), expected);
+
+        // The system theme choice round-trips as the
+        // egui Auto spelling; the standing scheme field
+        // is the resolved value the shell re-resolves
+        // on the next launch, so the choice itself is
+        // what the document carries.
+        let mut auto = live.settings().clone();
+        auto.theme_system = true;
+        live.update_settings(auto).unwrap();
+        let doc: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(doc["theme"], "Auto");
+        let (fresh, _fresh_rx) = manual();
+        let fresh = fresh.with_settings_file(path.clone());
+        assert!(fresh.settings().theme_system);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn chat_mutations_send_exact_wire_commands() {
         let (mut live, cmd_rx, chat_id) = seeded();
 
