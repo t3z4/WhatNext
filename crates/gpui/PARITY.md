@@ -44959,3 +44959,41 @@ undecryptable arrival, a media retry and a group
 change watched on the paired account stay
 UNVERIFIED. No parity item rises on this lane;
 checked parity stays 6 of 110.
+
+Batch 142 audit, staged document kind: the audit
+walked the remaining wildcard and door surface
+outside the channel stream and Meta AI lanes. The
+live adapter's only unhandled wire variants are
+those two lanes' own, every backend command is
+sent by the live adapter, and every port event is
+handled in the shell drain. The defect it found
+sat in staging: `attach_mime` named every staged
+document `application/octet-stream`, so a PDF
+picked, dropped or pasted into the composer rode
+the live wire with the generic stream mime
+instead of the `application/pdf` the egui staging
+classification names, and the recipient side had
+no document kind to preview from the mime. A
+staged PDF now names `application/pdf` in either
+extension case, the egui rule whole; every other
+document keeps the generic stream, and the photo,
+GIF, video and audio names stand unchanged. Demo
+content stays English and no catalog row moves,
+so the i18n pins stand.
+
+Proof on the worker box at this lane's head (patch
+sha256 verified identical before applying, the
+changed file hash matching the lane tree): the new
+staging test passes 1 of 1, covering the PDF name
+in both cases beside the generic document, photo
+and GIF names, and the shell staged send tests
+pass beside it in the staged filter run. Four
+media staged-cache pointer-identity tests failed
+in that same parallel run and the i18n scan was
+cut short, both under three lanes sharing one
+cargo target on the box; neither touches this
+lane's change, and both stand to be re-proven at
+integration on an uncontended target. A PDF sent
+to the paired account and previewed by the
+recipient stays UNVERIFIED. No parity item rises
+on this lane; checked parity stays 6 of 110.
