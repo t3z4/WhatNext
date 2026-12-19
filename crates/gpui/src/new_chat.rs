@@ -382,8 +382,8 @@ impl Contact {
             username: chat.username.clone().unwrap_or_default(),
             about: chat.about.clone().unwrap_or_default(),
             chat_id: Some(chat.id),
-            saved: false,
-            blocked: false,
+            saved: chat.saved,
+            blocked: chat.blocked,
             own: chat.own,
             photo: chat.photo.clone(),
             photo_loading: chat.photo_loading,
@@ -5076,6 +5076,17 @@ mod tests {
         // A chat with no About answer stands name-only.
         let noah = model.chat(crate::model::ChatId(6)).unwrap();
         assert_eq!(Contact::from_chat(noah).about, "");
+        // The standing flags ride the same mapping: a
+        // blocked chat is never offered by a caller that
+        // builds its contacts here, and a saved chat
+        // keeps its saved standing.
+        let mut blocked = emma.clone();
+        blocked.blocked = true;
+        blocked.saved = true;
+        let contact = Contact::from_chat(&blocked);
+        assert!(contact.blocked);
+        assert!(contact.saved);
+        assert!(sectioned_contacts(&[contact], "").is_empty());
     }
 
     /// Sections file alphabetically case-folded, `#`

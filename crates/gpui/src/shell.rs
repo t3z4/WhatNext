@@ -5026,6 +5026,54 @@ impl Shell {
         self.go(Destination::Surface(Surface::Communities), cx);
     }
 
+    /// Stand one search family page from outside the
+    /// shell: the parity shot of the wired page painted
+    /// through the real shell, its rows read from the
+    /// backend the panel paints from, with the page
+    /// query standing as typed.
+    pub fn show_search_page_for_shot(
+        &mut self,
+        page: search::SearchPage,
+        query: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_search_page(page, cx);
+        self.search_state.set_page_query(query.to_owned());
+        cx.notify();
+    }
+
+    /// Stand one new-chat family page from outside the
+    /// shell, the search page rule above.
+    pub fn show_new_chat_page_for_shot(
+        &mut self,
+        page: new_chat::NewChatPage,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_new_chat(page, cx);
+    }
+
+    /// Stand the in-chat search bar over the first
+    /// conversation with a query standing, so the
+    /// counter and both steppers paint the match list
+    /// the archive read answered.
+    pub fn open_in_chat_search_for_shot(&mut self, query: &str, cx: &mut Context<Self>) {
+        self.activate_chat(ChatId(1), cx);
+        self.open_in_chat_search(cx);
+        self.search_state.in_chat.set_query(query.to_owned());
+        self.refresh_in_chat_matches();
+        cx.notify();
+    }
+
+    /// Block one demo contact through the backend port,
+    /// so the blocked page paints a standing row the
+    /// way a live blocked set paints it.
+    pub fn seed_blocked_for_shot(&mut self, cx: &mut Context<Self>) {
+        let _ = self.backend.set_blocked(ChatId(6), true);
+        self.drain_backend_events();
+        self.refresh_view();
+        cx.notify();
+    }
+
     /// Open one message's menu from outside the shell:
     /// the parity shot of the native menu standing over
     /// the conversation, strip and rows together.
@@ -19507,11 +19555,7 @@ impl Shell {
                 .chats()
                 .iter()
                 .filter(|chat| chat.kind == ChatKind::Direct)
-                .map(|chat| {
-                    let mut contact = new_chat::Contact::from_chat(chat);
-                    contact.blocked = chat.blocked;
-                    contact
-                })
+                .map(new_chat::Contact::from_chat)
                 .collect(),
             // The own identity when the backend knows it;
             // no Message yourself row is invented without

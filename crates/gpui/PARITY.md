@@ -19,8 +19,8 @@ proof covers only the code at that entry. Later hardening
 entries marked UNVERIFIED, and the hardening commits after
 the last ledger entry (recorded at the end of the log), have
 no gate or capture proof in this ledger. "Coded" is not a
-1:1 verdict. Checked parity stands at 49 of 110 items after
-batch 149: a core surface passing the adopted
+1:1 verdict. Checked parity stands at 55 of 110 items after
+the batch 150 search lane: a core surface passing the adopted
 anatomy gate plus existing test or live proof of its
 behaviour. That recount does not claim a real GPU window, a
 desktop or light pair, or a linked account path where the
@@ -46961,3 +46961,79 @@ after batch 148. The pipeline statistics stand 110/110
 touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED, 0
 UNVERIFIED, 0 BELUM. Desktop, light, GPU and touch
 variants stay the recorded separate gaps.
+
+## Batch 150 search lane: items 68 to 73 checked
+
+The search and new-chat family was reaudited on base
+b82409d95 under the batch 142 logical criteria. The
+batch 149 lane C verdicts left items 68 to 73
+unchecked for want of a paired frame; this lane
+stands the seven frames through the real shell,
+English dark at the mobile framing: global search
+with the query standing and its chat and message
+rows highlighted, the in-chat bar with its 4/4
+counter, both steppers and the match highlights in
+the stream, the contact picker with its doors,
+letter sections and About lines, the group
+participant picker with its participant count,
+labels with their chat counts and edit and delete
+seats, the starred card, and the blocked page
+painting a standing blocked row with its Unblock
+seat, seeded through the backend port the way a
+live blocked set paints it.
+
+One real defect fell out of the audit.
+`Contact::from_chat` dropped the standing flags, so
+a caller building its contacts there offered a
+blocked chat in the picker and lost the saved
+standing; the shell carried a local patch for the
+blocked flag at its one call site. The mapping now
+carries `saved` and `blocked` from the chat, the
+shell patch is gone, and the from-chat test pins
+both flags and the blocked contact filing nowhere
+in the sectioned picker. One stale pin beside it:
+the mobile search hint test still expected the
+English fallback in Indonesian after the Indonesian
+line landed in the table, so the pin now reads the
+standing Indonesian wording.
+
+Verdicts per item. Item 68 rises: global search
+reads the archive, the filter chips and the chat
+and message sections paint with the query
+highlighted in the frame above. Item 69 rises: the
+in-chat bar, counter and steppers clamp at both
+ends by test and paint the match list in the frame.
+Item 70 rises: the picker paints its doors,
+sections and About lines, the phone and username
+lookup dispatches live, and a blocked chat is no
+longer offered after the mapping fix. Item 71
+rises: the participant picker paints with its count
+and sections, new group and message yourself
+dispatch live; broadcast create, edit, delete and
+send still refuse on a linked device by design and
+stay the recorded gap beside the checked core.
+Item 72 rises: labels paint with counts and edit
+and delete seats, and rebuild, save, delete and
+assignment dispatch live with rollback; a live run
+on a business account stays the recorded variant
+gap. Item 73 rises: the starred card and the
+blocked row paint whole, and star and block writes
+dispatch live with rollback; a live star or block
+run stays the recorded variant gap.
+
+Proof on the worker box adequate-dodo-14135 only,
+no VM build: the lane patch, sha256 verified
+identical before applying, onto a clean clone whose
+gpui sources match the base tree file for file,
+shared target repo-b138-integrate. The targeted
+new chat, search, labels, starred and blocked
+filters pass 147 of 147, the extended from-chat
+test and the corrected hint pin inside them, and
+the batch 150 capture set passes 1 of 1 ignored
+with all seven frames painted in English dark, no
+missing tiles. Checked parity stands at 55 of 110
+items, 50.0 percent, up from 49 of 110 after batch
+149 on items 68 to 73. The pipeline statistics
+stand 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27
+FIXED, 0 UNVERIFIED, 0 BELUM. Desktop, light, GPU
+and touch variants stay the recorded separate gaps.
