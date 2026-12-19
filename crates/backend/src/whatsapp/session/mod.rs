@@ -132,30 +132,47 @@ where
     }
 }
 
-/// Removes a logged-out account's session directory.
+/// Removes a logged-out account's session store, and
+/// only the session store.
 ///
 /// A logout unlinks the device, but unlinking is protocol-level: without this, the encrypted
 /// session store (the device identity keys and protocol state) would sit in `accounts/<id>/`
-/// forever, an identity a later local attacker or a copied directory could still pick up. The chat
-/// archive is a separate store at the data-dir root and is NOT removed here: the app removes it
-/// at logout (see `App::end_live_session`), so a later session starts empty instead of
-/// reloading the unlinked account's history.
+/// forever, an identity a later local attacker or a copied directory could still pick up. Only
+/// the `session.db` family goes: the chat archive and the settings document in the same slot
+/// directory are separate stores the logout does not own (the host removes the archive on a
+/// relink under its own rule, and local preferences stand), so deleting the whole directory
+/// would take data the user never asked to lose.
 ///
 /// The caller runs this only after the session has fully ended (the runtime is down, the store's
-/// connections are closed), so nothing can recreate the directory behind the removal. Best-effort:
-/// a missing directory is success, and any other failure is logged and left for a future logout to
-/// retry.
-pub(super) fn remove_account_dir_after_logout(account_dir: &std::path::Path) {
-    match std::fs::remove_dir_all(account_dir) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => {
-            tracing::warn!(
-                "removing the logged-out account folder {} failed: {e}",
-                account_dir.display()
-            );
+/// connections are closed), so nothing can recreate the store behind the removal. Removal is
+/// verified: every file of the family must be gone, and any failure is logged and returned so
+/// the fresh spawn can refuse visibly instead of pairing over a stale identity.
+pub(super) fn remove_session_store_after_logout(
+    account_dir: &std::path::Path,
+) -> Result<(), String> {
+    for name in ["session.db", "session.db-wal", "session.db-shm", "session.db-journal"] {
+        match std::fs::remove_file(account_dir.join(name)) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                tracing::warn!(
+                    "removing the logged-out session store {} failed: {e}",
+                    account_dir.join(name).display()
+                );
+                return Err(format!("the old session store could not be removed: {e}"));
+            }
         }
     }
+    for name in ["session.db", "session.db-wal", "session.db-shm", "session.db-journal"] {
+        if account_dir.join(name).exists() {
+            tracing::warn!(
+                "the logged-out session store {} is still on disk",
+                account_dir.join(name).display()
+            );
+            return Err("the old session store is still on disk".to_owned());
+        }
+    }
+    Ok(())
 }
 
 /// The session state one command handler may touch, grouped so

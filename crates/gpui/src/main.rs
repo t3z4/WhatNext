@@ -341,6 +341,24 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
         gpui_app::live::clear_persisted_account_state(&settings_path);
         #[cfg(feature = "whatsapp")]
         gpui_app::storage::remove_archive_files(&slot_dir);
+        // The fresh store must actually be gone before
+        // pairing starts: the backend removed only the
+        // session store at logout, and this verifies
+        // it. A store still standing refuses visibly
+        // on the failed-start panel instead of pairing
+        // over the unlinked device identity. The
+        // archive and settings are not this check's to
+        // take: the archive went above under the
+        // relink rule, local preferences stand.
+        if let Err(error) = gpui_app::storage::remove_session_store_files(&slot_dir) {
+            eprintln!("whatnext: fresh session store check failed: {error}");
+            return LiveBackend::failed_start(format!(
+                "WhatNext could not clear the old session, so pairing did not start. {error}. \
+                 Try again, or start fresh."
+            ))
+            .with_settings_file(settings_path)
+            .with_storage_roots(storage_roots);
+        }
     }
     // A real session always carries the archive feature
     // (the `whatsapp` feature turns it on), so its key

@@ -3956,17 +3956,21 @@ impl ConnectState {
         }
     }
 
-    /// The QR rotation budget ran out, the egui
-    /// `QrExpired` arm: the payload retires, and unless
-    /// a pairing code stands on screen or a code
-    /// request is still outstanding (that flow outlives
-    /// the QR budget), the attempt settles as failed
-    /// instead of waiting forever. Returns whether the
-    /// attempt settled, so the caller resets its shown
-    /// latch with the same guard.
+    /// The QR rotation budget ran out: the payload
+    /// retires, and unless a pairing code stands on
+    /// screen or a code request is still outstanding
+    /// (that flow outlives the QR budget), the attempt
+    /// returns to `Starting` so the shell respawns a
+    /// fresh pairing session instead of stranding the
+    /// user on a dead end. A settled phase (linked,
+    /// failed, banned, crashed, logged out) is never
+    /// unsettled by a late expiry. Returns whether the
+    /// retry stands, so the caller resets its shown
+    /// latch and schedules the respawn with the same
+    /// guard.
     pub fn qr_expired(&mut self, code_outstanding: bool) -> bool {
         self.qr_payload = None;
-        if self.phase.is_linked()
+        if !self.phase.is_pairing()
             || self.phase == ConnectPhase::CodeReady
             || self.pair_code.is_some()
             || code_outstanding
@@ -3974,9 +3978,7 @@ impl ConnectState {
             return false;
         }
         self.clear_pairing_secrets();
-        self.phase = ConnectPhase::Failed(
-            "The QR code expired before it was scanned. Restart WhatNext to link.".to_owned(),
-        );
+        self.phase = ConnectPhase::Starting;
         true
     }
 
@@ -5761,15 +5763,14 @@ mod tests {
         linked_banned.temporary_ban(401);
         assert_eq!(linked_banned.phase, ConnectPhase::Linked);
         assert!(!linked_banned.gate_holds());
-        // QR expiry settles failed, unless a code stands
-        // or its request is outstanding.
+        // QR expiry returns to Starting for a respawn,
+        // unless a code stands or its request is
+        // outstanding; it never settles as a dead end.
         let mut waiting = ConnectState::default();
         assert!(waiting.qr_received("payload".to_owned()));
         assert!(waiting.qr_expired(false));
         assert_eq!(waiting.qr_payload, None);
-        assert!(
-            matches!(waiting.phase, ConnectPhase::Failed(message) if message.contains("QR code expired"))
-        );
+        assert_eq!(waiting.phase, ConnectPhase::Starting);
         let mut coded = ConnectState::default();
         assert!(coded.code_ready("ABCD-1234".to_owned()));
         assert!(!coded.qr_expired(false), "a standing code outlives the QR budget");
@@ -5778,18 +5779,21 @@ mod tests {
         assert!(outstanding.qr_received("payload".to_owned()));
         assert!(!outstanding.qr_expired(true), "an outstanding request outlives it too");
         assert_eq!(outstanding.phase, ConnectPhase::WaitingQr);
-        // QR expiry with the passkey gate standing settles
-        // failed and retires the gate stage, the uniform
-        // settle the shell pairs with retiring the
-        // ceremony slot.
+        // QR expiry with the passkey gate standing
+        // returns to Starting and retires the gate stage,
+        // the uniform retry the shell pairs with retiring
+        // the ceremony slot.
         let mut gated = ConnectState::default();
         assert!(gated.passkey_required("{}".to_owned()));
         assert!(gated.passkey.is_some());
         assert!(gated.qr_expired(false));
-        assert_eq!(gated.passkey, None, "the gate stage retires with the settle");
-        assert!(
-            matches!(gated.phase, ConnectPhase::Failed(message) if message.contains("QR code expired"))
-        );
+        assert_eq!(gated.passkey, None, "the gate stage retires with the retry");
+        assert_eq!(gated.phase, ConnectPhase::Starting);
+        // A late expiry never unsettles a failed phase.
+        let mut failed = ConnectState::default();
+        failed.pairing_failed("refused".to_owned());
+        assert!(!failed.qr_expired(false));
+        assert_eq!(failed.phase, ConnectPhase::Failed("refused".to_owned()));
     }
 
     #[test]

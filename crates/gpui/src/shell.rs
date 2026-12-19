@@ -1374,6 +1374,58 @@ fn should_respawn(awaiting: bool, session_ended: bool, has_factory: bool) -> boo
     awaiting && session_ended && has_factory
 }
 
+/// How long pairing may stand in `Starting` or
+/// `WaitingQr` with no QR payload before the watchdog
+/// respawns the session. The wire `ConnectQr` command
+/// is a no-op by design (the bot issues payloads on
+/// its own while unpaired), so a payload that never
+/// arrives has no other deadline: without this bound
+/// the connect screen spins forever on a dead socket.
+const PAIRING_WATCHDOG: Duration = Duration::from_secs(35);
+
+/// How many pairing respawns the watchdog and the QR
+/// expiry retry share before the connect screen
+/// settles on the failed phase with a visible retry.
+const PAIRING_MAX_RESPAWNS: u8 = 2;
+
+/// The backoff before pairing respawn number
+/// `respawns_used + 1`: a short settle first, a
+/// longer one second, so a flapping link is not
+/// hammered and a healthy relink is not delayed.
+fn pairing_backoff(respawns_used: u8) -> Duration {
+    match respawns_used {
+        0 => Duration::from_secs(2),
+        1 => Duration::from_secs(5),
+        _ => Duration::from_secs(10),
+    }
+}
+
+/// What the pairing watchdog does at one reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PairingWatchdog {
+    /// Keep waiting; the deadline has not run out.
+    Wait,
+    /// Schedule a respawn after the backoff.
+    Respawn,
+    /// The respawn budget is spent: settle failed
+    /// with the retry prompt standing.
+    Fail,
+}
+
+/// The watchdog decision for a pairing stand of
+/// `elapsed` with no payload, after `respawns_used`
+/// respawns. Pure, so the bound is testable without
+/// a window or a clock.
+fn pairing_watchdog_decision(elapsed: Duration, respawns_used: u8) -> PairingWatchdog {
+    if elapsed < PAIRING_WATCHDOG {
+        PairingWatchdog::Wait
+    } else if respawns_used < PAIRING_MAX_RESPAWNS {
+        PairingWatchdog::Respawn
+    } else {
+        PairingWatchdog::Fail
+    }
+}
+
 /// Pairing codes die after about three minutes, the
 /// egui `PAIR_CODE_TTL`.
 const PAIR_CODE_TTL: Duration = Duration::from_secs(180);
@@ -3381,6 +3433,23 @@ pub struct Shell {
     /// closing), the egui teardown order. Cleared by the
     /// respawn itself, so one logout respawns once.
     awaiting_respawn: bool,
+    /// When the current pairing stand (Starting or
+    /// WaitingQr with no payload) began, for the
+    /// pairing watchdog deadline. `None` while a
+    /// payload, a code, a passkey gate or a settled
+    /// phase stands.
+    pairing_since: Option<Instant>,
+    /// Pairing respawns spent in this link attempt,
+    /// shared by the watchdog and the QR expiry
+    /// retry. Reset on link and on a manual retry,
+    /// never on payload arrival, so an expiry cycle
+    /// stays bounded.
+    pairing_respawns: u8,
+    /// A scheduled pairing respawn instant, after
+    /// the backoff. The old session stands until it
+    /// fires, so a payload landing inside the
+    /// backoff still wins.
+    pairing_respawn_at: Option<Instant>,
     /// The composer entity still holds the ended
     /// account's draft text; the next render syncs it
     /// from the fresh snapshot (the drain that respawns
@@ -4521,6 +4590,9 @@ impl Shell {
             backend,
             respawn,
             awaiting_respawn: false,
+            pairing_since: None,
+            pairing_respawns: 0,
+            pairing_respawn_at: None,
             composer_reset_pending: false,
             mention_candidates_fed: Vec::new(),
             quick_replies_fed: Vec::new(),
@@ -5760,6 +5832,110 @@ impl Shell {
         self.respawn_to(RespawnRequest::Relink)
     }
 
+    /// Whether pairing stands with no payload, code or
+    /// passkey gate: the only stand the watchdog owns.
+    /// A standing payload is a healthy wait for a scan,
+    /// a code or gate outlives the QR budget, and a
+    /// settled phase is never the watchdog's to move.
+    fn pairing_without_payload(&self) -> bool {
+        self.mode == ShellMode::Live
+            && self.start_error.is_none()
+            && matches!(
+                self.platform.connect.phase,
+                platform::ConnectPhase::Starting | platform::ConnectPhase::WaitingQr
+            )
+            && self.platform.connect.qr_payload.is_none()
+            && self.platform.connect.pair_code.is_none()
+            && self.platform.connect.passkey.is_none()
+    }
+
+    /// Schedules the next pairing respawn after the
+    /// backoff for the respawns already spent. A
+    /// payload landing inside the backoff cancels it
+    /// in the watchdog step.
+    fn schedule_pairing_respawn(&mut self) {
+        self.pairing_since = None;
+        self.pairing_respawn_at = Some(Instant::now() + pairing_backoff(self.pairing_respawns));
+    }
+
+    /// Settles pairing on the failed phase with the
+    /// start error standing, so the retry prompt
+    /// paints in either pair mode. The watchdog's
+    /// terminal state: no automatic respawn follows,
+    /// the user's retry starts a fresh budget.
+    fn fail_pairing(&mut self, message: &str) {
+        self.pairing_since = None;
+        self.pairing_respawn_at = None;
+        self.start_error = Some(message.to_owned());
+        self.platform.connect.phase = platform::ConnectPhase::Failed(message.to_owned());
+        self.connection = ConnectionState::Lost(message.to_owned());
+        self.destination = Destination::Connect;
+    }
+
+    /// One pairing watchdog step, on the drain
+    /// cadence. Pairing with no payload past the
+    /// deadline respawns the current slot (its store,
+    /// archive and settings stand; only the dead
+    /// socket and bot are replaced), at most
+    /// [`PAIRING_MAX_RESPAWNS`] times with backoff,
+    /// then settles failed with a visible retry.
+    /// Returns whether the step moved the surface.
+    fn pairing_watchdog_step(&mut self) -> bool {
+        if self.platform.connect.phase.is_linked() {
+            self.pairing_respawns = 0;
+        }
+        if !self.pairing_without_payload() {
+            self.pairing_since = None;
+            self.pairing_respawn_at = None;
+            return false;
+        }
+        if let Some(at) = self.pairing_respawn_at {
+            if Instant::now() < at {
+                return false;
+            }
+            self.pairing_respawn_at = None;
+            if self.pairing_respawns >= PAIRING_MAX_RESPAWNS || self.respawn.is_none() {
+                self.fail_pairing(
+                    "The QR code did not arrive. Check your connection and try again.",
+                );
+                return true;
+            }
+            self.pairing_respawns += 1;
+            let request = match self.backend.current_account_slot() {
+                Some(slot) => RespawnRequest::Slot(slot),
+                None => RespawnRequest::Relink,
+            };
+            self.park_current_session();
+            let moved = self.respawn_to(request);
+            // The fresh session gets its own deadline
+            // from the respawn, unless its connect
+            // already settled failed with the retry
+            // standing.
+            self.pairing_since = self.pairing_without_payload().then(Instant::now);
+            return moved;
+        }
+        let since = *self.pairing_since.get_or_insert_with(Instant::now);
+        match pairing_watchdog_decision(since.elapsed(), self.pairing_respawns) {
+            PairingWatchdog::Wait => false,
+            PairingWatchdog::Respawn => {
+                if self.respawn.is_none() {
+                    self.fail_pairing(
+                        "The QR code did not arrive. Check your connection and try again.",
+                    );
+                    return true;
+                }
+                self.schedule_pairing_respawn();
+                false
+            }
+            PairingWatchdog::Fail => {
+                self.fail_pairing(
+                    "The QR code did not arrive. Check your connection and try again.",
+                );
+                true
+            }
+        }
+    }
+
     /// Respawns the session for `request`: the old spawn
     /// drops before the factory runs (its archive handle
     /// and settings document must be released before the
@@ -6129,8 +6305,13 @@ impl Shell {
             // The pairing QR rides no port event: a payload
             // arriving, rotating or expiring moves nothing
             // else, so the sync stands on this cadence too
-            // and its change is the repaint signal.
-            return ceremony_moved || code_expired || self.sync_qr_payload();
+            // and its change is the repaint signal. The
+            // watchdog reads after the sync, so a payload
+            // landing on this cadence cancels a scheduled
+            // respawn instead of racing it.
+            let qr_moved = self.sync_qr_payload();
+            let watchdog_moved = self.pairing_watchdog_step();
+            return ceremony_moved || code_expired || qr_moved || watchdog_moved;
         }
         // Any landed event may carry the open group's
         // member list (it rides no port event of its
@@ -6174,6 +6355,9 @@ impl Shell {
                     self.ceremony_slot.retire();
                     self.ceremony_slot.submitted = false;
                     self.return_account = None;
+                    self.pairing_since = None;
+                    self.pairing_respawns = 0;
+                    self.pairing_respawn_at = None;
                     self.platform.connect.linked();
                     if let Err(error) = self.backend.request_lists() {
                         eprintln!("whatnext: list fetch failed: {error}");
@@ -6212,6 +6396,17 @@ impl Shell {
                     // reconnect dedupes against a composing
                     // state the new link never received.
                     self.typing_sent_for = None;
+                    // A disconnect under pairing with no
+                    // payload is the dead-socket stand
+                    // the watchdog owns: schedule the
+                    // respawn after the backoff instead
+                    // of leaving a stale WaitingQr phase
+                    // with no payload and no deadline. A
+                    // linked session is never unsettled.
+                    if self.pairing_without_payload() && self.pairing_respawn_at.is_none() {
+                        self.platform.connect.phase = platform::ConnectPhase::Starting;
+                        self.schedule_pairing_respawn();
+                    }
                 }
                 BackendEvent::SyncProgress => {
                     self.sync_paused = false;
@@ -6416,14 +6611,17 @@ impl Shell {
                 BackendEvent::QrExpired => {
                     // Unless a code stands or its request
                     // is still outstanding, the attempt
-                    // settles as failed, the egui guard;
-                    // the latch resets under the same
-                    // guard so the panel never strands on
-                    // empty tiles.
+                    // returns to Starting and a fresh
+                    // pairing session respawns after the
+                    // backoff, bounded by the same budget
+                    // as the watchdog; the latch resets
+                    // under the same guard so the panel
+                    // never strands on empty tiles, and
+                    // expiry is never a dead end.
                     let outstanding =
                         self.phone_form.code_shown && self.platform.connect.pair_code.is_none();
                     if self.platform.connect.qr_expired(outstanding) {
-                        // The settle retires a standing
+                        // The retry retires a standing
                         // passkey ceremony with the gate it
                         // served, the same retire the
                         // pairing-failure and ban settles
@@ -6439,6 +6637,15 @@ impl Shell {
                         self.phone_form.code_shown = false;
                         self.destination = Destination::Connect;
                         self.settle_connect_text_target();
+                        if self.respawn.is_some()
+                            && self.pairing_respawns < PAIRING_MAX_RESPAWNS
+                        {
+                            self.schedule_pairing_respawn();
+                        } else {
+                            self.fail_pairing(
+                                "The QR code expired before it was scanned. Try again.",
+                            );
+                        }
                     }
                 }
                 BackendEvent::PasskeyFailed { message, continuation } => {
@@ -7452,6 +7659,7 @@ impl Shell {
         // above; expiry and logout retire it here. Either
         // way the painted code never outlives the backend's.
         let _ = self.sync_qr_payload();
+        let _ = self.pairing_watchdog_step();
         true
     }
 
@@ -26515,6 +26723,9 @@ impl Shell {
                     Some(slot) => RespawnRequest::Slot(slot),
                     None => RespawnRequest::Relink,
                 };
+                self.pairing_since = None;
+                self.pairing_respawns = 0;
+                self.pairing_respawn_at = None;
                 self.park_current_session();
                 self.respawn_to(request);
                 cx.notify();
@@ -35627,7 +35838,14 @@ impl Shell {
             return None;
         }
         connect::update_toast(theme, &view, &strings, cx, Self::on_connect_action).map(|toast| {
-            deferred(div().absolute().left(px(0.0)).bottom(px(0.0)).w_full().child(toast))
+            deferred(
+                div()
+                    .absolute()
+                    .left(px(0.0))
+                    .bottom(px(connect::TOAST_BOTTOM_INSET))
+                    .w_full()
+                    .child(toast),
+            )
                 .with_priority(4)
                 .into_any_element()
         })
@@ -35661,6 +35879,7 @@ impl Shell {
                         .is_some_and(|current| same_gpui_slot(&slot.id, current))
                 }),
             window_width: self.platform.window.width,
+            window_height: self.platform.window.height,
         };
         connect::connect_screen(theme, &view, &strings, cx, Self::on_connect_action)
     }
@@ -35688,6 +35907,7 @@ impl Shell {
                         .is_some_and(|current| same_gpui_slot(&slot.id, current))
                 }),
             window_width: self.platform.window.width,
+            window_height: self.platform.window.height,
         };
         connect::connect_focus_stops(&view, &strings)
     }
@@ -37946,7 +38166,7 @@ impl Shell {
     fn toast_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let toast = self.toasts.current()?.clone();
         Some(
-            deferred(div().absolute().left(px(0.0)).bottom(px(0.0)).w_full().child(
+            deferred(div().absolute().left(px(0.0)).bottom(px(connect::TOAST_BOTTOM_INSET)).w_full().child(
                 primitives::toast(
                     theme,
                     &toast,
@@ -50493,6 +50713,39 @@ mod tests {
         // No factory (demo): the logged-out screen names
         // the state instead of painting a dead QR slot.
         assert!(!should_respawn(true, true, false));
+    }
+
+    #[test]
+    fn pairing_watchdog_respawns_twice_then_fails_visible() {
+        // Inside the deadline the stand waits, whatever
+        // the budget.
+        assert_eq!(
+            pairing_watchdog_decision(Duration::from_secs(34), 0),
+            PairingWatchdog::Wait
+        );
+        assert_eq!(
+            pairing_watchdog_decision(PAIRING_WATCHDOG - Duration::from_millis(1), 2),
+            PairingWatchdog::Wait
+        );
+        // Past it, two respawns stand with growing
+        // backoff.
+        assert_eq!(
+            pairing_watchdog_decision(PAIRING_WATCHDOG, 0),
+            PairingWatchdog::Respawn
+        );
+        assert_eq!(
+            pairing_watchdog_decision(Duration::from_secs(120), 1),
+            PairingWatchdog::Respawn
+        );
+        assert!(pairing_backoff(0) < pairing_backoff(1));
+        // The budget spent, the stand fails instead of
+        // respawning a third time or spinning forever.
+        assert_eq!(
+            pairing_watchdog_decision(PAIRING_WATCHDOG, PAIRING_MAX_RESPAWNS),
+            PairingWatchdog::Fail
+        );
+        assert_eq!(pairing_watchdog_decision(Duration::from_secs(600), 9), PairingWatchdog::Fail);
+        assert!((30..=45).contains(&PAIRING_WATCHDOG.as_secs()));
     }
 
     #[test]
