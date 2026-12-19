@@ -3,7 +3,7 @@ use crate::{BackendEvent, EventSink};
 use whatsapp_rust::wacore::types::events::{Event, IdentityChange};
 use whatsapp_rust::wacore_binary::Jid;
 
-fn sink() -> (EventSink, std::sync::mpsc::Receiver<BackendEvent>) {
+fn sink_pair() -> (EventSink, std::sync::mpsc::Receiver<BackendEvent>) {
     let (tx, rx) = std::sync::mpsc::sync_channel(4);
     (EventSink { tx, wake: std::sync::Arc::new(|| {}) }, rx)
 }
@@ -18,7 +18,7 @@ fn jid(text: &str) -> Jid {
 /// reports one beside the phone-number form.
 #[test]
 fn identity_change_crosses_as_security_code_changed() {
-    let (sink, rx) = sink();
+    let (sink, rx) = sink_pair();
     let event = Event::IdentityChange(
         IdentityChange::builder()
             .user(jid("6281234567890@s.whatsapp.net"))
@@ -33,7 +33,7 @@ fn identity_change_crosses_as_security_code_changed() {
             if chat_jid == "123456789012345@lid"
     ));
 
-    let (sink, rx) = sink();
+    let (sink, rx) = sink_pair();
     let event = Event::IdentityChange(
         IdentityChange::builder()
             .user(jid("6281234567890@s.whatsapp.net"))
@@ -52,7 +52,7 @@ fn identity_change_crosses_as_security_code_changed() {
 /// it crosses as nothing, in either address form.
 #[test]
 fn own_identity_change_stays_silent() {
-    let (sink, rx) = sink();
+    let (sink, rx) = sink_pair();
     let event = Event::IdentityChange(
         IdentityChange::builder()
             .user(jid("6281234567890@s.whatsapp.net"))
