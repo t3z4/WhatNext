@@ -19,8 +19,8 @@ proof covers only the code at that entry. Later hardening
 entries marked UNVERIFIED, and the hardening commits after
 the last ledger entry (recorded at the end of the log), have
 no gate or capture proof in this ledger. "Coded" is not a
-1:1 verdict. Checked parity stands at 55 of 110 items after
-the batch 150 search lane: a core surface passing the adopted
+1:1 verdict. Checked parity stands at 61 of 110 items after
+batch 150: a core surface passing the adopted
 anatomy gate plus existing test or live proof of its
 behaviour. That recount does not claim a real GPU window, a
 desktop or light pair, or a linked account path where the
@@ -47175,3 +47175,21 @@ the three pages. Checked parity stands at 49 of
 stand 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27
 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop, light, GPU
 and touch variants stay the recorded separate gaps.
+
+## Batch 150 integrator reconciliation
+
+The three batch 150 lanes merged together: drawer and
+info items 9 and 37 to 41 rising, search and new chat
+items 68 to 73 rising, and settings items 43, 44 and
+45 staying unchecked on their unpaired surfaces and
+account doors. The lane sections above record their
+own lane-local counts; together checked parity stands
+at 61 of 110 items, 55.5 percent, up from 49 of 110
+after batch 149 by 49 plus 6 plus 6. The three lane
+capture sets stand under distinct names in the merged
+tree, drawer150, search150 and settings150, each with
+its own capture function and test. The pipeline
+statistics stand 110/110 touched, 6 VERIFIED, 77
+REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop,
+light, GPU and touch variants stay the recorded
+separate gaps.
