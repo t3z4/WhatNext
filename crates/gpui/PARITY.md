@@ -47579,4 +47579,132 @@ merge. The pipeline statistics stand 110/110 touched,
 6 VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0
 BELUM. Desktop, light, GPU, device IME, device
 microphone, live call media and the release assets
+
+## Batch 152 lane: platform items 86 to 94 and 96 to 99
+
+Items 86 to 94 and 96 to 99 audited whole against
+the code at gpui b42491577, under the logical
+criteria: a checked core stands on anatomy, tests
+or live proof, and desktop, light, GPU and live
+variants stay separate recorded gaps unless the
+item itself is that variant.
+
+Two real defects fell out of the audit. The
+floating primitives painted the GPUI preset large
+shadow, a 10 pt drop, where the native overlay
+shadow drops 2 pt in two layers (0 2px 5px at
+26 percent over 0 2px 10px at 16 percent, the
+ui-kit frame record) and the modal drops 12 pt
+at 20 percent. The theme now carries both tiers
+as layer values and the menu, context menu,
+popover, tooltip and dialog surfaces paint them
+whole over the shared shadow tint, in both
+schemes, with the layers pinned by test. The
+targeted run also caught a stale pin in the bug
+log test: a sighting at the saturated count
+still stands as the last time the issue was
+seen, and the test now says so instead of
+claiming the earlier sighting.
+
+The batch 152 capture set stands twenty frames,
+English dark and light: the whole shell at
+desktop and mobile widths, the connect card,
+the pair code tiles, the passkey gate, the
+account switcher, the crash dialog, the bug
+center, the update dialog and the floating
+primitives with their native shadow layers.
+
+Proof on the worker box adequate-dodo-14135
+only, no VM build: a fresh clone at b42491577,
+the lane patch sha256 verified identical before
+applying, shared target repo-b138-integrate.
+The targeted theme, primitives, connect,
+platform, avatar, icons, update, diagnostics,
+desktop and doodle filters pass 152 of 152, and
+the batch 152 capture set passes 1 of 1 ignored
+with all twenty frames painted, no missing
+tiles.
+
+Verdicts per item. Item 86 stays unchecked: the
+pair code tiles and the passkey gate paint in
+both schemes and the request, assertion and
+confirmation dispatch through the live contract
+with settlement tested, but no live pair code
+or passkey event stands proven, and that event
+is the item itself. Item 87 rises: the account
+switcher paints in both schemes, switching and
+adding an account park the session and respawn
+through the factory, and the loading, sync,
+offline and reconnecting states stand on the
+connect state machine and its banner rules; a
+live switch between two stored accounts and the
+loading wording against native stay the recorded
+variant gaps. Item 88 rises: the crash dialog
+and the bug center paint in both schemes, an
+unseen crash report loads once into the center,
+dismissal settles on disk, and the report and
+bundle actions open the scrubbed issue; the
+final submit press stays the user's, by design.
+Item 89 rises: the update dialog paints in both
+schemes, checking and downloading report by
+toast, and the download verifies against the
+signed checksums before the swap, with the
+Windows installer staged instead; a real update
+on each platform stays the recorded variant
+gap. Item 90 stays unchecked: the tray,
+notification planner, deep link parsing and
+autostart registration stand tested and the
+Linux backends are real, but close to tray
+residence is off for want of a window hide API
+and the Windows and macOS tray runtime stands
+unproven. Item 91 stays unchecked: every shot
+is a CPU headless raster and no GPU frame time,
+startup or idle CPU stands measured. Item 92
+stays unchecked: the Windows and macOS backends
+and packaging stand in tree (the rehearsal
+workflow, the Inno Setup script, the macOS
+bundle and DMG scripts), but neither runtime
+has run proven on its OS. Item 93 rises: the
+menu, context menu and popover paint with the
+native shadow pair after the fix above, on the
+measured row anatomy and keyboard rules; a
+per surface native diff stays the recorded gap.
+Item 94 rises: the dialog paints with the modal
+shadow tier, and the combobox, slider, tooltip
+and toast stand on their state machines in the
+primitives capture in both schemes; the toast
+fill against a native snackbar capture stays
+the recorded gap. Item 96 stays unchecked:
+every icon path stands proven on the grid, but
+the updates tail and resting communities
+outline phone forms have no repo or frozen
+asset and the full set has no per icon native
+diff. Item 97 stays unchecked: the avatar
+facade, identity tint seats and photo states
+stand tested and paint in both schemes, but a
+live profile photo end to end and the tint slot
+assignment against native stay unproven. Item
+98 rises: the light table stands pinned to the
+WDS light block, the derived fills separate
+from the light grounds by construction, and
+the shell, connect, crash, bug, update and
+primitives surfaces paint whole in light beside
+dark in the capture set; the unpaired light
+surfaces in OWNER-CAPTURE and the GPU variant
+stay the recorded gaps. Item 99 rises: the
+genuine WhatsApp doodle tiles paint at natural
+size in both schemes at the WDS wallpaper ink,
+dark white at 10 percent peak and light beige
+opaque, behind the conversation in the shell
+frames, gated by the appearance setting; the
+GPU variant stays the recorded gap.
+
+Seven items rise in this lane, 87, 88, 89, 93,
+94, 98 and 99; lane-local checked parity stands
+at 88 of 110 items, 80.0 percent, before the
+other batch 152 lanes merge. The pipeline
+statistics stand 110/110 touched, 6 VERIFIED,
+77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM.
+Desktop, light, GPU, touch, live pairing, tray
+residence and the Windows and macOS runtimes
 stay the recorded separate gaps.

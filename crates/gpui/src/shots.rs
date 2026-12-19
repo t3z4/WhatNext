@@ -5457,6 +5457,72 @@ mod driver {
             900.0,
             |window, cx| cx.new(|cx| shell::Shell::new(window, cx)),
         )?);
+    /// Batch 152 platform proof, items 86 to 99:
+    /// the whole shell at desktop and mobile widths
+    /// (the light scheme, the doodle ground, the
+    /// avatar seats and the icon set painting
+    /// together), then the connect card, the pair
+    /// code tiles, the passkey gate, the account
+    /// switcher, the crash dialog, the bug center,
+    /// the update dialog and the floating primitives
+    /// with their native shadow layers, English in
+    /// both schemes so the light half stands beside
+    /// the dark, never inferred from it.
+    pub fn capture_platform152_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (scheme, scheme_slug) in [(Scheme::Dark, "dark"), (Scheme::Light, "light")] {
+            reports.push(capture_one(
+                out_dir,
+                &format!("platform152-shell-{scheme_slug}-desktop"),
+                1440.0,
+                900.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        shell
+                    })
+                },
+            )?);
+            reports.push(capture_one(
+                out_dir,
+                &format!("platform152-shell-{scheme_slug}-mobile"),
+                405.0,
+                720.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        shell
+                    })
+                },
+            )?);
+            for (kind, slug) in [
+                (ShotKind::Connect, "connect"),
+                (ShotKind::ConnectCode, "pair-code"),
+                (ShotKind::ConnectPasskey, "passkey"),
+                (ShotKind::AccountSwitcher, "accounts"),
+                (ShotKind::CrashDialog, "crash"),
+                (ShotKind::BugCenter, "bug-center"),
+                (ShotKind::UpdateDialog, "update"),
+            ] {
+                reports.push(capture_one(
+                    out_dir,
+                    &format!("platform152-{slug}-{scheme_slug}-desktop"),
+                    1440.0,
+                    900.0,
+                    move |_, cx| cx.new(|cx| ShotView::new(kind, scheme, cx)),
+                )?);
+            }
+            reports.push(capture_one(
+                out_dir,
+                &format!("platform152-primitives-{scheme_slug}-desktop"),
+                440.0,
+                900.0,
+                move |_, cx| cx.new(|cx| ShotView::new(ShotKind::Primitives, scheme, cx)),
+            )?);
+        }
         Ok(reports)
     }
 
@@ -5812,7 +5878,7 @@ pub use driver::{
     capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
     capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
     capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
-    capture_status151_shots,
+    capture_status151_shots, capture_platform152_shots,
     capture_community151_shots, capture_live152_shots, capture_mobile_frame_proxy,
     capture_near143_shots, capture_near146_shots, capture_notif145_shots,
     capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots,
@@ -5827,7 +5893,7 @@ mod capture_tests {
         capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
         capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
         capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
-        capture_status151_shots, capture_mobile_frame_proxy,
+        capture_status151_shots, capture_platform152_shots, capture_mobile_frame_proxy,
         capture_community151_shots, capture_live152_shots,
         capture_near143_shots, capture_near146_shots, capture_notif145_shots,
         capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots,
@@ -6387,6 +6453,47 @@ mod capture_tests {
         }
     }
 
+
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_platform152_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_platform152_shots(&out_dir).expect("platform152 capture");
+        assert_eq!(reports.len(), 20);
+        let mut want = Vec::new();
+        for scheme in ["dark", "light"] {
+            want.push((format!("platform152-shell-{scheme}-desktop"), 2880, 1800));
+            want.push((format!("platform152-shell-{scheme}-mobile"), 810, 1440));
+            for slug in [
+                "connect",
+                "pair-code",
+                "passkey",
+                "accounts",
+                "crash",
+                "bug-center",
+                "update",
+            ] {
+                want.push((format!("platform152-{slug}-{scheme}-desktop"), 2880, 1800));
+            }
+            want.push((format!("platform152-primitives-{scheme}-desktop"), 880, 1800));
+        }
+        for (report, (name, width, height)) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (width, height),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
 
     #[test]
     #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]

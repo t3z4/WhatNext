@@ -23,9 +23,8 @@
 //! `anchored`/`deferred` when the shell lands) and clamps with
 //! [`clamp_origin`].
 //!
-//! Known approximations, stated plainly: GPUI preset shadows
-//! (`shadow_lg`) stand in for the exact two-layer native shadow
-//! recorded in `theme::Shadow`; font weights are not applied yet
+//! Known approximations, stated plainly: font weights are not
+//! applied yet
 //! (the WDS medium/semibold steps need the bundled font families
 //! registered first); the toast surface wears the popup fill,
 //! UNVERIFIED against a native snackbar capture.
@@ -41,7 +40,7 @@ use gpui::{
 
 use crate::a11y::{self, A11y, Axis, NumericValue};
 use crate::icons::{self, Icon};
-use crate::theme::{Color, Theme};
+use crate::theme::{box_shadows, Color, Shadow, Theme};
 
 /// The standing count under which a focus collection
 /// answers its one-id rule on the lengths and end
@@ -1818,7 +1817,7 @@ pub fn surface(theme: Theme) -> Div {
         .border_1()
         .border_color(theme.colors.hairline.gpui())
         .rounded(px(theme.radius.panel))
-        .shadow_lg()
+        .shadow(box_shadows(&Shadow::OVERLAY_LAYERS, theme.colors.shadow_tint))
         .text_color(theme.colors.text_primary.gpui())
 }
 
@@ -2273,7 +2272,7 @@ fn context_menu_full<T: 'static>(
         .border_1()
         .border_color(theme.colors.hairline.gpui())
         .rounded(px(theme.radius.panel))
-        .shadow_lg()
+        .shadow(box_shadows(&Shadow::OVERLAY_LAYERS, theme.colors.shadow_tint))
         .text_color(theme.colors.text_primary.gpui())
         .when_some(header, |menu, header| menu.child(header))
         .children(rows)
@@ -2369,7 +2368,7 @@ pub fn dialog_with_checkbox<T: 'static>(
                 .border_1()
                 .border_color(colors.hairline.gpui())
                 .rounded(px(theme.radius.dialog))
-                .shadow_lg()
+                .shadow(box_shadows(&Shadow::MODAL_LAYERS, colors.shadow_tint))
                 .child(
                     div()
                         .text_color(colors.text_primary.gpui())
@@ -2785,7 +2784,7 @@ pub fn tooltip(theme: Theme, text: &str) -> Div {
         .bg(theme.colors.popup.gpui())
         .border_1()
         .border_color(theme.colors.hairline.gpui())
-        .shadow_lg()
+        .shadow(box_shadows(&Shadow::OVERLAY_LAYERS, theme.colors.shadow_tint))
         .text_color(theme.colors.text_primary.gpui())
         .text_size(px(theme.type_scale.caption))
         .whitespace_nowrap()
