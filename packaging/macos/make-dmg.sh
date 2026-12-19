@@ -25,9 +25,18 @@ if [ "$(uname -s)" != "Darwin" ]; then
   echo "make-dmg.sh: hdiutil only exists on macOS; skipping on $(uname -s)" >&2
   exit 1
 fi
+# A trailing slash would make cp -R copy the bundle
+# contents instead of the bundle itself, and the mounted
+# image would show loose Contents folders with nothing
+# draggable. Normalize it away, then require an actual
+# bundle: a plain directory must not ship as the app.
+app="${app%/}"
 test -d "$app"
+test -f "$app/Contents/Info.plist"
 
-stage="$(mktemp -d)/dmg"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+stage="$tmp/dmg"
 mkdir -p "$stage" "$(dirname "$out")"
 cp -R "$app" "$stage/"
 ln -s /Applications "$stage/Applications"

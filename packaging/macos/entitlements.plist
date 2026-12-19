@@ -8,6 +8,11 @@
   entitlements in addition to the usage descriptions in
   Info.plist, or macOS blocks the devices and calls and
   voice notes break in the signed build.
+
+  The App Sandbox entitlement is deliberately absent: this is
+  a directly distributed build, not a Mac App Store build, so
+  sandbox-only keys such as network client access do not
+  apply and must not be added as if they gated anything here.
 -->
 <plist version="1.0">
 <dict>

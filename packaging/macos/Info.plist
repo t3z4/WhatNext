@@ -34,6 +34,8 @@
 	<string>@VERSION@</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
 	<key>CFBundleExecutable</key>
 	<string>whatnext</string>
 	<key>CFBundleIconFile</key>
