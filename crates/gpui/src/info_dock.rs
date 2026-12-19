@@ -265,8 +265,8 @@ impl MediaTab {
     /// in both. Media here is the image, video and
     /// sticker kinds and docs the document kind, a
     /// view-once photo still standing as its
-    /// placeholder tile, as in core, while a carousel
-    /// stands on no media tab where core
+    /// placeholder tile, as in core, and a carousel
+    /// standing as its blocks placeholder, as core
     /// counts and collects it as media. A link is an
     /// attached link preview or an http(s) href the
     /// bubble linkify finds in the painted text (the
@@ -292,7 +292,10 @@ impl MediaTab {
         match self {
             Self::Media => matches!(
                 message.kind,
-                MessageKind::Image | MessageKind::Video | MessageKind::Sticker
+                MessageKind::Image
+                    | MessageKind::Video
+                    | MessageKind::Sticker
+                    | MessageKind::Carousel
             ),
             Self::Links => !message.view_once && gallery_link_url(message).is_some(),
             Self::Docs => message.kind == MessageKind::Document,
@@ -365,7 +368,9 @@ pub fn gallery_tap(messages: &[&Message], tab: MediaTab, index: usize) -> Option
         // and the full gallery's open route alike: the
         // tap locates the message instead of dumping
         // the reader into the gallery with no viewer.
-        MediaTab::Media if message.view_once => Some(GalleryTap::Locate(message.id)),
+        MediaTab::Media if message.view_once || message.kind == MessageKind::Carousel => {
+            Some(GalleryTap::Locate(message.id))
+        }
         MediaTab::Media => Some(GalleryTap::Media(message.id)),
         MediaTab::Links => gallery_link_url(message).map(GalleryTap::Link),
         MediaTab::Docs => Some(GalleryTap::Document(message.id)),
@@ -382,7 +387,19 @@ pub fn gallery_tap(messages: &[&Message], tab: MediaTab, index: usize) -> Option
 /// same bytes the conversation tile paints.
 #[must_use]
 pub fn gallery_photos<'a>(messages: &[&'a Message]) -> Vec<Option<&'a [u8]>> {
-    messages.iter().map(|message| message.paintable_media_bytes().map(|bytes| &bytes[..])).collect()
+    messages
+        .iter()
+        .map(|message| {
+            // A carousel cell is its blocks placeholder,
+            // never card content, so its bytes stand
+            // nowhere in the grid, the egui cell whole.
+            if message.kind == MessageKind::Carousel {
+                None
+            } else {
+                message.paintable_media_bytes().map(|bytes| &bytes[..])
+            }
+        })
+        .collect()
 }
 
 /// Disappearing-messages duration, the native four-step set.
@@ -737,6 +754,10 @@ pub struct GalleryItem<'a> {
     /// chip instead of the play disc and duration, the
     /// global gallery's tile rule.
     pub gif: bool,
+    /// A carousel tile: its blocks placeholder stands
+    /// and its tap locates the message, the egui cell
+    /// whole, never card content.
+    pub carousel: bool,
 }
 
 /// The tile marks one message's gallery item carries:
@@ -4513,6 +4534,9 @@ fn gallery_tile_content(theme: Theme, photo: Option<&[u8]>, item: &GalleryItem<'
     if item.view_once {
         return gallery_tile_placeholder(theme, Icon::Lock).into_any_element();
     }
+    if item.carousel {
+        return gallery_tile_placeholder(theme, Icon::Blocks).into_any_element();
+    }
     let moving = item.video_secs.is_some() || item.gif;
     match photo.and_then(crate::avatar::media_source) {
         Some(source) => {
@@ -4547,7 +4571,9 @@ fn gallery_tile_content(theme: Theme, photo: Option<&[u8]>, item: &GalleryItem<'
 fn gallery_tile_label(item: &GalleryItem<'_>, locale: Locale) -> String {
     let title = if item.title.is_empty() {
         i18n::t(
-            if item.gif {
+            if item.carousel {
+                "message.carousel"
+            } else if item.gif {
                 "message.gif"
             } else if item.video_secs.is_some() {
                 "profile.gallery_video"
@@ -7912,6 +7938,7 @@ mod tests {
             view_once: false,
             video_secs,
             gif,
+            carousel: false,
         };
         assert_eq!(
             gallery_tile_label(&item("Photo", "12:30", None, false), Locale::En),
@@ -7956,11 +7983,18 @@ mod tests {
             assert_eq!(slice.len(), counts.of(tab), "{tab:?} slice matches its count");
             assert_eq!(gallery_photos(&slice).len(), slice.len());
         }
-        // The demo media carries no bytes, so both
-        // drawer tiles stand on the placeholder, the
-        // same field the conversation tile reads.
+        // The carousel stands among the demo media as
+        // core counts it, and its placeholder tile
+        // carries no bytes into the grid.
         let slice = gallery_messages(&messages, MediaTab::Media);
-        assert_eq!(gallery_photos(&slice), vec![None, None]);
+        assert_eq!(slice.len(), 2);
+        let photos = gallery_photos(&slice);
+        assert_eq!(photos.len(), slice.len());
+        for (message, photo) in slice.iter().zip(&photos) {
+            if message.kind == MessageKind::Carousel {
+                assert!(photo.is_none(), "the carousel cell paints no card content");
+            }
+        }
         // View-once never hands bytes to a drawer tile,
         // even with bytes on the message by mistake.
         let mut once = slice[0].clone();
@@ -8121,6 +8155,17 @@ mod tests {
             gallery_tap(&sealed, MediaTab::Media, 1),
             Some(GalleryTap::Locate(MessageId(7)))
         );
+        // A carousel stands on the media tab as core
+        // counts it, and its placeholder tile locates
+        // the message, never the viewer.
+        let carousel = [case(9, MessageKind::Carousel, "")];
+        let carousel: Vec<&Message> = carousel.iter().collect();
+        assert!(MediaTab::Media.includes(carousel[0]));
+        assert_eq!(
+            gallery_tap(&carousel, MediaTab::Media, 0),
+            Some(GalleryTap::Locate(MessageId(9)))
+        );
+        assert_eq!(MediaCounts::from_messages(carousel.iter().copied()).media, 1);
     }
 
     #[test]

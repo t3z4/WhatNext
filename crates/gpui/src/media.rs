@@ -166,6 +166,10 @@ pub enum MediaKind {
     },
     /// A sticker.
     Sticker,
+    /// A carousel template message: media in the core
+    /// gallery set, painted as its placeholder cell and
+    /// located in the stream on tap, the egui cell whole.
+    Carousel,
     /// A document row.
     Document {
         /// File name as shared.
@@ -196,6 +200,7 @@ impl MediaKind {
                 Self::Video { .. } => "message.video",
                 Self::Gif { .. } => "message.gif",
                 Self::Sticker => "stickers.sticker",
+                Self::Carousel => "message.carousel",
                 Self::Document { .. } => "message.document",
                 Self::Link { .. } => "event.link",
             },
@@ -249,6 +254,11 @@ impl MediaKind {
             // its own kind and label, the core gallery
             // set whole, never as a photo.
             MessageKind::Sticker => Some(Self::Sticker),
+            // A carousel stands on the media tab under
+            // its own kind, the core gallery set whole:
+            // its cell is the blocks placeholder and its
+            // tap locates the message, never a viewer.
+            MessageKind::Carousel => Some(Self::Carousel),
             MessageKind::Video if message.gif_playback => {
                 Some(Self::Gif { duration_secs: message.video_secs })
             }
@@ -273,7 +283,6 @@ impl MediaKind {
             | MessageKind::Order
             | MessageKind::Buttons
             | MessageKind::ListMsg
-            | MessageKind::Carousel
             | MessageKind::Unavailable
             | MessageKind::Notice
             | MessageKind::System => {
@@ -624,6 +633,10 @@ pub fn open_route(item: &MediaItem) -> OpenRoute {
             OpenRoute::Viewer
         }
         MediaKind::Document { .. } => OpenRoute::Download,
+        // The carousel cell locates its message in the
+        // stream, where its cards answer, the egui
+        // gallery cell whole.
+        MediaKind::Carousel => OpenRoute::LocateInChat,
         MediaKind::Link { url, .. } => link_route(url),
     }
 }
@@ -821,7 +834,10 @@ impl GalleryTab {
     pub const fn matches(self, kind: &MediaKind) -> bool {
         match self {
             Self::Photos => {
-                matches!(kind, MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. })
+                matches!(
+                    kind,
+                    MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. } | MediaKind::Carousel
+                )
             }
             Self::Videos => matches!(kind, MediaKind::Video { .. }),
             Self::Documents => matches!(kind, MediaKind::Document { .. }),
@@ -994,7 +1010,7 @@ pub const fn star_eligible(item: &MediaItem) -> bool {
 /// bytes are the item's own kind, not the link's.
 #[must_use]
 pub const fn download_eligible(item: &MediaItem) -> bool {
-    !item.view_once && !matches!(item.kind, MediaKind::Link { .. })
+    !item.view_once && !matches!(item.kind, MediaKind::Link { .. } | MediaKind::Carousel)
 }
 
 /// Whether one item may be deleted from the gallery at
@@ -1367,7 +1383,9 @@ impl GalleryState {
         let mut counts = TabCounts::default();
         for item in items.iter().filter(|item| self.scope.contains(item)) {
             match item.kind {
-                MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. } => counts.photos = counts.photos.saturating_add(1),
+                MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. } | MediaKind::Carousel => {
+                    counts.photos = counts.photos.saturating_add(1)
+                }
                 MediaKind::Video { .. } => counts.videos = counts.videos.saturating_add(1),
                 MediaKind::Document { .. } => counts.documents = counts.documents.saturating_add(1),
                 MediaKind::Link { .. } => counts.links = counts.links.saturating_add(1),
@@ -4973,6 +4991,7 @@ fn gallery_kind_tag(kind: &MediaKind) -> u8 {
         MediaKind::Sticker => 3,
         MediaKind::Document { .. } => 4,
         MediaKind::Link { .. } => 5,
+        MediaKind::Carousel => 6,
     }
 }
 
@@ -6175,6 +6194,45 @@ pub struct StickerPack {
     pub stickers: Vec<StickerItem>,
 }
 
+/// One open sticker pack dialog: the snapshot a
+/// sticker tap resolved, the egui pack view whole.
+/// `pack_name` is `None` when no local pack holds the
+/// tapped sticker, and no name is invented for it;
+/// `stickers` then stands empty and the dialog heads
+/// with the tapped sticker itself. `highlight` names
+/// the tapped sticker inside its pack, ringed in the
+/// accent. `preview` is the tapped sticker's own
+/// pixels when they stand decoded. `favorite` reports
+/// the standing favorite state and offers no toggle,
+/// the egui row whole.
+#[derive(Clone, Default)]
+pub struct StickerPackView {
+    /// The pack's name, when a local pack holds it.
+    pub pack_name: Option<String>,
+    /// The pack's stickers, in pack order.
+    pub stickers: Vec<StickerItem>,
+    /// The tapped sticker's id inside the pack.
+    pub highlight: Option<u64>,
+    /// The tapped sticker's pixels, when decoded.
+    pub preview: Option<ImageSource>,
+    /// The tapped sticker stands in favorites.
+    pub favorite: bool,
+    /// The grid scroll, kept across frames.
+    pub scroll: crate::r#virtual::StandingScroll,
+}
+
+impl std::fmt::Debug for StickerPackView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StickerPackView")
+            .field("pack_name", &self.pack_name)
+            .field("stickers", &self.stickers.len())
+            .field("highlight", &self.highlight)
+            .field("preview", &self.preview.as_ref().map(|_| "<image>"))
+            .field("favorite", &self.favorite)
+            .finish()
+    }
+}
+
 /// One GIF already on this device: sent, received or saved.
 /// There is no remote GIF catalogue behind this tab.
 #[derive(Clone)]
@@ -7088,6 +7146,8 @@ pub enum MediaAction {
     /// Send a synced sticker by its filehash; only a
     /// tile whose bytes landed raises it.
     PickSyncedSticker(String),
+    /// Close the sticker pack dialog without sending.
+    CloseStickerPack,
     /// Favorite or unfavorite a sticker.
     ToggleStickerFavorite(u64),
     /// Send a local GIF.
@@ -8547,7 +8607,12 @@ fn media_cell<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let selected = state.selection.contains(&item.id);
-    let content: AnyElement = if item.view_once {
+    let content: AnyElement = if matches!(item.kind, MediaKind::Carousel) && !item.view_once {
+        // The carousel cell is its blocks placeholder,
+        // never card content, the egui gallery cell
+        // whole; its tap locates the message.
+        tile_placeholder(theme, Icon::Blocks, item.kind.label(locale), cell).into_any_element()
+    } else if item.view_once {
         tile_placeholder(theme, Icon::LooksOne, i18n::t("view_once.label", locale), cell)
             .into_any_element()
     } else {
@@ -11426,6 +11491,252 @@ fn gif_body<T: 'static>(
 // Camera capture render
 // ----------------------------------------------------------------
 
+
+/// One frame of the sticker pack dialog, caller-resolved
+/// from the tap's snapshot.
+#[derive(Clone, Copy)]
+pub struct StickerPackProps<'a> {
+    /// Tokens for the active scheme.
+    pub theme: Theme,
+    /// The open pack snapshot.
+    pub view: &'a StickerPackView,
+    /// Panel width; the egui dialog keeps its wider
+    /// 400 pt content, clamped narrow by the caller.
+    pub width: f32,
+    /// Interface locale for the dialog words.
+    pub locale: Locale,
+}
+
+impl std::fmt::Debug for StickerPackProps<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StickerPackProps")
+            .field("theme", &self.theme)
+            .field("view", &self.view)
+            .field("width", &self.width)
+            .finish()
+    }
+}
+
+/// Render the sticker pack dialog, the egui pack view
+/// whole: the pack icon and name at the head with its
+/// sticker count and the close button, the tapped
+/// sticker large above the grid it belongs to, the
+/// favorite state when it stands, and the pack grid
+/// whose tiles send, the tapped one ringed in the
+/// accent, scrolling inside the dialog. A view with no
+/// known pack heads with the tapped sticker itself and
+/// the plain kind label: no name is invented, and no
+/// grid stands behind it. Every painted control
+/// registers a focus stop in painted order while the
+/// shell collects, so Tab traps inside the modal.
+pub fn render_sticker_pack<T: 'static>(
+    props: &StickerPackProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let view = props.view;
+    let width = if props.width.is_finite() {
+        props.width.clamp(0.0, 16_384.0)
+    } else {
+        400.0
+    };
+    // Header: the tapped sticker, else the pack's first
+    // decoded sticker, as its icon beside the name, the
+    // native pack page's head.
+    let icon = view.preview.clone().or_else(|| {
+        view.stickers.iter().find_map(|sticker| sticker.thumb.clone())
+    });
+    let title = view
+        .pack_name
+        .clone()
+        .unwrap_or_else(|| i18n::t("stickers.sticker", props.locale).to_string());
+    let mut header = div()
+        .px(px(theme.spacing.s4))
+        .pt(px(theme.spacing.s4))
+        .flex()
+        .items_start()
+        .gap(px(theme.spacing.s2));
+    if let Some(source) = &icon {
+        header = header.child(sized_image(
+            theme,
+            source,
+            crate::asset_cache::ImageClass::Sticker,
+            40.0,
+            40.0,
+            ObjectFit::Contain,
+        ));
+    }
+    let mut head_text = div().flex_1().flex().flex_col().child(
+        div()
+            .text_size(px(theme.type_scale.body))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colors.text_primary.gpui())
+            .child(title),
+    );
+    if view.pack_name.is_some() {
+        head_text = head_text.child(
+            div()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(i18n::tf(
+                    "stickers.pack_count",
+                    props.locale,
+                    &[("count", &view.stickers.len().to_string())],
+                )),
+        );
+    }
+    header = header.child(head_text).child(icon_button(
+        theme,
+        "media-sticker-pack-close",
+        Icon::X,
+        false,
+        colors.text_primary,
+        i18n::t("common.close", props.locale),
+        MediaAction::CloseStickerPack,
+        cx,
+        on_action,
+    ));
+    let mut panel = surface(theme).w(px(width)).flex().flex_col().child(header);
+    // The tapped sticker, large, when its pack stands:
+    // the sticker the user tapped is the subject, above
+    // the grid it belongs to. With no known pack the
+    // header icon already is that sticker, so no second
+    // large copy stands.
+    if let (Some(source), true) = (&view.preview, view.pack_name.is_some()) {
+        panel = panel.child(
+            div()
+                .pt(px(theme.spacing.s3))
+                .flex()
+                .justify_center()
+                .child(sized_image(
+                    theme,
+                    source,
+                    crate::asset_cache::ImageClass::Sticker,
+                    120.0,
+                    120.0,
+                    ObjectFit::Contain,
+                )),
+        );
+    }
+    // Favorite state, only when it stands: favorites
+    // are set by the phone's sync and the picker's own
+    // disc, so the row reports the state and offers no
+    // toggle.
+    if view.favorite {
+        panel = panel.child(
+            div()
+                .px(px(theme.spacing.s4))
+                .pt(px(theme.spacing.s2_5))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(icons::element_selected(
+                    Icon::Star,
+                    icons::SIZE_BADGE,
+                    colors.accent,
+                ))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(i18n::t("stickers.in_favorites", props.locale)),
+                ),
+        );
+    }
+    if !view.stickers.is_empty() {
+        // The pack grid: one 52 pt tile per sticker, the
+        // tapped one ringed in the accent, a tap sending
+        // that sticker through the picker's own send
+        // path, scrolling inside the dialog past 320.
+        let cols = (((width - theme.spacing.s4 * 2.0 + theme.spacing.s2) / 60.0).floor()
+            as usize)
+            .clamp(1, 12);
+        let rows: Vec<AnyElement> = view
+            .stickers
+            .chunks(cols)
+            .enumerate()
+            .map(|(row_index, chunk)| {
+                let cells: Vec<AnyElement> = chunk
+                    .iter()
+                    .enumerate()
+                    .map(|(col_index, sticker)| {
+                        let index = row_index.saturating_mul(cols).saturating_add(col_index);
+                        let content: AnyElement = match &sticker.thumb {
+                            Some(source) => sized_image(
+                                theme,
+                                source,
+                                crate::asset_cache::ImageClass::Sticker,
+                                52.0,
+                                52.0,
+                                ObjectFit::Contain,
+                            ),
+                            None => tile_placeholder(
+                                theme,
+                                Icon::Sticker,
+                                &sticker.label,
+                                52.0,
+                            )
+                            .into_any_element(),
+                        };
+                        let id = sticker.id;
+                        let stop_id = format!("media-sticker-pack-cell-{index}");
+                        let focused = register_focus_stop(
+                            &stop_id,
+                            &sticker.label,
+                            MediaAction::PickSticker(id),
+                        );
+                        let highlighted = view.highlight == Some(id);
+                        div()
+                            .id(stop_id)
+                            .role(Role::Button)
+                            .aria_label(sticker.label.clone())
+                            .size(px(52.0))
+                            .flex_none()
+                            .rounded(px(theme.radius.small))
+                            .when(highlighted, |cell| {
+                                cell.border_2().border_color(colors.accent.gpui())
+                            })
+                            .when(focused, |cell| {
+                                cell.border_2().border_color(colors.focus_ring.gpui())
+                            })
+                            .overflow_hidden()
+                            .cursor_pointer()
+                            .hover(|style| style.bg(colors.bg_search.gpui()))
+                            .child(content)
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                on_action(this, MediaAction::PickSticker(id), cx);
+                            }))
+                            .into_any_element()
+                    })
+                    .collect();
+                div()
+                    .px(px(theme.spacing.s4))
+                    .pb(px(theme.spacing.s2))
+                    .flex()
+                    .gap(px(theme.spacing.s2))
+                    .children(cells)
+                    .into_any_element()
+            })
+            .collect();
+        panel = panel.child(
+            div()
+                .id("media-sticker-pack-scroll")
+                .mt(px(theme.spacing.s3))
+                .max_h(px(320.0))
+                .overflow_y_scroll()
+                .track_scroll(view.scroll.handle())
+                .flex()
+                .flex_col()
+                .children(rows),
+        );
+    }
+    image_cache(retain_all("media-sticker-pack"))
+        .child(panel.pb(px(theme.spacing.s4)))
+        .into_any_element()
+}
+
 /// One frame of the camera capture dialog, caller-resolved
 /// from the capture session: the latest preview frame, or
 /// the honest reason there is none yet.
@@ -13108,6 +13419,35 @@ mod tests {
     }
 
     #[test]
+    fn a_carousel_message_files_as_media_and_locates() {
+        // Core counts and collects a carousel as
+        // media; the gallery files it under its own
+        // kind on the Photos tab, counts it there,
+        // paints its blocks placeholder and locates
+        // the message on tap, never a viewer or a
+        // download, the egui cell whole.
+        let model = crate::model::DemoModel::demo();
+        let mut message = model
+            .messages_for(ChatId(1))
+            .into_iter()
+            .next()
+            .expect("demo dataset carries a message")
+            .clone();
+        message.kind = MessageKind::Carousel;
+        let kind = MediaKind::from_message(&message, None).expect("a carousel stands on a tab");
+        assert_eq!(kind, MediaKind::Carousel);
+        assert_eq!(kind.label(Locale::En), "Carousel");
+        assert!(!kind.viewable());
+        assert!(GalleryTab::Photos.matches(&kind));
+        assert!(!GalleryTab::Videos.matches(&kind));
+        let carousel = item(9, kind);
+        let counts = GalleryState::global().counts(std::slice::from_ref(&carousel));
+        assert_eq!((counts.photos, counts.videos, counts.links), (1, 0, 0));
+        assert_eq!(open_route(&carousel), OpenRoute::LocateInChat);
+        assert!(!download_eligible(&carousel));
+    }
+
+    #[test]
     fn selection_and_escape_unwind_one_layer_at_a_time() {
         let items = sample();
         let mut gallery = GalleryState::global();
@@ -13564,8 +13904,8 @@ mod tests {
         assert_eq!(sticker_pack_index_for_item(&packs, 10), Some(0));
         assert_eq!(sticker_pack_index_for_item(&packs, 20), Some(1));
         // A sticker no local pack holds names no pack:
-        // the tap opens the favorites seat, never an
-        // invented pack.
+        // the dialog heads with the sticker itself,
+        // never an invented pack.
         assert_eq!(sticker_pack_index_for_item(&packs, 99), None);
         assert_eq!(sticker_pack_index_for_item(&[], 10), None);
     }

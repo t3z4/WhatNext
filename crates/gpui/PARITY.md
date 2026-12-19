@@ -44281,3 +44281,69 @@ frame for the wrapped chip stay UNVERIFIED, the wrap
 anatomy standing on the egui event pill alone. No
 parity item rises on this lane; checked parity stays
 6 of 110.
+
+## Sticker pack dialog and carousel gallery cell (batch 138)
+
+The batch 137 sticker tap opened the picker on its
+stickers tab, standing in for the egui pack dialog
+that was never ported. The tap now opens the dialog
+itself, the egui pack view whole: a centered modal
+over the tinted backdrop at the wider 400 pt content
+clamped narrow, the pack icon and name at the head
+with its sticker count and the close button, the
+tapped sticker large above the grid it belongs to,
+the favorite state when it stands, and the pack
+grid of 52 pt tiles scrolling inside the dialog,
+the tapped tile ringed in the accent and a tile tap
+sending that sticker through the picker send path.
+The backdrop release, the close button and Escape
+dismiss it, and Tab traps in its stops in painted
+order. The pack is the one this session sent the
+sticker from, the session identity batch 137
+recorded; a received sticker carries no pack id on
+the wire or the model, so its dialog heads with the
+sticker itself and the plain kind label and no pack
+is invented for it. The favorite row reports the
+standing state alone, the local pack favorite on
+the tapped sticker or the synced favorite whose
+landed bytes are this sticker's own, and offers no
+toggle. The picker pack chips still select a pack
+inside the picker; only the bubble tap moved.
+
+The surface audit after it read the batch 137
+remainders whole. The most impactful real defect
+stood in the gallery: core counts and collects a
+carousel as media, but this shell filed it on no
+gallery tab, so a carousel vanished from the media
+gallery and the dock counts beside it. A carousel
+now files under its own kind on the Photos tab and
+in the dock media tab, counts there, paints its
+blocks placeholder cell with no card content, and
+its tap locates the message in the stream, never a
+viewer or a download, the egui gallery cell whole.
+Its kind label is the one new catalog row, English
+Carousel and Indonesian Karosel, and the catalog
+pins move with it. The standalone product remainder
+stands as found: no product kind in the backend or
+core set.
+
+Proof on the worker box at this lane's head (patch
+sha256 verified identical before applying): the
+sticker tap dialog test, the carousel gallery test,
+the dock gallery identity and slice tests and the
+i18n catalog and literal guard tests pass, and the
+five settings mobile surfaces capture at 810 by
+1440 dark English byte identical to the batch 121
+final set, so no adopted anatomy moved. The wider
+sticker, gallery and i18n filter at the lane base
+also named stale catalog and literal guard pins,
+which this lane updates with the new row; the demo
+photo bytes test fails the same way at the base
+and stands named, not fixed here. No parity item
+rises
+on this lane; checked parity stays 6 of 110.
+Stated remainders: the dialog has no exit motion
+yet, the picker pack header still selects inside
+the picker rather than opening the dialog as egui
+does, and a live sticker tap and a live carousel
+gallery cell on the paired account stay UNVERIFIED.

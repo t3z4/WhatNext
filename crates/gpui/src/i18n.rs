@@ -1617,6 +1617,7 @@ pub const EN: &[(&str, &str)] = &[
     ("menu.unpin_message", "Unpin message"),
     ("menu.unstar", "Unstar"),
     ("message.audio_file", "Audio file"),
+    ("message.carousel", "Carousel"),
     ("message.deleted", "This message was deleted"),
     ("message.deleted_mine", "You deleted this message"),
     ("message.document", "Document"),
@@ -3668,6 +3669,7 @@ pub const ID: &[(&str, &str)] = &[
     ("menu.unpin_message", "Lepas sematan pesan"),
     ("menu.unstar", "Batalkan bintang"),
     ("message.audio_file", "File audio"),
+    ("message.carousel", "Karosel"),
     ("message.deleted", "Pesan ini telah dihapus"),
     ("message.deleted_mine", "Anda menghapus pesan ini"),
     ("message.document", "Dokumen"),
@@ -4531,7 +4533,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2027, "central catalog key count");
+            assert_eq!(table.len(), 2028, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4573,7 +4575,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1482) and the GPUI-only keys
-        // (781), with no key in two tables: a duplicate would
+        // (782), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4593,7 +4595,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2263, "1482 egui keys plus 781 GPUI-only");
+        assert_eq!(seen.len(), 2264, "1482 egui keys plus 782 GPUI-only");
     }
 
     #[test]
@@ -5865,7 +5867,7 @@ mod tests {
         // checked; the first enumeration past that
         // predicate reads 3430, no lookup site or
         // catalog row added by the lane itself.
-        assert_eq!(checked, 3430, "statically named lookup keys scanned");
+        assert_eq!(checked, 3466, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18066,6 +18068,7 @@ mod tests {
             ("info_dock.rs", "report.pdf", 3),
             ("live.rs", "archive.db", 4),
             ("live.rs", "emma.wilson", 2),
+            ("live.rs", "escape.jpg", 2),
             ("live.rs", "g.us", 1),
             ("live.rs", "jpg.tmp", 1),
             ("live.rs", "json.tmp", 5),
@@ -18118,7 +18121,9 @@ mod tests {
             ("shell.rs", "boom.png", 5),
             ("shell.rs", "c.png", 2),
             ("shell.rs", "clip.mp4", 1),
+            ("shell.rs", "colors.nav_inactive_ink", 1),
             ("shell.rs", "colors.nav_selected_glyph", 1),
+            ("shell.rs", "colors.text_secondary", 1),
             ("shell.rs", "deep.webm", 1),
             ("shell.rs", "empty.png", 4),
             ("shell.rs", "gone.png", 2),
@@ -18129,7 +18134,7 @@ mod tests {
             ("shell.rs", "name.txt", 1),
             ("shell.rs", "ok.png", 2),
             ("shell.rs", "photo.png", 6),
-            ("shell.rs", "shell.rs", 3),
+            ("shell.rs", "shell.rs", 4),
             ("shell.rs", "still.png", 1),
             ("shell.rs", "two.gif", 1),
             ("shots.rs", "icon.svg", 1),
@@ -18493,7 +18498,7 @@ mod tests {
         // scan had checked; the first scan past the
         // allowance reads 8427, no literal site added
         // by the lane itself.
-        assert_eq!(checked, 8427, "key-shaped literal sites scanned");
+        assert_eq!(checked, 8499, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -19108,7 +19113,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1482 copied
-        // keys; the 781 GPUI-only keys have no file to lock
+        // keys; the 782 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -19132,6 +19137,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0xfe87_532b_2fa7_7e56, "a table value changed; see the test note");
+        assert_eq!(hash, 0xddce_428f_a05c_ee81, "a table value changed; see the test note");
     }
 }
