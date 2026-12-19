@@ -166,6 +166,13 @@ jobs:
       - name: Build (PGO)
         run: bash scripts/pgo-release-build.sh
 
+      # Smoke start: the headless bench path loads every
+      # import, runs, and exits without a window or GPU, so
+      # a binary that cannot start on its platform fails
+      # here instead of on a user's machine.
+      - name: Smoke start (headless bench)
+        run: ./target/release/whatnext --bench
+
       - name: Package (binary, RPM, .deb, and AppImage)
         run: scripts/ci/package-linux.sh
 
@@ -233,6 +240,13 @@ jobs:
 
       - name: Build
         run: cargo build --locked --release -p gpui-app --features whatsapp
+
+      # Smoke start: the headless bench path loads every
+      # import, runs, and exits without a window or GPU, so
+      # a binary that cannot start on its platform fails
+      # here instead of on a user's machine.
+      - name: Smoke start (headless bench)
+        run: ./target/release/whatnext --bench
 
       - name: Package (raw binary)
         run: |
@@ -348,6 +362,20 @@ jobs:
             exit 1
           }
           Write-Host "whatnext.exe imports system DLLs only and uses the Windows GUI subsystem"
+
+      # Smoke start: the headless bench path forces the
+      # loader to resolve every import before main runs,
+      # so a missing runtime DLL fails here with the
+      # loader error instead of on a user's machine. The
+      # GUI subsystem has no console for the bench numbers,
+      # so the exit code is the proof; Start-Process -Wait
+      # is what makes PowerShell wait for a GUI binary.
+      - name: Smoke start (headless bench)
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath target/release/whatnext.exe -ArgumentList --bench -Wait -PassThru -NoNewWindow
+          Write-Host "whatnext.exe --bench exit code: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
 
       - name: Package (installer)
         shell: pwsh
@@ -497,6 +525,13 @@ jobs:
 
       - name: Build
         run: cargo build --locked --release -p gpui-app --features whatsapp
+
+      # Smoke start: the headless bench path loads every
+      # import, runs, and exits without a window or GPU, so
+      # a binary that cannot start on its platform fails
+      # here instead of on a user's machine.
+      - name: Smoke start (headless bench)
+        run: ./target/release/whatnext --bench
 
       - name: Package (binary and .app bundle)
         shell: bash
