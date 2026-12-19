@@ -286,16 +286,24 @@ jobs:
 
       # libsqlite3-sys builds SQLCipher, which needs OpenSSL:
       # the Windows runners carry it in the preinstalled
-      # vcpkg, so install the x64 triplet and point the build
-      # at it instead of adding a system package.
+      # vcpkg, so install the static x64 triplet and point
+      # the build at it instead of adding a system package.
+      # Static is load-bearing: the installer ships
+      # whatnext.exe alone, and the dynamic triplet made
+      # 0.3.0 import libcrypto-3-x64.dll, which no clean
+      # Windows install has, so the app failed to start.
+      # The Build step pairs this with a static CRT, so the
+      # exe imports Windows system DLLs only; the verify
+      # step after the build fails the job if that regresses.
       - name: OpenSSL (Windows)
         shell: pwsh
         run: |
-          vcpkg install openssl:x64-windows
-          $dir = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows"
+          vcpkg install openssl:x64-windows-static
+          $dir = "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows-static"
           "OPENSSL_DIR=$dir" >> $env:GITHUB_ENV
           "OPENSSL_LIB_DIR=$dir\lib" >> $env:GITHUB_ENV
           "OPENSSL_INCLUDE_DIR=$dir\include" >> $env:GITHUB_ENV
+          "OPENSSL_STATIC=1" >> $env:GITHUB_ENV
 
       - name: Rust toolchain (stable)
         uses: dtolnay/rust-toolchain@stable
@@ -304,7 +312,42 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Build
+        env:
+          # Static CRT: the installer ships the exe alone,
+          # with no VC++ redistributable beside it, so
+          # VCRUNTIME140.dll must not be an import either.
+          RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --locked --release -p gpui-app --features whatsapp
+
+      # The 0.3.0 installer shipped an exe importing
+      # libcrypto-3-x64.dll and VCRUNTIME140.dll, neither
+      # of which it bundled, and a console subsystem that
+      # opened a terminal next to the app. Print the real
+      # import list into the log and fail on any
+      # non-system runtime DLL or a console subsystem, so
+      # a packaging regression cannot ship silently again.
+      - name: Verify Windows imports (system DLLs only, GUI subsystem)
+        shell: pwsh
+        run: |
+          $dumpbin = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $dumpbin) { throw "dumpbin.exe not found on the runner" }
+          $deps = & $dumpbin /dependents target/release/whatnext.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $deps | Write-Host
+          $bad = $deps | Where-Object { $_ -match '(?i)(libcrypto|libssl|vcruntime|msvcp|concrt|ucrtbase|api-ms-win-crt)' }
+          if ($bad) {
+            Write-Error "whatnext.exe imports non-system runtime DLLs the installer does not bundle: $bad"
+            exit 1
+          }
+          $headers = & $dumpbin /headers target/release/whatnext.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $subsystem = $headers | Where-Object { $_ -match 'subsystem' }
+          $subsystem | Write-Host
+          if ($subsystem -notmatch 'Windows GUI') {
+            Write-Error "whatnext.exe is not a Windows GUI subsystem binary: $subsystem"
+            exit 1
+          }
+          Write-Host "whatnext.exe imports system DLLs only and uses the Windows GUI subsystem"
 
       - name: Package (installer)
         shell: pwsh

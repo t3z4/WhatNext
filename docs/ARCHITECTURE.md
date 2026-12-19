@@ -44,7 +44,7 @@ Per-feature status lives in `docs/FEATURE-MATRIX.md`.
 │  │              there is no plugin system.
 │  ├─ gpui/       The shipped app (package gpui-app, binary
   │              whatnext): the interface migrated from egui
-  │              to GPUI in 0.3.0. A default member; parity
+  │              to GPUI. A default member; parity
   │              standing lives in crates/gpui/PARITY.md,
   │              the release contract in
   │              crates/gpui/RELEASE.md.

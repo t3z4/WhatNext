@@ -50,7 +50,9 @@ keyring = "3"
 # Cross-checking for Windows from a non-Windows host has no system
 # OpenSSL for the GNU target, so the SQLCipher build vendors its
 # OpenSSL there. The gate is target_env = "gnu" on purpose: the
-# Windows MSVC release build keeps using the vcpkg OpenSSL from
-# the release workflow, and Linux never builds the vendored copy.
+# Windows MSVC release build keeps using the static vcpkg
+# OpenSSL from the release workflow (the installer ships the
+# exe alone, so no libcrypto DLL may be an import), and Linux
+# never builds the vendored copy.
 [target.'cfg(all(windows, target_env = "gnu"))'.dependencies]
 rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl"] }

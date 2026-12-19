@@ -1,6 +1,6 @@
 pkgbase = whatnext
 	pkgdesc = WhatNext, a fast native WhatsApp client
-	pkgver = 0.3.0
+	pkgver = 0.3.1
 	pkgrel = 1
 	url = https://github.com/t3z4/WhatNext
 	arch = x86_64
@@ -25,7 +25,7 @@ pkgbase = whatnext
 	depends = wayland
 	optdepends = noto-fonts-emoji: color emoji in chats
 	optdepends = xdg-desktop-portal: native file dialogs
-	source = whatnext-0.3.0.tar.gz::https://github.com/t3z4/WhatNext/archive/refs/tags/v0.3.0.tar.gz
+	source = whatnext-0.3.1.tar.gz::https://github.com/t3z4/WhatNext/archive/refs/tags/v0.3.1.tar.gz
 	sha256sums = SKIP
 
 pkgname = whatnext

@@ -33,7 +33,7 @@ and the client crates never draw anything.
 
 | Path | Role |
 |---|---|
-| `crates/app` | The retired egui shell (binary `whatnext-egui`), kept for reference since the interface migrated to GPUI in 0.3.0. Not a default member and not shipped. |
+| `crates/app` | The retired egui shell (binary `whatnext-egui`), kept for reference since the interface migrated to GPUI. Not a default member and not shipped. |
 | `crates/ui-kit` | Pure drawing: widgets, icons, fonts, and theme helpers shared by the app's surfaces, plus the vendored chat doodle tiles both shells paint. It never sees app state or the backend. |
 | `crates/gpui` | The shipped application (package `gpui-app`, binary `whatnext`): the interface on GPUI, surface by surface behind the same backend and store contracts, built for release with the `whatsapp` feature. Parity standing lives in `crates/gpui/PARITY.md`, the release contract in `crates/gpui/RELEASE.md`. |
 | `crates/app/src/conversation/` | The open conversation: `composer.rs` (input row, send path) and `stream.rs` (day chips, unread divider, scrolling). |

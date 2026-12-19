@@ -4,6 +4,22 @@ All notable changes to WhatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [0.3.1] - 2026-12-19
+
+### Fixed
+
+- Windows: the 0.3.0 installer shipped an exe that imported
+  `libcrypto-3-x64.dll` and `VCRUNTIME140.dll`, neither of
+  which it bundled, so WhatNext failed to start on a clean
+  Windows install. The Windows build now links OpenSSL and
+  the C runtime statically, the exe imports Windows system
+  DLLs only, and the release workflow verifies the import
+  list before packaging
+- Windows: a terminal window opened next to the app,
+  because the GPUI entry point was a console-subsystem
+  binary. Release builds are GUI-subsystem again, as the
+  egui shell was
+
 ## [0.3.0] - 2026-12-19
 
 ### Changed
