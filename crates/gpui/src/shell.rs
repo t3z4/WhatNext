@@ -5097,6 +5097,25 @@ impl Shell {
         cx.notify();
     }
 
+    /// Open one chat with its info drawer standing on
+    /// `subpage` from outside the shell: the parity shot
+    /// of the wired drawer painted through the real
+    /// shell, its rows read from the backend the drawer
+    /// paints from.
+    pub fn show_info_drawer_for_shot(
+        &mut self,
+        id: ChatId,
+        subpage: InfoSubpage,
+        cx: &mut Context<Self>,
+    ) {
+        self.activate_chat(id, cx);
+        if !self.platform.drawer_open {
+            self.toggle_drawer(cx);
+        }
+        self.drawer_subpage = subpage;
+        cx.notify();
+    }
+
     /// Stand one mobile root door page from outside
     /// the shell: the parity shot of the wired door
     /// painted through the real shell, its rows read

@@ -46961,3 +46961,68 @@ after batch 148. The pipeline statistics stand 110/110
 touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED, 0
 UNVERIFIED, 0 BELUM. Desktop, light, GPU and touch
 variants stay the recorded separate gaps.
+
+## Batch 150 lane: drawer and info items recounted
+
+Items 9 and 37 to 41 audited whole against the code and
+the standing capture sets at gpui b82409d95, under the
+batch 142 logical criteria: a checked core stands on
+anatomy, tests or live proof, and desktop light, GPU and
+live data variants stay separate recorded gaps unless
+the item itself is that variant.
+
+One small real defect fell out of the audit. The live
+adapter fills the chat record's About from ContactAbout
+and the dock paints an About section, but only from a
+props copy no caller ever set, so the shell drawer never
+showed a fetched About while the record already carried
+it. The dock now derives the line from the chat record,
+direct chats alone and blank painting nothing, with the
+props value standing as a fixture override, the same
+single source rule the username line already follows.
+The batch 150 capture set stands the contact root, the
+group root and the group settings drill in English dark
+on desktop through the real shell, the contact frame
+painting the About section under the business block.
+
+Proof on the worker box adequate-dodo-14135 only
+(patch sha256 verified identical before applying, the
+box source tree hash checked file by file against the
+patched tree, shared target, no VM build): the
+info_dock filter passes 41 of 41 including the new
+About line test, and the batch 150 capture set passes
+1 of 1 ignored with all three frames painted in
+English dark at 2880 by 1800 and no missing tiles.
+
+Verdicts per item. Item 9 rises: the 408 pt push drawer
+paints its identity hero, action circles, row icons and
+member rows in the capture set above, on the drawer
+anatomy already proven. Item 37 rises: the contact root
+paints the photo hero states, the username line, the
+About section after the fix above, the business block
+and the media entry row, with the media grid standing
+on its gallery tests. Item 38 rises: group members,
+admin standing and permissions read from the backend
+group record the shell requests on drawer open, and the
+group root capture paints the member rows. Item 39
+rises: media, starred, notifications, disappearing,
+encryption and chat lock drill inside the dock and
+return through the header back arrow, never as popups,
+with the encryption page painting its honest pending
+line while no security code contract stands. Item 40
+rises: invite link fetch, copy and reset, member
+requests, group settings and reported messages stand
+wired to the backend contract, the settings drill
+painting in the capture set. Item 41 rises: the channel
+info page and the community section with its sibling
+groups stand in the dock anatomy on their standing
+captures and tests.
+
+Six items rise in this lane, 9, 37, 38, 39, 40 and 41;
+lane-local checked parity stands at 55 of 110 items,
+50.0 percent, before the other batch 150 lanes merge.
+The pipeline statistics stand 110/110 touched, 6
+VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0
+BELUM. Desktop light, GPU, live admin data and the
+security code contract stay the recorded separate
+gaps.

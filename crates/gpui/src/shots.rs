@@ -5077,6 +5077,43 @@ mod driver {
         Ok(reports)
     }
 
+    /// Batch 150 drawer proof: the contact root with
+    /// its About section, the group root with its
+    /// member rows and the group settings drill, English
+    /// dark on desktop, painted through the real shell
+    /// so the push drawer reads as the conversation
+    /// paints it.
+    pub fn capture_lane150_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (slug, chat, subpage) in [
+            (
+                "drawer-contact-dark-desktop",
+                crate::model::ChatId(1),
+                info_dock::InfoSubpage::Root,
+            ),
+            (
+                "drawer-group-dark-desktop",
+                crate::model::ChatId(2),
+                info_dock::InfoSubpage::Root,
+            ),
+            (
+                "drawer-group-settings-dark-desktop",
+                crate::model::ChatId(2),
+                info_dock::InfoSubpage::GroupSettings,
+            ),
+        ] {
+            reports.push(capture_one(out_dir, slug, 1440.0, 900.0, move |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.show_info_drawer_for_shot(chat, subpage, cx);
+                    shell
+                })
+            })?);
+        }
+        Ok(reports)
+    }
+
     /// CPU headless frame proxy for the mobile home
     /// surface: one shell window at the 405x720
     /// framing, warmed up, then repainted and
@@ -5314,7 +5351,7 @@ mod driver {
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
 pub use driver::{
     capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
-    capture_doors145_shots, capture_lane147_shots, capture_lane148_shots, capture_lane149_shots,
+    capture_doors145_shots, capture_lane147_shots, capture_lane148_shots, capture_lane149_shots, capture_lane150_shots,
     capture_mobile_frame_proxy,
     capture_near143_shots, capture_rowstate147_shots,
     capture_near146_shots, capture_notif145_shots, capture_settings_mobile_shots,
@@ -5328,7 +5365,7 @@ use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 mod capture_tests {
     use super::{
         capture_appearance144_shots, capture_business_home_shots, capture_core_shots,
-        capture_doors145_shots, capture_lane147_shots, capture_lane148_shots, capture_lane149_shots,
+        capture_doors145_shots, capture_lane147_shots, capture_lane148_shots, capture_lane149_shots, capture_lane150_shots,
         capture_mobile_frame_proxy,
         capture_near143_shots, capture_rowstate147_shots,
         capture_near146_shots, capture_notif145_shots, capture_settings_mobile_shots,
@@ -5802,6 +5839,35 @@ mod capture_tests {
             assert_eq!(
                 (report.pixels.width, report.pixels.height),
                 (width, height),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_lane150_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_lane150_shots(&out_dir).expect("lane150 capture");
+        assert_eq!(reports.len(), 3);
+        let want = [
+            "drawer-contact-dark-desktop",
+            "drawer-group-dark-desktop",
+            "drawer-group-settings-dark-desktop",
+        ];
+        for (report, name) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (2880, 1800),
                 "framing drifted: {}",
                 report.summary()
             );
