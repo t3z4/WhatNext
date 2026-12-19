@@ -629,3 +629,97 @@ cleanup:
     ctx->buffer_length = 0;
     return ok;
 }
+
+/* ------------------------------------------------------------------ */
+/* Link stubs for the openssl-sys Rust bindings.                      */
+/*                                                                    */
+/* Nothing in WhatNext calls these: SQLCipher uses only the provider */
+/* surface above, and no TLS code exists in the app. But the         */
+/* openssl-sys crate compiles small inline wrappers (for example     */
+/* EVP_PKEY_CTX_set_dh_paramgen_generator over EVP_PKEY_CTX_ctrl,    */
+/* BIO_get_mem_data over BIO_ctrl) into its rlib, and MSVC link.exe  */
+/* resolves every symbol those wrappers reference even though the   */
+/* wrappers themselves are never called, so the final link failed   */
+/* with LNK1120 unresolved externals. These definitions satisfy the */
+/* linker and fail honestly if ever reached: unsupported ctrl calls */
+/* answer the way OpenSSL answers an unknown command, and lookups   */
+/* return NULL, except EVP_get_digestbyname for the digests this    */
+/* provider really implements.                                       */
+/* ------------------------------------------------------------------ */
+
+int EVP_PKEY_CTX_ctrl(void *ctx, int keytype, int optype, int cmd,
+                      int p1, void *p2)
+{
+    (void)ctx;
+    (void)keytype;
+    (void)optype;
+    (void)cmd;
+    (void)p1;
+    (void)p2;
+    return -2;
+}
+
+long BIO_ctrl(void *bio, int cmd, long larg, void *parg)
+{
+    (void)bio;
+    (void)cmd;
+    (void)larg;
+    (void)parg;
+    return 0;
+}
+
+void BIO_set_flags(void *bio, int flags)
+{
+    (void)bio;
+    (void)flags;
+}
+
+void BIO_clear_flags(void *bio, int flags)
+{
+    (void)bio;
+    (void)flags;
+}
+
+const EVP_MD *EVP_MD_CTX_md(const void *ctx)
+{
+    (void)ctx;
+    return NULL;
+}
+
+int EVP_PKEY_assign(void *pkey, int type, void *key)
+{
+    (void)pkey;
+    (void)type;
+    (void)key;
+    return 0;
+}
+
+const EVP_MD *EVP_get_digestbyname(const char *name)
+{
+    if (name == NULL) {
+        return NULL;
+    }
+    if (strcmp(name, "SHA1") == 0 || strcmp(name, "sha1") == 0) {
+        return EVP_sha1();
+    }
+    if (strcmp(name, "SHA256") == 0 || strcmp(name, "sha256") == 0) {
+        return EVP_sha256();
+    }
+    if (strcmp(name, "SHA512") == 0 || strcmp(name, "sha512") == 0) {
+        return EVP_sha512();
+    }
+    return NULL;
+}
+
+int CRYPTO_get_ex_new_index(int class_index, long argl, void *argp,
+                            void *new_func, void *dup_func,
+                            void *free_func)
+{
+    (void)class_index;
+    (void)argl;
+    (void)argp;
+    (void)new_func;
+    (void)dup_func;
+    (void)free_func;
+    return -1;
+}
