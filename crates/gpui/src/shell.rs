@@ -19484,6 +19484,18 @@ impl Shell {
             cx.notify();
             return;
         }
+        // A broadcast write has no linked-device wire
+        // behind it: live states that at the door
+        // instead of walking the recipient picker to a
+        // refusal at Save, the upfront rule the other
+        // unwired doors (payments, catalog edit,
+        // automatic messages, channel report, backup)
+        // already stand on. The demo applies writes
+        // locally, so its flow opens whole.
+        if action == NewChatAction::NewBroadcast && !self.backend.broadcast_write_available() {
+            self.broadcast_unavailable(cx);
+            return;
+        }
         // The standing confirmation is read before `apply`
         // closes it; confirming is the caller's step.
         let confirm = if action == NewChatAction::Confirm {
@@ -46421,6 +46433,12 @@ mod tests {
             reset(shell, Destination::NewChat, two, panel, false);
             shell.on_new_chat_action(NewChatAction::OpenChat(other), cx);
             faces.push(("new chat open chat painted", shell.open_chat == Some(other)));
+            reset(shell, Destination::NewChat, two, panel, false);
+            shell.on_new_chat_action(NewChatAction::NewBroadcast, cx);
+            faces.push((
+                "demo broadcast door opens the recipient picker",
+                shell.new_chat_state.page == new_chat::NewChatPage::BroadcastRecipients,
+            ));
             reset(shell, Destination::NewChat, two, panel, false);
             shell.on_new_chat_action(NewChatAction::NewCommunity, cx);
             faces.push((

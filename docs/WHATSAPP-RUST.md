@@ -107,15 +107,64 @@ decision, not a bug fix.
   (view, country codes, cursor) and the server response
   shapes are not yet verified live, the categories
   preview and recommended operations stay unused, and
-  the egui shell has no Find Channels page. Business
-  payments have no such path: of the library's 200
-  generated MEX operations the only payment ones are
+  the egui shell has no Find Channels page.
+
+## Doors with no wire behind them
+
+Six surfaces paint in the shell with no command the
+pinned library can carry. Each was audited against the
+typed facades, the 212 generated and retained MEX
+operations, the app-state verbs, and the spam-report
+flows at the pin, not assumed from the facade alone.
+Near-miss operations are named so the next audit does
+not re-litigate them. Every door states its reason up
+front (a notice card, a disabled Save, or a refusal at
+the row) instead of offering a flow that refuses at
+the end, and no local stand-in pretends to be a server
+write.
+
+- **Payments.** The only payment MEX operations are
   `br_resolve_payment_account_link` (resolving a Brazil
   payment link code to an account) and
   `payments_passkey_has_credential` (whether a payments
-  passkey exists), neither of which lists payment
-  methods or history or adds a method, so the payments
-  surface stays unavailable with its reason stated.
+  passkey exists). Neither lists payment methods or
+  history or adds a method, so the payments surface
+  stays unavailable with its reason stated.
+- **Catalog write.** The business facade reads catalogs,
+  collections, and orders and writes the profile; the
+  catalog MEX operations are queries, plus
+  `report_product`, which reports a product and edits
+  nothing. Placing an order has a mutation,
+  `biz_create_order`, but its `products` variable is an
+  opaque string whose encoding no capture in the repo
+  establishes, so placing, accepting, and declining
+  orders stay unavailable rather than guessed.
+- **Away and greeting messages.** No facade, MEX
+  operation, or app-state verb carries an automatic
+  message; the quick-reply feature is manual replies
+  only. The pages paint their reason and rest Save.
+- **Broadcast list write.** No create, edit, delete, or
+  send stands in the contract, and the app-state verbs
+  name business broadcast campaigns, not list writes.
+  Live lists read from the roster; the New broadcast
+  row refuses at the tap. The demo applies writes
+  locally, labelled as demo.
+- **Channel report.** The newsletter facade has no
+  report, and the spam-report flows cover group,
+  message, contact, and status reports only.
+  `fetch_newsletter_reports` reads reports and appeals
+  against channels the account owns, and
+  `create_report_appeal` appeals one; neither submits
+  a report against another channel. The report page
+  paints its reason and offers Close.
+- **Chat backup.** The retained MEX operations name a
+  labyrinth backup (`create_labyrinth_backup` and its
+  upload and epoch siblings), an encrypted-backup
+  subsystem with no facade, key ceremony, or restore
+  path in the library. Wiring the mutation alone would
+  claim a backup nothing can restore, so the backup
+  door states that chats stay in the encrypted archive
+  on this device.
 
 ## Checking a feature against the library
 
