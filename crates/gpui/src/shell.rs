@@ -5221,7 +5221,9 @@ impl Shell {
     /// backend the panel paints from. The product
     /// detail and the cart stand on the first catalog
     /// product the port answers, the way a tap on its
-    /// row and its add control land there.
+    /// row and its add control land there, and the order
+    /// detail stands on the first order the port answers,
+    /// the way a tap on its orders row lands there.
     pub fn show_business_page_for_shot(
         &mut self,
         page: business::BusinessPage,
@@ -5246,6 +5248,15 @@ impl Shell {
                         BusinessAction::OpenProduct(product.id)
                     };
                     self.on_business_action(action, cx);
+                }
+            }
+            business::BusinessPage::OrderDetail => {
+                self.on_business_action(
+                    BusinessAction::OpenPage(business::BusinessPage::Orders),
+                    cx,
+                );
+                if let Some(order) = self.backend.business_orders().into_iter().next() {
+                    self.on_business_action(BusinessAction::OpenOrder(order.order_id), cx);
                 }
             }
             page => {
@@ -17355,7 +17366,11 @@ impl Shell {
                 status::render_portrait(&props, "", cx, Self::on_status_action)
             });
             self.status_focus_stops = stops;
-            let channels = self.channels_element(theme, None, cx);
+            let channels = self.channels_element(
+                theme,
+                Some(self.platform.window.width.min(channels::WIDTH)),
+                cx,
+            );
             return div()
                 .w_full()
                 .h_full()
@@ -32125,7 +32140,9 @@ impl Shell {
                 element
             }
             Destination::Surface(Surface::Status) => self.status_element(theme, cx),
-            Destination::Surface(Surface::Channels) => self.channels_element(theme, width, cx),
+            Destination::Surface(Surface::Channels) => {
+                self.channels_element(theme, Some(paint_width.min(channels::WIDTH)), cx)
+            }
             Destination::Surface(Surface::Communities) => self.communities_element(list_theme, cx),
             Destination::Surface(Surface::Calls) => {
                 self.calls_element(theme, Some(paint_width.min(calls::WIDTH)), cx)

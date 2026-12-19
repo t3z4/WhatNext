@@ -2857,7 +2857,7 @@ mod driver {
                 // shell stands in, not fixture methods and
                 // history no contract command can fetch.
                 business_payments: business::PaymentsAvailability::Unavailable(
-                    "Payments are not available in this build".to_owned(),
+                    "Payments are not available in WhatNext yet.".to_owned(),
                 ),
                 connect_state: {
                     // The auth states batch 28 wired,
@@ -3767,10 +3767,10 @@ mod driver {
                         chat_count: 3,
                     }];
                     let order_placement = business::BusinessActionAvailability::Unavailable(
-                        "Placing an order is not available in WhatNext yet".to_owned(),
+                        "Placing an order is not available in WhatNext yet.".to_owned(),
                     );
                     let order_update = business::BusinessActionAvailability::Unavailable(
-                        "Updating an order is not available in WhatNext yet".to_owned(),
+                        "Updating an order is not available in WhatNext yet.".to_owned(),
                     );
                     let catalog_edit = business::BusinessActionAvailability::Unavailable(
                         "Editing the catalog is not available in WhatNext yet".to_owned(),
@@ -5481,6 +5481,75 @@ mod driver {
         Ok(reports)
     }
 
+    /// Batch 153 report and orders proof, items 58
+    /// and 83: the channel report page with its notice
+    /// over the resting reason anatomy and the block
+    /// and unfollow recourse, then the payments empty
+    /// anatomy, the cart with its placement notice over
+    /// the disabled pill, the orders list, and one
+    /// order detail read whole, English dark at the
+    /// mobile and desktop framings through the real
+    /// shell. The frames paint the demo fixture; the
+    /// contract audit behind them stands in PARITY,
+    /// never on these pixels alone.
+    pub fn capture_report_orders153_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (slug, width, height) in [
+            ("channel-report153-dark-mobile", 405.0, 720.0),
+            ("channel-report153-dark-desktop", 1440.0, 900.0),
+        ] {
+            reports.push(capture_one(out_dir, slug, width, height, |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.show_channels_for_shot("report", cx);
+                    shell
+                })
+            })?);
+        }
+        for (slug, page, width, height) in [
+            (
+                "business-payments153-dark-mobile",
+                business::BusinessPage::Payments,
+                405.0,
+                720.0,
+            ),
+            (
+                "business-payments153-dark-desktop",
+                business::BusinessPage::Payments,
+                1440.0,
+                900.0,
+            ),
+            (
+                "business-cart153-dark-mobile",
+                business::BusinessPage::Cart,
+                405.0,
+                720.0,
+            ),
+            (
+                "business-orders153-dark-mobile",
+                business::BusinessPage::Orders,
+                405.0,
+                720.0,
+            ),
+            (
+                "business-order-detail153-dark-mobile",
+                business::BusinessPage::OrderDetail,
+                405.0,
+                720.0,
+            ),
+        ] {
+            reports.push(capture_one(out_dir, slug, width, height, move |window, cx| {
+                cx.new(|cx| {
+                    let mut shell = shell::Shell::new(window, cx);
+                    shell.show_business_page_for_shot(page, cx);
+                    shell
+                })
+            })?);
+        }
+        Ok(reports)
+    }
+
     /// Batch 152 live proof, items 28, 103, 105, 106
     /// and 109: the roster chat list, one conversation
     /// and the archived page at the mobile framing,
@@ -5949,6 +6018,7 @@ pub use driver::{
     capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
     capture_status151_shots, capture_platform152_shots,
     capture_community151_shots, capture_live152_shots, capture_mobile_frame_proxy,
+    capture_report_orders153_shots,
     capture_near143_shots, capture_near146_shots, capture_notif145_shots,
     capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots, capture_settings152_shots,
     capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
@@ -5964,6 +6034,7 @@ mod capture_tests {
         capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
         capture_status151_shots, capture_platform152_shots, capture_mobile_frame_proxy,
         capture_community151_shots, capture_live152_shots,
+        capture_report_orders153_shots,
         capture_near143_shots, capture_near146_shots, capture_notif145_shots,
         capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots, capture_settings152_shots,
         capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
@@ -6505,6 +6576,40 @@ mod capture_tests {
             ("business-hours151-dark-desktop", 2880, 1800),
             ("business-away151-dark-desktop", 2880, 1800),
             ("business-quick151-dark-desktop", 2880, 1800),
+        ];
+        for (report, (name, width, height)) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (width, height),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_report_orders153_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_report_orders153_shots(&out_dir).expect("lane153 capture");
+        assert_eq!(reports.len(), 7);
+        let want = [
+            ("channel-report153-dark-mobile", 810, 1440),
+            ("channel-report153-dark-desktop", 2880, 1800),
+            ("business-payments153-dark-mobile", 810, 1440),
+            ("business-payments153-dark-desktop", 2880, 1800),
+            ("business-cart153-dark-mobile", 810, 1440),
+            ("business-orders153-dark-mobile", 810, 1440),
+            ("business-order-detail153-dark-mobile", 810, 1440),
         ];
         for (report, (name, width, height)) in reports.iter().zip(want) {
             println!("{}", report.summary());

@@ -47808,3 +47808,144 @@ sixteen items still open are 18, 30, 35, 43, 58, 65, 83,
 core reason named in its lane section above, with
 desktop, light, GPU and touch variants recorded beside
 checked core items.
+
+## Batch 153 lane: report channel item 58 and orders and payments item 83
+
+Items 58 and 83 re-audited whole against the code at
+gpui 8b032d404, the backend contract, the pinned
+whatsapp-rust tree at f326af669b, and its MEX and facade
+surface, before any paint changed. The audit, operation
+by operation, stands as follows. The backend contract
+carries 157 commands. Its channel set is FetchChannels,
+FollowChannel, UnfollowChannel, CreateChannel,
+FetchChannelHistory, WatchChannel, ReactToChannelUpdate,
+CreateChannelPoll, VoteChannelPoll, EditChannelUpdate,
+RevokeChannelUpdate, FetchChannelInfo,
+FetchChannelDirectory, SetChannelMuted,
+UpdateChannelInfo, SetChannelPicture,
+TransferChannelOwnership, DemoteChannelAdmin and
+SetChannelFollowerMuted, with ReportSpam naming one
+message and BlockContact naming one contact beside
+them; no command files a channel report. Its business
+set reads only: FetchBusinessProfile, FetchCatalog,
+FetchCollections, FetchProductImage, FetchOrderDetails,
+FetchOwnBusinessProfile, UpdateOwnBusinessProfile and
+FetchBusinessCategories; no command places an order,
+updates an order status, or touches payments. In the
+pinned library the newsletter facade lists, reads,
+creates, joins, leaves, updates, pictures, deletes,
+transfers, demotes, reads admins and followers, mutes,
+subscribes, reacts, polls, votes, edits, revokes and
+reads messages, with no report method, and the spam
+report request carries message, sender, participant and
+group fields under five flows (group banner, group info,
+message menu, contact info, status), with no newsletter
+field or flow to name a channel with. The generated MEX
+table carries 212 operations. The report-adjacent ones
+are WAWebMexFetchNewsletterReportsJobQuery, a query
+taking locale alone that reads the reports and
+enforcement standing against channels this account
+runs, WAWebMexCreateReportAppealJobMutation, which
+appeals an existing report by its report_id,
+WAWebReportProductJobMutation, which reports one
+catalog product by business jid and product_id, and the
+support bug report pair; no operation creates a
+newsletter report. The order-adjacent ones are
+WAWebBizQueryOrderJobQuery, already wired as the order
+details read, WAWebBizCreateOrderJobMutation, whose
+input order carries a jid and a products string, and
+WAWebBizGraphQLRefreshCartJobQuery, whose request is
+likewise one string. No facade method wraps the create
+mutation, and no test, example or doc in the pinned
+tree states the products or request string encoding, so
+dispatching either would guess a real purchase encoding;
+this lane does not. No MEX operation updates an order
+status, and the order message proto stands receive and
+classify only in the library, with no send path. The
+payments-adjacent operations are
+WAWebBrResolvePaymentAccountLinkQuery, resolving one
+Brazil payment link code, and
+WAWebMexPaymentsPasskeyHasCredentialJobQuery, answering
+whether a payments passkey exists; neither lists
+methods or history, sends, or requests a payment, and
+the payment message protos likewise stand classify only.
+There is still no safe contract to wire for either item,
+and that finding, not a missing paint pass, is the
+blocker both items keep.
+
+One real paint defect stood in the first capture of
+that work: the channels roots declared the fixed 440 pt
+measure whatever width the shell handed them, so at the
+405 pt portrait framing the report notice card and the
+reason rings clipped at the right edge, the business
+and calls defect class again. The roots now declare the
+painted measure clamped to the native width, the shell
+hands the channels panel its painted width the calls
+way, and the portrait Updates stack hands its window
+width, so every channels page stands whole at phone
+width and native at desktop width.
+
+What changed beside it is the notice anatomy and its
+wording, in English and Indonesian, over the demo
+fixture in English. The report page no longer paints the available
+flow prose promising a report above its notice: the
+notice stands first, naming the limit and the block or
+unfollow recourse in its body, the native reason list
+and also-block row paint resting muted and announced
+disabled with no focus stop and no tap, the Report pill
+rests disabled beside Close, and the unfollow and block
+rows the contract does carry stand below in their info
+page anatomy and role gating. The payments page paints
+the native empty anatomy instead of a lone notice card:
+the payments disc, the reason as its centred title, and
+a body naming that methods and history cannot show, no
+payment can move from WhatNext yet, and catalog orders
+still show under Orders. The cart states its placement
+limit in the notice card over the disabled Place order
+pill, and an own inquiry order detail states its update
+limit in the notice card over resting disabled Accept
+order and Decline controls. The unavailable wording now
+names WhatNext in both locales on every one of these
+surfaces, with the sentence closed, replacing the build
+and client spellings. Three GPUI-only catalog rows
+stand for the new lines, the report reason label, the
+report unavailable body and the payments unavailable
+body, each in both locales. The owner capture checklist
+gains the native report, orders, order detail, cart and
+payments frames, so the resting anatomy can meet a
+frozen pair when the owner sitting lands.
+
+Proof on the worker box adequate-dodo-14135 only, no
+VM build: the lane patch, sha256 verified identical
+before applying, onto a clean clone at 8b032d404,
+shared target repo-b138-integrate. The report, payments,
+order, business and channels filter passes 190 of 190,
+the four i18n guard tests pass 4 of 4 with their pins
+recounted for the three new rows, and the batch 153
+capture set passes 1 of 1 ignored with all seven frames
+painted in English dark, no missing tiles: the channel
+report page at the mobile and desktop framings, the
+payments page at both, and the cart, orders list and
+one order detail at the mobile framing. The inquiry
+resting controls paint over no demo order, the demo
+order standing accepted, so that half stands on the
+source test beside the capture, never on these pixels.
+
+Verdicts per item. Item 58 stays unchecked: the report
+page now reads whole in its native anatomy with a real
+block and unfollow recourse, but no channel report can
+be filed through the contract, the facade, or any
+pinned MEX operation, and filing is the item itself, not
+a variant gap. Item 83 stays unchecked: orders list and
+detail read live and paint whole, the cart and payments
+pages state their limits over the native anatomy, but
+order placement stands only behind an undocumented
+products string this lane will not guess, and order
+status updates and payments have no operation at all.
+Checked parity stands at 94 of 110 items, 85.5 percent,
+unchanged by this lane. The pipeline statistics stand
+110/110 touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED, 0
+UNVERIFIED, 0 BELUM. Desktop light, GPU, touch, the
+paired frozen report and business frames, and the
+missing filing, placement, status and payments
+contracts stay the recorded separate gaps.

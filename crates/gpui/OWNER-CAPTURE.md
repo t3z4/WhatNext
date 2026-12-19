@@ -51,6 +51,11 @@ an item.
 | `settings-blocked-dark-mobile.png` | Privacy, Blocked contacts page: the blocked list or its empty state | 43 |
 | `settings-storage-dark-mobile.png` | Settings, Storage and data page at top: usage and auto-download rows settled | 45 |
 | `settings-help-dark-mobile.png` | Settings, Help page at top: the help index rows settled | 45 |
+| `channel-report-dark-mobile.png` | Channel info, Report channel page at top: reason list and block row settled | 58 |
+| `business-orders-dark-mobile.png` | Business tools, Orders page at top: order rows and status chips settled | 83 |
+| `business-order-detail-dark-mobile.png` | One order detail open: line items, totals and any accept or decline controls settled | 83 |
+| `business-cart-dark-mobile.png` | Catalog cart with one item: note field, subtotal and place order control settled | 83 |
+| `business-payments-dark-mobile.png` | Business tools, Payments page at top: methods and history sections settled | 83 |
 
 Note for the profile editor: state whether the disc shows a photo
 or the camera placeholder. Do not delete a photo to force the
