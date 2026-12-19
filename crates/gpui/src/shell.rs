@@ -17213,18 +17213,47 @@ impl Shell {
 
     /// One port status update as the status module
     /// paints it: kind, bytes and fetch state whole, the
-    /// author keyed by address, the photo from the
-    /// roster row the address names.
+    /// author keyed by address. The author photo stands
+    /// on the roster row the address names when one
+    /// landed; behind it the sender-avatar funnel
+    /// fetches by wire address, roster chat or none, so
+    /// an author this account never messaged still
+    /// loads and the loading disc stands while the
+    /// fetch flies, the group sender seat's rule. A
+    /// demo author carries a roster name, no wire
+    /// address, and no fetch is claimed for it. One
+    /// resolution per author per frame rides
+    /// `author_photos`, however many updates they post.
     fn status_item(
-        &self,
+        &mut self,
         update: &StatusUpdate,
         contact_chats: &HashMap<String, ChatId>,
+        author_photos: &mut HashMap<String, (Option<ImageSource>, bool)>,
     ) -> status::StatusItem {
         let author_chat = contact_chats
             .get(&update.author_address)
             .copied()
             .or_else(|| self.direct_chat_id(&update.author))
             .and_then(|id| self.model().chat(id));
+        let roster_photo = author_chat.and_then(chat_photo_source);
+        let roster_loading = author_chat.is_some_and(|chat| chat.photo_loading);
+        let (author_photo, author_photo_loading) = if roster_photo.is_some() {
+            (roster_photo, false)
+        } else if !update.own && crate::backend::valid_user_jid(&update.author_address) {
+            author_photos
+                .entry(update.author_address.clone())
+                .or_insert_with(|| match self.backend.ensure_sender_avatar(&update.author_address)
+                {
+                    crate::avatar::AvatarPhotoBytes::Photo(bytes) => {
+                        (crate::avatar::photo_source(&bytes), false)
+                    }
+                    crate::avatar::AvatarPhotoBytes::Loading => (None, true),
+                    crate::avatar::AvatarPhotoBytes::Absent => (None, false),
+                })
+                .clone()
+        } else {
+            (None, roster_loading)
+        };
         let image = update
             .media_bytes
             .as_deref()
@@ -17282,7 +17311,8 @@ impl Shell {
             id: update.id.0.to_string(),
             author_id: update.author_address.clone(),
             author_name: update.author.clone(),
-            author_photo: author_chat.and_then(chat_photo_source),
+            author_photo,
+            author_photo_loading,
             kind,
             posted_at: snapshot_unix(update.posted_at),
             viewed: update.seen,
@@ -17324,23 +17354,22 @@ impl Shell {
     /// contacts, the standing privacy record (the
     /// contacts default paints until the fetch lands),
     /// and the emoji catalog.
-    fn status_data(&self) -> StatusFrameData {
+    fn status_data(&mut self) -> StatusFrameData {
         let port_contacts = self.backend.status_contacts();
         let contact_chats: HashMap<String, ChatId> = port_contacts
             .iter()
             .filter_map(|contact| contact.chat_id.map(|chat_id| (contact.id.clone(), chat_id)))
             .collect();
-        let feed = self
-            .backend
-            .statuses()
+        let mut author_photos: HashMap<String, (Option<ImageSource>, bool)> = HashMap::new();
+        let feed_updates = self.backend.statuses();
+        let feed = feed_updates
             .iter()
-            .map(|update| self.status_item(update, &contact_chats))
+            .map(|update| self.status_item(update, &contact_chats, &mut author_photos))
             .collect();
-        let mine = self
-            .backend
-            .own_statuses()
+        let mine_updates = self.backend.own_statuses();
+        let mine = mine_updates
             .iter()
-            .map(|update| self.status_item(update, &contact_chats))
+            .map(|update| self.status_item(update, &contact_chats, &mut author_photos))
             .collect();
         let contacts = port_contacts
             .into_iter()
@@ -17573,19 +17602,18 @@ impl Shell {
     /// poster disc gesture both answer for, so the disc
     /// never fetches or arms play for an item the sync
     /// would not stage.
-    fn status_shown_item(&self) -> Option<(String, Option<u32>)> {
-        let viewer = self.status_state.viewer.as_ref()?;
+    fn status_shown_item(&mut self) -> Option<(String, Option<u32>)> {
+        let (mine, author_id, index) = {
+            let viewer = self.status_state.viewer.as_ref()?;
+            (viewer.mine, viewer.author_id.clone(), viewer.index)
+        };
         let data = self.status_data();
-        let run = if viewer.mine {
+        let run = if mine {
             status::status_run(&data.mine, None, self.snapshot_now_unix())
         } else {
-            status::status_run(
-                &data.feed,
-                viewer.author_id.as_deref(),
-                self.snapshot_now_unix(),
-            )
+            status::status_run(&data.feed, author_id.as_deref(), self.snapshot_now_unix())
         };
-        run.get(viewer.index.min(run.len().saturating_sub(1))).map(|item| {
+        run.get(index.min(run.len().saturating_sub(1))).map(|item| {
             let seconds = match &item.kind {
                 status::StatusKind::Video { seconds, .. } => Some(*seconds),
                 _ => None,
@@ -56036,6 +56064,31 @@ mod tests {
         // The phone order, exactly four tabs; Settings is
         // not a tab and Meta AI stays on the rail.
         assert_eq!(bottom, ["Chats", "Updates", "Communities", "Calls"]);
+    }
+
+    #[test]
+    fn status_author_photo_resolves_through_the_sender_funnel() {
+        // A status author with no roster photo resolves
+        // by wire address through the sender-avatar
+        // funnel, roster chat or none, and the loading
+        // state rides the item whole; the roster photo
+        // still stands first, an own update and a demo
+        // name address claim no fetch.
+        let source = include_str!("shell.rs");
+        let start = source.find("fn status_item").expect("status item builds");
+        let end = source[start..]
+            .find("fn status_data")
+            .map(|offset| start + offset)
+            .expect("status data follows the item builder");
+        let item = &source[start..end];
+        assert!(item.contains("if roster_photo.is_some()"), "{item}");
+        assert!(
+            item.contains("!update.own && crate::backend::valid_user_jid(&update.author_address)"),
+            "{item}"
+        );
+        assert!(item.contains("ensure_sender_avatar(&update.author_address)"), "{item}");
+        assert!(item.contains("AvatarPhotoBytes::Loading => (None, true)"), "{item}");
+        assert!(item.contains("author_photo_loading,"), "{item}");
     }
 
     #[test]

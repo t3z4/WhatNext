@@ -2246,6 +2246,7 @@ mod driver {
                         author_id,
                         author_name: update.author.clone(),
                         author_photo: author_chat.and_then(chat_photo_source),
+                        author_photo_loading: author_chat.is_some_and(|chat| chat.photo_loading),
                         kind: status::StatusKind::Text {
                             body: update.caption.clone(),
                             background_argb: None,
@@ -2268,6 +2269,7 @@ mod driver {
                     author_id: update.author_address.clone(),
                     author_name: update.author.clone(),
                     author_photo: None,
+                    author_photo_loading: false,
                     kind: status::StatusKind::Text {
                         body: update.caption.clone(),
                         background_argb: None,
