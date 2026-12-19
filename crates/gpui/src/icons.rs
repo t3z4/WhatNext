@@ -1,25 +1,36 @@
 //! Icon facade for the GPUI rewrite: one [`Icon`] enum, one
 //! render entry point ([`element`]), no hand-drawn paths and
-//! no glyph fallback. Every one of the 128 icons paints as
+//! no glyph fallback. Every one of the 140 icons paints as
 //! vector paths on the shared 24 by 24 grid ([`VIEW_BOX`])
 //! through a GPUI canvas and `PathBuilder`, in exactly the
 //! two families the egui shell uses:
 //!
-//! * Ten WhatsApp-native WDS glyphs ([`Icon::Status`],
+//! * Eleven WhatsApp-native WDS glyphs ([`Icon::Status`],
 //!   [`Icon::Channel`], [`Icon::Communities`],
 //!   [`Icon::ChatPlus`], [`Icon::ChatLines`], [`Icon::MetaAi`],
 //!   [`Icon::Verified`], [`Icon::CalendarSearch`],
-//!   [`Icon::SwitchAccount`], [`Icon::LockPerson`]) read their
+//!   [`Icon::SwitchAccount`], [`Icon::LockPerson`],
+//!   [`Icon::BroadcastMessage`]) read their
 //!   `<path>` outlines, fill rules and the one stroked outline
 //!   from the verbatim WDS SVG files in `packaging/wds/`,
 //!   embedded with `include_bytes!` so the path data cannot
 //!   drift from the files `packaging/wds-icons.py` compiles
 //!   into the egui WDS fonts. The resting/filled stem pairs
-//!   mirror that script's SLOTS table (generated copy:
-//!   `crates/ui-kit/src/icons/generated.rs`). Five of the ten
-//!   have a distinct filled file; the other five ship one
-//!   file for both states, exactly as in the egui fonts.
-//! * The other 118 glyphs are Material Symbols Rounded
+//!   of the first ten mirror that script's SLOTS table
+//!   (generated copy: `crates/ui-kit/src/icons/generated.rs`);
+//!   the broadcast message pair stands verbatim from the
+//!   frozen WhatsApp Web icon manifest beside them. Six of
+//!   the eleven have a distinct filled file; the other five
+//!   ship one file for both states, exactly as in the egui
+//!   fonts.
+//!   Provenance note from the batch 10 corpus audit: eight
+//!   stems match the frozen WhatsApp Web icon manifest
+//!   verbatim; `wds-ic-switch-account` and
+//!   `wds-ic-lock-person` carry the same path data as the
+//!   manifest entries `ic-switch-account` (rescaled from
+//!   the 960 grid) and `ic-lock-person`, renamed to the
+//!   packaging stem convention, not redrawn.
+//! * The other 129 glyphs are Material Symbols Rounded
 //!   outlines from `icons_data.rs`, extracted mechanically
 //!   from the bundled subset fonts
 //!   (`crates/ui-kit/assets/fonts/material-symbols.ttf`, FILL
@@ -30,11 +41,13 @@
 //!   each variant is the egui `glyph()` table below, the same
 //!   table `scripts/check-icons.py` fences against those
 //!   fonts; the extraction maps font units onto the 24 grid.
-//!   78 of the 118 outlines differ between FILL 0 and FILL 1;
-//!   the rest are identical by upstream design. Twelve of
+//!   85 of the 129 outlines differ between FILL 0 and FILL 1;
+//!   the rest are identical by upstream design. Twenty-three of
 //!   the Material glyphs (the settings contrast, database
-//!   and history trio, the emoji category and the ten-second
-//!   seek set) are not in the bundled subset fonts yet; their
+//!   and history trio, the emoji category, the ten-second
+//!   seek set, the nine mobile settings root glyphs and the
+//!   mobile settings QR and contacts glyphs) are
+//!   not in the bundled subset fonts yet; their
 //!   outlines were extracted by the same mechanical route
 //!   from the official variable font the subset is built
 //!   from, pinned to the same axes, so the paths carry the
@@ -44,7 +57,10 @@
 //! alone never fills: the reference client's two-style
 //! language, same rule as egui `draw` / `draw_filled`.
 //! Callers pass `selected` from navigation state, never from
-//! hover state.
+//! hover state. Layout icons keep the design grid placement
+//! through [`element`]; a mark centered in a disc or tile
+//! goes through [`element_centered_ink`], which centers the
+//! painted ink itself, the egui `draw_centered_ink` split.
 //!
 //! Why paths and not the two routes this module used before:
 //! the pinned gpui-ce 0.2 `Svg` element has no `data` source
@@ -69,8 +85,11 @@
 //! `with_style(PathStyle::Fill(FillOptions::default()
 //! .with_fill_rule(rule)))`, `move_to`, `line_to`,
 //! `curve_to(to, ctrl)`, `cubic_bezier_to(to, a, b)`,
-//! `arc_to(radii, rotation, large_arc, sweep, to)`, `close`
-//! and `build()`; `window.paint_path(path, color)`.
+//! `close` and `build()`; `window.paint_path(path, color)`.
+//! Arc segments sample into polylines through the same
+//! ellipse conversion the ink bounds measure: the pinned
+//! tessellator fills `arc_to` subpaths with faceted seams
+//! and missing interior ink at capture scale.
 //!
 //! The Meta AI flower paints colored in both states, as
 //! native does: [`element_meta_ai`] samples the measured
@@ -141,7 +160,7 @@ pub fn snap_size(v: f32) -> f32 {
 /// nothing (or panicking a layout assert) far from the caller.
 fn sane_size(v: f32) -> f32 {
     if v.is_finite() && v > 0.0 {
-        v
+        v.min(16_384.0)
     } else {
         SIZE_ROW
     }
@@ -288,6 +307,18 @@ pub enum Icon {
     Flag,
     Replay10,
     Forward10,
+    Diamond,
+    Devices,
+    ContactPage,
+    Palette,
+    Forum,
+    DataUsage,
+    ShieldPerson,
+    AccessibilityNew,
+    Language,
+    QrCode,
+    Contacts,
+    BroadcastMessage,
 }
 
 /// Every icon in declaration order: the inventory the
@@ -422,6 +453,18 @@ pub const ALL_ICONS: &[Icon] = &[
     Icon::Flag,
     Icon::Replay10,
     Icon::Forward10,
+    Icon::Diamond,
+    Icon::Devices,
+    Icon::ContactPage,
+    Icon::Palette,
+    Icon::Forum,
+    Icon::DataUsage,
+    Icon::ShieldPerson,
+    Icon::AccessibilityNew,
+    Icon::Language,
+    Icon::QrCode,
+    Icon::Contacts,
+    Icon::BroadcastMessage,
 ];
 
 /// Which asset family paints an [`Icon`].
@@ -508,6 +551,10 @@ impl Icon {
             Icon::LockPerson => {
                 IconSource::WdsSvg { stem: "wds-ic-lock-person", filled_stem: "wds-ic-lock-person" }
             }
+            Icon::BroadcastMessage => IconSource::WdsSvg {
+                stem: "wds-ic-broadcast-message",
+                filled_stem: "wds-ic-broadcast-message-fill",
+            },
             // Material glyphs: upstream names from the egui
             // glyph() table comments.
             Icon::Chat => material("chat_bubble"),
@@ -627,6 +674,17 @@ impl Icon {
             Icon::Flag => material("flag"),
             Icon::Replay10 => material("replay_10"),
             Icon::Forward10 => material("forward_10"),
+            Icon::Diamond => material("diamond"),
+            Icon::Devices => material("devices"),
+            Icon::ContactPage => material("contact_page"),
+            Icon::Palette => material("palette"),
+            Icon::Forum => material("forum"),
+            Icon::DataUsage => material("data_usage"),
+            Icon::ShieldPerson => material("shield_person"),
+            Icon::AccessibilityNew => material("accessibility_new"),
+            Icon::Language => material("language"),
+            Icon::QrCode => material("qr_code"),
+            Icon::Contacts => material("contacts"),
         }
     }
 
@@ -672,6 +730,10 @@ impl Icon {
             Some("wds-ic-calendar-search") => Some("icons/wds-ic-calendar-search.svg"),
             Some("wds-ic-switch-account") => Some("icons/wds-ic-switch-account.svg"),
             Some("wds-ic-lock-person") => Some("icons/wds-ic-lock-person.svg"),
+            Some("wds-ic-broadcast-message") => Some("icons/wds-ic-broadcast-message.svg"),
+            Some("wds-ic-broadcast-message-fill") => {
+                Some("icons/wds-ic-broadcast-message-fill.svg")
+            }
             _ => None,
         }
     }
@@ -728,6 +790,12 @@ impl Icon {
             (Icon::LockPerson, _) => {
                 include_bytes!("../../../packaging/wds/wds-ic-lock-person.svg")
             }
+            (Icon::BroadcastMessage, false) => {
+                include_bytes!("../../../packaging/wds/wds-ic-broadcast-message.svg")
+            }
+            (Icon::BroadcastMessage, true) => {
+                include_bytes!("../../../packaging/wds/wds-ic-broadcast-message-fill.svg")
+            }
             _ => return None,
         };
         Some(bytes)
@@ -735,7 +803,7 @@ impl Icon {
 
     /// The vector paths that paint this icon in the given
     /// state, on the shared [`VIEW_BOX`] grid. Every icon is
-    /// mapped: the WDS ten read their `<path>` elements from
+    /// mapped: the WDS eleven read their `<path>` elements from
     /// the embedded verbatim SVG file (fill rule and the one
     /// stroked outline preserved per path), and every other
     /// icon reads its Material Symbols outline from the
@@ -765,7 +833,7 @@ impl Icon {
     /// bundled subset fonts carry, the egui renderer's glyph.
     /// The settings trio, emoji category and seek set are
     /// upstream-only until the subset grows those codepoints.
-    /// For the WDS ten
+    /// For the WDS eleven
     /// this is the egui table's fallback arm (the nearest
     /// Material glyph). [`element`] paints paths, never this
     /// glyph. Private use area values: only the bundled
@@ -773,7 +841,7 @@ impl Icon {
     #[must_use]
     pub const fn glyph(self) -> char {
         match self {
-            Icon::Chat => '\u{e0cb}',                                 // chat_bubble
+            Icon::Chat | Icon::BroadcastMessage => '\u{e0cb}',         // chat_bubble
             Icon::ChatLines | Icon::ChatPlus => '\u{e0c9}',           // chat
             Icon::Megaphone | Icon::Channel => '\u{ef49}',            // campaign
             Icon::Communities | Icon::Group => '\u{f233}',            // groups
@@ -893,6 +961,17 @@ impl Icon {
             Icon::Flag => '\u{f0c6}',                                 // flag
             Icon::Replay10 => '\u{e059}',                             // replay_10
             Icon::Forward10 => '\u{e056}',                            // forward_10
+            Icon::Diamond => '\u{ead5}', // diamond
+            Icon::Devices => '\u{e326}', // devices
+            Icon::ContactPage => '\u{f22e}', // contact_page
+            Icon::Palette => '\u{e40a}', // palette
+            Icon::Forum => '\u{e8af}', // forum
+            Icon::DataUsage => '\u{eff2}', // data_usage
+            Icon::ShieldPerson => '\u{f650}', // shield_person
+            Icon::AccessibilityNew => '\u{e92c}', // accessibility_new
+            Icon::Language => '\u{ea07}', // language
+            Icon::QrCode => '\u{ef6b}', // qr_code
+            Icon::Contacts => '\u{e0ba}', // contacts
         }
     }
 
@@ -1218,7 +1297,7 @@ impl PathCursor<'_> {
         while self.pos < self.bytes.len()
             && matches!(self.bytes[self.pos], b' ' | b'\t' | b'\n' | b'\r' | b',')
         {
-            self.pos += 1;
+            self.pos = self.pos.saturating_add(1);
         }
     }
 
@@ -1231,18 +1310,18 @@ impl PathCursor<'_> {
         self.skip_separators();
         let start = self.pos;
         if matches!(self.bytes.get(self.pos), Some(b'+' | b'-')) {
-            self.pos += 1;
+            self.pos = self.pos.saturating_add(1);
         }
         let mut digits = false;
         while self.bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
             digits = true;
-            self.pos += 1;
+            self.pos = self.pos.saturating_add(1);
         }
         if self.bytes.get(self.pos) == Some(&b'.') {
-            self.pos += 1;
+            self.pos = self.pos.saturating_add(1);
             while self.bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
                 digits = true;
-                self.pos += 1;
+                self.pos = self.pos.saturating_add(1);
             }
         }
         if !digits {
@@ -1252,12 +1331,12 @@ impl PathCursor<'_> {
         if matches!(self.bytes.get(self.pos), Some(b'e' | b'E')) {
             let mut probe = self.pos + 1;
             if matches!(self.bytes.get(probe), Some(b'+' | b'-')) {
-                probe += 1;
+                probe = probe.saturating_add(1);
             }
             if self.bytes.get(probe).is_some_and(u8::is_ascii_digit) {
                 self.pos = probe;
                 while self.bytes.get(self.pos).is_some_and(u8::is_ascii_digit) {
-                    self.pos += 1;
+                    self.pos = self.pos.saturating_add(1);
                 }
             }
         }
@@ -1268,11 +1347,11 @@ impl PathCursor<'_> {
         self.skip_separators();
         match self.bytes.get(self.pos) {
             Some(b'0') => {
-                self.pos += 1;
+                self.pos = self.pos.saturating_add(1);
                 Some(false)
             }
             Some(b'1') => {
-                self.pos += 1;
+                self.pos = self.pos.saturating_add(1);
                 Some(true)
             }
             _ => None,
@@ -1297,7 +1376,7 @@ fn parse_path(data: &str) -> Option<Vec<Seg>> {
     loop {
         if let Some(next) = cursor.peek_command() {
             command = next;
-            cursor.pos += 1;
+            cursor.pos = cursor.pos.saturating_add(1);
             if matches!(command, b'Z' | b'z') {
                 segs.push(Seg::Close);
                 cx = start_x;
@@ -1426,6 +1505,237 @@ fn parse_path(data: &str) -> Option<Vec<Seg>> {
     }
 }
 
+/// The tight bounds of the ink `icon` paints in the given
+/// state, as `(min_x, min_y, max_x, max_y)` in [`VIEW_BOX`]
+/// grid units, read off the same verbatim WDS outlines and
+/// extracted Material outlines [`Icon::paths`] returns. No
+/// outline is traced or adjusted here: curve extrema come
+/// from the segment equations and arcs from their center
+/// form, so the bounds are the asset's own. `None` only
+/// when the icon paints no parseable path, which the
+/// mapping tests fence out for every variant.
+///
+/// The disc marks are the measured case, as in egui
+/// `draw_centered_ink`: the Communities ink center sits
+/// half a grid unit above the box center (bounds 4 to 19
+/// on y), so grid placement alone reads high in its tile,
+/// while the Channel and Meta AI ink already centers on
+/// the box. Layout icons keep grid placement; only a mark
+/// centered in a disc or tile wants these bounds, through
+/// [`element_centered_ink`].
+#[must_use]
+pub fn ink_bounds(icon: Icon, selected: bool) -> Option<(f32, f32, f32, f32)> {
+    let mut bounds: Option<(f32, f32, f32, f32)> = None;
+    let mut include = |x: f32, y: f32| {
+        bounds = Some(match bounds {
+            None => (x, y, x, y),
+            Some((min_x, min_y, max_x, max_y)) => {
+                (min_x.min(x), min_y.min(y), max_x.max(x), max_y.max(y))
+            }
+        });
+    };
+    for path in icon.paths(selected) {
+        let Some(segs) = parse_path(path.data) else { continue };
+        let (mut cx, mut cy) = (0.0_f32, 0.0_f32);
+        let (mut start_x, mut start_y) = (0.0_f32, 0.0_f32);
+        for seg in segs {
+            match seg {
+                Seg::Move(x, y) => {
+                    include(x, y);
+                    cx = x;
+                    cy = y;
+                    start_x = x;
+                    start_y = y;
+                }
+                Seg::Line(x, y) => {
+                    include(x, y);
+                    cx = x;
+                    cy = y;
+                }
+                Seg::Quad(qx, qy, x, y) => {
+                    include(x, y);
+                    for t in quad_extrema(cx, qx, x)
+                        .into_iter()
+                        .flatten()
+                        .chain(quad_extrema(cy, qy, y).into_iter().flatten()) {
+                        let u = 1.0 - t;
+                        include(
+                            u * u * cx + 2.0 * u * t * qx + t * t * x,
+                            u * u * cy + 2.0 * u * t * qy + t * t * y,
+                        );
+                    }
+                    cx = x;
+                    cy = y;
+                }
+                Seg::Cubic(ax, ay, bx, by, x, y) => {
+                    include(x, y);
+                    for t in cubic_extrema(cx, ax, bx, x)
+                        .into_iter()
+                        .flatten()
+                        .chain(cubic_extrema(cy, ay, by, y).into_iter().flatten())
+                    {
+                        let u = 1.0 - t;
+                        include(
+                            u * u * u * cx
+                                + 3.0 * u * u * t * ax
+                                + 3.0 * u * t * t * bx
+                                + t * t * t * x,
+                            u * u * u * cy
+                                + 3.0 * u * u * t * ay
+                                + 3.0 * u * t * t * by
+                                + t * t * t * y,
+                        );
+                    }
+                    cx = x;
+                    cy = y;
+                }
+                Seg::Arc { rx, ry, rotation, large_arc, sweep, x, y } => {
+                    for (px, py) in arc_points(cx, cy, rx, ry, rotation, large_arc, sweep, x, y)
+                    {
+                        include(px, py);
+                    }
+                    cx = x;
+                    cy = y;
+                }
+                Seg::Close => {
+                    include(start_x, start_y);
+                    cx = start_x;
+                    cy = start_y;
+                }
+            }
+        }
+    }
+    bounds
+}
+
+/// The parameter values in `(0, 1)` where one axis of a
+/// quadratic segment reaches an extremum: at most one.
+fn quad_extrema(p0: f32, control: f32, p1: f32) -> [Option<f32>; 1] {
+    let denom = p0 - 2.0 * control + p1;
+    if denom == 0.0 {
+        return [None];
+    }
+    let t = (p0 - control) / denom;
+    [((0.0..1.0).contains(&t)).then_some(t)]
+}
+
+/// The parameter values in `(0, 1)` where one axis of a
+/// cubic segment reaches an extremum: the roots of its
+/// derivative, at most two.
+fn cubic_extrema(p0: f32, a: f32, b: f32, p1: f32) -> [Option<f32>; 2] {
+    let qa = -p0 + 3.0 * a - 3.0 * b + p1;
+    let qb = 2.0 * (p0 - 2.0 * a + b);
+    let qc = -p0 + a;
+    let mut roots = [None, None];
+    if qa == 0.0 {
+        if qb != 0.0 {
+            let t = -qc / qb;
+            roots[0] = ((0.0..1.0).contains(&t)).then_some(t);
+        }
+        return roots;
+    }
+    let disc = qb * qb - 4.0 * qa * qc;
+    if disc < 0.0 {
+        return roots;
+    }
+    let root = disc.sqrt();
+    for (slot, t) in roots.iter_mut().zip([(-qb - root) / (2.0 * qa), (-qb + root) / (2.0 * qa)]) {
+        *slot = ((0.0..1.0).contains(&t)).then_some(t);
+    }
+    roots
+}
+
+/// Points along an elliptical arc segment, endpoints
+/// included, from the SVG endpoint-to-center conversion.
+/// Seventy-two steps keep the sampled bounds within a
+/// thousandth of a grid unit of the true ellipse at the
+/// radii the WDS files use; the endpoints themselves are
+/// exact. A zero radius degenerates to the straight line
+/// the SVG rules paint instead.
+#[allow(clippy::too_many_arguments)]
+fn arc_points(
+    x0: f32,
+    y0: f32,
+    rx: f32,
+    ry: f32,
+    rotation: f32,
+    large_arc: bool,
+    sweep: bool,
+    x1: f32,
+    y1: f32,
+) -> Vec<(f32, f32)> {
+    // A stray arc measure rests at its finite
+    // endpoints instead of sampling NaN bounds.
+    if ![x0, y0, rx, ry, rotation, x1, y1].iter().all(|value| value.is_finite()) {
+        let rest = |value: f32| if value.is_finite() { value.clamp(-16_384.0, 16_384.0) } else { 0.0 };
+        return vec![(rest(x0), rest(y0)), (rest(x1), rest(y1))];
+    }
+    let (x0, y0, x1, y1) = (
+        x0.clamp(-16_384.0, 16_384.0),
+        y0.clamp(-16_384.0, 16_384.0),
+        x1.clamp(-16_384.0, 16_384.0),
+        y1.clamp(-16_384.0, 16_384.0),
+    );
+    let (rx, ry, rotation) = (
+        rx.clamp(-16_384.0, 16_384.0),
+        ry.clamp(-16_384.0, 16_384.0),
+        rotation.clamp(-16_384.0, 16_384.0),
+    );
+    let (mut rx, mut ry) = (rx.abs(), ry.abs());
+    if rx == 0.0 || ry == 0.0 || (x0 == x1 && y0 == y1) {
+        return vec![(x0, y0), (x1, y1)];
+    }
+    let phi = rotation.to_radians();
+    let (sin_phi, cos_phi) = phi.sin_cos();
+    let (dx, dy) = ((x0 - x1) / 2.0, (y0 - y1) / 2.0);
+    let (x0p, y0p) = (cos_phi * dx + sin_phi * dy, -sin_phi * dx + cos_phi * dy);
+    let scale = x0p * x0p / (rx * rx) + y0p * y0p / (ry * ry);
+    if scale > 1.0 {
+        let grow = scale.sqrt();
+        rx *= grow;
+        ry *= grow;
+    }
+    let num = (rx * rx * ry * ry - rx * rx * y0p * y0p - ry * ry * x0p * x0p).max(0.0);
+    let den = rx * rx * y0p * y0p + ry * ry * x0p * x0p;
+    let mut co = if den == 0.0 { 0.0 } else { (num / den).sqrt() };
+    if large_arc == sweep {
+        co = -co;
+    }
+    let (cxp, cyp) = (co * rx * y0p / ry, -co * ry * x0p / rx);
+    let center_x = cos_phi * cxp - sin_phi * cyp + (x0 + x1) / 2.0;
+    let center_y = sin_phi * cxp + cos_phi * cyp + (y0 + y1) / 2.0;
+    let angle = |ux: f32, uy: f32, vx: f32, vy: f32| {
+        let dot = (ux * vx + uy * vy) / ((ux * ux + uy * uy) * (vx * vx + vy * vy)).sqrt();
+        let mut theta = dot.clamp(-1.0, 1.0).acos();
+        if ux * vy - uy * vx < 0.0 {
+            theta = -theta;
+        }
+        theta
+    };
+    let start = angle(1.0, 0.0, (x0p - cxp) / rx, (y0p - cyp) / ry);
+    let mut delta = angle(
+        (x0p - cxp) / rx,
+        (y0p - cyp) / ry,
+        (-x0p - cxp) / rx,
+        (-y0p - cyp) / ry,
+    );
+    if !sweep && delta > 0.0 {
+        delta -= std::f32::consts::TAU;
+    } else if sweep && delta < 0.0 {
+        delta += std::f32::consts::TAU;
+    }
+    (0..=72)
+        .map(|step| {
+            let theta = start + delta * step as f32 / 72.0;
+            let (sin_t, cos_t) = theta.sin_cos();
+            (
+                center_x + rx * cos_t * cos_phi - ry * sin_t * sin_phi,
+                center_y + rx * cos_t * sin_phi + ry * sin_t * cos_phi,
+            )
+        })
+        .collect()
+}
+
 // ----------------------------------------------------------------
 // Fonts
 // ----------------------------------------------------------------
@@ -1469,45 +1779,90 @@ pub const fn material_family(selected: bool) -> &'static str {
 
 /// Builds one GPUI path from parsed segments, scaled from
 /// the [`VIEW_BOX`] grid into the element box. `offset` and
-/// `scale` carry the optical bump: the box never grows, the
-/// ink centers inside it.
+/// `scale` carry the optical bump and, for
+/// [`element_centered_ink`], the ink centering shift: the
+/// box never grows, the ink centers inside it.
 fn build_path(
-    path: IconPath,
+    data: &str,
+    even_odd: bool,
     stroke: bool,
     origin: gpui::Point<gpui::Pixels>,
-    offset: f32,
+    offset: (f32, f32),
     scale: f32,
 ) -> Option<gpui::Path<gpui::Pixels>> {
-    let segs = parse_path(path.data)?;
+    // A stray scale or offset rests unpainted instead
+    // of building a non-finite path.
+    if !scale.is_finite() || !offset.0.is_finite() || !offset.1.is_finite() {
+        return None;
+    }
+    let scale = scale.clamp(0.0, 16_384.0);
+    let offset = (
+        offset.0.clamp(-16_384.0, 16_384.0),
+        offset.1.clamp(-16_384.0, 16_384.0),
+    );
+    let segs = parse_path(data)?;
     let mut builder = if stroke {
         // The one stroked WDS outline strokes at one grid
         // unit, the SVG default its file relies on.
         PathBuilder::stroke(px(scale))
     } else {
-        let rule = if path.even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
+        let rule = if even_odd { FillRule::EvenOdd } else { FillRule::NonZero };
         PathBuilder::fill().with_style(PathStyle::Fill(FillOptions::default().with_fill_rule(rule)))
     };
     let at = |x: f32, y: f32| {
-        point(origin.x + px(offset + x * scale), origin.y + px(offset + y * scale))
+        point(origin.x + px(offset.0 + x * scale), origin.y + px(offset.1 + y * scale))
     };
+    let (mut cx, mut cy) = (0.0_f32, 0.0_f32);
+    let (mut start_x, mut start_y) = (0.0_f32, 0.0_f32);
     for seg in segs {
         match seg {
-            Seg::Move(x, y) => builder.move_to(at(x, y)),
-            Seg::Line(x, y) => builder.line_to(at(x, y)),
-            Seg::Quad(qx, qy, x, y) => builder.curve_to(at(x, y), at(qx, qy)),
+            Seg::Move(x, y) => {
+                builder.move_to(at(x, y));
+                cx = x;
+                cy = y;
+                start_x = x;
+                start_y = y;
+            }
+            Seg::Line(x, y) => {
+                builder.line_to(at(x, y));
+                cx = x;
+                cy = y;
+            }
+            Seg::Quad(qx, qy, x, y) => {
+                builder.curve_to(at(x, y), at(qx, qy));
+                cx = x;
+                cy = y;
+            }
             Seg::Cubic(ax, ay, bx, by, x, y) => {
                 builder.cubic_bezier_to(at(x, y), at(ax, ay), at(bx, by));
+                cx = x;
+                cy = y;
             }
             Seg::Arc { rx, ry, rotation, large_arc, sweep, x, y } => {
-                builder.arc_to(
-                    point(px(rx * scale), px(ry * scale)),
-                    px(rotation),
-                    large_arc,
-                    sweep,
-                    at(x, y),
-                );
+                // Sample the arc into a polyline instead of
+                // `arc_to`: the pinned tessellator fills an
+                // arc subpath with faceted seams and missing
+                // interior ink at capture scale (the
+                // communities heads read hollow against the
+                // frozen frame, 627 bright pixels against
+                // its 795 in the same seat). The sampled
+                // points are the same ellipse the bounds
+                // measure, so the ink stands solid at the
+                // asset's own seat.
+                for (px_, py_) in arc_points(cx, cy, rx, ry, rotation, large_arc, sweep, x, y)
+                    .into_iter()
+                    .skip(1)
+                {
+                    builder.line_to(at(px_, py_));
+                }
+                cx = x;
+                cy = y;
             }
-            Seg::Close => builder.close(),
+            Seg::Close => {
+                builder.close();
+                cx = start_x;
+                cy = start_y;
+            }
         }
     }
     builder.build().ok()
@@ -1528,23 +1883,253 @@ fn build_path(
 /// `rail_button`.
 #[must_use]
 pub fn element(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElement {
+    element_painted(icon, size, color, selected, false, false, None, (0.0, 0.0))
+}
+
+/// Paints `icon` like [`element`], shifted by the
+/// measured seat `seat` in points inside its box. The
+/// phone bottom bar stands that construction: the
+/// frame seats each tab glyph off the pill centre by
+/// its own optical measure (the calls mark a point
+/// and a half left, the communities mark half a point
+/// left and one down), where the design grid alone
+/// centres every mark alike and lands the ink a point
+/// or more off the frame seat. The box never grows;
+/// the caller still owns the button around it.
+#[must_use]
+pub fn element_seated(
+    icon: Icon,
+    size: f32,
+    color: Color,
+    selected: bool,
+    seat: (f32, f32),
+) -> AnyElement {
+    element_painted(icon, size, color, selected, false, false, None, seat)
+}
+
+/// Paints the first subpath of `icon` solid in `color`
+/// and every later subpath solid in `cutout`, shifted
+/// by the measured seat `seat`. The filled chat
+/// bubble stands that construction on the phone: the
+/// frame bubble is one solid silhouette with its
+/// lines, or the new-chat plus, cut out of it, where
+/// the whole even-odd glyph paints facet seams across
+/// the fill at capture scale and reads as an envelope
+/// flap. Painting the contour and the cutout as two
+/// solid shapes lands the frame ink. The caller owns
+/// knowing the first subpath is the silhouette and
+/// the ground under it is the cutout colour, the same
+/// split as [`element_silhouette`].
+#[must_use]
+pub fn element_cutout(
+    icon: Icon,
+    size: f32,
+    color: Color,
+    cutout: Color,
+    selected: bool,
+    seat: (f32, f32),
+) -> AnyElement {
+    element_painted(icon, size, color, selected, false, false, Some(cutout), seat)
+}
+
+/// Paints only the first subpath of `icon`, its outer
+/// contour, as a solid silhouette. The mobile chat
+/// settings premium badge stands that construction:
+/// the frame badge is a filled diamond with a star
+/// cut out of it, where the whole diamond glyph
+/// paints its facet lines across the fill and lands
+/// a fifth short of the frame ink. The caller owns
+/// knowing the first subpath is the silhouette, the
+/// same split as [`element`] owning no hit box.
+#[must_use]
+pub fn element_silhouette(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElement {
+    element_painted(icon, size, color, selected, false, true, None, (0.0, 0.0))
+}
+
+/// Paints `icon` like [`element`], but centered on its ink
+/// instead of its design grid: the shift is the distance
+/// from the [`ink_bounds`] center to the box center, so a
+/// mark whose ink sits off the grid center stands
+/// symmetric inside a disc or tile. This is the egui
+/// `draw_centered_ink` construction for the avatar discs;
+/// layout icons keep [`element`], where the grid placement
+/// is the reference client's own. The optical bump still
+/// applies, the box never grows, and the caller still owns
+/// the button around it.
+#[must_use]
+pub fn element_centered_ink(icon: Icon, size: f32, color: Color, selected: bool) -> AnyElement {
+    element_painted(icon, size, color, selected, true, false, None, (0.0, 0.0))
+}
+
+/// Splits one asset path into its subpaths for the
+/// cutout construction: the first subpath paints in
+/// `color`, every later subpath in `cutout`, each as
+/// its own solid contour with no fill rule and no
+/// stroke. A later subpath opening on a relative
+/// moveto stands against the first subpath's start,
+/// the point the close before it rests on, so its
+/// moveto rewrites absolute against that start and
+/// the relative commands behind it keep their seats.
+fn cutout_paints(
+    path: IconPath,
+    color: Color,
+    cutout: Color,
+) -> Vec<(Cow<'static, str>, bool, bool, Color)> {
+    let origin = parse_path(path.data).and_then(|segs| {
+        segs.iter().find_map(|seg| match seg {
+            Seg::Move(x, y) => Some((*x, *y)),
+            _ => None,
+        })
+    });
+    let mut paints = Vec::new();
+    let mut rest = path.data;
+    loop {
+        let end = rest
+            .find(['Z', 'z'])
+            .map(|at| at + 1)
+            .unwrap_or(rest.len());
+        let (chunk, tail) = rest.split_at(end);
+        let chunk = chunk.trim();
+        if chunk.chars().any(|c| c.is_ascii_alphabetic() && c != 'Z' && c != 'z') {
+            let paint = if paints.is_empty() { color } else { cutout };
+            paints.push((absolute_moveto(chunk, origin), false, false, paint));
+        }
+        if tail.is_empty() {
+            break;
+        }
+        rest = tail;
+    }
+    if paints.is_empty() {
+        paints.push((Cow::Borrowed(path.data), path.even_odd, path.stroke, color));
+    }
+    paints
+}
+
+/// One subpath with its opening relative moveto, when
+/// it carries one, rewritten absolute against
+/// `origin`; every other subpath stands verbatim.
+fn absolute_moveto(chunk: &'static str, origin: Option<(f32, f32)>) -> Cow<'static, str> {
+    let Some((ox, oy)) = origin else {
+        return Cow::Borrowed(chunk);
+    };
+    let Some(after) = chunk.strip_prefix('m') else {
+        return Cow::Borrowed(chunk);
+    };
+    let mut numbers = Vec::new();
+    let mut rest = after.trim_start();
+    while numbers.len() < 2 {
+        let end = rest
+            .find(|c: char| !(c.is_ascii_digit() || matches!(c, '-' | '+' | '.')))
+            .unwrap_or(rest.len());
+        let Ok(value) = rest[..end].parse::<f32>() else {
+            return Cow::Borrowed(chunk);
+        };
+        numbers.push(value);
+        rest = rest[end..].trim_start();
+    }
+    Cow::Owned(format!(
+        "M{} {}{}",
+        ox + numbers[0],
+        oy + numbers[1],
+        if rest.is_empty() {
+            String::new()
+        } else {
+            format!(" {rest}")
+        }
+    ))
+}
+
+/// The one paint path behind [`element`] and
+/// [`element_centered_ink`]: `center_ink` picks whether the
+/// grid or the ink bounds center in the box.
+fn element_painted(
+    icon: Icon,
+    size: f32,
+    color: Color,
+    selected: bool,
+    center_ink: bool,
+    silhouette: bool,
+    cutout: Option<Color>,
+    seat: (f32, f32),
+) -> AnyElement {
     let size = sane_size(size);
-    let paths = icon.paths(selected);
+    let seat = (
+        if seat.0.is_finite() { seat.0 } else { 0.0 },
+        if seat.1.is_finite() { seat.1 } else { 0.0 },
+    );
+    let mut paths = icon.paths(selected);
+    if silhouette {
+        for path in &mut paths {
+            if let Some(end) = path.data.find('Z') {
+                path.data = &path.data[..=end];
+            }
+            path.stroke = false;
+        }
+    }
+    // One paint per subpath behind the cutout
+    // construction, the contour in the ink and the
+    // later subpaths in the ground colour; every other
+    // construction paints each asset path whole.
+    let paints: Vec<(Cow<'static, str>, bool, bool, Color)> = match cutout {
+        Some(cutout) => paths
+            .iter()
+            .flat_map(|path| cutout_paints(*path, color, cutout))
+            .collect(),
+        None => paths
+            .iter()
+            .map(|path| (Cow::Borrowed(path.data), path.even_odd, path.stroke, color))
+            .collect(),
+    };
     let optical = icon.optical();
+    let ink_center = if center_ink {
+        ink_bounds(icon, selected).map(|(min_x, min_y, max_x, max_y)| {
+            ((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)
+        })
+    } else {
+        None
+    };
     canvas(
         |_bounds, _window, _cx| {},
         move |bounds, _state, window, _cx| {
-            let box_size = f32::from(bounds.size.width).min(f32::from(bounds.size.height));
+            let box_w = f32::from(bounds.size.width);
+            let box_h = f32::from(bounds.size.height);
+            let box_size = box_w.min(box_h);
             let painted = box_size * optical;
             let scale = painted / VIEW_BOX;
-            let offset = (box_size - painted) / 2.0;
-            for path in &paths {
-                if let Some(built) = build_path(*path, false, bounds.origin, offset, scale) {
-                    window.paint_path(built, color.gpui());
+            let offset = match ink_center {
+                Some((center_x, center_y)) => (
+                    box_w / 2.0 - center_x * scale + seat.0,
+                    box_h / 2.0 - center_y * scale + seat.1,
+                ),
+                None => (
+                    (box_w - painted) / 2.0 + seat.0,
+                    (box_h - painted) / 2.0 + seat.1,
+                ),
+            };
+            for (data, even_odd, stroke, paint) in &paints {
+                // Paint the fill twice: the tessellator's
+                // triangle edges antialias against each
+                // other, so a single pass leaves faceted
+                // seams and hollow interior ink at capture
+                // scale (the communities heads measured
+                // 564 bright pixels against the frozen
+                // frame's 795 in the same seat). The second
+                // pass saturates the seams toward the solid
+                // ink the frame paints; on a GPU window the
+                // opaque fill already stands solid and the
+                // repeat paints the same ink.
+                for _ in 0..2 {
+                    if let Some(built) =
+                        build_path(data, *even_odd, false, bounds.origin, offset, scale)
+                    {
+                        window.paint_path(built, paint.gpui());
+                    }
                 }
-                if path.stroke {
-                    if let Some(built) = build_path(*path, true, bounds.origin, offset, scale) {
-                        window.paint_path(built, color.gpui());
+                if *stroke {
+                    if let Some(built) =
+                        build_path(data, *even_odd, true, bounds.origin, offset, scale)
+                    {
+                        window.paint_path(built, paint.gpui());
                     }
                 }
             }
@@ -1589,8 +2174,15 @@ pub fn element_meta_ai(icon_size: f32) -> AnyElement {
         |_bounds, _window, _cx| {},
         move |bounds, _state, window, _cx| {
             let box_size = f32::from(bounds.size.width).min(f32::from(bounds.size.height));
+            if !box_size.is_finite()
+                || box_size <= 0.0
+                || !f32::from(bounds.origin.x).is_finite()
+                || !f32::from(bounds.origin.y).is_finite()
+            {
+                return;
+            }
             let scale = box_size / VIEW_BOX;
-            let bands = box_size.ceil().max(1.0) as u32;
+            let bands = (box_size.ceil().max(1.0) as u32).min(512);
             let band_h = box_size / bands as f32;
             for band in 0..bands {
                 let y = f32::from(bounds.origin.y) + band as f32 * band_h;
@@ -1606,11 +2198,14 @@ pub fn element_meta_ai(icon_size: f32) -> AnyElement {
                 let color = meta_ai_color((band as f32 + 0.5) / bands as f32);
                 window.with_content_mask(Some(mask), |window| {
                     for path in &paths {
-                        if let Some(built) = build_path(*path, false, bounds.origin, 0.0, scale) {
+                        if let Some(built) =
+                            build_path(path.data, path.even_odd, false, bounds.origin, (0.0, 0.0), scale)
+                        {
                             window.paint_path(built, color.gpui());
                         }
                         if path.stroke {
-                            if let Some(built) = build_path(*path, true, bounds.origin, 0.0, scale)
+                            if let Some(built) =
+                                build_path(path.data, path.even_odd, true, bounds.origin, (0.0, 0.0), scale)
                             {
                                 window.paint_path(built, color.gpui());
                             }
@@ -1641,7 +2236,7 @@ pub fn element_selected(icon: Icon, size: f32, color: Color) -> AnyElement {
 mod tests {
     use super::*;
 
-    const WDS_TEN: [Icon; 10] = [
+    const WDS_ELEVEN: [Icon; 11] = [
         Icon::Status,
         Icon::Channel,
         Icon::Communities,
@@ -1652,13 +2247,16 @@ mod tests {
         Icon::CalendarSearch,
         Icon::SwitchAccount,
         Icon::LockPerson,
+        Icon::BroadcastMessage,
     ];
 
     #[test]
     fn wds_glyphs_are_exactly_the_native_set() {
-        for icon in WDS_TEN {
+        for icon in WDS_ELEVEN {
             assert!(icon.is_wds(), "{icon:?} is a WDS glyph");
-            assert!(icon.wds_glyph().is_some(), "{icon:?} has a WDS codepoint");
+            if icon != Icon::BroadcastMessage {
+                assert!(icon.wds_glyph().is_some(), "{icon:?} has a WDS codepoint");
+            }
             for selected in [false, true] {
                 let bytes = icon.svg_bytes(selected).expect("WDS svg bytes");
                 let text = std::str::from_utf8(bytes).expect("svg is utf8");
@@ -1683,6 +2281,10 @@ mod tests {
                         "wds-ic-calendar-search" => "icons/wds-ic-calendar-search.svg",
                         "wds-ic-switch-account" => "icons/wds-ic-switch-account.svg",
                         "wds-ic-lock-person" => "icons/wds-ic-lock-person.svg",
+                        "wds-ic-broadcast-message" => "icons/wds-ic-broadcast-message.svg",
+                        "wds-ic-broadcast-message-fill" => {
+                            "icons/wds-ic-broadcast-message-fill.svg"
+                        }
                         other => panic!("unexpected stem {other}"),
                     })
                 );
@@ -1712,11 +2314,11 @@ mod tests {
 
     #[test]
     fn every_icon_maps_to_vector_paths_on_the_shared_grid() {
-        // 128 variants: the ten WDS glyphs plus 118 Material
+        // 140 variants: the eleven WDS glyphs plus 129 Material
         // outlines. No variant may fall back to a font glyph.
-        assert_eq!(ALL_ICONS.len(), 128);
-        assert_eq!(crate::icons_data::MATERIAL_PATHS.len(), 118);
-        let mut material_filled_differs = 0;
+        assert_eq!(ALL_ICONS.len(), 140);
+        assert_eq!(crate::icons_data::MATERIAL_PATHS.len(), 129);
+        let mut material_filled_differs = 0usize;
         for icon in ALL_ICONS {
             for selected in [false, true] {
                 let paths = icon.paths(selected);
@@ -1766,14 +2368,14 @@ mod tests {
                 }
             }
             if !icon.is_wds() && icon.paths(false) != icon.paths(true) {
-                material_filled_differs += 1;
+                material_filled_differs = material_filled_differs.saturating_add(1);
             }
         }
         // FILL 1 redraws most outlines; the rest are identical
         // by upstream design (a check mark has no outline
         // form). Pin the count so a stale generated table
         // fails here instead of silently flattening states.
-        assert_eq!(material_filled_differs, 78);
+        assert_eq!(material_filled_differs, 85);
     }
 
     #[test]
@@ -1787,13 +2389,44 @@ mod tests {
         assert_eq!(calendar.len(), 1);
         assert!(calendar[0].stroke);
         assert!(!calendar[0].even_odd);
-        for icon in WDS_TEN {
+        for icon in WDS_ELEVEN {
             for path in icon.paths(false) {
                 if icon != Icon::CalendarSearch {
                     assert!(!path.stroke, "{icon:?} fill only");
                 }
             }
         }
+    }
+
+    #[test]
+    fn cutout_paints_split_the_bubble_from_its_cutout() {
+        // The filled new-chat bubble: the contour paints
+        // in the ink, the plus behind it in the ground,
+        // its relative moveto rewritten absolute against
+        // the contour start (19.33, 4) so the plus lands
+        // at (9.53, 13) on the grid. The filled chats
+        // bubble carries its two lines as two cutouts.
+        let ink = Color::opaque(0x0a_1014);
+        let ground = Color::opaque(0x5c_bd6c);
+        let plus = Icon::ChatPlus.paths(true);
+        assert_eq!(plus.len(), 1);
+        let paints = cutout_paints(plus[0], ink, ground);
+        assert_eq!(paints.len(), 2);
+        assert_eq!(paints[0].3, ink);
+        assert_eq!(paints[1].3, ground);
+        assert!(paints[1].0.starts_with("M9.53 13"), "{}", paints[1].0);
+        for (data, even_odd, stroke, _) in &paints {
+            assert!(!even_odd && !stroke);
+            assert!(parse_path(data).is_some(), "{data} parses");
+        }
+        let chats = Icon::ChatLines.paths(true);
+        let paints: Vec<_> = chats
+            .iter()
+            .flat_map(|path| cutout_paints(*path, ink, ground))
+            .collect();
+        assert_eq!(paints.len(), 3);
+        assert_eq!(paints[0].3, ink);
+        assert!(paints[1..].iter().all(|paint| paint.3 == ground));
     }
 
     #[test]
@@ -1812,11 +2445,18 @@ mod tests {
 
     #[test]
     fn filled_differs_only_where_whatsapp_ships_a_filled_file() {
-        // Five WDS icons ship a distinct filled file; five ship
+        // Six WDS icons ship a distinct filled file; five ship
         // one file for both states. Pin both sets so a future
         // asset drop updates this table deliberately.
         for icon in
-            [Icon::Status, Icon::Channel, Icon::Communities, Icon::ChatPlus, Icon::ChatLines]
+            [
+                Icon::Status,
+                Icon::Channel,
+                Icon::Communities,
+                Icon::ChatPlus,
+                Icon::ChatLines,
+                Icon::BroadcastMessage,
+            ]
         {
             assert_ne!(icon.svg_stem(false), icon.svg_stem(true), "{icon:?}");
             assert_ne!(icon.svg_bytes(false), icon.svg_bytes(true), "{icon:?}");
@@ -1933,6 +2573,52 @@ mod tests {
         for icon in SETTINGS_ICONS {
             assert!(!icon.paths(false).is_empty(), "{icon:?} resting");
             assert!(!icon.paths(true).is_empty(), "{icon:?} filled");
+        }
+    }
+
+    #[test]
+    fn ink_bounds_center_the_disc_marks_on_their_ink() {
+        // The disc marks, measured off the assets: the
+        // Communities ink center sits half a grid unit
+        // above the box center (the egui draw_centered_ink
+        // measurement), the person and group silhouettes a
+        // tenth above, and the channel and Meta AI ink
+        // already centers on the box. Grid placement alone
+        // reads the first three high in their discs.
+        let center = |icon: Icon| {
+            let (min_x, min_y, max_x, max_y) =
+                ink_bounds(icon, true).unwrap_or_else(|| panic!("{icon:?} ink bounds"));
+            ((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)
+        };
+        let (x, y) = center(Icon::Communities);
+        assert!((x - 12.0).abs() < 0.02, "communities ink x {x}");
+        assert!((y - 11.5).abs() < 0.02, "communities ink y {y}");
+        let (x, y) = center(Icon::Person);
+        assert!((x - 12.0).abs() < 0.02, "person ink x {x}");
+        assert!((y - 11.9).abs() < 0.02, "person ink y {y}");
+        let (x, y) = center(Icon::Group);
+        assert!((x - 12.0).abs() < 0.02, "group ink x {x}");
+        assert!((y - 11.9125).abs() < 0.02, "group ink y {y}");
+        for icon in [Icon::Channel, Icon::MetaAi] {
+            let (x, y) = center(icon);
+            assert!((x - 12.0).abs() < 0.02, "{icon:?} ink x {x}");
+            assert!((y - 12.0).abs() < 0.02, "{icon:?} ink y {y}");
+        }
+        // Every icon in both states carries real ink inside
+        // the grid the path test fences, so the centered
+        // paint never falls back or shifts off the box.
+        for icon in ALL_ICONS {
+            for selected in [false, true] {
+                let (min_x, min_y, max_x, max_y) = ink_bounds(*icon, selected)
+                    .unwrap_or_else(|| panic!("{icon:?} selected={selected} ink bounds"));
+                assert!(max_x > min_x && max_y > min_y, "{icon:?} ink has area");
+                for coord in [min_x, min_y, max_x, max_y] {
+                    assert!(
+                        (-0.51..=VIEW_BOX + 0.51).contains(&coord),
+                        "{icon:?} ink coord {coord} inside the grid"
+                    );
+                }
+            }
         }
     }
 

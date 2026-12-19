@@ -1,5 +1,5 @@
 #!/bin/sh
-# One-time setup for a dedicated whatNext gate box.
+# One-time setup for a dedicated WhatNext gate box.
 # Runs on the box (never on the maintainer machine). Usage:
 #   sh ~/gate-box-setup.sh [--nextest]
 # Test-partition boxes need --nextest; every gate box gets sccache
@@ -13,7 +13,7 @@ exec > "$LOG" 2>&1
 echo "setup start $(date -u +%FT%TZ)"
 # 1. checkout (HTTPS; boxes carry no SSH key)
 if [ ! -d "$HOME/whatNext/.git" ]; then
-  git clone https://github.com/t3z4/whatNext.git "$HOME/whatNext" || exit 1
+  git clone https://github.com/t3z4/WhatNext.git "$HOME/whatNext" || exit 1
 fi
 cd "$HOME/whatNext" || exit 1
 git fetch origin || exit 1

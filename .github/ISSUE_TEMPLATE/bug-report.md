@@ -1,10 +1,10 @@
 ---
 name: Bug report
-about: Something in whatNext does not work as expected
+about: Something in WhatNext does not work as expected
 labels: bug
 ---
 
-## whatNext version
+## WhatNext version
 
 <!-- The version or commit shown in Settings > About. -->
 

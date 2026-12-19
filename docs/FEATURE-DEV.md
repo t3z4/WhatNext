@@ -1,6 +1,6 @@
 # Feature development: the vertical slice playbook
 
-How a feature or fix lands in whatNext, end to end: the path a
+How a feature or fix lands in WhatNext, end to end: the path a
 change travels (branch, tests, preflight, checks, review,
 merge), and, along that path, the vertical slice a
 protocol-visible feature is built as (contract, real backend,

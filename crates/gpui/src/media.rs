@@ -56,15 +56,16 @@ use std::collections::BTreeSet;
 
 use gpui::{
     div, image_cache, img, prelude::*, px, retain_all, uniform_list, AnyElement, Context, Div,
-    FontWeight, ImageSource, KeyDownEvent, MouseButton, ObjectFit, Role, Stateful, StyledImage,
+    FontWeight, ImageSource, KeyDownEvent, MouseButton, ObjectFit, Role, SharedString, Stateful,
+    StyledImage, Toggled,
 };
 
 use crate::a11y;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{civil_from_wall_minutes, ChatId, Message, MessageKind, StatusId};
-use crate::primitives::{surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
-use crate::theme::{Theme, ON_SCRIM};
+use crate::primitives::{contains_lowercased, surface, NavKey, CONTEXT_PAD_Y, CONTEXT_ROW_H};
+use crate::theme::{Color, Theme, ON_SCRIM};
 
 // ----------------------------------------------------------------
 // Geometry
@@ -108,8 +109,13 @@ pub fn grid_columns(content_width: f32) -> usize {
 /// Square cell edge for a content width and column count.
 #[must_use]
 pub fn grid_cell(content_width: f32, columns: usize) -> f32 {
+    // A stray non-finite width rests at the cell floor
+    // instead of painting an unbounded tile.
+    if !content_width.is_finite() {
+        return 48.0;
+    }
     let columns = columns.max(1) as f32;
-    ((content_width - GRID_GAP * (columns - 1.0)) / columns).max(48.0)
+    ((content_width - GRID_GAP * (columns - 1.0)) / columns).clamp(48.0, 16_384.0)
 }
 
 /// Columns and cell edge for a gallery panel: the grid
@@ -121,7 +127,12 @@ pub fn grid_cell(content_width: f32, columns: usize) -> f32 {
 /// and cut the last column at the panel edge.
 #[must_use]
 pub fn grid_geometry(panel_width: f32, inset: f32) -> (usize, f32) {
-    let content_width = (panel_width - inset.max(0.0) * 2.0).max(0.0);
+    // Stray measures rest finite instead of
+    // collapsing the gallery grid to its floor.
+    let panel_width =
+        if panel_width.is_finite() { panel_width.clamp(0.0, 16_384.0) } else { 0.0 };
+    let inset = if inset.is_finite() { inset.clamp(0.0, 16_384.0) } else { 0.0 };
+    let content_width = (panel_width - inset * 2.0).max(0.0);
     let columns = grid_columns(content_width);
     (columns, grid_cell(content_width, columns))
 }
@@ -155,6 +166,10 @@ pub enum MediaKind {
     },
     /// A sticker.
     Sticker,
+    /// A carousel template message: media in the core
+    /// gallery set, painted as its placeholder cell and
+    /// located in the stream on tap, the egui cell whole.
+    Carousel,
     /// A document row.
     Document {
         /// File name as shared.
@@ -185,6 +200,7 @@ impl MediaKind {
                 Self::Video { .. } => "message.video",
                 Self::Gif { .. } => "message.gif",
                 Self::Sticker => "stickers.sticker",
+                Self::Carousel => "message.carousel",
                 Self::Document { .. } => "message.document",
                 Self::Link { .. } => "event.link",
             },
@@ -234,6 +250,15 @@ impl MediaKind {
     pub fn from_message(message: &Message, link: Option<&MediaLink>) -> Option<Self> {
         match message.kind {
             MessageKind::Image => Some(Self::Photo),
+            // A sticker stands on the media tab under
+            // its own kind and label, the core gallery
+            // set whole, never as a photo.
+            MessageKind::Sticker => Some(Self::Sticker),
+            // A carousel stands on the media tab under
+            // its own kind, the core gallery set whole:
+            // its cell is the blocks placeholder and its
+            // tap locates the message, never a viewer.
+            MessageKind::Carousel => Some(Self::Carousel),
             MessageKind::Video if message.gif_playback => {
                 Some(Self::Gif { duration_secs: message.video_secs })
             }
@@ -249,14 +274,19 @@ impl MediaKind {
             }),
             MessageKind::Text
             | MessageKind::Voice
+            | MessageKind::Audio
             | MessageKind::Location
             | MessageKind::Contact
             | MessageKind::Unsupported
             | MessageKind::Poll
             | MessageKind::Event
             | MessageKind::Order
+            | MessageKind::Product
+            | MessageKind::Buttons
+            | MessageKind::ListMsg
             | MessageKind::Unavailable
-            | MessageKind::Notice => {
+            | MessageKind::Notice
+            | MessageKind::System => {
                 link.map(|link| Self::Link { url: link.url.clone(), title: link.title.clone() })
             }
         }
@@ -492,7 +522,12 @@ impl MediaItem {
                 *page_count = message.document_page_count;
             }
         }
-        if matches!(
+        if self.kind == MediaKind::Carousel {
+            // The cell is its blocks placeholder, never
+            // card content, the egui gallery cell whole,
+            // so no card bytes stand on the item.
+            self.set_photo_bytes(None);
+        } else if matches!(
             self.kind,
             MediaKind::Photo | MediaKind::Video { .. } | MediaKind::Sticker | MediaKind::Gif { .. }
         ) {
@@ -520,25 +555,27 @@ impl MediaItem {
         if query.is_empty() {
             return true;
         }
-        let mut haystacks = vec![&self.sender, &self.chat_name];
-        if !self.view_once {
-            haystacks.push(&self.caption);
-        }
-        match &self.kind {
-            MediaKind::Document { name, .. } => haystacks.push(name),
+        // The same haystacks in the same order, held in
+        // a fixed array: collecting them into a vector
+        // allocated once per gallery item per search.
+        let (kind_first, kind_second) = match &self.kind {
+            MediaKind::Document { name, .. } => (Some(name.as_str()), None),
             MediaKind::Link { url, title } if !self.view_once => {
-                haystacks.push(url);
-                haystacks.push(title);
+                (Some(url.as_str()), Some(title.as_str()))
             }
-            _ => {}
-        }
-        if !self.view_once {
-            if let Some(link) = &self.link {
-                haystacks.push(&link.url);
-                haystacks.push(&link.title);
-            }
-        }
-        haystacks.iter().any(|text| text.to_lowercase().contains(&query))
+            _ => (None, None),
+        };
+        let link = if self.view_once { None } else { self.link.as_ref() };
+        let haystacks = [
+            Some(self.sender.as_str()),
+            Some(self.chat_name.as_str()),
+            (!self.view_once).then_some(self.caption.as_str()),
+            kind_first,
+            kind_second,
+            link.map(|link| link.url.as_str()),
+            link.map(|link| link.title.as_str()),
+        ];
+        haystacks.into_iter().flatten().any(|text| contains_lowercased(text, &query))
     }
 
     /// The link this item carries, from its kind or beside
@@ -602,6 +639,10 @@ pub fn open_route(item: &MediaItem) -> OpenRoute {
             OpenRoute::Viewer
         }
         MediaKind::Document { .. } => OpenRoute::Download,
+        // The carousel cell locates its message in the
+        // stream, where its cards answer, the egui
+        // gallery cell whole.
+        MediaKind::Carousel => OpenRoute::LocateInChat,
         MediaKind::Link { url, .. } => link_route(url),
     }
 }
@@ -799,7 +840,10 @@ impl GalleryTab {
     pub const fn matches(self, kind: &MediaKind) -> bool {
         match self {
             Self::Photos => {
-                matches!(kind, MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. })
+                matches!(
+                    kind,
+                    MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. } | MediaKind::Carousel
+                )
             }
             Self::Videos => matches!(kind, MediaKind::Video { .. }),
             Self::Documents => matches!(kind, MediaKind::Document { .. }),
@@ -885,7 +929,10 @@ impl TabCounts {
     /// Every item in scope.
     #[must_use]
     pub const fn total(self) -> usize {
-        self.photos + self.videos + self.documents + self.links
+        self.photos
+            .saturating_add(self.videos)
+            .saturating_add(self.documents)
+            .saturating_add(self.links)
     }
 }
 
@@ -969,7 +1016,7 @@ pub const fn star_eligible(item: &MediaItem) -> bool {
 /// bytes are the item's own kind, not the link's.
 #[must_use]
 pub const fn download_eligible(item: &MediaItem) -> bool {
-    !item.view_once && !matches!(item.kind, MediaKind::Link { .. })
+    !item.view_once && !matches!(item.kind, MediaKind::Link { .. } | MediaKind::Carousel)
 }
 
 /// Whether one item may be deleted from the gallery at
@@ -1057,10 +1104,112 @@ pub fn viewer_overflow_rows(item: &MediaItem) -> Vec<ViewerOverflow> {
     rows
 }
 
+/// The thumbnail strip reveal one Tab landing latched:
+/// the ringed cell by its strip index and item id, and
+/// the current item the reveal answered against. The
+/// reveal stands while both hold, so a repaint keeps
+/// the ringed cell painted; the current item moving
+/// under the held ring, the arrows or a jump stepping
+/// the stage while the ring stands on its cell, spends
+/// the landing, and the window follows the current
+/// thumb again instead of revealing the ringed cell
+/// past the move. A spent landing never resurrects
+/// under the same ring, the current item returning
+/// included; the ring moving to another cell, another
+/// item swapping under the ringed index, or the ring
+/// leaving the strip names a fresh landing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct StripRevealLatch {
+    focused_index: usize,
+    focused: MediaId,
+    current: MediaId,
+    spent: bool,
+}
+
+/// The strip reveal latch the viewer keeps across
+/// frames, the scroll handles' contract: clones share
+/// the one latch and equality ignores it, because
+/// where the strip window stands is view state, never
+/// model identity.
+#[derive(Clone, Default)]
+pub struct StripReveal {
+    latch: std::rc::Rc<std::cell::Cell<Option<StripRevealLatch>>>,
+}
+
+impl StripReveal {
+    /// The strip window one paint stands: the current
+    /// item's window while no ring stands on a standing
+    /// cell, which clears the landing so tabbing back
+    /// reveals again, the reveal window while the
+    /// latched landing holds, and the current item's
+    /// window again once the current item moves under
+    /// the held ring and spends it, the bordered thumb
+    /// back on the strip while its stage stands.
+    /// `focused` is the ringed cell's strip index and
+    /// item id, `None` while the ring stands elsewhere
+    /// in the viewer.
+    fn window(
+        &self,
+        total: usize,
+        current_index: usize,
+        current: MediaId,
+        focused: Option<(usize, MediaId)>,
+        capacity: usize,
+    ) -> std::ops::Range<usize> {
+        let Some((focused_index, focused)) =
+            focused.filter(|(index, _)| *index < total)
+        else {
+            self.latch.set(None);
+            return viewer_strip_window(total, current_index, capacity);
+        };
+        if let Some(latch) = self.latch.get().filter(|latch| {
+            latch.focused_index == focused_index && latch.focused == focused
+        }) {
+            if latch.spent {
+                return viewer_strip_window(total, current_index, capacity);
+            }
+            if latch.current != current {
+                self.latch.set(Some(StripRevealLatch { spent: true, ..latch }));
+                return viewer_strip_window(total, current_index, capacity);
+            }
+            return viewer_strip_reveal_window(
+                total,
+                current_index,
+                Some(focused_index),
+                capacity,
+            );
+        }
+        self.latch.set(Some(StripRevealLatch {
+            focused_index,
+            focused,
+            current,
+            spent: false,
+        }));
+        viewer_strip_reveal_window(
+            total,
+            current_index,
+            Some(focused_index),
+            capacity,
+        )
+    }
+}
+
+impl std::fmt::Debug for StripReveal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StripReveal").finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for StripReveal {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
 /// Viewer overlay state: which item stands open and how it is
 /// being watched. Navigation walks the viewable items the
 /// caller passes, in gallery order, and stops at both ends.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ViewerState {
     /// The item on stage.
     pub current: MediaId,
@@ -1079,13 +1228,24 @@ pub struct ViewerState {
     /// from the platform; the shell owns the change and
     /// keeps this in step with the real window.
     pub fullscreen: bool,
+    /// The thumbnail strip reveal latch, fresh with
+    /// every open so a reopened viewer reveals its
+    /// first strip landing whole.
+    pub strip_reveal: StripReveal,
 }
 
 impl ViewerState {
     /// Open the viewer on one item, paused at the start.
     #[must_use]
-    pub const fn open(current: MediaId) -> Self {
-        Self { current, zoom: 1.0, chrome: true, overflow_open: false, fullscreen: false }
+    pub fn open(current: MediaId) -> Self {
+        Self {
+            current,
+            zoom: 1.0,
+            chrome: true,
+            overflow_open: false,
+            fullscreen: false,
+            strip_reveal: StripReveal::default(),
+        }
     }
 
     /// Position of the current item in a viewable id list.
@@ -1131,14 +1291,18 @@ impl ViewerState {
     /// Zoom one step in, clamped at four times fit,
     /// the egui viewer's cap.
     pub fn zoom_in(&mut self) {
-        self.zoom = (self.zoom * 1.25).clamp(1.0, 4.0);
+        // A stray non-finite zoom recovers to fit first,
+        // so one bad read never wedges the viewer.
+        let zoom = if self.zoom.is_finite() { self.zoom } else { 1.0 };
+        self.zoom = (zoom * 1.25).clamp(1.0, 4.0);
     }
 
     /// Zoom one step out, clamped at fit: the egui
     /// scale floors at 1.0, so this never shrinks the
     /// photo below its fitted size.
     pub fn zoom_out(&mut self) {
-        self.zoom = (self.zoom / 1.25).clamp(1.0, 4.0);
+        let zoom = if self.zoom.is_finite() { self.zoom } else { 1.0 };
+        self.zoom = (zoom / 1.25).clamp(1.0, 4.0);
     }
 
     /// Keyboard for the overlay: arrows walk, Escape asks
@@ -1225,16 +1389,18 @@ impl GalleryState {
         let mut counts = TabCounts::default();
         for item in items.iter().filter(|item| self.scope.contains(item)) {
             match item.kind {
-                MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. } => counts.photos += 1,
-                MediaKind::Video { .. } => counts.videos += 1,
-                MediaKind::Document { .. } => counts.documents += 1,
-                MediaKind::Link { .. } => counts.links += 1,
+                MediaKind::Photo | MediaKind::Sticker | MediaKind::Gif { .. } | MediaKind::Carousel => {
+                    counts.photos = counts.photos.saturating_add(1)
+                }
+                MediaKind::Video { .. } => counts.videos = counts.videos.saturating_add(1),
+                MediaKind::Document { .. } => counts.documents = counts.documents.saturating_add(1),
+                MediaKind::Link { .. } => counts.links = counts.links.saturating_add(1),
             }
             // A carried link counts beside the kind, so
             // the tab strip promises the row the Links
             // tab paints for a captioned photo.
             if !matches!(item.kind, MediaKind::Link { .. }) && item.link_payload().is_some() {
-                counts.links += 1;
+                counts.links = counts.links.saturating_add(1);
             }
         }
         counts
@@ -1313,9 +1479,16 @@ impl GalleryState {
         self.viewer = None;
     }
 
-    /// Escape unwinds one layer at a time: menu, then viewer,
+    /// Escape unwinds one layer at a time: the viewer
+    /// overflow sheet, the item menu, then the viewer,
     /// then selection. Returns whether a layer closed.
     pub fn escape(&mut self) -> bool {
+        if let Some(viewer) = &mut self.viewer {
+            if viewer.overflow_open {
+                viewer.overflow_open = false;
+                return true;
+            }
+        }
         if self.menu_for.take().is_some() {
             return true;
         }
@@ -1513,15 +1686,28 @@ impl AttachState {
         self.highlighted = None;
     }
 
-    /// Keyboard for the menu. Activate returns the picked
-    /// kind and closes; Escape closes with no pick.
+    /// Keyboard for the menu trap, the modal rule the
+    /// popovers share: Down and Tab cycle forward, Up
+    /// and Shift+Tab cycle back, Home and End land on
+    /// the first and last enabled rows, and no key
+    /// walks the surface behind the menu. Activate
+    /// returns the picked kind and closes; Escape
+    /// closes with no pick.
     pub fn handle_key(&mut self, key: NavKey, disabled: &[AttachKind]) -> Option<AttachKind> {
         if !self.open {
             return None;
         }
         match key {
-            NavKey::Down => self.step(disabled, 1),
-            NavKey::Up => self.step(disabled, -1),
+            NavKey::Down | NavKey::Tab => self.step(disabled, 1),
+            NavKey::Up | NavKey::BackTab => self.step(disabled, -1),
+            NavKey::Home => {
+                self.highlighted =
+                    AttachKind::ALL.iter().position(|kind| !disabled.contains(kind));
+            }
+            NavKey::End => {
+                self.highlighted =
+                    AttachKind::ALL.iter().rposition(|kind| !disabled.contains(kind));
+            }
             NavKey::Activate => {
                 let picked = self
                     .highlighted
@@ -1590,14 +1776,17 @@ impl StagedKind {
 pub struct StagedItem {
     /// Stable staging id.
     pub id: u64,
-    /// File name.
-    pub name: String,
+    /// File name, shared so the tray paint clones it
+    /// cheaply into its tile, inline bytes or a
+    /// refcount, with no heap copy per repaint.
+    pub name: SharedString,
     /// What it is.
     pub kind: StagedKind,
     /// Thumbnail for photo, video and GIF tiles.
     pub thumb: Option<ImageSource>,
-    /// Size label, caller-formatted.
-    pub size_label: String,
+    /// Size label, caller-formatted and shared the
+    /// same way as the name.
+    pub size_label: SharedString,
     /// View-once armed for this item.
     pub view_once: bool,
     /// Send in HD quality: off sends standard quality,
@@ -1643,12 +1832,1025 @@ pub fn staged_photo_editable(item: &StagedItem) -> bool {
 /// view-once toggle and send disc.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StagedFocusStop {
-    /// Stable stop id, the element's own id key.
-    pub id: String,
-    /// Accessible name for the registry.
-    pub label: String,
+    /// Stable stop id, the element's own id key,
+    /// interned so the standing tray replays its stops
+    /// by sharing the allocation instead of cloning
+    /// the string into the registry each frame.
+    pub id: std::rc::Rc<str>,
+    /// Accessible name for the registry, interned
+    /// the same way.
+    pub label: std::rc::Rc<str>,
+    /// The element id the paint stamps, the stop id
+    /// in the shared form gpui owns, built once when
+    /// the stop interns so a repaint clones it
+    /// cheaply, inline bytes or a refcount, instead
+    /// of materialising it from the borrowed stop id
+    /// inside gpui per paint.
+    pub element_id: SharedString,
+    /// The word the paint and its accessibility node
+    /// own, the label in the same shared form, so
+    /// the painted child and the accessible name
+    /// clone the standing word instead of building
+    /// a fresh copy from it per paint.
+    pub word: SharedString,
     /// What Enter and Space dispatch.
     pub action: MediaAction,
+}
+
+/// One tray word whole: the interned text the
+/// registry shares and the shared paint form of
+/// it, built once where the word first stands so
+/// a stop naming it again, a moved tile, a
+/// partial tail gaining its row, a repaint,
+/// clones both forms cheaply instead of
+/// interning or converting the word again.
+#[derive(Clone)]
+struct StagedWord {
+    text: std::rc::Rc<str>,
+    shared: SharedString,
+}
+
+impl StagedWord {
+    fn new(text: &str) -> Self {
+        Self {
+            text: text.into(),
+            shared: text.into(),
+        }
+    }
+}
+
+/// The hasher the wider tray caches answer their
+/// keys with: every key is a control, a locale
+/// seat or a staging id, small integers and tuples
+/// of them standing inside this thread alone, so
+/// the key folds by one rotate, xor and multiply
+/// per integer instead of the standard hasher's
+/// keyed rounds over the same few bytes, and a
+/// final xor shift and multiply mix stands behind
+/// the fold, so staging ids standing a whole
+/// bucket cycle apart, or sharing their low bits
+/// any other structured way, scatter over the
+/// buckets instead of gathering onto the one
+/// bucket their shared low bits named. A crafted
+/// set of keys sharing one mixed bucket still
+/// probes that bucket's sequence in the map, the
+/// bound the cache already stands under. The
+/// narrow caches stand under no hasher at all:
+/// their slots answer a read direct.
+#[derive(Default)]
+struct StagedKeyHasher(u64);
+
+impl StagedKeyHasher {
+    fn add(&mut self, value: u64) {
+        self.0 = (self.0.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl std::hash::Hasher for StagedKeyHasher {
+    fn finish(&self) -> u64 {
+        // The murmur final mix: every output bit
+        // answers on every folded bit, so a key
+        // pattern sharing its low bits alone no
+        // longer names one bucket whole.
+        let mut hash = self.0;
+        hash ^= hash >> 33;
+        hash = hash.wrapping_mul(0xff51_afd7_ed55_8ccd);
+        hash ^= hash >> 33;
+        hash = hash.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+        hash ^ (hash >> 33)
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        let mut rest = bytes;
+        while let Some((chunk, tail)) = rest.split_first_chunk::<8>() {
+            self.add(u64::from_le_bytes(*chunk));
+            rest = tail;
+        }
+        if let Some((chunk, tail)) = rest.split_first_chunk::<4>() {
+            self.add(u64::from(u32::from_le_bytes(*chunk)));
+            rest = tail;
+        }
+        if let Some((chunk, tail)) = rest.split_first_chunk::<2>() {
+            self.add(u64::from(u16::from_le_bytes(*chunk)));
+            rest = tail;
+        }
+        if let Some((&byte, _)) = rest.split_first() {
+            self.add(u64::from(byte));
+        }
+    }
+
+    fn write_u8(&mut self, value: u8) {
+        self.add(u64::from(value));
+    }
+
+    fn write_u16(&mut self, value: u16) {
+        self.add(u64::from(value));
+    }
+
+    fn write_u32(&mut self, value: u32) {
+        self.add(u64::from(value));
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.add(value);
+    }
+
+    fn write_usize(&mut self, value: usize) {
+        self.add(value as u64);
+    }
+}
+
+/// One bounded least-recent cache the tray words and
+/// drift stops stand in: the slots linked least to
+/// most recent, beside a hash map from each key to
+/// its slot where the bound stands wide. A narrow
+/// cache, eight entries at most, carries no map
+/// and hashes nothing: a read answers off its
+/// standing slots direct, at most eight integer
+/// keys standing in the one slot row, so no bucket
+/// sequence, crafted or structured, stands between
+/// a count and its word and no map allocation
+/// stands beside the slots. A wide cache answers
+/// off its map as before. Either way a hit stands
+/// most recent by relinking its slot alone, and a
+/// miss past the bound evicts the head slot alone,
+/// neither reading a stamp nor walking a row past
+/// the narrow bound. An evicted slot stands again
+/// for the next miss, so the slots stand at the
+/// bound beside the one a miss evicts from.
+struct StagedLru<K, V> {
+    /// Each standing key's slot.
+    map: std::collections::HashMap<K, usize, std::hash::BuildHasherDefault<StagedKeyHasher>>,
+    /// The slots, an evicted one standing empty for
+    /// the next miss to take.
+    slots: Vec<Option<StagedLruEntry<K, V>>>,
+    /// The empty slots a miss may take.
+    free: Vec<usize>,
+    /// The least recent slot, the one a miss past
+    /// the bound evicts.
+    head: Option<usize>,
+    /// The most recent slot, the one a hit or a miss
+    /// stands its entry in.
+    tail: Option<usize>,
+    /// The most entries that stand at once.
+    bound: usize,
+    /// The entries standing now, beside the map
+    /// where a narrow cache carries none.
+    entries: usize,
+}
+
+/// One standing cache entry, linked to the entries
+/// beside it in recency.
+struct StagedLruEntry<K, V> {
+    key: K,
+    value: V,
+    prev: Option<usize>,
+    next: Option<usize>,
+}
+
+impl<K: Clone + Eq + std::hash::Hash, V: Clone> StagedLru<K, V> {
+    fn new(bound: usize) -> Self {
+        Self {
+            map: std::collections::HashMap::default(),
+            slots: Vec::new(),
+            free: Vec::new(),
+            head: None,
+            tail: None,
+            bound,
+            entries: 0,
+        }
+    }
+
+    /// The entries standing now.
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.entries
+    }
+
+    /// The slot `key` stands in, if it stands: a
+    /// narrow cache reads its standing slots direct
+    /// and a wide cache answers off its map.
+    fn slot_of(&self, key: &K) -> Option<usize> {
+        if self.bound <= 8 {
+            self.slots.iter().position(|slot| {
+                matches!(slot, Some(entry) if &entry.key == key)
+            })
+        } else {
+            self.map.get(key).copied()
+        }
+    }
+
+    /// The value `key` names, standing most recent
+    /// behind the read.
+    fn get(&mut self, key: &K) -> Option<V> {
+        let slot = self.slot_of(key)?;
+        let value = self.slots[slot].as_ref().expect("the slot stands").value.clone();
+        self.touch(slot);
+        Some(value)
+    }
+
+    /// Stand `value` under `key` most recent,
+    /// replacing the value the key already named
+    /// where it stood, and evict the least recent
+    /// entry alone past the bound.
+    fn insert(&mut self, key: K, value: V) {
+        if let Some(slot) = self.slot_of(&key) {
+            self.slots[slot].as_mut().expect("the slot stands").value = value;
+            self.touch(slot);
+            return;
+        }
+        let entry = StagedLruEntry {
+            key: key.clone(),
+            value,
+            prev: self.tail,
+            next: None,
+        };
+        let slot = match self.free.pop() {
+            Some(slot) => {
+                self.slots[slot] = Some(entry);
+                slot
+            }
+            None => {
+                self.slots.push(Some(entry));
+                self.slots.len() - 1
+            }
+        };
+        if let Some(tail) = self.tail {
+            self.slots[tail].as_mut().expect("the tail stands").next = Some(slot);
+        } else {
+            self.head = Some(slot);
+        }
+        self.tail = Some(slot);
+        if self.bound > 8 {
+            self.map.insert(key, slot);
+        }
+        self.entries += 1;
+        while self.entries > self.bound {
+            self.evict_head();
+        }
+    }
+
+    /// Stand `slot` most recent, relinking it alone
+    /// behind the tail.
+    fn touch(&mut self, slot: usize) {
+        if self.tail == Some(slot) {
+            return;
+        }
+        self.unlink(slot);
+        let entry = self.slots[slot].as_mut().expect("the slot stands");
+        entry.prev = self.tail;
+        entry.next = None;
+        if let Some(tail) = self.tail {
+            self.slots[tail].as_mut().expect("the tail stands").next = Some(slot);
+        } else {
+            self.head = Some(slot);
+        }
+        self.tail = Some(slot);
+    }
+
+    /// Take `slot` out of the recency link, its
+    /// neighbours standing beside each other.
+    fn unlink(&mut self, slot: usize) {
+        let (prev, next) = {
+            let entry = self.slots[slot].as_ref().expect("the slot stands");
+            (entry.prev, entry.next)
+        };
+        if let Some(prev) = prev {
+            self.slots[prev].as_mut().expect("the neighbour stands").next = next;
+        } else {
+            self.head = next;
+        }
+        if let Some(next) = next {
+            self.slots[next].as_mut().expect("the neighbour stands").prev = prev;
+        } else {
+            self.tail = prev;
+        }
+    }
+
+    /// Evict the least recent entry alone, its slot
+    /// standing empty for the next miss.
+    fn evict_head(&mut self) {
+        let head = self.head.expect("an entry stands past the bound");
+        self.unlink(head);
+        let entry = self.slots[head].take().expect("the head stands");
+        if self.bound > 8 {
+            self.map.remove(&entry.key);
+        }
+        self.entries -= 1;
+        self.free.push(head);
+    }
+}
+
+/// One tray stop whole from the id and label
+/// words that already stand shared, so no paint
+/// or rebuild converts either word again while
+/// the stop stands.
+fn staged_stop(id: StagedWord, label: StagedWord, action: MediaAction) -> StagedFocusStop {
+    StagedFocusStop {
+        element_id: id.shared,
+        word: label.shared,
+        id: id.text,
+        label: label.text,
+        action,
+    }
+}
+
+thread_local! {
+    /// The literal tail ids, interned once per
+    /// thread: a partial tail gaining the caption,
+    /// the view-once toggle or Send, its standing
+    /// tail naming none of them, shares the
+    /// literal id word whole instead of interning
+    /// a fresh copy of a word that never moves.
+    static STAGED_LITERAL_IDS: (StagedWord, StagedWord, StagedWord) = (
+        StagedWord {
+            text: std::rc::Rc::from("media-staged-caption"),
+            shared: SharedString::from("media-staged-caption"),
+        },
+        StagedWord {
+            text: std::rc::Rc::from("media-staged-view-once"),
+            shared: SharedString::from("media-staged-view-once"),
+        },
+        StagedWord {
+            text: std::rc::Rc::from("media-staged-send"),
+            shared: SharedString::from("media-staged-send"),
+        },
+    );
+}
+
+/// The shared literal caption id word.
+fn staged_caption_id() -> StagedWord {
+    STAGED_LITERAL_IDS.with(|ids| ids.0.clone())
+}
+
+/// The shared literal view-once id word.
+fn staged_view_once_id() -> StagedWord {
+    STAGED_LITERAL_IDS.with(|ids| ids.1.clone())
+}
+
+/// The shared literal Send id word.
+fn staged_send_id() -> StagedWord {
+    STAGED_LITERAL_IDS.with(|ids| ids.2.clone())
+}
+
+/// The shared literal view-once element id, for the
+/// paint fallback a stop set built from the same
+/// items cannot reach.
+fn staged_view_once_element_id() -> SharedString {
+    STAGED_LITERAL_IDS.with(|ids| ids.1.shared.clone())
+}
+
+/// The shared literal Send element id, the disabled
+/// control's own while a send stands.
+fn staged_send_element_id() -> SharedString {
+    STAGED_LITERAL_IDS.with(|ids| ids.2.shared.clone())
+}
+
+/// The tray words in one locale, shared whole:
+/// the tile labels and the caption and view-once
+/// words the stops name, beside the words no
+/// stop names, the HD hint its chip description
+/// owns, the view-once row's short painted word
+/// beside the toggle's long accessible name, and
+/// the sending word the disabled Send control
+/// paints while a send stands and its stop
+/// leaves the registry. A moved tile, a partial
+/// tail gaining its row and a repaint all clone
+/// the standing word, inline bytes or a
+/// refcount, so none of them interns, converts
+/// or builds a locale word again.
+struct StagedLocaleWords {
+    edit: StagedWord,
+    remove: StagedWord,
+    hd: StagedWord,
+    caption: StagedWord,
+    view_once: StagedWord,
+    send_base: StagedWord,
+    hd_hint: SharedString,
+    view_once_short: SharedString,
+    sending: SharedString,
+}
+
+/// The cache slot one locale stands in: every
+/// shipped locale keeps its own words, so a
+/// locale move evicts nothing and moving back
+/// replays the words whole.
+fn staged_locale_slot(locale: Locale) -> usize {
+    match locale {
+        Locale::En => 0,
+        Locale::Id => 1,
+    }
+}
+
+thread_local! {
+    /// The standing locale words beside the stop
+    /// cache, one entry per shipped locale, each
+    /// built once the first time its locale
+    /// stands.
+    static STAGED_LOCALE_WORDS: std::cell::RefCell<
+        [Option<std::rc::Rc<StagedLocaleWords>>; 2],
+    > = const { std::cell::RefCell::new([None, None]) };
+
+    /// The standing Send words per locale: the
+    /// plain word a standing stop named, beside
+    /// the album words in their bounded cache by
+    /// count. A partial tail gaining Send, and a
+    /// count moving back to a standing count, share
+    /// the word whole instead of formatting it
+    /// again, an album standing between two single
+    /// trays evicting neither and another album
+    /// count evicting only the least recent album
+    /// word past the bound, a hit answering off the
+    /// cache's eight slots direct, hashing no count
+    /// and carrying no map, and a miss evicting its
+    /// head alone, neither reading a stamp nor
+    /// probing a bucket. A plain gain no standing
+    /// tail named shares the locale words' own
+    /// base word, so
+    /// the first gain builds nothing.
+    static STAGED_SEND_WORDS: std::cell::RefCell<
+        [(Option<StagedWord>, StagedLru<usize, StagedWord>); 2],
+    > = std::cell::RefCell::new([
+        (None, StagedLru::new(8)),
+        (None, StagedLru::new(8)),
+    ]);
+
+    /// The tile id words already interned, by
+    /// control and staging id, in their bounded
+    /// cache, so a hit answers off the map and
+    /// stands most recent by relinking its slot
+    /// alone: a tile that moved, left and staged
+    /// again, or stands behind a moved leg shares
+    /// its id word whole instead of formatting it
+    /// fresh. Past its bound the cache evicts the
+    /// least recent id alone off its head, reading
+    /// no stamp and scanning no entry, so a long
+    /// session staging file after file holds no
+    /// more than the bound however many ids stood
+    /// and the ids still standing keep sharing
+    /// whole instead of formatting again behind a
+    /// whole clear.
+    static STAGED_TILE_IDS: std::cell::RefCell<StagedLru<(u8, u64), StagedWord>> =
+        std::cell::RefCell::new(StagedLru::new(96));
+
+    /// The caption values the paint last owned, in
+    /// the shared form, in their bounded row of
+    /// eight fixed seats: a repaint while the
+    /// caption stands clones it for the
+    /// accessibility value and the painted child
+    /// alike instead of copying the caller string
+    /// into both per paint, and a caption standing
+    /// again behind a tray shape move or another
+    /// caption shares its allocation whole while it
+    /// stands in the row. A paint answers off the
+    /// one mask byte its length residue names, on
+    /// the most recent seat direct where it stands
+    /// among that mask's seats and then on those
+    /// seats alone, reading no seat and no caption
+    /// bytes where no standing length shares the
+    /// caption's length residue, answering a
+    /// same-length seat off the head and tail
+    /// sample words standing beside it before any
+    /// standing allocation reads, and hashing
+    /// nothing on any paint, and captions of one
+    /// length stand in seats of their own, so no
+    /// shared length evicts the earlier caption
+    /// behind the later one's insert.
+    static STAGED_CAPTION_VALUES: std::cell::RefCell<StagedCaptionValues> =
+        const { std::cell::RefCell::new(StagedCaptionValues::new()) };
+}
+
+/// The standing locale words for `locale`,
+/// shared whole, built once per locale.
+fn staged_locale_words(locale: Locale) -> std::rc::Rc<StagedLocaleWords> {
+    STAGED_LOCALE_WORDS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        let slot = &mut slots[staged_locale_slot(locale)];
+        match slot {
+            Some(words) => words.clone(),
+            None => {
+                let words = std::rc::Rc::new(StagedLocaleWords {
+                    edit: StagedWord::new(i18n::t("composer.edit_photo", locale)),
+                    remove: StagedWord::new(i18n::t("common.remove", locale)),
+                    hd: StagedWord::new(i18n::t("editor.hd", locale)),
+                    caption: StagedWord::new(i18n::t("attach.caption_hint", locale)),
+                    view_once: StagedWord::new(i18n::t("attach.view_once", locale)),
+                    send_base: StagedWord::new(&staged_send_label(1, false, locale)),
+                    hd_hint: i18n::t("editor.hd_hint", locale).into(),
+                    view_once_short: i18n::t("view_once.label", locale).into(),
+                    sending: staged_send_label(1, true, locale).into(),
+                });
+                *slot = Some(words.clone());
+                words
+            }
+        }
+    })
+}
+
+/// The standing Send word for `count` in
+/// `locale`, shared whole while the count
+/// stands in its cache.
+fn staged_send_word(count: usize, locale: Locale) -> StagedWord {
+    staged_send_word_with(count, locale, None)
+}
+
+/// The standing Send word beside the locale
+/// words the caller already holds, so a tail
+/// rebuild naming the plain word reads the base
+/// word off those standing words direct instead
+/// of reaching for the locale slot again: the
+/// plain word the locale words already own on a
+/// first gain no standing tail named, and an
+/// album word standing again behind another
+/// album count while its count stands in the
+/// bounded cache, a hit answering off its eight
+/// slots direct with no hash and no map and a
+/// miss past the bound evicting the head alone
+/// with no stamp read.
+fn staged_send_word_with(
+    count: usize,
+    locale: Locale,
+    words: Option<&StagedLocaleWords>,
+) -> StagedWord {
+    if count <= 1 {
+        let remembered = STAGED_SEND_WORDS.with(|slots| {
+            slots.borrow()[staged_locale_slot(locale)].0.clone()
+        });
+        return remembered.unwrap_or_else(|| match words {
+            Some(words) => words.send_base.clone(),
+            None => staged_locale_words(locale).send_base.clone(),
+        });
+    }
+    STAGED_SEND_WORDS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        let (_, album) = &mut slots[staged_locale_slot(locale)];
+        if let Some(word) = album.get(&count) {
+            return word;
+        }
+        let word = StagedWord::new(&staged_send_label(count, false, locale));
+        album.insert(count, word.clone());
+        word
+    })
+}
+
+/// Remember the Send word a standing stop
+/// already names, so a tail gaining Send after
+/// the stop left shares that allocation whole,
+/// an album word standing in its cache beside
+/// the album counts already there, most recent
+/// behind the remembering.
+fn staged_remember_send_word(count: usize, locale: Locale, stop: &StagedFocusStop) {
+    let word = StagedWord {
+        text: stop.label.clone(),
+        shared: stop.word.clone(),
+    };
+    STAGED_SEND_WORDS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        let slot = &mut slots[staged_locale_slot(locale)];
+        if count <= 1 {
+            slot.0 = Some(word);
+        } else {
+            slot.1.insert(count, word);
+        }
+    });
+}
+
+/// Whether the standing Send word is the word
+/// `count` names beside the plain `base` word
+/// the caller already holds, read off the word
+/// itself with no formatting and no reach for
+/// the locale slot again: the plain word for
+/// one file, the word, a space and the count's
+/// own digits for an album.
+fn staged_send_word_matches(word: &str, count: usize, base: &str) -> bool {
+    if count == 1 {
+        return word == base;
+    }
+    let Some(digits) = word
+        .strip_prefix(base)
+        .and_then(|rest| rest.strip_prefix(' '))
+    else {
+        return false;
+    };
+    !digits.starts_with('0') && digits.parse::<usize>() == Ok(count)
+}
+
+/// The tile id word for one control of the tile
+/// staging `id` names, shared whole while it
+/// stands in the bounded cache: control 0 the
+/// edit surface, 1 the remove badge, 2 the HD
+/// chip, each under its standing prefix. A hit
+/// answers off the map and a miss past the bound
+/// evicts the head alone, neither scanning the
+/// standing entries nor reading a stamp.
+fn staged_tile_id(control: u8, prefix: &str, id: u64) -> StagedWord {
+    STAGED_TILE_IDS.with(|standing| {
+        let mut cache = standing.borrow_mut();
+        if let Some(word) = cache.get(&(control, id)) {
+            return word;
+        }
+        let word = StagedWord::new(&format!("{prefix}{id}"));
+        cache.insert((control, id), word.clone());
+        word
+    })
+}
+
+/// The bounded caption row: eight fixed seats,
+/// each caption standing in a seat of its own
+/// whatever length another caption shares with
+/// it, its length and its head and tail sample
+/// words standing beside the seat in the row
+/// itself and its seat named in the mask its
+/// length residue carries, one mask byte per
+/// residue with one bit per seat. A read answers
+/// off that one mask byte alone where no standing
+/// seat shares the caption's length residue,
+/// reading no seat and no standing bytes at all,
+/// and past the mask on the most recent seat
+/// direct first where it stands among the mask's
+/// seats, so the caption the paint keeps naming
+/// answers off that one seat alone, then on the
+/// mask's other seats alone, only a seat of the
+/// same length and the same head and tail sample
+/// reading its standing bytes against the
+/// caption, that compare answering at the first
+/// byte that differs, and a caption standing
+/// inside its two samples whole, sixteen bytes
+/// at most, answering off the samples and its
+/// length alone with no standing allocation
+/// reading at all. Nothing hashes on any
+/// paint and no seat ever moves: the seats stand
+/// linked least to most recent beside the row, a
+/// hit behind the most recent seat standing most
+/// recent by relinking its seat alone, where the
+/// row once rewrote every rank behind the hit,
+/// and a miss past the bound replaces the head
+/// seat direct in its own place and relinks it
+/// most recent, where the row once scanned the
+/// ranks for that seat, stepped every rank down
+/// and rebuilt its length mask over the standing
+/// lengths, the miss now clearing and setting
+/// one mask bit each beside the seat it takes.
+/// A caption standing again behind up to seven
+/// others still shares whole, captions whose
+/// lengths share a residue stand in seats of
+/// their own beside each other, and the eviction
+/// order stands exact least recent first, a hit
+/// standing most recent behind it.
+struct StagedCaptionValues {
+    entries: [Option<SharedString>; 8],
+    lengths: [u32; 8],
+    /// The first and last eight bytes of each
+    /// seat's caption, padded where it stands
+    /// shorter, standing in the row itself so a
+    /// same-length seat whose head or tail moves
+    /// answers apart with no standing allocation
+    /// reading, and a caption of sixteen bytes at
+    /// most stands whole inside the two words.
+    heads: [u64; 8],
+    tails: [u64; 8],
+    residue_seats: [u8; 64],
+    prev: [u8; 8],
+    next: [u8; 8],
+    head: u8,
+    tail: u8,
+    len: usize,
+}
+
+/// The seat link naming no seat.
+const STAGED_CAPTION_NO_SEAT: u8 = 8;
+
+impl StagedCaptionValues {
+    const fn new() -> Self {
+        Self {
+            entries: [None, None, None, None, None, None, None, None],
+            lengths: [0; 8],
+            heads: [0; 8],
+            tails: [0; 8],
+            residue_seats: [0; 64],
+            prev: [STAGED_CAPTION_NO_SEAT; 8],
+            next: [STAGED_CAPTION_NO_SEAT; 8],
+            head: STAGED_CAPTION_NO_SEAT,
+            tail: STAGED_CAPTION_NO_SEAT,
+            len: 0,
+        }
+    }
+
+    fn value(&mut self, caption: &str) -> SharedString {
+        // The seats whose length shares the
+        // caption's length residue, off the one
+        // mask byte that residue names: the most
+        // recent seat direct first where it stands
+        // among them, then the mask's other seats,
+        // at most one seat naming the caption, so
+        // the order past the direct seat settles
+        // nothing.
+        let sample = staged_caption_sample(caption.as_bytes());
+        let mut seats = self.residue_seats[caption.len() & 63];
+        if seats != 0 {
+            if seats & (1u8 << self.tail) != 0 {
+                seats &= !(1u8 << self.tail);
+                if let Some(value) = self.seat_value(self.tail as usize, caption, sample) {
+                    return value.clone();
+                }
+            }
+            while seats != 0 {
+                let at = seats.trailing_zeros() as usize;
+                seats &= seats - 1;
+                if let Some(value) = self.seat_value(at, caption, sample) {
+                    let value = value.clone();
+                    self.stand_most_recent(at);
+                    return value;
+                }
+            }
+        }
+        let value = SharedString::from(caption);
+        let length = u32::try_from(caption.len()).unwrap_or(u32::MAX);
+        let at = if self.len < self.entries.len() {
+            let at = self.len;
+            self.prev[at] = self.tail;
+            self.next[at] = STAGED_CAPTION_NO_SEAT;
+            if self.tail == STAGED_CAPTION_NO_SEAT {
+                self.head = at as u8;
+            } else {
+                self.next[self.tail as usize] = at as u8;
+            }
+            self.tail = at as u8;
+            self.len += 1;
+            at
+        } else {
+            // The least recent seat, replaced direct
+            // in its own place: its mask bit leaves
+            // the residue its length named and the
+            // seat relinks most recent behind the
+            // tail.
+            let at = self.head as usize;
+            self.residue_seats[(self.lengths[at] & 63) as usize] &= !(1u8 << at);
+            self.stand_most_recent(at);
+            at
+        };
+        self.entries[at] = Some(value.clone());
+        self.lengths[at] = length;
+        self.heads[at] = sample.0;
+        self.tails[at] = sample.1;
+        self.residue_seats[(length & 63) as usize] |= 1u8 << at;
+        value
+    }
+
+    /// The value the seat at `at` names where it
+    /// stands for `caption` whole, its length and
+    /// its head and tail sample words answering
+    /// before its standing bytes read, a caption
+    /// inside its samples whole answering there,
+    /// and a longer caption reading its bytes
+    /// only where the samples stand the same,
+    /// that compare answering at the first byte
+    /// that differs.
+    fn seat_value(
+        &self,
+        at: usize,
+        caption: &str,
+        sample: (u64, u64),
+    ) -> Option<&SharedString> {
+        if self.lengths[at] as usize != caption.len()
+            || self.heads[at] != sample.0
+            || self.tails[at] != sample.1
+        {
+            return None;
+        }
+        let value = self.entries[at].as_ref().expect("the seat stands");
+        (caption.len() <= 16 || &**value == caption).then_some(value)
+    }
+
+    /// Stand the seat at `at` most recent behind a
+    /// hit or a miss past the bound, relinking it
+    /// alone behind the tail, no seat, length or
+    /// mask byte moving beside its own links.
+    fn stand_most_recent(&mut self, at: usize) {
+        if at as u8 == self.tail {
+            return;
+        }
+        let prev = self.prev[at];
+        let next = self.next[at];
+        if prev == STAGED_CAPTION_NO_SEAT {
+            self.head = next;
+        } else {
+            self.next[prev as usize] = next;
+        }
+        // The seat stands behind the tail's place
+        // in the link, so a next seat always stands
+        // where it does not stand most recent.
+        self.prev[next as usize] = prev;
+        self.prev[at] = self.tail;
+        self.next[at] = STAGED_CAPTION_NO_SEAT;
+        self.next[self.tail as usize] = at as u8;
+        self.tail = at as u8;
+    }
+}
+
+/// The head and tail sample words one caption
+/// stands beside its seat by: its first and
+/// last eight bytes, each padded with zeroes
+/// where the caption stands shorter, read off
+/// the caption's ends alone however long it
+/// stands. The two words and the length name a
+/// caption of sixteen bytes at most whole, the
+/// samples overlapping or padding behind every
+/// byte it carries, and name a longer caption
+/// at its ends alone, its middle answering on
+/// the standing bytes where the samples stand
+/// the same.
+fn staged_caption_sample(bytes: &[u8]) -> (u64, u64) {
+    fn word(bytes: &[u8]) -> u64 {
+        let mut padded = [0u8; 8];
+        padded[..bytes.len()].copy_from_slice(bytes);
+        u64::from_le_bytes(padded)
+    }
+    let head = word(&bytes[..bytes.len().min(8)]);
+    let tail = word(&bytes[bytes.len().saturating_sub(8)..]);
+    (head, tail)
+}
+
+/// The caption value in the shared form, shared
+/// whole while the caption stands in its bounded
+/// row, a caption inside the shared string inline
+/// bound riding in each clone's own buffer with
+/// no allocation to share: the paint clones it
+/// for the
+/// accessibility value and the painted child
+/// instead of copying the caller string into
+/// either per paint, and a caption standing
+/// again behind another caption or a tray shape
+/// move shares its allocation whole. The row
+/// answers off the mask byte its length residue
+/// names, on its most recent seat direct and
+/// then on that mask's seats alone beside its
+/// eight fixed seats, their head and tail
+/// sample words answering before any standing
+/// allocation reads, and hashes nothing, so no
+/// paint reads the caption's bytes whole for a
+/// hash, no hit or eviction rotates a seat or
+/// rewrites a rank, and captions of one length
+/// stand beside each other instead of evicting
+/// each other in turn.
+fn staged_caption_value(caption: &str) -> SharedString {
+    STAGED_CAPTION_VALUES.with(|standing| standing.borrow_mut().value(caption))
+}
+
+thread_local! {
+    /// The drift stops the paint built where its
+    /// stops drifted from its tiles, a stop set
+    /// built from the same items cannot reach
+    /// that leg: each tile control's stop stands
+    /// shared whole by locale, control and staging
+    /// id in its bounded cache, so a drifted
+    /// control builds its stop, its HD label
+    /// included, once where it first stands and
+    /// every paint behind it shares the stop whole
+    /// instead of building it per control per
+    /// paint. Past its bound the least recent
+    /// drift stop alone leaves off the cache's
+    /// head, reading no stamp and scanning no
+    /// entry.
+    static STAGED_DRIFT_TILE_STOPS: std::cell::RefCell<
+        StagedLru<(usize, u8, u64), std::rc::Rc<StagedFocusStop>>,
+    > = std::cell::RefCell::new(StagedLru::new(96));
+
+    /// The drift tail stops the paint built where
+    /// a direct tail slot did not stand, per
+    /// locale: the caption and view-once stops
+    /// stand shared whole in their slots and the
+    /// Send stops in their bounded cache by count,
+    /// so a missing slot builds its stop once where
+    /// it first stands and every paint behind it
+    /// shares the stop whole. Past the Send bound
+    /// the least recent Send stop alone leaves off
+    /// the cache's head.
+    static STAGED_DRIFT_TAIL_STOPS: std::cell::RefCell<
+        [(
+            Option<std::rc::Rc<StagedFocusStop>>,
+            Option<std::rc::Rc<StagedFocusStop>>,
+            StagedLru<usize, std::rc::Rc<StagedFocusStop>>,
+        ); 2],
+    > = std::cell::RefCell::new([
+        (None, None, StagedLru::new(8)),
+        (None, None, StagedLru::new(8)),
+    ]);
+}
+
+/// The drift stop for one tile control, shared
+/// whole while it stands in its bounded cache:
+/// the id word shares from the standing tile ids
+/// and the label word shares the standing locale
+/// word the control names, the edit, remove and
+/// HD words standing whole beside the stops
+/// already, so no drifted control builds its
+/// stop, or a second copy of its label, per
+/// paint or where it first stands, the fallback
+/// word answering only a control no locale word
+/// names. A hit answers off the map with no
+/// scan and a miss past the bound evicts the
+/// head alone, reading no stamp and scanning no
+/// entry.
+fn staged_drift_tile_stop(
+    control: u8,
+    prefix: &str,
+    id: u64,
+    locale: Locale,
+    action: MediaAction,
+    fallback: &dyn Fn() -> &'static str,
+) -> std::rc::Rc<StagedFocusStop> {
+    STAGED_DRIFT_TILE_STOPS.with(|standing| {
+        let mut cache = standing.borrow_mut();
+        let key = (staged_locale_slot(locale), control, id);
+        if let Some(stop) = cache.get(&key) {
+            return stop;
+        }
+        let words = staged_locale_words(locale);
+        let label = match control {
+            0 => words.edit.clone(),
+            1 => words.remove.clone(),
+            2 => words.hd.clone(),
+            _ => StagedWord::new(fallback()),
+        };
+        let stop = std::rc::Rc::new(staged_stop(
+            staged_tile_id(control, prefix, id),
+            label,
+            action,
+        ));
+        cache.insert(key, stop.clone());
+        stop
+    })
+}
+
+/// The drift caption stop in `locale`, shared
+/// whole: built once from the literal id and the
+/// standing locale word where it first stands.
+fn staged_drift_caption_stop(locale: Locale) -> std::rc::Rc<StagedFocusStop> {
+    STAGED_DRIFT_TAIL_STOPS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        let slot = &mut slots[staged_locale_slot(locale)].0;
+        match slot {
+            Some(stop) => stop.clone(),
+            None => {
+                let stop = std::rc::Rc::new(staged_stop(
+                    staged_caption_id(),
+                    staged_locale_words(locale).caption.clone(),
+                    MediaAction::FocusField(FieldId::Caption),
+                ));
+                *slot = Some(stop.clone());
+                stop
+            }
+        }
+    })
+}
+
+/// The drift view-once stop in `locale`, shared
+/// whole the caption stop's way.
+fn staged_drift_view_once_stop(locale: Locale) -> std::rc::Rc<StagedFocusStop> {
+    STAGED_DRIFT_TAIL_STOPS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        let slot = &mut slots[staged_locale_slot(locale)].1;
+        match slot {
+            Some(stop) => stop.clone(),
+            None => {
+                let stop = std::rc::Rc::new(staged_stop(
+                    staged_view_once_id(),
+                    staged_locale_words(locale).view_once.clone(),
+                    MediaAction::ToggleStagedViewOnce,
+                ));
+                *slot = Some(stop.clone());
+                stop
+            }
+        }
+    })
+}
+
+/// The drift Send stop for `count` in `locale`,
+/// shared whole while its count stands in its
+/// bounded cache: a hit answers off its eight
+/// slots direct, hashing no count, and stands
+/// most recent by relinking its slot alone, and
+/// a miss past the bound evicts the head alone,
+/// reading no stamp.
+fn staged_drift_send_stop(
+    count: usize,
+    locale: Locale,
+) -> std::rc::Rc<StagedFocusStop> {
+    STAGED_DRIFT_TAIL_STOPS.with(|slots| {
+        let mut slots = slots.borrow_mut();
+        let (_, _, cache) = &mut slots[staged_locale_slot(locale)];
+        if let Some(stop) = cache.get(&count) {
+            return stop;
+        }
+        let stop = std::rc::Rc::new(staged_stop(
+            staged_send_id(),
+            staged_send_word(count, locale),
+            MediaAction::SendStaged,
+        ));
+        cache.insert(count, stop.clone());
+        stop
+    })
 }
 
 /// The Send control's word for `count` staged files:
@@ -1676,59 +2878,1312 @@ pub fn staged_send_label(count: usize, sending: bool, locale: Locale) -> String 
 /// dispatch a second send behind the first. The tile
 /// ids name the staging id, never the row index, so
 /// removing a tile cannot move another tile's ring.
+/// The standing tray replays the one interned stop
+/// list its key names, so a repaint, the shell
+/// registry walk and an activation resolve share the
+/// stop buffer and its id and label allocations
+/// instead of building them fresh from the staged
+/// items each frame; a replay clones the one
+/// refcount alone.
 #[must_use]
 pub fn staged_focus_stops(
     items: &[StagedItem],
     locale: Locale,
     sending: bool,
-) -> Vec<StagedFocusStop> {
-    let mut stops = Vec::new();
-    for item in items {
-        if staged_photo_editable(item) {
-            stops.push(StagedFocusStop {
-                id: format!("staged-edit-{}", item.id),
-                label: i18n::t("composer.edit_photo", locale).to_owned(),
-                action: MediaAction::EditStaged(item.id),
-            });
+) -> std::rc::Rc<[StagedFocusStop]> {
+    staged_focus_stops_by(
+        || items.iter().map(|item| (item.id, item.kind)),
+        items.len(),
+        locale,
+        sending,
+    )
+}
+
+/// How many leading tiles the tray direct key
+/// names whole, the first tile and the three
+/// later tiles behind it: a move on any of
+/// them settles a standing shape apart before
+/// any shapes walk stands, and a move past
+/// them still answers in that walk.
+const STAGED_DIRECT_TILES: usize = 4;
+
+/// How many standing tray shapes the bounded
+/// row seats whole, oldest to recent: a shape
+/// standing again behind up to fifteen newer
+/// shapes replays its buffer whole, and a
+/// shape behind sixteen newer shapes rebuilds
+/// once, the oldest shape alone leaving past
+/// the bound.
+const STAGED_SHAPE_SEATS: usize = 16;
+
+/// One standing tray shape whole: its interned
+/// stops beside the direct key the caller names
+/// before any shapes walk, the locale its
+/// labels read, the tile count its stops name,
+/// whether a send stood over it, the leading
+/// tile legs the peeked keys name, each tile
+/// staging id and whether its kind is a photo
+/// for the first four tiles, and whether the
+/// view-once toggle stands offered for the
+/// first of them, so a shape a moved count,
+/// sending, leading tile, leading photo or
+/// view-once leg already settles answers apart
+/// with no shapes walk over the keys and no
+/// stop reading. One u64 fingerprint of those
+/// direct legs stands beside them, mixed where
+/// the shape stands, so the row read compares
+/// one word a seat and the full legs answer
+/// only behind a fingerprint match, a collision
+/// settling by the legs themselves. No kind
+/// stands whole in the key, so a kind move no
+/// stop reads, a document standing where a
+/// video stood, an
+/// audio file where a GIF stood, on the first
+/// tile or a later one alike, still replays
+/// the standing buffer whole. The stops
+/// themselves carry every other leg the hit
+/// walk reads, the tiles past the fourth
+/// among them. No clone stands on the shape
+/// whole: the row read answers off its stops
+/// alone, so a candidate never copies its
+/// direct key fields out of the row.
+struct StagedShape {
+    fingerprint: u64,
+    locale: Locale,
+    stops: std::rc::Rc<[StagedFocusStop]>,
+    tiles: usize,
+    sending: bool,
+    tile_ids: [Option<u64>; STAGED_DIRECT_TILES],
+    tile_photo: [bool; STAGED_DIRECT_TILES],
+    view_once: bool,
+}
+
+/// One standing shape whole off its stops and
+/// the leading keys its walk named, the direct
+/// key legs settling beside the stops in the
+/// one place every build and resolve stands
+/// them.
+fn staged_shape(
+    locale: Locale,
+    stops: std::rc::Rc<[StagedFocusStop]>,
+    tiles: usize,
+    sending: bool,
+    head: [Option<(u64, StagedKind)>; STAGED_DIRECT_TILES],
+) -> StagedShape {
+    let tile_ids = head.map(|key| key.map(|(id, _)| id));
+    let tile_photo = head.map(|key| matches!(key, Some((_, StagedKind::Photo))));
+    let view_once = view_once_offered_for(tiles, head[0].map(|(_, kind)| kind));
+    StagedShape {
+        fingerprint: staged_shape_fingerprint(
+            locale, tiles, sending, &tile_ids, &tile_photo, view_once,
+        ),
+        locale,
+        stops,
+        tiles,
+        sending,
+        tile_ids,
+        tile_photo,
+        view_once,
+    }
+}
+
+/// The one word the row read names a direct key
+/// by: the locale, the tile count, the sending
+/// leg, the four leading tile ids with their
+/// empty tags, the four leading photo legs and
+/// the view-once leg folded in that order, the
+/// same legs the direct key names and no kind
+/// whole among them, so equal legs mix the same
+/// word whole and a kind move no stop reads
+/// leaves the word standing. The word only
+/// narrows the row read: the full legs answer
+/// behind a match, so a collision settles by
+/// the legs themselves and no shape a moved leg
+/// settles apart ever stands candidate.
+fn staged_shape_fingerprint(
+    locale: Locale,
+    tiles: usize,
+    sending: bool,
+    tile_ids: &[Option<u64>; STAGED_DIRECT_TILES],
+    tile_photo: &[bool; STAGED_DIRECT_TILES],
+    view_once: bool,
+) -> u64 {
+    use std::hash::Hasher as _;
+    let mut hasher = StagedKeyHasher::default();
+    hasher.add(staged_locale_slot(locale) as u64);
+    hasher.add(tiles as u64);
+    hasher.add(u64::from(sending));
+    for (id, photo) in tile_ids.iter().zip(tile_photo) {
+        match id {
+            Some(id) => {
+                hasher.add(1);
+                hasher.add(*id);
+            }
+            None => hasher.add(0),
         }
-        stops.push(StagedFocusStop {
-            id: format!("staged-remove-{}", item.id),
-            label: i18n::t("common.remove", locale).to_owned(),
-            action: MediaAction::RemoveStaged(item.id),
-        });
-        if staged_photo_editable(item) {
-            stops.push(StagedFocusStop {
-                id: format!("staged-hd-{}", item.id),
-                label: i18n::t("editor.hd", locale).to_owned(),
-                action: MediaAction::ToggleStagedHd(item.id),
-            });
+        hasher.add(u64::from(*photo));
+    }
+    hasher.add(u64::from(view_once));
+    hasher.finish()
+}
+
+/// The keys walk a resolve or build stands on:
+/// the peeked leading keys chained ahead of
+/// the walk they were peeked from where no
+/// shapes walk consumed that walk, so the peek
+/// reads no key twice, or a fresh walk where
+/// the shapes walk stood and missed beside it.
+/// The peeked answers stand as their own state
+/// ahead of the fused rest, and an empty answer
+/// among them latches the walk empty behind it
+/// however the walk behind it would answer a
+/// later read. No list collects and no box
+/// stands beside either leg.
+enum StagedKeysWalk<I> {
+    Peeked {
+        head: [Option<(u64, StagedKind)>; STAGED_DIRECT_TILES],
+        at: usize,
+        rest: std::iter::Fuse<I>,
+    },
+    Fresh(I),
+}
+
+impl<I> Iterator for StagedKeysWalk<I>
+where
+    I: Iterator<Item = (u64, StagedKind)>,
+{
+    type Item = (u64, StagedKind);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Peeked { head, at, rest } => {
+                if *at < head.len() {
+                    match head[*at].take() {
+                        Some(key) => {
+                            *at += 1;
+                            Some(key)
+                        }
+                        None => None,
+                    }
+                } else {
+                    rest.next()
+                }
+            }
+            Self::Fresh(walk) => walk.next(),
         }
     }
-    if !items.is_empty() {
-        stops.push(StagedFocusStop {
-            id: "media-staged-caption".to_owned(),
-            label: i18n::t("attach.caption_hint", locale).to_owned(),
-            action: MediaAction::FocusField(FieldId::Caption),
-        });
-        if view_once_offered(items) {
-            stops.push(StagedFocusStop {
-                id: "media-staged-view-once".to_owned(),
-                // The egui toggle's own accessible name,
-                // the long wording; the short label is
-                // only the painted row text.
-                label: i18n::t("attach.view_once", locale).to_owned(),
-                action: MediaAction::ToggleStagedViewOnce,
-            });
-        }
-        if !sending {
-            stops.push(StagedFocusStop {
-                id: "media-staged-send".to_owned(),
-                label: staged_send_label(items.len(), false, locale),
-                action: MediaAction::SendStaged,
-            });
+}
+
+/// The tray stops from the staging keys alone, for a
+/// caller whose items stand inside a wider entry:
+/// the shell registry walk, the re-park and the
+/// activation resolve read each entry's id and kind
+/// in place instead of cloning every staged item
+/// (name, thumbnail and size label included) into a
+/// list the stops never read. The keys walk once,
+/// hit or miss: the standing stops already name
+/// every leg a tray stop reads, each tile id and
+/// whether its kind is a photo in painted order,
+/// then the caption, the view-once answer the count
+/// and first kind give, and Send while no send
+/// stands, so the cache holds the direct key the
+/// caller already names, the locale, the tile
+/// count, the sending leg, the leading tile
+/// and photo legs the peeked keys name for the
+/// first four tiles and the view-once leg the
+/// first of them names, beside the stops alone
+/// and no key list collects. A kind move
+/// no stop reads, a document standing where a video
+/// stood behind the first tile or an audio file
+/// where a GIF stood alone, replays the standing
+/// buffer whole, its stops unchanged. A moved leg
+/// seeds the build from the standing prefix the
+/// walk already matched, sharing its interned ids
+/// whole, and builds the moved tile and the tail
+/// from the same walk, their words shared from
+/// the standing tail the stops name at their end
+/// and the standing locale words, so a miss pays
+/// no pass over the standing stops and no second
+/// walk over the keys while one shape stands. A
+/// bounded row of sixteen standing shapes stands
+/// beside the last, so a tray shape standing
+/// again behind another shape or a locale
+/// move, an album behind a single, a settled
+/// Send behind a sending tray, and a shape
+/// standing again behind up to fifteen newer
+/// shapes alike, replays its buffer whole
+/// instead of rebuilding it, only a shape
+/// behind sixteen newer shapes rebuilding once.
+/// The row read compares one fingerprint word
+/// a seat, the tray naming now mixed once a
+/// call and each standing shape mixed where it
+/// stood, the full direct legs answering only
+/// behind a fingerprint match so a collision
+/// settles by the legs themselves, and reads
+/// the leading tile and photo legs once
+/// against the recent seat alone behind the
+/// scan beside its locale compare a seat. The
+/// row read clones the candidate stops
+/// the direct key leaves standing alone,
+/// compacted in seat order with no direct
+/// key field copied beside them and their
+/// seats standing in one mask beside them,
+/// the seed and recent candidate reads
+/// answering off that mask's bits alone with
+/// no scan over the compacted entries behind
+/// the row read, and the seed shape's stops
+/// only where the seed stands outside those
+/// candidates, a seed
+/// naming a candidate answering off that
+/// candidate entry itself and leaving it by
+/// move where a rebuild still names it, so
+/// widening the row pays no snapshot clone
+/// a seat on a repaint and no candidate
+/// shape clones whole.
+/// The seed a rebuild resolves against is
+/// the recent shape in the locale, unless a
+/// candidate stands while that recent shape's
+/// leading tile or photo legs already drift
+/// from the tray naming now: the candidate's
+/// direct key names those legs whole, so its
+/// first four tiles stand matched ahead of
+/// the resolve walk where the recent shape
+/// settles apart inside them, and seeding
+/// from the most recent candidate shares
+/// that prefix and its tail whole instead of
+/// rebuilding every tile behind an unrelated
+/// recent tray. Where the shapes walk stands
+/// and misses, it leaves the candidate it
+/// left standing deepest beside the miss, the
+/// most recent of them where depths tie, and
+/// the seed depth answers that same walk
+/// beside them, off the candidate alive bit
+/// where the seed names a candidate and off
+/// its stops as one lane more where it stands
+/// outside them, so the depth the standing
+/// seed matched stands proven beside it with
+/// no walk again to name it and no seed lane
+/// compare a tile where the seed candidate
+/// compare already stands. A deepest
+/// candidate matched past the fourth tile
+/// and at least as deep as that standing
+/// seed takes the seed over the recent shape
+/// and over a more recent candidate alike,
+/// its prefix standing proven deeper than
+/// the direct key names for any of them and
+/// no shallower than the seed it leaves. A
+/// candidate matched past the fourth yet
+/// shallower than the standing seed, five
+/// tiles against a recent shape matching
+/// six among them, leaves that seed
+/// standing, and where no candidate matched
+/// past the fourth the recent shape keeps
+/// the seed while its leading legs stand,
+/// its prefix standing at least as deep as
+/// the candidate direct key names.
+/// The direct key answers first, off the
+/// peeked leading keys alone: a shape whose
+/// locale, tile count, sending leg, leading
+/// tile id, leading photo
+/// leg or view-once leg moves from the tray
+/// standing now cannot name it whole, so it
+/// leaves the shapes walk before that walk
+/// stands, and where no shape's direct key
+/// stands, or the one standing shape is the
+/// recent shape the resolve walk answers
+/// whole, no shapes walk stands at all and a
+/// count, sending, leading tile or view-once
+/// move pays the resolve walk alone instead of
+/// both walks over the keys, the peeked keys
+/// chaining into that walk so it reads no key
+/// twice. The shapes the direct
+/// key leaves standing answer in the one walk
+/// over the keys with no walk again for each
+/// standing shape, a miss there paying that
+/// walk beside the resolve walk alone, the
+/// matched prefix and standing words sharing
+/// into a rebuild only where no standing shape
+/// names the tray.
+#[must_use]
+pub fn staged_focus_stops_by<I>(
+    keys: impl Fn() -> I,
+    count: usize,
+    locale: Locale,
+    sending: bool,
+) -> std::rc::Rc<[StagedFocusStop]>
+where
+    I: Iterator<Item = (u64, StagedKind)>,
+{
+    if count == 0 {
+        return Vec::new().into();
+    }
+    // The peeked leading keys, chained back
+    // into whichever walk stands behind them
+    // below so no key reads twice: their ids
+    // and photo legs, and the view-once leg the
+    // first of them names, stand beside the
+    // locale, tile count and sending leg in the
+    // direct key each standing shape answers
+    // by. An empty answer ends the peek where
+    // it stands, the fused walk behind it
+    // latching empty the same way.
+    let mut peeked = keys().fuse();
+    let mut head = [None; STAGED_DIRECT_TILES];
+    for slot in &mut head {
+        *slot = peeked.next();
+        if slot.is_none() {
+            break;
         }
     }
+    let tile_ids = head.map(|key| key.map(|(id, _)| id));
+    let tile_photo = head.map(|key| matches!(key, Some((_, StagedKind::Photo))));
+    let view_once = view_once_offered_for(count, head[0].map(|(_, kind)| kind));
+    // The tray naming now mixed once a call, so
+    // the row read below compares one word a
+    // seat and the full direct legs answer only
+    // behind a fingerprint match.
+    let fingerprint =
+        staged_shape_fingerprint(locale, count, sending, &tile_ids, &tile_photo, view_once);
+    let mut peeked = Some(peeked);
+    // The shapes whose direct key stands for the
+    // tray naming now, read off the row under
+    // the one borrow beside the seed shape a
+    // rebuild resolves against: a shape the
+    // locale, the tile count, the sending leg,
+    // a leading
+    // tile id, a leading photo leg or the
+    // view-once leg already settles cannot name
+    // the tray whole, whatever its tiles past
+    // the fourth read, so it stands in no walk.
+    // No kind itself stands in a leg whole, so a
+    // kind move no stop reads leaves the shape
+    // standing candidate whole. Only a
+    // candidate shape's stops clone out of the
+    // row, one refcount compacted in seat order
+    // beside its seat with no direct key field
+    // copied, their seats standing in one mask
+    // beside them so the seed and recent
+    // candidate reads answer off its bits with
+    // no scan over the compacted entries, and
+    // the seed shape's stops clone only where
+    // the seed stands outside the candidates,
+    // so a repaint clones no seat the direct
+    // key settled apart, no shape whole and no
+    // seed stops twice, and allocates no list
+    // to read them.
+    // The seed is the recent shape in the
+    // locale while its leading tile and photo
+    // legs stand for the tray naming now, and
+    // the most recent candidate where those
+    // legs drift from the recent shape while a
+    // candidate names them whole, so the
+    // resolve walk seeds from the deeper
+    // standing prefix the row read can name.
+    // A shapes walk miss below can still hand
+    // the seed to the candidate it left
+    // standing deepest past the fourth tile
+    // and no shallower than this seed, whose
+    // own matched depth that walk measures
+    // beside the candidates in the same pass.
+    let (
+        mut retained,
+        candidate_count,
+        mut seed_stops,
+        seed_candidate,
+        recent_candidate,
+    ) = STAGED_STOP_CACHE.with(|row| {
+        let row = row.borrow();
+        let mut retained: [Option<std::rc::Rc<[StagedFocusStop]>>; STAGED_SHAPE_SEATS] = [
+            None, None, None, None, None, None, None, None, None, None, None, None, None, None,
+            None, None,
+        ];
+        let mut candidate_count = 0usize;
+        let mut candidate_mask = 0u16;
+        let mut recent_at = None;
+        for (seat, standing) in row.iter().enumerate() {
+            let Some(shape) = standing else {
+                continue;
+            };
+            if shape.locale == locale {
+                recent_at = Some(seat);
+            }
+            if shape.fingerprint == fingerprint
+                && shape.locale == locale
+                && shape.tiles == count
+                && shape.sending == sending
+                && shape.tile_ids == tile_ids
+                && shape.tile_photo == tile_photo
+                && shape.view_once == view_once
+            {
+                retained[candidate_count] = Some(shape.stops.clone());
+                candidate_count += 1;
+                candidate_mask |= 1u16 << seat;
+            }
+        }
+        // The recent seat alone answers its
+        // leading tile and photo legs once behind
+        // the scan, instead of every seat standing
+        // in the locale answering them in turn
+        // for a seat only the last of them keeps.
+        let recent_head_stands = recent_at.is_some_and(|seat| {
+            let shape = row[seat].as_ref().expect("the recent seat stands");
+            shape.tile_ids == tile_ids && shape.tile_photo == tile_photo
+        });
+        // The most recent candidate stands at
+        // the mask's highest set bit, and a seed
+        // seat naming a candidate stands at the
+        // count of candidate bits below it, the
+        // compacted entries standing in seat
+        // order beside the mask, so neither the
+        // seed nor the recent candidate read
+        // scans those entries behind the row
+        // read.
+        let candidate_at = (candidate_mask != 0).then(|| {
+            (u16::BITS - 1 - candidate_mask.leading_zeros()) as usize
+        });
+        let seed_at = match candidate_at {
+            Some(seat) if !recent_head_stands => Some(seat),
+            _ => recent_at,
+        };
+        let seed_candidate = seed_at.and_then(|seat| {
+            (candidate_mask & (1u16 << seat) != 0).then(|| {
+                (candidate_mask & ((1u32 << seat) - 1) as u16).count_ones()
+                    as usize
+            })
+        });
+        let seed_stops = match (seed_at, seed_candidate) {
+            (Some(seat), None) => Some(
+                row[seat]
+                    .as_ref()
+                    .expect("the seed seat stands")
+                    .stops
+                    .clone(),
+            ),
+            _ => None,
+        };
+        let recent_candidate = recent_at
+            .is_some_and(|seat| candidate_mask & (1u16 << seat) != 0);
+        (
+            retained,
+            candidate_count,
+            seed_stops,
+            seed_candidate,
+            recent_candidate,
+        )
+    });
+    // The standing shapes answer whole before any
+    // build only where a shape past the recent
+    // one could name the tray: where no direct
+    // key stands, a count, sending, leading
+    // tile or view-once move among them, and
+    // where the one candidate is the recent
+    // shape the resolve walk answers hit and
+    // miss whole, no shapes walk stands and the
+    // keys walk the resolve leg alone, the
+    // peeked leading keys chaining into that
+    // walk. Past
+    // that the candidate shapes answer in the one
+    // walk over the keys, each beside the others
+    // instead of the keys walking again for each
+    // standing shape, the recent shape first
+    // where more than one stands whole, so a
+    // shape standing again replays its buffer and
+    // builds nothing and a miss pays that one
+    // walk beside the resolve walk alone.
+    if candidate_count > 1 || (candidate_count == 1 && !recent_candidate) {
+        // A seed naming a candidate passes that
+        // candidate index instead of its stops as
+        // a lane more, the seed stops standing
+        // empty there beside it, so the walk
+        // derives the seed depth off the
+        // candidate alive bit and pays no seed
+        // lane compare a tile beside the
+        // candidate compare it already pays.
+        let (matched, deepest, seed_depth) = staged_shapes_match(
+            &retained[..candidate_count],
+            seed_stops.as_ref(),
+            seed_candidate,
+            StagedKeysWalk::Peeked {
+                head,
+                at: 0,
+                rest: peeked.take().expect("the peeked walk stands"),
+            },
+            count,
+            sending,
+        );
+        if let Some(at) = matched {
+            let stops = retained[at]
+                .take()
+                .expect("the matched candidate stands");
+            // The candidate direct key already
+            // names this tray whole, so the shape
+            // standing again beside its stops
+            // reads off the tray naming now with
+            // no field copied out of the row.
+            staged_remember_shape(staged_shape(
+                locale,
+                stops.clone(),
+                count,
+                sending,
+                head,
+            ));
+            return stops;
+        }
+        // The miss names the candidate the walk
+        // left standing deepest beside the depth
+        // the standing seed matched in that same
+        // pass, and one matched past the fourth
+        // tile and at least as deep as the seed
+        // seeds the rebuild over the recent
+        // shape and over a more recent candidate
+        // alike: the resolve walk copies its
+        // proven prefix and shares its tail
+        // whole, where the seed the row read
+        // named stands proven only as deep as
+        // the walk measured it. A deepest
+        // candidate settling at the fifth tile,
+        // or matched past it yet shallower than
+        // the standing seed, leaves that seed
+        // standing whole.
+        if let Some((depth, at)) = deepest {
+            if depth > STAGED_DIRECT_TILES && depth >= seed_depth {
+                if let Some(stops) = retained[at].take() {
+                    seed_stops = Some(stops);
+                }
+            }
+        }
+        if seed_stops.is_none() {
+            if let Some(at) = seed_candidate {
+                if let Some(stops) = retained[at].take() {
+                    seed_stops = Some(stops);
+                }
+            }
+        }
+    } else if seed_stops.is_none() {
+        if let Some(at) = seed_candidate {
+            if let Some(stops) = retained[at].take() {
+                seed_stops = Some(stops);
+            }
+        }
+    }
+    // Where the shapes walk stood and missed, it
+    // consumed the peeked walk whole and the
+    // resolve leg walks the keys fresh beside
+    // it; where no shapes walk stood, the peeked
+    // leading keys chain into the resolve or
+    // build walk and the keys walk that leg
+    // alone.
+    let walk = match peeked {
+        Some(rest) => StagedKeysWalk::Peeked { head, at: 0, rest },
+        None => StagedKeysWalk::Fresh(keys()),
+    };
+    let shape = match &seed_stops {
+        Some(stops) => resolve_staged_stops(stops, walk, count, locale, sending),
+        None => build_staged_focus_stops(walk, locale, sending),
+    };
+    let stops = shape.stops.clone();
+    staged_remember_shape(shape);
     stops
+}
+
+/// Which candidate shape, if any, is the shape
+/// the borrowed keys name whole, the recent
+/// shape first where more than one stands
+/// whole, beside the candidate the walk left
+/// standing deepest, the tiles it matched and
+/// the tiles the standing seed matched: the
+/// keys walk once with every candidate
+/// shape answering beside the others at the
+/// one painted seat the walk stands at, a
+/// shape leaving the walk where its stops
+/// drift from the tile the keys name, and the
+/// tail the count, first kind and sending leg
+/// give settling each shape still standing at
+/// the walk's end with no stop left over. A
+/// miss walks the keys no second time for the
+/// next standing shape, a walk no shape
+/// survives answers at the tile that settled
+/// it, and the deepest candidate stands
+/// beside either miss, the most recent of
+/// them where depths tie, the candidates
+/// standing compacted in seat order under
+/// one alive mask so a candidate the walk
+/// settled leaves that mask and no later
+/// tile visits it beside the standing
+/// candidates, the deepest candidate reading
+/// off the mask's highest set bit beside the
+/// tile that left it standing with no
+/// deepest compare a candidate tile, so a
+/// rebuild seeds
+/// from its proven prefix with no walk again
+/// to name it. Where the standing seed names
+/// a candidate, its depth derives off that
+/// candidate alive bit beside the candidate
+/// compare the walk already pays, at the
+/// tile count while the bit stands after a
+/// tile and one short of it at the tile that
+/// settles the candidate, with no seed lane
+/// compare a tile. Where the seed stands
+/// outside the candidates, its stops answer
+/// the same walk as one lane more, a tile
+/// matching in painted order standing its
+/// depth one deeper and the first tile
+/// drifting from it settling that depth where
+/// it stands, so either way the seed a
+/// candidate would leave stands measured in
+/// the same pass and no candidate shallower
+/// than it takes the seed over a deeper
+/// standing prefix.
+fn staged_shapes_match(
+    retained: &[Option<std::rc::Rc<[StagedFocusStop]>>],
+    seed_stops: Option<&std::rc::Rc<[StagedFocusStop]>>,
+    seed_candidate: Option<usize>,
+    keys: impl Iterator<Item = (u64, StagedKind)>,
+    count: usize,
+    sending: bool,
+) -> (Option<usize>, Option<(usize, usize)>, usize) {
+    // The candidates stand compacted in seat
+    // order ahead of the walk under one alive
+    // mask, one bit a candidate entry, so each
+    // tile answers the standing candidates
+    // alone, a settled candidate leaving the
+    // mask and standing in no later tile, and
+    // the seat order the entries keep naming
+    // the recent order the tie and tail reads
+    // answer by.
+    let mut alive_mask = ((1u32 << retained.len()) - 1) as u16;
+    let mut pos = 0usize;
+    let mut seen = 0usize;
+    let mut first_kind = None;
+    let mut deepest: Option<(usize, usize)> = None;
+    let mut seed_pos = 0usize;
+    let mut seed_depth = 0usize;
+    let mut seed_alive = seed_candidate.is_none() && seed_stops.is_some();
+    let mut seed_candidate_bit = seed_candidate.map(|at| 1u16 << at);
+    for (id, kind) in keys {
+        if seen == 0 {
+            first_kind = Some(kind);
+        }
+        seen += 1;
+        let width = if kind == StagedKind::Photo { 3 } else { 1 };
+        let mut standing_mask = alive_mask;
+        while standing_mask != 0 {
+            let at = standing_mask.trailing_zeros() as usize;
+            standing_mask &= standing_mask - 1;
+            let standing = retained[at]
+                .as_ref()
+                .expect("the alive candidate stands");
+            let stands = match standing.get(pos..pos + width) {
+                Some([edit, remove, hd]) if kind == StagedKind::Photo => {
+                    edit.action == MediaAction::EditStaged(id)
+                        && remove.action == MediaAction::RemoveStaged(id)
+                        && hd.action == MediaAction::ToggleStagedHd(id)
+                }
+                Some([remove]) => remove.action == MediaAction::RemoveStaged(id),
+                _ => false,
+            };
+            if !stands {
+                alive_mask &= !(1u16 << at);
+            }
+        }
+        // Every candidate still standing matched
+        // this tile whole, deeper than any depth
+        // an earlier tile left standing, so the
+        // deepest candidate stands at the mask's
+        // highest set bit beside this tile, the
+        // most recent of them where depths tie,
+        // with no deepest compare a candidate
+        // tile, and a tile settling every
+        // candidate leaves the deepest standing
+        // as the earlier tile named it.
+        if alive_mask != 0 {
+            deepest = Some((
+                seen,
+                (u16::BITS - 1 - alive_mask.leading_zeros()) as usize,
+            ));
+        }
+        // A seed naming a candidate derives its
+        // depth off that candidate alive bit
+        // beside the candidate compare the walk
+        // already paid this tile, with no seed
+        // lane compare a tile: the depth stands
+        // at the tile count while the bit stands
+        // after a tile and one short of it at
+        // the tile that settles the candidate,
+        // standing frozen there behind later
+        // tiles, so the early empty-mask return
+        // and the short-walk return below name
+        // that same depth the seed lane named.
+        if let Some(bit) = seed_candidate_bit {
+            if alive_mask & bit != 0 {
+                seed_depth = seen;
+            } else {
+                seed_depth = seen - 1;
+                seed_candidate_bit = None;
+            }
+        }
+        if seed_alive {
+            let standing = seed_stops.expect("the seed lane stands");
+            seed_alive = match standing.get(seed_pos..seed_pos + width) {
+                Some([edit, remove, hd]) if kind == StagedKind::Photo => {
+                    edit.action == MediaAction::EditStaged(id)
+                        && remove.action == MediaAction::RemoveStaged(id)
+                        && hd.action == MediaAction::ToggleStagedHd(id)
+                }
+                Some([remove]) => remove.action == MediaAction::RemoveStaged(id),
+                _ => false,
+            };
+            if seed_alive {
+                seed_depth = seen;
+                seed_pos += width;
+            }
+        }
+        if alive_mask == 0 {
+            return (None, deepest, seed_depth);
+        }
+        pos += width;
+    }
+    if seen != count {
+        return (None, deepest, seed_depth);
+    }
+    for at in (0..retained.len()).rev() {
+        if alive_mask & (1u16 << at) == 0 {
+            continue;
+        }
+        let standing = retained[at]
+            .as_ref()
+            .expect("the alive candidate stands");
+        if staged_tail_matches(&standing[pos..], seen, first_kind, sending) {
+            return (Some(at), deepest, seed_depth);
+        }
+    }
+    (None, deepest, seed_depth)
+}
+
+/// Stand `shape` as the recent shape in the
+/// bounded row, an older standing of the same
+/// buffer leaving its seat and the oldest shape
+/// alone leaving past the row's bound, the
+/// sixteen seats standing in the row itself
+/// with no list allocation beside them and
+/// the seats behind a leaving shape closing
+/// over it in place.
+fn staged_remember_shape(shape: StagedShape) {
+    STAGED_STOP_CACHE.with(|row| {
+        let mut row = row.borrow_mut();
+        while let Some(at) = row.iter().position(|standing| {
+            matches!(
+                standing,
+                Some(standing)
+                    if std::rc::Rc::ptr_eq(&standing.stops, &shape.stops)
+            )
+        }) {
+            for seat in at..row.len() - 1 {
+                let standing = row[seat + 1].take();
+                row[seat] = standing;
+            }
+            let last = row.len() - 1;
+            row[last] = None;
+        }
+        if row[row.len() - 1].is_some() {
+            for seat in 0..row.len() - 1 {
+                let standing = row[seat + 1].take();
+                row[seat] = standing;
+            }
+            let last = row.len() - 1;
+            row[last] = None;
+        }
+        let at = row
+            .iter()
+            .position(Option::is_none)
+            .expect("a seat stands past the bound");
+        row[at] = Some(shape);
+    });
+}
+
+/// The standing tail stops a rebuild shares
+/// whole, read direct off the end of the
+/// standing stops where the tail already names
+/// them in painted order, the caption, the
+/// view-once toggle and Send, each when it
+/// stands: no tile stop answers a tail action,
+/// so the last three stops settle the tail with
+/// no pass over the tiles before them.
+struct StagedStandingTail {
+    caption: Option<StagedFocusStop>,
+    view_once: Option<StagedFocusStop>,
+    send: Option<StagedFocusStop>,
+}
+
+/// Read the standing tail direct off the end of
+/// the standing stops, at most the three stops
+/// the tail names.
+fn staged_standing_tail(standing: &[StagedFocusStop]) -> StagedStandingTail {
+    let mut end = standing.len();
+    let mut take = |action: MediaAction| {
+        if end > 0 && standing[end - 1].action == action {
+            end -= 1;
+            Some(standing[end].clone())
+        } else {
+            None
+        }
+    };
+    let send = take(MediaAction::SendStaged);
+    let view_once = take(MediaAction::ToggleStagedViewOnce);
+    let caption = take(MediaAction::FocusField(FieldId::Caption));
+    StagedStandingTail {
+        caption,
+        view_once,
+        send,
+    }
+}
+
+/// The tail stops a slice standing where the
+/// tail paints names direct, in painted order:
+/// the caption, then the view-once toggle and
+/// Send, each when it stands, with no stop left
+/// over. A slice naming anything else answers
+/// nothing, so a caller whose stops drifted
+/// from the tiles it paints shares each drift
+/// tail stop whole from the standing words
+/// instead of scanning for it wherever it stands.
+fn staged_tail_direct(
+    tail: &[StagedFocusStop],
+) -> Option<(
+    Option<&StagedFocusStop>,
+    Option<&StagedFocusStop>,
+    Option<&StagedFocusStop>,
+)> {
+    let mut standing = tail.iter();
+    let caption = match standing.next() {
+        Some(stop) if stop.action == MediaAction::FocusField(FieldId::Caption) => Some(stop),
+        _ => return None,
+    };
+    let mut view_once = None;
+    let mut send = None;
+    for stop in standing {
+        match &stop.action {
+            MediaAction::ToggleStagedViewOnce if view_once.is_none() && send.is_none() => {
+                view_once = Some(stop);
+            }
+            MediaAction::SendStaged if send.is_none() => {
+                send = Some(stop);
+            }
+            _ => return None,
+        }
+    }
+    Some((caption, view_once, send))
+}
+
+/// Which direct tail slots stand for the tray the
+/// paint names now, in painted order: the caption
+/// while its label is the locale word, the
+/// view-once toggle while it stands offered for
+/// the count and first kind and its label is the
+/// locale word, and Send while no send stands and
+/// its label names the count standing now. A slot
+/// that does not stand, a toggle the tray no longer
+/// offers, a Send behind a standing send or a Send
+/// word another count named among them, registers
+/// nothing from the direct tail: the paint builds
+/// the missing slot direct instead and drops the
+/// slot the tray no longer names. An empty tray
+/// stands no slot at all.
+fn staged_direct_tail_stands(
+    direct: Option<(
+        Option<&StagedFocusStop>,
+        Option<&StagedFocusStop>,
+        Option<&StagedFocusStop>,
+    )>,
+    count: usize,
+    first_kind: Option<StagedKind>,
+    sending: bool,
+    locale: Locale,
+) -> [bool; 3] {
+    if count == 0 {
+        return [false; 3];
+    }
+    let Some((caption, view_once, send)) = direct else {
+        return [false; 3];
+    };
+    let words = staged_locale_words(locale);
+    [
+        caption.is_some_and(|stop| stop.label == words.caption.text),
+        view_once_offered_for(count, first_kind)
+            && view_once.is_some_and(|stop| stop.label == words.view_once.text),
+        !sending
+            && send.is_some_and(|stop| {
+                staged_send_word_matches(&stop.label, count, &words.send_base.text)
+            }),
+    ]
+}
+
+/// Resolve the stops the borrowed keys name against
+/// the standing stops in one walk over the keys: a
+/// tile whose stops stand in painted order, a photo
+/// tile answering its edit, remove and HD actions
+/// and any other tile its remove alone, matches in
+/// place and allocates nothing, and the first moved
+/// tile seeds the build from the matched standing
+/// prefix, its interned ids shared whole, with the
+/// moved tile, every tile behind it and the tail
+/// built from the same walk, their id and label
+/// words shared from the standing tile ids, the
+/// standing locale words and the standing tail
+/// the stops name at their end, no pass over the
+/// standing stops paying for any of it. A walk
+/// matching every tile replays the standing buffer
+/// when the tail, the caption, the view-once
+/// toggle while a single photo or video stands,
+/// and Send while no send stands, matches with no
+/// stop left over and the keys naming `count`
+/// tiles; a moved tail alone, a send landing over
+/// the standing tray among them, seeds the tile
+/// prefix the same way and rebuilds the tail. The
+/// locale words stand fetched once where the
+/// first moved tile or the rebuilt tail first
+/// names them and stand beside every tile and
+/// tail word behind it, so an album rebuild
+/// reaches for the locale slot once instead of
+/// once a tile, and a walk replaying the
+/// standing buffer whole reaches for it nowhere.
+fn resolve_staged_stops(
+    standing: &std::rc::Rc<[StagedFocusStop]>,
+    keys: impl Iterator<Item = (u64, StagedKind)>,
+    count: usize,
+    locale: Locale,
+    sending: bool,
+) -> StagedShape {
+    let mut pos = 0usize;
+    let mut seen = 0usize;
+    let mut head = [None; STAGED_DIRECT_TILES];
+    let mut built: Option<Vec<StagedFocusStop>> = None;
+    let mut words: Option<std::rc::Rc<StagedLocaleWords>> = None;
+    for (id, kind) in keys {
+        if seen < head.len() {
+            head[seen] = Some((id, kind));
+        }
+        seen += 1;
+        if built.is_none() {
+            let width = if kind == StagedKind::Photo { 3 } else { 1 };
+            let matches = match standing.get(pos..pos + width) {
+                Some([edit, remove, hd]) if kind == StagedKind::Photo => {
+                    edit.action == MediaAction::EditStaged(id)
+                        && remove.action == MediaAction::RemoveStaged(id)
+                        && hd.action == MediaAction::ToggleStagedHd(id)
+                }
+                Some([remove]) => remove.action == MediaAction::RemoveStaged(id),
+                _ => false,
+            };
+            if matches {
+                pos += width;
+                continue;
+            }
+        }
+        // The first moved tile seeds the build from
+        // the matched prefix; the moved tile and
+        // the tiles behind it share their standing
+        // id and label words whole, the locale
+        // words standing fetched once beside them.
+        let stops = built.get_or_insert_with(|| standing[..pos].to_vec());
+        let words = words.get_or_insert_with(|| staged_locale_words(locale));
+        push_staged_tile(stops, id, kind, &**words);
+    }
+    let first_kind = head[0].map(|(_, kind)| kind);
+    if seen == 0 {
+        return staged_shape(locale, Vec::new().into(), 0, sending, head);
+    }
+    let mut stops = match built {
+        Some(stops) => stops,
+        None if seen == count
+            && staged_tail_matches(&standing[pos..], seen, first_kind, sending) =>
+        {
+            return staged_shape(locale, standing.clone(), seen, sending, head);
+        }
+        None => standing[..pos].to_vec(),
+    };
+    // The rebuilt tail shares the standing tail
+    // stops read direct off the end of the
+    // standing stops, where the tail already
+    // names them, beside the locale words the
+    // moved tiles already fetched where they
+    // stood.
+    let tail = staged_standing_tail(standing);
+    let words = words.get_or_insert_with(|| staged_locale_words(locale));
+    push_staged_tail(
+        &mut stops,
+        seen,
+        first_kind,
+        locale,
+        sending,
+        Some(&tail),
+        &**words,
+    );
+    staged_shape(locale, stops.into(), seen, sending, head)
+}
+
+/// Whether the standing tail is the tail the walk
+/// would build, read off the stops in painted
+/// order: the caption, the view-once toggle while a
+/// single photo or video stands, and Send while no
+/// send stands, with no stop left over.
+fn staged_tail_matches(
+    tail: &[StagedFocusStop],
+    seen: usize,
+    first_kind: Option<StagedKind>,
+    sending: bool,
+) -> bool {
+    let mut standing = tail.iter();
+    let mut next_is = |action: MediaAction| {
+        matches!(standing.next(), Some(stop) if stop.action == action)
+    };
+    if !next_is(MediaAction::FocusField(FieldId::Caption)) {
+        return false;
+    }
+    if view_once_offered_for(seen, first_kind) && !next_is(MediaAction::ToggleStagedViewOnce) {
+        return false;
+    }
+    if !sending && !next_is(MediaAction::SendStaged) {
+        return false;
+    }
+    standing.next().is_none()
+}
+
+thread_local! {
+    /// The standing staged trays' shapes in a
+    /// bounded row of sixteen fixed seats, oldest to
+    /// recent: the direct key each shape stands
+    /// by, the locale, tile count, sending leg,
+    /// the leading tile and photo legs for the
+    /// first four tiles and the view-once leg,
+    /// beside its interned stops, so a frame
+    /// that repaints the standing tray, and a tray
+    /// shape standing again behind another shape,
+    /// a locale move or up to fifteen newer shapes,
+    /// replays its buffer
+    /// instead of deriving every tile id and label
+    /// again, and a shape a moved count, sending,
+    /// leading tile or view-once leg settles
+    /// answers apart before any shapes walk. The
+    /// stops themselves carry every other leg
+    /// the hit walk reads, so no
+    /// key list stands beside them and no list
+    /// allocation stands beside the seats. The
+    /// row bounds it; past the bound the oldest
+    /// shape alone leaves and a moved leg rebuilds
+    /// once, sharing its matched prefix and
+    /// standing words whole.
+    static STAGED_STOP_CACHE: std::cell::RefCell<
+        [Option<StagedShape>; STAGED_SHAPE_SEATS],
+    > = const {
+        std::cell::RefCell::new([
+            None, None, None, None, None, None, None, None, None, None, None, None, None, None,
+            None, None,
+        ])
+    };
+}
+
+/// Build the tray stops whole, with no standing
+/// stops to resolve against, straight from the
+/// borrowed keys: the tile id and label words
+/// share from their standing caches across every
+/// tile that names them, so an album pays one
+/// edit, one remove and one HD label however many
+/// tiles stand, the locale words standing fetched
+/// once where the first tile names them and
+/// beside the tail behind it, and no key list
+/// collects for the build to read back.
+fn build_staged_focus_stops(
+    keys: impl Iterator<Item = (u64, StagedKind)>,
+    locale: Locale,
+    sending: bool,
+) -> StagedShape {
+    let mut stops = Vec::new();
+    let mut seen = 0usize;
+    let mut head = [None; STAGED_DIRECT_TILES];
+    let mut words: Option<std::rc::Rc<StagedLocaleWords>> = None;
+    for (id, kind) in keys {
+        if seen < head.len() {
+            head[seen] = Some((id, kind));
+        }
+        seen += 1;
+        let words = words.get_or_insert_with(|| staged_locale_words(locale));
+        push_staged_tile(&mut stops, id, kind, &**words);
+    }
+    if seen > 0 {
+        let words = words.get_or_insert_with(|| staged_locale_words(locale));
+        push_staged_tail(
+            &mut stops,
+            seen,
+            head[0].map(|(_, kind)| kind),
+            locale,
+            sending,
+            None,
+            &**words,
+        );
+    }
+    staged_shape(locale, stops.into(), seen, sending, head)
+}
+
+/// Push one tile's stops in painted order, the edit
+/// surface and HD chip of an editable photo around
+/// its remove badge, each id word shared from the
+/// standing tile ids and each label word from the
+/// standing locale words, so a moved or regained
+/// tile formats and interns neither again.
+fn push_staged_tile(
+    stops: &mut Vec<StagedFocusStop>,
+    id: u64,
+    kind: StagedKind,
+    words: &StagedLocaleWords,
+) {
+    // The editor and HD stops read the kind alone,
+    // the `staged_photo_editable` rule on it, and
+    // the label words stand beside the caller
+    // whole, fetched once for the build.
+    let editable = kind == StagedKind::Photo;
+    if editable {
+        stops.push(staged_stop(
+            staged_tile_id(0, "staged-edit-", id),
+            words.edit.clone(),
+            MediaAction::EditStaged(id),
+        ));
+    }
+    stops.push(staged_stop(
+        staged_tile_id(1, "staged-remove-", id),
+        words.remove.clone(),
+        MediaAction::RemoveStaged(id),
+    ));
+    if editable {
+        stops.push(staged_stop(
+            staged_tile_id(2, "staged-hd-", id),
+            words.hd.clone(),
+            MediaAction::ToggleStagedHd(id),
+        ));
+    }
+}
+
+/// Push the tail stops in painted order: the
+/// caption field, the view-once toggle when a
+/// single photo or video stands, and Send while no
+/// send stands. A tail rebuilt over the standing
+/// tail shares each standing stop whole where its
+/// word stands the same, the caption and view-once
+/// words in the standing locale and the Send word
+/// while the count it names stands, so the moved
+/// tail interns no pair the standing tray already
+/// names; a partial tail gaining the view-once
+/// toggle or Send shares the literal id whole and
+/// the standing locale or Send word whole where
+/// its cache already names it, a plain Send
+/// word no standing tail named sharing the
+/// locale words' base word whole on the gain
+/// that first names it and an album word
+/// building once on its first gain and sharing
+/// whole behind another album count while it
+/// stands in its row, and a Send word the
+/// count moved shares from that cache under
+/// the shared id.
+fn push_staged_tail(
+    stops: &mut Vec<StagedFocusStop>,
+    seen: usize,
+    first_kind: Option<StagedKind>,
+    locale: Locale,
+    sending: bool,
+    standing: Option<&StagedStandingTail>,
+    words: &StagedLocaleWords,
+) {
+    match standing.and_then(|tail| tail.caption.as_ref()) {
+        Some(stop) if stop.label == words.caption.text => {
+            stops.push(stop.clone());
+        }
+        _ => stops.push(staged_stop(
+            staged_caption_id(),
+            words.caption.clone(),
+            MediaAction::FocusField(FieldId::Caption),
+        )),
+    }
+    if view_once_offered_for(seen, first_kind) {
+        // The egui toggle's own accessible name, the
+        // long wording; the short label is only the
+        // painted row text. A partial tail gaining
+        // the toggle shares the literal id and the
+        // standing locale word whole.
+        match standing.and_then(|tail| tail.view_once.as_ref()) {
+            Some(stop) if stop.label == words.view_once.text => {
+                stops.push(stop.clone());
+            }
+            _ => stops.push(staged_stop(
+                staged_view_once_id(),
+                words.view_once.clone(),
+                MediaAction::ToggleStagedViewOnce,
+            )),
+        }
+    }
+    if !sending {
+        let standing_send = standing.and_then(|tail| tail.send.as_ref());
+        match standing_send {
+            // The count the standing word names
+            // stands: the stop shares whole, paint
+            // forms included, and its word stands
+            // remembered for a tail gaining Send
+            // after this stop leaves.
+            Some(stop)
+                if staged_send_word_matches(&stop.label, seen, &words.send_base.text) =>
+            {
+                staged_remember_send_word(seen, locale, stop);
+                stops.push(stop.clone());
+            }
+            // A partial tail gaining Send shares the
+            // literal id and the standing Send word
+            // the same way the view-once toggle
+            // does, and a count the standing word
+            // moved shares its word from the cache
+            // under the shared id.
+            _ => stops.push(staged_stop(
+                standing_send
+                    .map(|stop| StagedWord {
+                        text: stop.id.clone(),
+                        shared: stop.element_id.clone(),
+                    })
+                    .unwrap_or_else(staged_send_id),
+                staged_send_word_with(seen, locale, Some(words)),
+                MediaAction::SendStaged,
+            )),
+        }
+    }
+}
+
+/// The standing tail stops in painted order, the
+/// caption, the view-once toggle and Send, each
+/// when it stands, found wherever they stand:
+/// the tests read a rebuilt tail through it, the
+/// paint naming its tail direct behind the tiles
+/// or building it direct where the stops drifted,
+/// with no scan either way.
+#[cfg(test)]
+fn staged_tail_stops(
+    stops: &[StagedFocusStop],
+) -> (
+    Option<&StagedFocusStop>,
+    Option<&StagedFocusStop>,
+    Option<&StagedFocusStop>,
+) {
+    let mut caption = None;
+    let mut view_once = None;
+    let mut send = None;
+    for stop in stops {
+        match &stop.action {
+            MediaAction::FocusField(FieldId::Caption) => caption = Some(stop),
+            MediaAction::ToggleStagedViewOnce => view_once = Some(stop),
+            MediaAction::SendStaged => send = Some(stop),
+            _ => {}
+        }
+        if caption.is_some() && view_once.is_some() && send.is_some() {
+            break;
+        }
+    }
+    (caption, view_once, send)
 }
 
 /// The action Enter and Space dispatch on the tray stop
@@ -1744,18 +4199,55 @@ pub fn staged_stop_action(
     id: &str,
 ) -> Option<MediaAction> {
     staged_focus_stops(items, locale, sending)
-        .into_iter()
-        .find(|stop| stop.id == id)
-        .map(|stop| stop.action)
+        .iter()
+        .find(|stop| &*stop.id == id)
+        .map(|stop| stop.action.clone())
+}
+
+/// The tray stop action from the staging keys alone,
+/// the activation resolve's form of
+/// [`staged_focus_stops_by`]: no staged item clones
+/// into a list for one key press.
+#[must_use]
+pub fn staged_stop_action_by<I>(
+    keys: impl Fn() -> I,
+    count: usize,
+    locale: Locale,
+    sending: bool,
+    id: &str,
+) -> Option<MediaAction>
+where
+    I: Iterator<Item = (u64, StagedKind)>,
+{
+    staged_focus_stops_by(keys, count, locale, sending)
+        .iter()
+        .find(|stop| &*stop.id == id)
+        .map(|stop| stop.action.clone())
 }
 
 thread_local! {
     /// Stops the tray under construction painted, in
-    /// order, while a probe collects them. Rendering is
-    /// single-threaded per window; the collector stands
-    /// only for the one render call.
-    static STAGED_FOCUS_STOPS: std::cell::RefCell<Option<Vec<StagedFocusStop>>> =
-        const { std::cell::RefCell::new(None) };
+    /// order, while a probe collects them, beside
+    /// the one-id index the other focus collections
+    /// carry: a registration answers its one-id rule
+    /// on the lengths and end samples beside the
+    /// seats while the tray stands short, hashing
+    /// nothing and carrying no table, off its id's
+    /// hash in the lazily built inline table past
+    /// that, and off
+    /// the map past its line however long the tray
+    /// stands, allocating no hash set under the
+    /// line, cloning no id refcount into the index,
+    /// and a hash hit reading the one standing id
+    /// its seat names.
+    /// Rendering is single-threaded per window; the
+    /// collector stands only for the one render
+    /// call. An admitted stop clones whole into the
+    /// painted list beside the index, and both leave
+    /// whole when the render returns.
+    static STAGED_FOCUS_STOPS: std::cell::RefCell<
+        Option<(Vec<StagedFocusStop>, crate::primitives::FocusIdIndex)>,
+    > = const { std::cell::RefCell::new(None) };
 }
 
 /// Run one tray render collecting the focus stops it
@@ -1763,9 +4255,16 @@ thread_local! {
 /// test can lock the painted order against
 /// [`staged_focus_stops`] instead of a hand-built list.
 pub fn collect_staged_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<StagedFocusStop>) {
-    STAGED_FOCUS_STOPS.with(|cell| *cell.borrow_mut() = Some(Vec::new()));
+    STAGED_FOCUS_STOPS.with(|cell| {
+        *cell.borrow_mut() = Some((Vec::new(), crate::primitives::FocusIdIndex::new()))
+    });
     let rendered = render();
-    let stops = STAGED_FOCUS_STOPS.with(|cell| cell.borrow_mut().take().unwrap_or_default());
+    let stops = STAGED_FOCUS_STOPS.with(|cell| {
+        cell.borrow_mut()
+            .take()
+            .map(|(painted, _)| painted)
+            .unwrap_or_default()
+    });
     (rendered, stops)
 }
 
@@ -1773,17 +4272,1025 @@ pub fn collect_staged_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<Stag
 /// when one stands: the paint calls this where the
 /// control paints, so the collected order is the
 /// painted order, never the registry list re-read.
-fn register_staged_stop(stops: &[StagedFocusStop], id: &str) {
-    let Some(stop) = stops.iter().find(|stop| stop.id == id) else {
-        return;
-    };
+/// A tile hands its standing stop whole, the one the
+/// paint already resolved for its element id; the
+/// caption, view-once and Send rows hand theirs
+/// direct the same way, a row whose stop does not
+/// stand (Send while a send stands) recording
+/// nothing. A second registration under one id
+/// keeps the first, answered off the one-id index
+/// on its standing lengths and end samples while
+/// the tray stands short and by hash past that,
+/// with no table or
+/// hash set allocating under a short tray and no
+/// id refcount cloning into the index, and a blank
+/// id never registers at all,
+/// the registry rule the index carries whole: no
+/// painted tray stop names one, its ids standing
+/// literal or staged, so the qualification moves
+/// no stop the tray paints.
+fn register_staged_stop(stop: &StagedFocusStop) {
     STAGED_FOCUS_STOPS.with(|cell| {
-        if let Some(painted) = cell.borrow_mut().as_mut() {
-            if !painted.iter().any(|standing| standing.id == stop.id) {
+        if let Some((painted, index)) = cell.borrow_mut().as_mut() {
+            if index.admits_at(&stop.id, painted.len(), |seat| &*painted[seat].id) {
                 painted.push(stop.clone());
             }
         }
     });
+}
+
+/// One keyboard focus stop on a modal picker, the
+/// camera dialog, the emoji picker popover or the
+/// gallery panel and its item menu and viewer: the
+/// painted control's stable id, its accessible name,
+/// and the action Enter and Space dispatch, the same
+/// action its click fires. The shell collects these
+/// while the surface paints and registers them in its
+/// trapping group, dialog for a modal and the viewer,
+/// menu for a popover and the gallery item menu, so
+/// Tab cycles inside the standing surface, the
+/// channels sheet pattern. The gallery menu, viewer
+/// and viewer overflow stops collect apart from the
+/// panel around them and park below, so the shell
+/// traps Tab on the layer standing over the gallery
+/// instead of walking the cells behind it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FocusStop {
+    /// Stable control id, the element id it paints with,
+    /// interned so a harvest replay registers the stop
+    /// by sharing the allocation instead of cloning the
+    /// string into the standing collection each frame.
+    pub id: std::rc::Rc<str>,
+    /// Accessible name, the control's own label,
+    /// interned the same way.
+    pub label: std::rc::Rc<str>,
+    /// The click action, dispatched whole on activation.
+    pub action: MediaAction,
+}
+
+thread_local! {
+    static FOCUS_COLLECT: std::cell::RefCell<
+        Option<(Option<String>, Vec<FocusStop>, crate::primitives::FocusIdIndex)>,
+    > =
+        const { std::cell::RefCell::new(None) };
+    static GALLERY_MENU_FOCUS_STOPS: std::cell::RefCell<Vec<FocusStop>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    static GALLERY_VIEWER_FOCUS_STOPS: std::cell::RefCell<Vec<FocusStop>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    static GALLERY_VIEWER_OVERFLOW_FOCUS_STOPS: std::cell::RefCell<Vec<FocusStop>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Park the gallery item menu stops the last gallery
+/// render painted, so the shell can trap Tab on the
+/// menu standing over its panel. A render painting no
+/// menu parks none, so no stale stop stands for a
+/// menu already gone.
+fn store_gallery_menu_focus_stops(stops: Vec<FocusStop>) {
+    GALLERY_MENU_FOCUS_STOPS.with(|slot| *slot.borrow_mut() = stops);
+}
+
+/// Take the gallery item menu stops the last gallery
+/// render parked, draining them so a later frame that
+/// paints no menu reads none instead of the last
+/// menu's rows.
+pub fn take_gallery_menu_focus_stops() -> Vec<FocusStop> {
+    GALLERY_MENU_FOCUS_STOPS.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
+}
+
+/// Park the gallery viewer stops the last gallery
+/// render painted, the item menu rule for the viewer
+/// standing over its panel.
+fn store_gallery_viewer_focus_stops(stops: Vec<FocusStop>) {
+    GALLERY_VIEWER_FOCUS_STOPS.with(|slot| *slot.borrow_mut() = stops);
+}
+
+/// Take the gallery viewer stops the last gallery
+/// render parked, draining them the item menu way.
+pub fn take_gallery_viewer_focus_stops() -> Vec<FocusStop> {
+    GALLERY_VIEWER_FOCUS_STOPS.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
+}
+
+/// Park the viewer overflow sheet stops the last
+/// viewer render painted, apart from the viewer stops
+/// around them, so the shell traps Tab on the sheet
+/// while it stands over the viewer and on the viewer
+/// controls once it closes.
+fn store_gallery_viewer_overflow_focus_stops(stops: Vec<FocusStop>) {
+    GALLERY_VIEWER_OVERFLOW_FOCUS_STOPS.with(|slot| *slot.borrow_mut() = stops);
+}
+
+/// Take the viewer overflow stops the last viewer
+/// render parked, draining them the item menu way.
+pub fn take_gallery_viewer_overflow_focus_stops() -> Vec<FocusStop> {
+    GALLERY_VIEWER_OVERFLOW_FOCUS_STOPS.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
+}
+
+/// Paint `render` while collecting the focus stops its
+/// controls register, in painted order, with
+/// `focused_stop` naming the shell's standing ring so
+/// the focused control paints its ring. Outside a
+/// collection registration is a no-op and no ring
+/// paints, so the attach menu and screenshot paints
+/// that stand outside the shell registry stay exact.
+/// A nested collection (the gallery item menu or
+/// viewer inside the panel render, the overflow sheet
+/// inside the viewer) carries the ring in through
+/// [`collecting_focused_stop`] and restores the outer
+/// collection whole.
+pub fn collect_focus_stops<R>(
+    focused_stop: Option<&str>,
+    render: impl FnOnce() -> R,
+) -> (R, Vec<FocusStop>) {
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((
+            focused_stop.map(str::to_owned),
+            Vec::new(),
+            crate::primitives::FocusIdIndex::new(),
+        )))
+    });
+    let painted = render();
+    let stops = FOCUS_COLLECT.with(|slot| {
+        let collected = slot.replace(previous);
+        collected.map(|(_, stops, _)| stops).unwrap_or_default()
+    });
+    (painted, stops)
+}
+
+/// Register one painted control as a focus stop and
+/// answer whether the shell ring stands on it, so the
+/// caller paints the ring in the same breath. A second
+/// registration under one id keeps the first, the
+/// settings registry rule: one id, one stop, painted
+/// order preserved.
+fn register_focus_stop(id: &str, label: &str, action: MediaAction) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops, index)) = slot.as_mut() else {
+            return false;
+        };
+        if index.admits_at(id, stops.len(), |seat| &*stops[seat].id) {
+            // Intern only once the stop stands admitted,
+            // so an overlay paint collecting nothing and
+            // a duplicate id allocate nothing, and a
+            // blank label shares the id allocation.
+            let id: std::rc::Rc<str> = id.into();
+            let label: std::rc::Rc<str> =
+                if label.trim().is_empty() { id.clone() } else { label.into() };
+            stops.push(FocusStop { id, label, action });
+        }
+        focused.as_deref() == Some(id)
+    })
+}
+
+/// Register one stop whose id and label already stand
+/// interned, a harvest replay's shape: the standing
+/// collection shares the harvested allocations, so a
+/// repaint clones no string however long the strip or
+/// gallery list stands. A blank label names its id,
+/// sharing that allocation, the registry rule whole.
+fn register_interned_stop(
+    id: std::rc::Rc<str>,
+    label: std::rc::Rc<str>,
+    action: MediaAction,
+) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops, index)) = slot.as_mut() else {
+            return false;
+        };
+        if index.admits_at(&id, stops.len(), |seat| &*stops[seat].id) {
+            let label = if label.trim().is_empty() { id.clone() } else { label };
+            stops.push(FocusStop { id: id.clone(), label, action });
+        }
+        focused.as_deref() == Some(&*id)
+    })
+}
+
+/// Whether a focus collection stands open, so a modal
+/// or popover body reveals its Tab landing only for
+/// the shell registry, never for a screenshot paint.
+fn focus_collection_active() -> bool {
+    FOCUS_COLLECT.with(|slot| slot.borrow().is_some())
+}
+
+/// The shell ring the standing collection paints, for
+/// a scroll body to reveal the row or cell it stands
+/// on. `None` outside a collection or with no ring.
+fn collecting_focused_stop() -> Option<String> {
+    FOCUS_COLLECT.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .and_then(|(focused, _, _)| focused.clone())
+    })
+}
+
+/// The identity of the stop the shell ring stands
+/// on in the standing collection, hashed whole over
+/// its id, its name and its action, so the reveal
+/// latch names the piece by the stop inside it: a
+/// piece swapped under the same index (a query
+/// reordering the rows, a post landing above the
+/// ring) and another stop inside the same piece (a
+/// reaction pill, a confirm button, a dialpad key)
+/// each queue their reveal again. Zero while no
+/// ring stands in the collection or its stop has
+/// not registered yet, the index alone naming the
+/// landing then.
+fn collecting_focused_name() -> u64 {
+    FOCUS_COLLECT.with(|slot| {
+        let slot = slot.borrow();
+        let Some((focused, stops, _)) = slot.as_ref() else {
+            return 0;
+        };
+        let Some(focused) = focused.as_deref() else {
+            return 0;
+        };
+        stops
+            .iter()
+            .find(|stop| &*stop.id == focused)
+            .map_or(0, |stop| {
+                crate::r#virtual::key_hash(&(
+                    &*stop.id,
+                    &*stop.label,
+                    format!("{:?}", stop.action),
+                ))
+            })
+    })
+}
+
+/// Build one virtualized gallery item inside a
+/// ring-only collection naming the captured shell
+/// ring, so the focused cell or row paints its ring
+/// in the window paint. The stops it registers drop:
+/// the standing collection already harvested every
+/// item in painted order before the list closure was
+/// built, off-screen items included.
+fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R) -> R {
+    collect_focus_stops(focused_stop, build).0
+}
+
+/// The gallery cell label, the tile aria name whole:
+/// the kind word, with the sender named past it when
+/// the item carries one.
+fn gallery_cell_label(item: &MediaItem, locale: Locale) -> String {
+    if item.sender.is_empty() {
+        item.kind.label(locale).to_string()
+    } else {
+        i18n::tf(
+            "gallery.kind_from",
+            locale,
+            &[("kind", item.kind.label(locale)), ("sender", &item.sender)],
+        )
+    }
+}
+
+/// Register one gallery grid cell as a focus stop and
+/// answer whether the ring stands on it. The action
+/// is the tap action whole: open the item, or toggle
+/// the pick while selecting. The standing paint and
+/// the virtual harvest register through here, so a
+/// cell stop reads the same at any count.
+fn register_gallery_cell_stop(
+    index: usize,
+    item: &MediaItem,
+    locale: Locale,
+    selecting: bool,
+) -> bool {
+    let action = if selecting {
+        MediaAction::ToggleSelect(item.id)
+    } else {
+        MediaAction::OpenItem(item.id)
+    };
+    register_focus_stop(
+        &format!("media-cell-{index}"),
+        &gallery_cell_label(item, locale),
+        action,
+    )
+}
+
+/// One gallery row's icon, title and subtitle, the
+/// row paint and its focus stop reading the one
+/// derivation so the announced name never drifts
+/// from the painted title.
+fn gallery_row_heading(
+    state: &GalleryState,
+    item: &MediaItem,
+    locale: Locale,
+) -> (Icon, String, String) {
+    match &item.kind {
+        _ if state.tab == GalleryTab::Links && item.link_payload().is_some() => {
+            let (url, title) = item.link_payload().expect("checked above");
+            (Icon::Link, link_row_title(url, title).to_string(), url.to_string())
+        }
+        MediaKind::Document { name, size_bytes, page_count } => {
+            let mut parts: Vec<String> = Vec::new();
+            if let Some(size) = size_bytes {
+                parts.push(format_bytes(*size));
+            }
+            if let Some(pages) = page_count {
+                parts.push(i18n::plural(
+                    "message.page_one",
+                    "message.pages",
+                    u64::from(*pages),
+                    locale,
+                ));
+            }
+            let shown = if name.is_empty() {
+                i18n::t("message.document", locale).to_string()
+            } else {
+                name.clone()
+            };
+            (Icon::Document, shown, parts.join(" \u{b7} "))
+        }
+        MediaKind::Link { url, title } => {
+            (Icon::Link, link_row_title(url, title).to_string(), url.clone())
+        }
+        kind => (Icon::Image, kind.label(locale).to_string(), item.caption.clone()),
+    }
+}
+
+/// Register one gallery document or link row as a
+/// focus stop and answer whether the ring stands on
+/// it, the cell stop's row twin. The trailing menu
+/// control registers no stop of its own: the Menu
+/// key and Shift+F10 on the row stop open the same
+/// item menu its tap opens.
+fn register_gallery_row_stop(
+    index: usize,
+    state: &GalleryState,
+    item: &MediaItem,
+    locale: Locale,
+) -> bool {
+    let (_, title, _) = gallery_row_heading(state, item, locale);
+    let action = if state.selecting {
+        MediaAction::ToggleSelect(item.id)
+    } else {
+        MediaAction::OpenItem(item.id)
+    };
+    register_focus_stop(&format!("media-row-{index}"), &title, action)
+}
+
+/// Register one gallery tab as a focus stop and
+/// answer whether the ring stands on it, ahead of
+/// the item stops in painted order. The label is
+/// the painted tab text whole, count included, and
+/// the action is the tap action: select the tab.
+fn register_gallery_tab_stop(
+    index: usize,
+    tab: GalleryTab,
+    count: usize,
+    locale: Locale,
+) -> bool {
+    register_focus_stop(
+        &format!("media-gallery-tab-{index}"),
+        &format!("{} ({})", tab.label(locale), count),
+        MediaAction::SelectTab(tab),
+    )
+}
+
+/// Register one gallery item menu row as a focus stop
+/// and answer whether the ring stands on it. The
+/// action is the row pick whole, the same action its
+/// click fires, and the label is the row's own words.
+fn register_item_menu_stop(
+    index: usize,
+    item: &MediaItem,
+    action: ItemAction,
+    locale: Locale,
+) -> bool {
+    register_focus_stop(
+        &format!("media-item-menu-row-{index}"),
+        action.label(item.starred, locale),
+        MediaAction::Item { id: item.id, action },
+    )
+}
+
+/// Register one viewer overflow sheet row as a focus
+/// stop and answer whether the ring stands on it, the
+/// item menu row's viewer twin.
+fn register_viewer_overflow_stop(
+    index: usize,
+    item: &MediaItem,
+    action: ViewerOverflow,
+    locale: Locale,
+) -> bool {
+    register_focus_stop(
+        &format!("media-viewer-overflow-row-{index}"),
+        action.label(locale),
+        MediaAction::ViewerOverflow { id: item.id, action },
+    )
+}
+
+/// Register one viewer thumbnail strip cell as a
+/// focus stop and answer whether the ring stands on
+/// it. The index is the item's place in the whole
+/// strip, not in the painted window, so the ring
+/// stays on the item it jumped to when the window
+/// moves; the label is the gallery cell label whole.
+fn register_viewer_strip_stop(index: usize, entry: &MediaItem, locale: Locale) -> bool {
+    register_focus_stop(
+        &format!("media-viewer-strip-{index}"),
+        &gallery_cell_label(entry, locale),
+        MediaAction::ViewerJump(entry.id),
+    )
+}
+
+/// Register every viewer thumbnail strip cell as a
+/// focus stop in strip order, the cells outside the
+/// painted window included, so Tab walks the whole
+/// strip the arrows step and a landing outside the
+/// window reveals it through
+/// [`viewer_strip_reveal_window`]. Registration is
+/// data only, no off-window cell element builds, and
+/// the harvest cache replays the standing strip's
+/// stops so a repaint derives no label again: the
+/// key answers through its identity and cheap legs
+/// first in one walk (see
+/// [`gallery_strip_harvest_matches`]), the owned key
+/// builds only on a miss, and the replay registers
+/// the whole strip in one registry borrow. Outside
+/// a collection nothing registers, so a screenshot
+/// paint derives no off-window label either.
+fn register_viewer_strip_stops(strip: &[&MediaItem], locale: Locale) {
+    if !focus_collection_active() {
+        return;
+    }
+    let cached = VIEWER_STRIP_HARVEST.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((key, stops)) if gallery_strip_harvest_matches(key, locale, strip) => {
+                Some(stops.clone())
+            }
+            _ => None,
+        }
+    });
+    let stops = match cached {
+        Some(stops) => stops,
+        None => {
+            // A miss harvests inside nested collections
+            // and replays, so the standing collection
+            // sees the same sequence either way, the
+            // gallery harvest's rule.
+            let mut harvested = Vec::with_capacity(strip.len());
+            for (index, entry) in strip.iter().enumerate() {
+                let (_, item_stops) = collect_focus_stops(None, || {
+                    let _ = register_viewer_strip_stop(index, entry, locale);
+                });
+                harvested.extend(item_stops);
+            }
+            let stops: std::rc::Rc<[FocusStop]> = harvested.into();
+            VIEWER_STRIP_HARVEST.with(|slot| {
+                *slot.borrow_mut() =
+                    Some((gallery_strip_harvest_key(locale, strip), stops.clone()));
+            });
+            stops
+        }
+    };
+    replay_viewer_strip_stops(&stops);
+}
+
+/// Replay the harvested strip stops into the standing
+/// collection in one registry borrow, reserving the
+/// strip's room once instead of borrowing and
+/// growing per cell. The one registry rule stands
+/// whole: a stop id already registered keeps its
+/// first stop, and a blank label names its id. A
+/// strip stop's jump is rebuilt from the identity it
+/// already carries, never cloned.
+fn replay_viewer_strip_stops(stops: &[FocusStop]) {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((_, standing, index)) = slot.as_mut() else {
+            return;
+        };
+        standing.reserve(stops.len());
+        for stop in stops {
+            let admits =
+                index.admits_at(&stop.id, standing.len(), |seat| &*standing[seat].id);
+            if admits {
+                let label =
+                    if stop.label.trim().is_empty() { stop.id.clone() } else { stop.label.clone() };
+                let action = match &stop.action {
+                    MediaAction::ViewerJump(id) => MediaAction::ViewerJump(*id),
+                    _ => stop.action.clone(),
+                };
+                standing.push(FocusStop { id: stop.id.clone(), label, action });
+            }
+        }
+    });
+}
+
+/// Register the viewer stage itself as a focus stop
+/// and answer whether the ring stands on it: the
+/// stage click's chrome toggle, named for the way it
+/// flips, so hiding the chrome by keyboard lands on
+/// the same door that shows it again. The label is
+/// the stop's and the stage node's one derivation.
+fn register_viewer_stage_stop(chrome: bool, locale: Locale) -> (bool, &'static str) {
+    let label = i18n::t(
+        if chrome { "viewer.hide_controls" } else { "viewer.show_controls" },
+        locale,
+    );
+    let focused =
+        register_focus_stop("media-viewer-stage", label, MediaAction::ViewerToggleChrome);
+    (focused, label)
+}
+
+/// Register one viewer stage arrow as a focus stop
+/// and answer whether the ring stands on it, with
+/// its label: the arrow click whole, stepping the
+/// strip the way Left and Right already do. An arrow
+/// paints only while its step stands, so no stop
+/// ever names a step the walk cannot take.
+fn register_viewer_arrow_stop(previous: bool, locale: Locale) -> (bool, &'static str) {
+    let (id, label, action) = if previous {
+        (
+            "media-viewer-previous",
+            i18n::t("viewer.previous", locale),
+            MediaAction::ViewerPrevious,
+        )
+    } else {
+        ("media-viewer-next", i18n::t("viewer.next", locale), MediaAction::ViewerNext)
+    };
+    (register_focus_stop(id, label, action), label)
+}
+
+/// Register the poster play disc as a focus stop and
+/// answer whether the ring stands on it, with its
+/// label: the disc click whole, fetching or retrying
+/// the shown video, named by the transport play
+/// toggle's own derivation.
+fn register_viewer_play_stop(locale: Locale) -> (bool, String) {
+    let label = crate::video_stage::play_label(false, locale);
+    let focused =
+        register_focus_stop("media-viewer-play-disc", &label, MediaAction::ViewerTogglePlay);
+    (focused, label)
+}
+
+/// Register one transport control as a viewer focus
+/// stop and answer whether the ring stands on it:
+/// the bar's painted id and accessible name whole,
+/// the gesture its click fires, the seek carrying
+/// the standing position the bar registered.
+fn register_viewer_transport_stop(
+    id: &str,
+    label: &str,
+    action: crate::video_stage::TransportAction,
+) -> bool {
+    register_focus_stop(id, label, MediaAction::ViewerTransport(action))
+}
+
+/// Register the note line beside the transport as a
+/// viewer focus stop and answer whether the ring
+/// stands on it: the line's painted id, the note
+/// itself as its accessible name, and the claim its
+/// click fires, so Enter and Space land on the words
+/// without toggling the chrome or stepping the strip
+/// behind them. Painted order is the caller's: after
+/// the transport it stands under, or alone where a
+/// failed GIF states its line instead of a transport.
+fn register_viewer_audio_note_stop(note: &str) -> bool {
+    register_focus_stop("video-audio-note", note, MediaAction::ViewerAudioNote)
+}
+
+/// Register the caption line under the stage as a
+/// viewer focus stop and answer whether the ring
+/// stands on it: the line's painted id, the caption
+/// itself trimmed as its accessible name, and the
+/// claim its click fires, so Enter and Space land
+/// on the words without toggling the chrome or
+/// stepping the strip behind them, the note line's
+/// rule. The caller gates a caption with words and
+/// the chrome standing, so no stop ever names a
+/// blank line or one the hidden chrome unpainted.
+fn register_viewer_caption_stop(caption: &str) -> bool {
+    register_focus_stop("media-viewer-caption", caption.trim(), MediaAction::ViewerCaption)
+}
+
+/// Register the looping GIF's badge as a viewer
+/// focus stop and answer whether the ring stands
+/// on it, with its label: the badge's painted id,
+/// the GIF word it paints as its accessible name,
+/// and the claim its click fires, so Enter and
+/// Space land on the badge without toggling the
+/// chrome behind it, the note line's rule. The
+/// badge stands with the chrome hidden beside its
+/// stage, so hiding the chrome parks no ring on it.
+fn register_viewer_gif_badge_stop(locale: Locale) -> (bool, &'static str) {
+    let label = i18n::t("message.gif", locale);
+    let focused =
+        register_focus_stop("media-viewer-gif-badge", label, MediaAction::ViewerGifBadge);
+    (focused, label)
+}
+
+/// The gallery harvest cache key: every input a
+/// harvested gallery stop reads, one variant per list
+/// shape, in painted order. A cell stop reads its
+/// position (the order here), the item id and the
+/// selecting flag (its action), and the cell label
+/// (the kind and the sender under the locale). A row
+/// stop reads the same action legs and the row heading
+/// title: the Links tab gate, whether a link payload
+/// stands and its url and title, the document name,
+/// and the kind under the locale. Paint-only legs
+/// (thumbnails, captions, dates, load state, sizes,
+/// durations) never invalidate. The key stands whole
+/// and compares whole, never hashed, so a hit replays
+/// exactly the stops the standing items would
+/// register. Each shape answers the standing key
+/// through a borrowed match, cheap legs first, and
+/// builds its owned key only on a miss, inside a
+/// collection, so a repaint clones no string and a
+/// short list or an overlay paint clones nothing.
+#[derive(Debug, Clone, PartialEq)]
+enum GalleryHarvestKey {
+    Cells {
+        locale: Locale,
+        selecting: bool,
+        items: Vec<GalleryHarvestItem>,
+    },
+    Rows {
+        locale: Locale,
+        selecting: bool,
+        links_tab: bool,
+        items: Vec<GalleryHarvestItem>,
+    },
+}
+
+/// The viewer strip harvest cache key: every input a
+/// strip stop reads, in strip order, the position
+/// being the order here: the locale, and per cell the
+/// item identity its jump carries, the kind and the
+/// sender its label reads. The sender stands interned,
+/// one allocation per distinct sender however many
+/// cells name it, so a miss clones a standing chat's
+/// sender once instead of once per cell and the key
+/// walk compares repeated senders against the one hot
+/// allocation. The key stands whole and compares
+/// whole, the match never hashing a sender, and
+/// builds only on a miss
+/// inside a collection, so a repaint clones no string.
+#[derive(Debug, Clone, PartialEq)]
+struct StripHarvestKey {
+    locale: Locale,
+    items: Vec<StripHarvestItem>,
+}
+
+/// One strip cell as its harvest key reads it: the
+/// identity and kind scalars and the interned sender,
+/// no row legs standing empty beside them.
+#[derive(Debug, Clone, PartialEq)]
+struct StripHarvestItem {
+    id: u64,
+    kind: u8,
+    sender: std::rc::Rc<str>,
+}
+
+/// One gallery item as the harvest cache keys read it.
+/// A cell key fills the sender leg and leaves
+/// the row legs empty; a row key fills the name and
+/// link legs and leaves the sender empty, so each
+/// shape clones only the strings its stops read.
+#[derive(Debug, Clone, PartialEq)]
+struct GalleryHarvestItem {
+    id: u64,
+    kind: u8,
+    sender: String,
+    name: String,
+    url: String,
+    title: String,
+    has_payload: bool,
+}
+
+/// One harvest cache slot: a shape's key and its
+/// stops, one entry bounding it.
+type GalleryHarvestSlot = std::thread::LocalKey<
+    std::cell::RefCell<Option<(GalleryHarvestKey, std::rc::Rc<[(FocusStop, usize)]>)>>,
+>;
+
+thread_local! {
+    /// The last gallery list harvest: one list shape's
+    /// key and its stops, so a frame that repaints the
+    /// standing list (scroll, hover, ring move) replays
+    /// the stops instead of deriving every item label
+    /// again beside the window paint. One entry bounds
+    /// it; another shape or a moved key leg evicts and
+    /// rebuilds once.
+    static GALLERY_HARVEST: std::cell::RefCell<
+        Option<(GalleryHarvestKey, std::rc::Rc<[(FocusStop, usize)]>)>,
+    > = const { std::cell::RefCell::new(None) };
+    /// The last viewer strip harvest, apart from the
+    /// list harvest the viewer paints over, so the two
+    /// standing harvests never evict each other frame
+    /// after frame. One entry bounds it the same way.
+    static VIEWER_STRIP_HARVEST: std::cell::RefCell<
+        Option<(StripHarvestKey, std::rc::Rc<[FocusStop]>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+/// The kind leg a harvest key compares: which kind
+/// stands, never its payload, the label reading the
+/// discriminant alone on every shape.
+fn gallery_kind_tag(kind: &MediaKind) -> u8 {
+    match kind {
+        MediaKind::Photo => 0,
+        MediaKind::Video { .. } => 1,
+        MediaKind::Gif { .. } => 2,
+        MediaKind::Sticker => 3,
+        MediaKind::Document { .. } => 4,
+        MediaKind::Link { .. } => 5,
+        MediaKind::Carousel => 6,
+    }
+}
+
+/// The link legs a row heading reads: whether a link
+/// payload stands, and the url and title the heading
+/// title derives from, the kind's own pair on a link
+/// row (whose heading reads it even view-once, when
+/// no payload stands) and the payload pair elsewhere.
+fn gallery_row_link_legs(item: &MediaItem) -> (bool, &str, &str) {
+    let payload = item.link_payload();
+    match &item.kind {
+        MediaKind::Link { url, title } => (payload.is_some(), url, title),
+        _ => match payload {
+            Some((url, title)) => (true, url, title),
+            None => (false, "", ""),
+        },
+    }
+}
+
+/// The link legs the harvest key stands on: the
+/// heading reads the payload pair only on the Links
+/// tab and the kind pair only on a link row, so a
+/// payload landing on a document row off the Links
+/// tab never invalidates the standing stops.
+fn gallery_row_key_legs(item: &MediaItem, links_tab: bool) -> (bool, &str, &str) {
+    if links_tab || matches!(item.kind, MediaKind::Link { .. }) {
+        gallery_row_link_legs(item)
+    } else {
+        (false, "", "")
+    }
+}
+
+/// The document name leg a row heading reads, empty
+/// on every other kind and under a Links tab payload,
+/// whose title stands instead of the name.
+fn gallery_row_name(item: &MediaItem, links_tab: bool) -> &str {
+    if links_tab && item.link_payload().is_some() {
+        return "";
+    }
+    match &item.kind {
+        MediaKind::Document { name, .. } => name,
+        _ => "",
+    }
+}
+
+/// The sender-leg items a cell key stands on: the id
+/// and kind scalars and the sender the cell label
+/// reads, the row legs empty.
+fn gallery_sender_harvest_items(visible: &[&MediaItem]) -> Vec<GalleryHarvestItem> {
+    visible
+        .iter()
+        .map(|item| GalleryHarvestItem {
+            id: item.id.0,
+            kind: gallery_kind_tag(&item.kind),
+            sender: item.sender.clone(),
+            name: String::new(),
+            url: String::new(),
+            title: String::new(),
+            has_payload: false,
+        })
+        .collect()
+}
+
+fn gallery_cells_harvest_key(
+    locale: Locale,
+    selecting: bool,
+    visible: &[&MediaItem],
+) -> GalleryHarvestKey {
+    GalleryHarvestKey::Cells {
+        locale,
+        selecting,
+        items: gallery_sender_harvest_items(visible),
+    }
+}
+
+fn gallery_strip_harvest_key(locale: Locale, strip: &[&MediaItem]) -> StripHarvestKey {
+    let mut senders: std::collections::HashMap<&str, std::rc::Rc<str>> =
+        std::collections::HashMap::new();
+    StripHarvestKey {
+        locale,
+        items: strip
+            .iter()
+            .map(|item| {
+                let sender = item.sender.as_str();
+                StripHarvestItem {
+                    id: item.id.0,
+                    kind: gallery_kind_tag(&item.kind),
+                    sender: senders
+                        .entry(sender)
+                        .or_insert_with(|| std::rc::Rc::from(sender))
+                        .clone(),
+                }
+            })
+            .collect(),
+    }
+}
+
+fn gallery_rows_harvest_key(
+    locale: Locale,
+    selecting: bool,
+    links_tab: bool,
+    visible: &[&MediaItem],
+) -> GalleryHarvestKey {
+    GalleryHarvestKey::Rows {
+        locale,
+        selecting,
+        links_tab,
+        items: visible
+            .iter()
+            .map(|item| {
+                let (has_payload, url, title) = gallery_row_key_legs(item, links_tab);
+                GalleryHarvestItem {
+                    id: item.id.0,
+                    kind: gallery_kind_tag(&item.kind),
+                    sender: String::new(),
+                    name: gallery_row_name(item, links_tab).to_owned(),
+                    url: url.to_owned(),
+                    title: title.to_owned(),
+                    has_payload,
+                }
+            })
+            .collect(),
+    }
+}
+
+/// Whether the sender-leg items a cell key stands on
+/// still answer the standing items, cheap
+/// legs first, whole list: length, the scalar legs
+/// and the sender lengths answer before any sender
+/// content compares, so a moved id or kind misses
+/// without walking a name. The sender pass then
+/// compares whole, never hashed.
+fn gallery_sender_harvest_matches(items: &[GalleryHarvestItem], visible: &[&MediaItem]) -> bool {
+    items.len() == visible.len()
+        && items.iter().zip(visible.iter()).all(|(cached, item)| {
+            cached.id == item.id.0
+                && cached.kind == gallery_kind_tag(&item.kind)
+                && cached.sender.len() == item.sender.len()
+        })
+        && items
+            .iter()
+            .zip(visible.iter())
+            .all(|(cached, item)| cached.sender == item.sender)
+}
+
+fn gallery_cells_harvest_matches(
+    key: &GalleryHarvestKey,
+    locale: Locale,
+    selecting: bool,
+    visible: &[&MediaItem],
+) -> bool {
+    let GalleryHarvestKey::Cells { locale: key_locale, selecting: key_selecting, items } = key
+    else {
+        return false;
+    };
+    *key_locale == locale
+        && *key_selecting == selecting
+        && gallery_sender_harvest_matches(items, visible)
+}
+
+/// Whether the strip key still answers the standing
+/// strip, identity and cheap legs first in one walk:
+/// the locale, the length and the tail cell's identity
+/// answer before the walk, so a scope switch or a
+/// strip growing or shrinking at its tail misses
+/// without comparing a sender, and each cell then
+/// answers its identity, kind and sender length
+/// before its sender content, so a repaint walks the
+/// key once instead of a cheap pass and a sender pass
+/// over it. The sender content still compares whole,
+/// never hashed: the caller rebuilds the strip and
+/// its items each frame, so no snapshot identity
+/// stands to answer for a sender renamed under a
+/// standing identity, and that rename still misses.
+fn gallery_strip_harvest_matches(
+    key: &StripHarvestKey,
+    locale: Locale,
+    strip: &[&MediaItem],
+) -> bool {
+    if key.locale != locale || key.items.len() != strip.len() {
+        return false;
+    }
+    if let (Some(cached), Some(item)) = (key.items.last(), strip.last()) {
+        if cached.id != item.id.0
+            || cached.kind != gallery_kind_tag(&item.kind)
+            || cached.sender.len() != item.sender.len()
+        {
+            return false;
+        }
+    }
+    key.items.iter().zip(strip.iter()).all(|(cached, item)| {
+        cached.id == item.id.0
+            && cached.kind == gallery_kind_tag(&item.kind)
+            && cached.sender.len() == item.sender.len()
+            && &*cached.sender == item.sender.as_str()
+    })
+}
+
+fn gallery_rows_harvest_matches(
+    key: &GalleryHarvestKey,
+    locale: Locale,
+    selecting: bool,
+    links_tab: bool,
+    visible: &[&MediaItem],
+) -> bool {
+    let GalleryHarvestKey::Rows {
+        locale: key_locale,
+        selecting: key_selecting,
+        links_tab: key_links_tab,
+        items,
+    } = key
+    else {
+        return false;
+    };
+    // Cheap legs first, whole list, the cell match's
+    // shape over the row legs: locale, selecting, the
+    // Links tab gate, length, the scalar legs and the
+    // string lengths before any string content.
+    *key_locale == locale
+        && *key_selecting == selecting
+        && *key_links_tab == links_tab
+        && items.len() == visible.len()
+        && items.iter().zip(visible.iter()).all(|(cached, item)| {
+            let (has_payload, url, title) = gallery_row_key_legs(item, links_tab);
+            cached.id == item.id.0
+                && cached.kind == gallery_kind_tag(&item.kind)
+                && cached.has_payload == has_payload
+                && cached.name.len() == gallery_row_name(item, links_tab).len()
+                && cached.url.len() == url.len()
+                && cached.title.len() == title.len()
+        })
+        && items.iter().zip(visible.iter()).all(|(cached, item)| {
+            let (_, url, title) = gallery_row_key_legs(item, links_tab);
+            cached.name == gallery_row_name(item, links_tab)
+                && cached.url == url
+                && cached.title == title
+        })
+}
+
+/// Harvest one gallery shape's stops into the
+/// standing collection through its cache `slot`,
+/// building each of the `items` items through `build`
+/// only when the cache key moved. `matches` answers
+/// the standing key against the borrowed item legs,
+/// cheap legs first, so a repaint builds no owned key
+/// and clones no string; `key` builds the owned key
+/// only on a miss.
+/// A miss harvests inside a nested collection and
+/// replays, so the standing collection sees the same
+/// sequence either way: the replay registers through
+/// the one registry rule, and a stop the chrome
+/// already registered keeps its first place exactly
+/// as a direct harvest would leave it. Each stop
+/// carries its item index, so the caller reveals the
+/// item a Tab landing rings however far off-screen it
+/// stands.
+fn harvest_gallery_stops(
+    cache: &'static GalleryHarvestSlot,
+    matches: impl Fn(&GalleryHarvestKey) -> bool,
+    key: impl FnOnce() -> GalleryHarvestKey,
+    items: usize,
+    build: impl FnMut(usize),
+) -> std::rc::Rc<[(FocusStop, usize)]> {
+    let cached = cache.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((standing, stops)) if matches(standing) => Some(stops.clone()),
+            _ => None,
+        }
+    });
+    let stops = match cached {
+        Some(stops) => stops,
+        None => {
+            let mut build = build;
+            let mut harvested = Vec::new();
+            for index in 0..items {
+                let (_, item_stops) = collect_focus_stops(None, || build(index));
+                harvested.extend(item_stops.into_iter().map(|stop| (stop, index)));
+            }
+            let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
+            cache.with(|slot| {
+                *slot.borrow_mut() = Some((key(), stops.clone()));
+            });
+            stops
+        }
+    };
+    for (stop, _) in stops.iter() {
+        register_interned_stop(stop.id.clone(), stop.label.clone(), stop.action.clone());
+    }
+    stops
 }
 
 /// Whether the view-once toggle may show: a single staged
@@ -1791,7 +5298,16 @@ fn register_staged_stop(stops: &[StagedFocusStop], id: &str) {
 /// egui staging rule.
 #[must_use]
 pub fn view_once_offered(items: &[StagedItem]) -> bool {
-    items.len() == 1 && matches!(items[0].kind, StagedKind::Photo | StagedKind::Video)
+    view_once_offered_for(items.len(), items.first().map(|item| item.kind))
+}
+
+/// The view-once rule on the count and first kind
+/// alone, for a caller whose items stand inside a
+/// wider entry and who would otherwise clone every
+/// staged item to answer it.
+#[must_use]
+pub fn view_once_offered_for(count: usize, kind: Option<StagedKind>) -> bool {
+    count == 1 && matches!(kind, Some(StagedKind::Photo | StagedKind::Video))
 }
 
 /// Whether a staged send may carry view-once at all:
@@ -1820,14 +5336,27 @@ pub fn staged_reorder_target(
     stop: &str,
     delta: isize,
 ) -> Option<(u64, usize)> {
+    staged_reorder_target_by(items.iter().map(|item| item.id), items.len(), stop, delta)
+}
+
+/// The reorder target from the staging ids alone,
+/// for a caller whose items stand inside a wider
+/// entry: no staged item clones for one Alt+arrow.
+#[must_use]
+pub fn staged_reorder_target_by(
+    mut ids: impl Iterator<Item = u64>,
+    count: usize,
+    stop: &str,
+    delta: isize,
+) -> Option<(u64, usize)> {
     let id: u64 = ["staged-edit-", "staged-remove-", "staged-hd-"]
         .iter()
         .find_map(|prefix| stop.strip_prefix(prefix))?
         .parse()
         .ok()?;
-    let at = items.iter().position(|item| item.id == id)?;
+    let at = ids.position(|standing| standing == id)?;
     let to = at.checked_add_signed(delta)?;
-    (to < items.len()).then_some((id, to))
+    (to < count).then_some((id, to))
 }
 
 // ----------------------------------------------------------------
@@ -2030,6 +5559,8 @@ const SKIN_TONE_ELIGIBLE: &[&str] = &[
     "\u{1f919}",
     "\u{1f476}",
     "\u{1f9d1}",
+    "\u{1f6b4}",
+    "\u{1f9d8}",
 ];
 
 /// One emoji as the picker shows and inserts it under
@@ -2414,6 +5945,14 @@ pub const EMOJI_RECENT_CAP: usize = 24;
 /// pick in one shell is recent in the other.
 pub const EMOJI_RECENTS_FILE: &str = "emoji-recents.json";
 
+/// The most the recent-emoji file may weigh on load:
+/// 24 glyphs of JSON stand far inside it, and a
+/// hand-edited or corrupt file past it loads empty
+/// like an unparseable one instead of asking for an
+/// unbounded read and parse before the strip cap
+/// ever applies.
+const MAX_EMOJI_RECENTS_BYTES: u64 = 64 * 1024;
+
 /// The picker catalog for the standing recents: the
 /// recents first in their own order (most recent first,
 /// deduped, capped, the egui Recent section), then the
@@ -2469,6 +6008,27 @@ pub fn push_emoji_recent(recents: &mut Vec<String>, emoji: &str) {
     recents.truncate(EMOJI_RECENT_CAP);
 }
 
+/// How many sticker and GIF recents stand kept, the
+/// egui picker's `SYNCED_RECENTS_CAP`: the recents
+/// section is a strip above the local packs, not a
+/// second archive browser, and the mark refresh scans
+/// the book once per sticker and per GIF, so the book
+/// stands bounded however long the session sends.
+pub const MEDIA_RECENT_CAP: usize = 40;
+
+/// Pushes `id` to the front of the sticker or GIF
+/// recents, deduped and capped at
+/// [`MEDIA_RECENT_CAP`], the same book discipline
+/// [`push_emoji_recent`] keeps for glyphs: a send
+/// already standing moves to the front whole, and
+/// the oldest recent past the cap leaves the book
+/// and loses its recent mark at the next refresh.
+pub fn push_media_recent(recents: &mut Vec<u64>, id: u64) {
+    recents.retain(|entry| *entry != id);
+    recents.insert(0, id);
+    recents.truncate(MEDIA_RECENT_CAP);
+}
+
 /// Loads the recent-emoji list from the feature-state
 /// directory (empty on first run, on a missing file and
 /// on a file that does not parse, the egui
@@ -2477,7 +6037,17 @@ pub fn push_emoji_recent(recents: &mut Vec<String>, emoji: &str) {
 /// over-long file cannot paint past the strip.
 #[must_use]
 pub fn load_emoji_recents(dir: &std::path::Path) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(dir.join(EMOJI_RECENTS_FILE)) else {
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(dir.join(EMOJI_RECENTS_FILE)) else {
+        return Vec::new();
+    };
+    let mut bytes = Vec::new();
+    if file.take(MAX_EMOJI_RECENTS_BYTES + 1).read_to_end(&mut bytes).is_err()
+        || bytes.len() as u64 > MAX_EMOJI_RECENTS_BYTES
+    {
+        return Vec::new();
+    }
+    let Ok(text) = String::from_utf8(bytes) else {
         return Vec::new();
     };
     let Ok(stored) = serde_json::from_str::<Vec<String>>(&text) else {
@@ -2590,6 +6160,40 @@ impl std::fmt::Debug for StickerItem {
     }
 }
 
+/// One synced sticker tile: a favorite or recent the
+/// account sync named by filehash, resolved by the
+/// caller against the archived references. `thumb`
+/// paints once the by-reference bytes land and decode;
+/// until then the labelled wait tile stands and the
+/// cell takes no click and no focus stop, the egui
+/// synced row rule. `sendable` is the landed-bytes
+/// fact alone: a tile whose bytes landed without a
+/// decodable thumb still sends, exactly as the egui
+/// tile does.
+#[derive(Clone)]
+pub struct SyncedStickerItem {
+    /// The sticker's filehash, its sync identity.
+    pub filehash: String,
+    /// Sticker pixels once landed; `None` paints the
+    /// labelled wait tile.
+    pub thumb: Option<ImageSource>,
+    /// Whether the bytes have landed, so a pick sends.
+    pub sendable: bool,
+    /// Whether the by-reference fetch stands in flight.
+    pub fetching: bool,
+}
+
+impl std::fmt::Debug for SyncedStickerItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SyncedStickerItem")
+            .field("filehash", &self.filehash)
+            .field("thumb", &self.thumb.as_ref().map(|_| "<image>"))
+            .field("sendable", &self.sendable)
+            .field("fetching", &self.fetching)
+            .finish()
+    }
+}
+
 /// One sticker pack on this device.
 #[derive(Debug, Clone)]
 pub struct StickerPack {
@@ -2599,6 +6203,45 @@ pub struct StickerPack {
     pub name: String,
     /// Stickers in pack order.
     pub stickers: Vec<StickerItem>,
+}
+
+/// One open sticker pack dialog: the snapshot a
+/// sticker tap resolved, the egui pack view whole.
+/// `pack_name` is `None` when no local pack holds the
+/// tapped sticker, and no name is invented for it;
+/// `stickers` then stands empty and the dialog heads
+/// with the tapped sticker itself. `highlight` names
+/// the tapped sticker inside its pack, ringed in the
+/// accent. `preview` is the tapped sticker's own
+/// pixels when they stand decoded. `favorite` reports
+/// the standing favorite state and offers no toggle,
+/// the egui row whole.
+#[derive(Clone, Default)]
+pub struct StickerPackView {
+    /// The pack's name, when a local pack holds it.
+    pub pack_name: Option<String>,
+    /// The pack's stickers, in pack order.
+    pub stickers: Vec<StickerItem>,
+    /// The tapped sticker's id inside the pack.
+    pub highlight: Option<u64>,
+    /// The tapped sticker's pixels, when decoded.
+    pub preview: Option<ImageSource>,
+    /// The tapped sticker stands in favorites.
+    pub favorite: bool,
+    /// The grid scroll, kept across frames.
+    pub scroll: crate::r#virtual::StandingScroll,
+}
+
+impl std::fmt::Debug for StickerPackView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StickerPackView")
+            .field("pack_name", &self.pack_name)
+            .field("stickers", &self.stickers.len())
+            .field("highlight", &self.highlight)
+            .field("preview", &self.preview.as_ref().map(|_| "<image>"))
+            .field("favorite", &self.favorite)
+            .finish()
+    }
 }
 
 /// One GIF already on this device: sent, received or saved.
@@ -2627,6 +6270,17 @@ impl std::fmt::Debug for GifItem {
             .field("recent", &self.recent)
             .finish()
     }
+}
+
+/// The index of the pack holding sticker `item_id`,
+/// when a pack on this device holds it: the one
+/// honest link between a tapped sticker and a local
+/// pack, since the wire carries no pack id for a
+/// received sticker. `None` opens the favorites and
+/// recents seat instead of an invented pack.
+#[must_use]
+pub fn sticker_pack_index_for_item(packs: &[StickerPack], item_id: u64) -> Option<usize> {
+    packs.iter().position(|pack| pack.stickers.iter().any(|sticker| sticker.id == item_id))
 }
 
 /// Stable id for one file on this device (a sticker pack
@@ -2675,6 +6329,10 @@ pub struct PickerState {
     pub skin_tone: SkinTone,
     /// Open sticker pack index; `None` for favorites/recents.
     pub pack: Option<usize>,
+    /// The popover body scroll, kept across frames so
+    /// a Tab landing on an off-screen cell scrolls it
+    /// into view.
+    pub scroll: crate::r#virtual::StandingScroll,
 }
 
 impl PickerState {
@@ -2703,29 +6361,45 @@ impl PickerState {
 
     /// Stickers visible for the open pack or favorites, under
     /// the query. Favorites first, then recents, deduplicated
-    /// by id so a favorite recent shows once.
+    /// by id so a favorite recent shows once. A standing
+    /// query searches every pack on this device, the way
+    /// the emoji query crosses categories: the favorites
+    /// seat is the resting first stop, not a wall the
+    /// search stops at, and a pack's own name answers the
+    /// query beside its stickers' labels.
     #[must_use]
     pub fn visible_stickers<'a>(&self, packs: &'a [StickerPack]) -> Vec<&'a StickerItem> {
         let query = self.query.trim().to_lowercase();
-        let matches = |sticker: &StickerItem| {
-            query.is_empty() || sticker.label.to_lowercase().contains(&query)
+        let matches = |pack: &StickerPack, sticker: &StickerItem| {
+            query.is_empty()
+                || contains_lowercased(&sticker.label, &query)
+                || contains_lowercased(&pack.name, &query)
         };
-        match self.pack.and_then(|index| packs.get(index)) {
-            Some(pack) => pack.stickers.iter().filter(|s| matches(s)).collect(),
-            None => {
-                let mut seen = BTreeSet::new();
-                let mut out = Vec::new();
-                for pass in 0..2 {
-                    for sticker in packs.iter().flat_map(|pack| &pack.stickers) {
-                        let wanted = if pass == 0 { sticker.favorite } else { sticker.recent };
-                        if wanted && matches(sticker) && seen.insert(sticker.id) {
-                            out.push(sticker);
-                        }
-                    }
-                }
-                out
+        if query.is_empty() {
+            if let Some(pack) = self.pack.and_then(|index| packs.get(index)) {
+                return pack.stickers.iter().collect();
             }
         }
+        let mut seen = BTreeSet::new();
+        let mut out = Vec::new();
+        // Favorites, then recents, then, under a query,
+        // every other match in pack order.
+        let passes = if query.is_empty() { 2 } else { 3 };
+        for pass in 0..passes {
+            for pack in packs {
+                for sticker in &pack.stickers {
+                    let wanted = match pass {
+                        0 => sticker.favorite,
+                        1 => sticker.recent,
+                        _ => true,
+                    };
+                    if wanted && matches(pack, sticker) && seen.insert(sticker.id) {
+                        out.push(sticker);
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Local GIFs answering the query, recents first.
@@ -2734,7 +6408,7 @@ impl PickerState {
         let query = self.query.trim().to_lowercase();
         let mut out: Vec<&GifItem> = gifs
             .iter()
-            .filter(|gif| query.is_empty() || gif.label.to_lowercase().contains(&query))
+            .filter(|gif| contains_lowercased(&gif.label, &query))
             .collect();
         out.sort_by_key(|gif| !gif.recent);
         out
@@ -2890,8 +6564,17 @@ pub struct ContactEntry {
     pub name: String,
     /// Phone or about line under the name.
     pub subtitle: String,
-    /// Avatar source; `None` paints the initial disc.
+    /// Avatar source; `None` paints the person
+    /// silhouette through the avatar facade.
     pub avatar: Option<ImageSource>,
+    /// A profile-photo fetch stands for this contact:
+    /// the plain loading disc paints instead of the
+    /// silhouette standing in.
+    pub avatar_loading: bool,
+    /// The roster chat's tint seed, so the silhouette
+    /// wears the chat list tint for this person, never
+    /// a second name-derived hue.
+    pub avatar_seed: u8,
 }
 
 impl std::fmt::Debug for ContactEntry {
@@ -2916,6 +6599,10 @@ pub struct ContactState {
     pub selected: BTreeSet<u64>,
     /// Stage several contacts behind Send, or send on tap.
     pub multi: bool,
+    /// The row list scroll, kept across frames so a
+    /// Tab landing on an off-screen row scrolls it
+    /// into view.
+    pub scroll: crate::r#virtual::StandingScroll,
 }
 
 impl ContactState {
@@ -2927,8 +6614,8 @@ impl ContactState {
             .iter()
             .filter(|contact| {
                 query.is_empty()
-                    || contact.name.to_lowercase().contains(&query)
-                    || contact.subtitle.to_lowercase().contains(&query)
+                    || contains_lowercased(&contact.name, &query)
+                    || contains_lowercased(&contact.subtitle, &query)
             })
             .collect()
     }
@@ -2963,8 +6650,19 @@ pub struct ForwardTarget {
     pub chat_id: ChatId,
     /// Display title.
     pub name: String,
-    /// Avatar source; `None` paints the initial disc.
+    /// Which native default form the chat wears without
+    /// a photo, the caller's fact from the chat record.
+    pub kind: crate::avatar::AvatarKind,
+    /// Avatar source; `None` paints the kind's default
+    /// form through the avatar facade.
     pub avatar: Option<ImageSource>,
+    /// A profile-photo fetch stands for this chat: the
+    /// plain loading disc paints in the kind's shape
+    /// instead of the default form standing in.
+    pub avatar_loading: bool,
+    /// The chat record's tint seed, so the default form
+    /// wears the chat list tint for this chat.
+    pub avatar_seed: u8,
 }
 
 impl std::fmt::Debug for ForwardTarget {
@@ -2972,6 +6670,7 @@ impl std::fmt::Debug for ForwardTarget {
         f.debug_struct("ForwardTarget")
             .field("chat_id", &self.chat_id)
             .field("name", &self.name)
+            .field("kind", &self.kind)
             .field("avatar", &self.avatar.as_ref().map(|_| "<image>"))
             .finish()
     }
@@ -2994,6 +6693,10 @@ pub struct ForwardState {
     pub query: String,
     /// Picked destination chats, in pick order.
     pub picked: Vec<ChatId>,
+    /// The row list scroll, kept across frames so a
+    /// Tab landing on an off-screen row scrolls it
+    /// into view.
+    pub scroll: crate::r#virtual::StandingScroll,
 }
 
 impl ForwardState {
@@ -3001,7 +6704,13 @@ impl ForwardState {
     /// search from any earlier forward are dropped.
     #[must_use]
     pub fn new(messages: Vec<MediaId>) -> Self {
-        Self { messages, status: None, query: String::new(), picked: Vec::new() }
+        Self {
+            messages,
+            status: None,
+            query: String::new(),
+            picked: Vec::new(),
+            scroll: crate::r#virtual::StandingScroll::new(),
+        }
     }
 
     /// A fresh picker over one status update, the status
@@ -3013,6 +6722,7 @@ impl ForwardState {
             status: Some(status),
             query: String::new(),
             picked: Vec::new(),
+            scroll: crate::r#virtual::StandingScroll::new(),
         }
     }
 
@@ -3038,7 +6748,7 @@ impl ForwardState {
         let query = self.query.trim().to_lowercase();
         targets
             .iter()
-            .filter(|target| query.is_empty() || target.name.to_lowercase().contains(&query))
+            .filter(|target| contains_lowercased(&target.name, &query))
             .collect()
     }
 
@@ -3156,7 +6866,11 @@ pub fn event_minutes(date: &str, time: &str) -> Option<i64> {
     let year: i64 = date_parts.next()?.parse().ok()?;
     let month: i64 = date_parts.next()?.parse().ok()?;
     let day: i64 = date_parts.next()?.parse().ok()?;
-    if date_parts.next().is_some() || !(1..=12).contains(&month) || day < 1 {
+    if date_parts.next().is_some()
+        || !(1..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || day < 1
+    {
         return None;
     }
     // A real calendar day only: 31 February is no date
@@ -3379,6 +7093,26 @@ pub enum MediaAction {
     /// (play or pause, seek, mute), applied to the
     /// caller's player.
     ViewerTransport(crate::video_stage::TransportAction),
+    /// The note line beside the transport (a failure
+    /// or a sound track that is not playing): the line
+    /// paints words and no destination, so activation
+    /// claims its stop and changes nothing; the stop
+    /// exists so Tab can land on and read the note
+    /// without toggling the chrome behind it.
+    ViewerAudioNote,
+    /// The caption line under the stage: the line
+    /// paints words and no destination, so activation
+    /// claims its stop and changes nothing; the stop
+    /// exists so Tab can land on and read the caption
+    /// without toggling the chrome behind it.
+    ViewerCaption,
+    /// The looping GIF's badge on the stage: the
+    /// badge paints its word and no destination, so
+    /// activation claims its stop and changes
+    /// nothing; the stop exists so Tab can land on
+    /// and read the badge without toggling the
+    /// chrome behind it.
+    ViewerGifBadge,
     /// Zoom the photo one step in.
     ViewerZoomIn,
     /// Zoom the photo one step out.
@@ -3435,6 +7169,11 @@ pub enum MediaAction {
     PickEmoji(String),
     /// Send a sticker.
     PickSticker(u64),
+    /// Send a synced sticker by its filehash; only a
+    /// tile whose bytes landed raises it.
+    PickSyncedSticker(String),
+    /// Close the sticker pack dialog without sending.
+    CloseStickerPack,
     /// Favorite or unfavorite a sticker.
     ToggleStickerFavorite(u64),
     /// Send a local GIF.
@@ -3561,15 +7300,20 @@ pub struct AttachProps<'a> {
     pub locale: Locale,
 }
 
-/// Staged tray frame.
+/// Staged tray frame, over the caller's standing
+/// entries: each entry names its staged item through
+/// `AsRef`, so the shell paints its staged slice
+/// whole and a fixture its item slice, and no caller
+/// collects a reference list for the paint to read.
 #[derive(Debug, Clone, Copy)]
-pub struct StagedProps<'a> {
+pub struct StagedProps<'a, I> {
     /// Tokens for the active scheme.
     pub theme: Theme,
     /// Interface locale, for the editor entry's label.
     pub locale: Locale,
-    /// Staged attachments in send order.
-    pub items: &'a [StagedItem],
+    /// Staged attachments in send order, borrowed in
+    /// place inside the caller's entries.
+    pub items: &'a [I],
     /// Caption text, edited by the caller.
     pub caption: &'a str,
     /// A send is in flight; Send rests disabled.
@@ -3593,10 +7337,20 @@ pub struct PickerProps<'a> {
     pub emojis: &'a [EmojiEntry],
     /// Sticker packs on this device.
     pub packs: &'a [StickerPack],
+    /// Synced favorite sticker tiles, above the packs.
+    pub synced_favorites: &'a [SyncedStickerItem],
+    /// Synced recent sticker tiles, above the packs.
+    pub synced_recents: &'a [SyncedStickerItem],
     /// GIFs on this device. No remote catalogue exists.
     pub gifs: &'a [GifItem],
     /// Panel width; grids size off it.
     pub width: f32,
+    /// The height the panel may take, when the caller
+    /// anchors it inside a window: the scroll body
+    /// yields under its standard measure so the tabs
+    /// never clip past the window top on a short
+    /// window. `None` stands at the standard measure.
+    pub max_height: Option<f32>,
     /// Interface locale for the tab, search and empty
     /// words.
     pub locale: Locale,
@@ -3612,7 +7366,18 @@ impl<'a> PickerProps<'a> {
         packs: &'a [StickerPack],
         gifs: &'a [GifItem],
     ) -> Self {
-        Self { theme, state, emojis, packs, gifs, width: PICKER_W, locale: Locale::default() }
+        Self {
+            theme,
+            state,
+            emojis,
+            packs,
+            synced_favorites: &[],
+            synced_recents: &[],
+            gifs,
+            width: PICKER_W,
+            max_height: None,
+            locale: Locale::default(),
+        }
     }
 }
 
@@ -3721,11 +7486,14 @@ pub struct EventProps<'a> {
 /// A round icon control: hit target, hover wash, one action,
 /// painting a WDS vector icon through the facade so the
 /// chrome never falls back to tofu. `selected` paints the
-/// filled variant (the starred state).
+/// filled variant (the starred state). The click stops
+/// at the disc, never falling through to a clickable
+/// parent behind it, the viewer's zoom discs over the
+/// stage toggle among them.
 #[allow(clippy::too_many_arguments)]
 fn icon_button<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     selected: bool,
     ink: crate::theme::Color,
@@ -3734,6 +7502,8 @@ fn icon_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let focused = register_focus_stop(&id, label, action.clone());
     let mark = if selected {
         icons::element_selected(icon, icons::SIZE_MENU, ink)
     } else {
@@ -3746,6 +7516,9 @@ fn icon_button<T: 'static>(
         .size(px(theme.layout.hit_target_min))
         .flex_none()
         .rounded_full()
+        .when(focused, |disc| {
+            disc.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .flex()
         .items_center()
         .justify_center()
@@ -3753,6 +7526,7 @@ fn icon_button<T: 'static>(
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
         .child(mark)
         .on_click(cx.listener(move |this, _event, _window, cx| {
+            cx.stop_propagation();
             on_action(this, action.clone(), cx);
         }))
 }
@@ -3769,8 +7543,10 @@ fn pill_button<T: 'static>(
     on_action: MediaHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = enabled && register_focus_stop(id, &label, action.clone());
     let button = div()
         .id(id)
+        .when(focused, |pill| pill.border_2().border_color(colors.focus_ring.gpui()))
         .px(px(theme.spacing.s5))
         .py(px(theme.spacing.s2_5))
         .rounded(px(theme.radius.button_medium))
@@ -3802,8 +7578,12 @@ fn text_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
 ) -> Stateful<Div> {
+    let focused = register_focus_stop(id, label, action.clone());
     div()
         .id(id)
+        .when(focused, |button| {
+            button.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .px(px(theme.spacing.s3))
         .py(px(theme.spacing.s2))
         .rounded(px(theme.radius.button_medium))
@@ -3828,13 +7608,23 @@ fn search_field<T: 'static>(
     placeholder: &'static str,
     field: FieldId,
     target: SearchTarget,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let empty = query.is_empty();
+    let focused = register_focus_stop(id, placeholder, MediaAction::FocusField(field));
+    let clear_id = format!("{id}-clear");
+    let clear_focused = !empty
+        && register_focus_stop(
+            &clear_id,
+            i18n::t("search.clear", locale),
+            MediaAction::ClearSearch(target),
+        );
     let mut row = div()
         .id(id)
+        .when(focused, |pill| pill.border_2().border_color(colors.focus_ring.gpui()))
         .h(px(theme.layout.search_pill))
         .px(px(theme.spacing.s4))
         .flex()
@@ -3859,7 +7649,10 @@ fn search_field<T: 'static>(
     if !empty {
         row = row.child(
             div()
-                .id((id, 1usize))
+                .id(clear_id)
+                .when(clear_focused, |disc| {
+                    disc.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .size(px(24.0))
                 .rounded_full()
                 .flex()
@@ -3881,7 +7674,7 @@ fn search_field<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn form_field<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     label: &'static str,
     value: &str,
     placeholder: &'static str,
@@ -3892,6 +7685,8 @@ fn form_field<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let empty = value.is_empty();
+    let id = id.into();
+    let ring_focused = register_focus_stop(&id, label, MediaAction::FocusField(field));
     div()
         .flex()
         .flex_col()
@@ -3913,8 +7708,16 @@ fn form_field<T: 'static>(
                 .rounded(px(theme.radius.small))
                 .bg(colors.bg_search.gpui())
                 .border_1()
+                .when(ring_focused, |field_box| field_box.border_2())
                 .border_color(
-                    if focused == Some(field) { colors.accent } else { colors.border }.gpui(),
+                    if ring_focused {
+                        colors.focus_ring
+                    } else if focused == Some(field) {
+                        colors.accent
+                    } else {
+                        colors.border
+                    }
+                    .gpui(),
                 )
                 .cursor_pointer()
                 .child(
@@ -3945,8 +7748,10 @@ fn toggle_row<T: 'static>(
     on_action: MediaHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = register_focus_stop(id, label, action.clone());
     div()
         .id(id)
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .py(px(theme.spacing.s2_5))
         .flex()
         .items_center()
@@ -4035,6 +7840,10 @@ fn tile_placeholder(theme: Theme, icon: Icon, label: &str, size: f32) -> Div {
 /// vector mark, so a photo without pixels still centers at
 /// stage width instead of shrinking the stage to a square.
 fn stage_placeholder(theme: Theme, icon: Icon, label: &str, width: f32, height: f32) -> Div {
+    // Stray stage measures rest finite instead of
+    // painting the placeholder without bound.
+    let width = if width.is_finite() { width.clamp(0.0, 16_384.0) } else { 0.0 };
+    let height = if height.is_finite() { height.clamp(0.0, 16_384.0) } else { 0.0 };
     let colors = theme.colors;
     div()
         .w(px(width))
@@ -4077,6 +7886,10 @@ fn sized_image(
     // sticker or avatar painted through here must not
     // fall under the stricter media cap.
     crate::asset_cache::touch(source, class);
+    // A stray seat size rests finite instead of
+    // painting the image without bound.
+    let width = if width.is_finite() { width.clamp(0.0, 16_384.0) } else { 0.0 };
+    let height = if height.is_finite() { height.clamp(0.0, 16_384.0) } else { 0.0 };
     let loading = theme;
     let fallback = theme;
     img(source.clone())
@@ -4197,6 +8010,7 @@ pub fn render_gallery<T: 'static>(
             i18n::t("gallery.search_hint", props.locale),
             FieldId::GallerySearch,
             SearchTarget::Gallery,
+            props.locale,
             cx,
             on_action,
         )))
@@ -4234,11 +8048,28 @@ pub fn render_gallery<T: 'static>(
             .into_any_element()
     });
     let mut stack = div().size_full().relative().child(root);
+    // The item menu and the viewer paint over the
+    // panel, so their stops collect apart from the
+    // panel stops around them and park for the shell's
+    // menu and dialog traps, the calls sheet shape. A
+    // render painting neither parks none, so no stale
+    // stop stands for a layer already gone.
+    let mut menu_painted = false;
     if let Some(menu_id) = state.menu_for {
         if let Some(item) = props.items.iter().find(|item| item.id == menu_id) {
-            stack = stack.child(item_menu(props, item, cx, on_action));
+            let focused = collecting_focused_stop();
+            let (menu, menu_stops) = collect_focus_stops(focused.as_deref(), || {
+                item_menu(props, item, cx, on_action)
+            });
+            store_gallery_menu_focus_stops(menu_stops);
+            menu_painted = true;
+            stack = stack.child(menu);
         }
     }
+    if !menu_painted {
+        store_gallery_menu_focus_stops(Vec::new());
+    }
+    let mut viewer_painted = false;
     if let Some(viewer) = &state.viewer {
         if let Some(item) = props.items.iter().find(|item| item.id == viewer.current) {
             let strip: Vec<&MediaItem> = props
@@ -4256,14 +8087,26 @@ pub fn render_gallery<T: 'static>(
                 playback: props.playback,
                 locale: props.locale,
             };
+            let focused = collecting_focused_stop();
+            let (viewer_element, viewer_stops) =
+                collect_focus_stops(focused.as_deref(), || {
+                    render_viewer(&viewer_props, cx, on_action)
+                });
+            store_gallery_viewer_focus_stops(viewer_stops);
+            viewer_painted = true;
             stack = stack.child(
-                div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(render_viewer(
-                    &viewer_props,
-                    cx,
-                    on_action,
-                )),
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .child(viewer_element),
             );
         }
+    }
+    if !viewer_painted {
+        store_gallery_viewer_focus_stops(Vec::new());
+        store_gallery_viewer_overflow_focus_stops(Vec::new());
     }
     image_cache(retain_all(state.scope.cache_id())).child(stack).into_any_element()
 }
@@ -4341,8 +8184,17 @@ fn gallery_tabs<T: 'static>(
         .map(|(index, tab)| {
             let tab = *tab;
             let active = props.state.tab == tab;
+            let stop_id = format!("media-gallery-tab-{index}");
+            let focused =
+                register_gallery_tab_stop(index, tab, counts.of(tab), props.locale);
             div()
-                .id(("media-gallery-tab", index))
+                .id(stop_id)
+                .role(Role::Button)
+                .aria_label(format!("{} ({})", tab.label(props.locale), counts.of(tab)))
+                .aria_selected(active)
+                .when(focused, |tab| {
+                    tab.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .flex_1()
                 .h(px(TAB_H))
                 .flex()
@@ -4490,6 +8342,43 @@ fn gallery_grid<T: 'static>(
         // items stand behind it. The snapshot is owned so
         // the processor never borrows the caller's slice.
         let rows = crate::r#virtual::grid_rows(visible.len(), columns);
+        // The list closure runs after the shell
+        // collection closes, so harvest every cell's
+        // stop here in painted order, off-screen cells
+        // included, and reveal the grid row a Tab
+        // landing rings. Registration is data only, no
+        // cell element builds off-screen. The harvest
+        // cache replays the standing cells' stops, so a
+        // repaint derives no label again.
+        if focus_collection_active() {
+            let locale = props.locale;
+            let selecting = props.state.selecting;
+            let stops = harvest_gallery_stops(
+                &GALLERY_HARVEST,
+                |key| gallery_cells_harvest_matches(key, locale, selecting, visible),
+                || gallery_cells_harvest_key(locale, selecting, visible),
+                visible.len(),
+                |index| {
+                    let _ = register_gallery_cell_stop(index, visible[index], locale, selecting);
+                },
+            );
+            let focused = collecting_focused_stop();
+            let focused_item = focused.as_deref().and_then(|focused| {
+                stops
+                    .iter()
+                    .find(|(stop, _)| &*stop.id == focused)
+                    .map(|(_, index)| *index)
+            });
+            props
+                .state
+                .grid_scroll
+                .reveal_focused_named(
+                    focused_item.map(|index| index / columns.max(1)),
+                    rows,
+                    collecting_focused_name(),
+                );
+        }
+        let focused_stop = collecting_focused_stop();
         let snapshot: std::rc::Rc<[MediaItem]> =
             visible.iter().map(|item| (*item).clone()).collect::<Vec<_>>().into();
         let state = props.state.clone();
@@ -4500,6 +8389,7 @@ fn gallery_grid<T: 'static>(
             cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
                 range
                     .map(|row_index| {
+                        collect_closure_ring(focused_stop.as_deref(), || {
                         let start = row_index * columns;
                         let end = (start + columns).min(snapshot.len());
                         let cells: Vec<AnyElement> = (start..end)
@@ -4524,6 +8414,7 @@ fn gallery_grid<T: 'static>(
                             .gap(px(GRID_GAP))
                             .children(cells)
                             .into_any_element()
+                        })
                     })
                     .collect::<Vec<_>>()
             }),
@@ -4749,7 +8640,12 @@ fn media_cell<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let selected = state.selection.contains(&item.id);
-    let content: AnyElement = if item.view_once {
+    let content: AnyElement = if matches!(item.kind, MediaKind::Carousel) && !item.view_once {
+        // The carousel cell is its blocks placeholder,
+        // never card content, the egui gallery cell
+        // whole; its tap locates the message.
+        tile_placeholder(theme, Icon::Blocks, item.kind.label(locale), cell).into_any_element()
+    } else if item.view_once {
         tile_placeholder(theme, Icon::LooksOne, i18n::t("view_once.label", locale), cell)
             .into_any_element()
     } else {
@@ -4786,15 +8682,8 @@ fn media_cell<T: 'static>(
             }
         }
     };
-    let label = if item.sender.is_empty() {
-        item.kind.label(locale).to_string()
-    } else {
-        i18n::tf(
-            "gallery.kind_from",
-            locale,
-            &[("kind", item.kind.label(locale)), ("sender", &item.sender)],
-        )
-    };
+    let label = gallery_cell_label(item, locale);
+    let focused = register_gallery_cell_stop(index, item, locale, state.selecting);
     let mut tile = div()
         .id(("media-cell", index))
         .role(Role::Button)
@@ -4808,6 +8697,7 @@ fn media_cell<T: 'static>(
         .bg(colors.bg_tile.gpui())
         .cursor_pointer()
         .when(selected, |tile| tile.border_2().border_color(colors.accent.gpui()))
+        .when(focused, |tile| tile.border_2().border_color(colors.focus_ring.gpui()))
         .child(content);
     for disc in TILE_DISC_PAINT_ORDER {
         tile = match disc {
@@ -4980,36 +8870,8 @@ fn gallery_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let global = matches!(state.scope, GalleryScope::Global);
-    let (icon, title, subtitle) = match &item.kind {
-        _ if state.tab == GalleryTab::Links && item.link_payload().is_some() => {
-            let (url, title) = item.link_payload().expect("checked above");
-            (Icon::Link, link_row_title(url, title).to_string(), url.to_string())
-        }
-        MediaKind::Document { name, size_bytes, page_count } => {
-            let mut parts: Vec<String> = Vec::new();
-            if let Some(size) = size_bytes {
-                parts.push(format_bytes(*size));
-            }
-            if let Some(pages) = page_count {
-                parts.push(i18n::plural(
-                    "message.page_one",
-                    "message.pages",
-                    u64::from(*pages),
-                    locale,
-                ));
-            }
-            let shown = if name.is_empty() {
-                i18n::t("message.document", locale).to_string()
-            } else {
-                name.clone()
-            };
-            (Icon::Document, shown, parts.join(" \u{b7} "))
-        }
-        MediaKind::Link { url, title } => {
-            (Icon::Link, link_row_title(url, title).to_string(), url.clone())
-        }
-        kind => (Icon::Image, kind.label(locale).to_string(), item.caption.clone()),
-    };
+    let (icon, title, subtitle) = gallery_row_heading(state, item, locale);
+    let focused = register_gallery_row_stop(index, state, item, locale);
     let meta = if global && !item.chat_name.is_empty() {
         format!("{} \u{b7} {} \u{b7} {}", item.chat_name, item.sender, item.date_label)
     } else {
@@ -5032,6 +8894,7 @@ fn gallery_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .when(selected, |row| row.bg(colors.chip_active.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .child(
             div()
@@ -5118,6 +8981,34 @@ fn gallery_rows<T: 'static>(
     let theme = props.theme;
     let weak = cx.entity().downgrade();
     if crate::r#virtual::virtualizes(visible.len()) {
+        // Harvest every row's stop in painted order
+        // before the list closure stands, off-screen
+        // rows included, the grid harvest's row twin,
+        // cache replay included.
+        let mut focused_item = None;
+        if focus_collection_active() {
+            let locale = props.locale;
+            let selecting = props.state.selecting;
+            let links_tab = props.state.tab == GalleryTab::Links;
+            let state = props.state;
+            let stops = harvest_gallery_stops(
+                &GALLERY_HARVEST,
+                |key| gallery_rows_harvest_matches(key, locale, selecting, links_tab, visible),
+                || gallery_rows_harvest_key(locale, selecting, links_tab, visible),
+                visible.len(),
+                |index| {
+                    let _ = register_gallery_row_stop(index, state, visible[index], locale);
+                },
+            );
+            let focused = collecting_focused_stop();
+            focused_item = focused.as_deref().and_then(|focused| {
+                stops
+                    .iter()
+                    .find(|(stop, _)| &*stop.id == focused)
+                    .map(|(_, index)| *index)
+            });
+        }
+        let focused_stop = collecting_focused_stop();
         // Variable row heights over the flattened items:
         // only the visible window builds, the snapshot owned
         // so the list closure never borrows the caller.
@@ -5128,9 +9019,12 @@ fn gallery_rows<T: 'static>(
                 let item = (*item).clone();
                 let state = props.state.clone();
                 let locale = props.locale;
+                let focused_stop = focused_stop.clone();
                 let thunk: crate::r#virtual::RowThunk<T> = std::rc::Rc::new(move |weak| {
-                    gallery_row(theme, locale, &state, &item, index, weak, on_action)
-                        .into_any_element()
+                    collect_closure_ring(focused_stop.as_deref(), || {
+                        gallery_row(theme, locale, &state, &item, index, weak, on_action)
+                            .into_any_element()
+                    })
                 });
                 thunk
             })
@@ -5147,6 +9041,16 @@ fn gallery_rows<T: 'static>(
             gallery_key(props.state),
             revision,
         );
+        // Tab landing on a row reveals it, once per
+        // landing, after paint_items syncs the scroll
+        // so the reveal answers for the rows about to
+        // paint.
+        if focus_collection_active() {
+            props
+            .state
+            .rows_scroll
+            .reveal_focused_named(focused_item, collecting_focused_name());
+        }
         return (
             div().flex_1().min_h(px(0.0)).py(px(theme.spacing.s2)).child(body).into_any_element(),
             true,
@@ -5166,6 +9070,9 @@ fn gallery_rows<T: 'static>(
 /// The item context menu, anchored top-right of the gallery
 /// until the shell's anchored popover lands. Rows and gating
 /// are [`item_menu_rows`]; metrics are the context menu's.
+/// Every row registers a focus stop in painted order while
+/// the shell collects, so Tab traps inside the menu and the
+/// ring paints on the standing row.
 fn item_menu<T: 'static>(
     props: &GalleryProps<'_>,
     item: &MediaItem,
@@ -5181,10 +9088,14 @@ fn item_menu<T: 'static>(
             let action = *action;
             let id = item.id;
             let label = action.label(item.starred, props.locale);
+            let focused = register_item_menu_stop(index, item, action, props.locale);
             a11y::menu_item(label, false)
                 .apply(
                     div()
-                        .id(("media-item-menu-row", index))
+                        .id(format!("media-item-menu-row-{index}"))
+                        .when(focused, |row| {
+                            row.border_2().border_color(colors.focus_ring.gpui())
+                        })
                         .h(px(CONTEXT_ROW_H))
                         .px(px(theme.spacing.s4))
                         .flex()
@@ -5240,7 +9151,17 @@ fn item_menu<T: 'static>(
 /// and [`GalleryState::escape`]. Its images scope their own
 /// `image_cache(retain_all("media-viewer"))`, nested inside
 /// the gallery cache when embedded, so closing the viewer
-/// drops the full-size decode.
+/// drops the full-size decode. The header, stage, arrows,
+/// transport or play disc, the note line beside the
+/// transport, the looping GIF's badge, the caption
+/// line under the stage, zoom and strip controls
+/// register focus stops in painted order while the shell
+/// collects, every strip cell included however far
+/// outside the painted window it stands, so Tab traps
+/// inside the viewer and walks the whole strip, the
+/// stage doors standing with the chrome hidden too; the
+/// overflow sheet collects apart and parks, so the shell
+/// traps Tab on the sheet while it stands.
 pub fn render_viewer<T: 'static>(
     props: &ViewerProps<'_>,
     cx: &mut Context<T>,
@@ -5251,7 +9172,7 @@ pub fn render_viewer<T: 'static>(
     let state = props.state;
     let item = props.item;
     let viewable: Vec<MediaId> = props.strip.iter().map(|entry| entry.id).collect();
-    let position = state.position_in(&viewable).map_or(0, |index| index + 1);
+    let position = state.position_in(&viewable).map(|index| index + 1);
     // The viewer owns the whole surface it stands on: full
     // width and height, flexing inside a row parent and
     // allowed to shrink to it, so header, stage and strip
@@ -5273,18 +9194,49 @@ pub fn render_viewer<T: 'static>(
     }
     root = root.child(viewer_stage(props, &viewable, cx, on_action));
     if state.chrome {
-        if !item.caption.is_empty() && !item.view_once {
+        if !item.caption.trim().is_empty() && !item.view_once {
+            // The caption line is a stop after the
+            // stage doors in painted order, ahead of
+            // the strip it stands above, named by the
+            // caption itself, its click claiming the
+            // ring instead of falling through. It
+            // stands with the chrome, so hiding the
+            // chrome unpaints it and parks its ring,
+            // the strip's rule. The 2 pt ring seat is
+            // reserved from the first paint, its width
+            // taken out of the padding and its rest
+            // colour transparent, so the line, the
+            // stage above it and the strip below it
+            // never shift when the ring lands.
+            let caption_focused = register_viewer_caption_stop(&item.caption);
             root = root.child(
-                div()
-                    .w_full()
-                    .flex_none()
-                    .px(px(theme.spacing.s6))
-                    .py(px(theme.spacing.s2))
-                    .flex()
-                    .justify_center()
-                    .text_size(px(theme.type_scale.body2))
-                    .line_height(px(theme.type_scale.leading_body2))
-                    .child(item.caption.clone()),
+                a11y::status(item.caption.trim().to_owned()).apply(
+                    div()
+                        .id("media-viewer-caption")
+                        .w_full()
+                        .flex_none()
+                        .px(px(theme.spacing.s6 - 2.0))
+                        .py(px(theme.spacing.s2 - 2.0))
+                        .flex()
+                        .justify_center()
+                        .border_2()
+                        .border_color(
+                            if caption_focused {
+                                theme.colors.focus_ring
+                            } else {
+                                Color::TRANSPARENT
+                            }
+                            .gpui(),
+                        )
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .cursor_pointer()
+                        .child(item.caption.clone())
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            cx.stop_propagation();
+                            on_action(this, MediaAction::ViewerCaption, cx);
+                        })),
+                ),
             );
         }
         root = root.child(viewer_strip(props, cx, on_action));
@@ -5292,17 +9244,33 @@ pub fn render_viewer<T: 'static>(
             // Last child so the sheet paints over the
             // stage it hangs above, anchored under the
             // header's right edge like the egui sheet.
-            if let Some(sheet) = viewer_overflow_menu(props, cx, on_action) {
+            // Its stops collect apart from the viewer
+            // stops around them and park for the shell's
+            // sheet trap.
+            let focused = collecting_focused_stop();
+            let (sheet, sheet_stops) = collect_focus_stops(focused.as_deref(), || {
+                viewer_overflow_menu(props, cx, on_action)
+            });
+            store_gallery_viewer_overflow_focus_stops(if sheet.is_some() {
+                sheet_stops
+            } else {
+                Vec::new()
+            });
+            if let Some(sheet) = sheet {
                 root = root.child(sheet);
             }
+        } else {
+            store_gallery_viewer_overflow_focus_stops(Vec::new());
         }
+    } else {
+        store_gallery_viewer_overflow_focus_stops(Vec::new());
     }
     image_cache(retain_all("media-viewer")).child(root).into_any_element()
 }
 
 fn viewer_header<T: 'static>(
     props: &ViewerProps<'_>,
-    position: usize,
+    position: Option<usize>,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
 ) -> Div {
@@ -5342,15 +9310,22 @@ fn viewer_header<T: 'static>(
                         .font_weight(FontWeight::MEDIUM)
                         .child(item.sender.clone()),
                 )
-                .child(div().text_size(px(theme.type_scale.caption)).child(i18n::tf(
-                    "viewer.position",
-                    props.locale,
-                    &[
-                        ("date", &item.date_label),
-                        ("position", &position.to_string()),
-                        ("total", &props.strip.len().to_string()),
-                    ],
-                ))),
+                .child(div().text_size(px(theme.type_scale.caption)).child(match position {
+                    // The standing item left the strip (a
+                    // delete settled under the open viewer):
+                    // the date alone stands, never a
+                    // position zero of the remaining total.
+                    Some(position) => i18n::tf(
+                        "viewer.position",
+                        props.locale,
+                        &[
+                            ("date", &item.date_label),
+                            ("position", &position.to_string()),
+                            ("total", &props.strip.len().to_string()),
+                        ],
+                    ),
+                    None => item.date_label.clone(),
+                })),
         )
         // Star, download and forward share the egui top
         // bar's gating: a view-once item carries none of
@@ -5449,10 +9424,14 @@ fn viewer_overflow_menu<T: 'static>(
         .map(|(index, action)| {
             let action = *action;
             let label = action.label(props.locale);
+            let focused = register_viewer_overflow_stop(index, props.item, action, props.locale);
             a11y::menu_item(label, false)
                 .apply(
                     div()
-                        .id(("media-viewer-overflow-row", index))
+                        .id(format!("media-viewer-overflow-row-{index}"))
+                        .when(focused, |row| {
+                            row.border_2().border_color(colors.focus_ring.gpui())
+                        })
                         .h(px(CONTEXT_ROW_H))
                         .px(px(theme.spacing.s4))
                         .flex()
@@ -5498,7 +9477,12 @@ fn viewer_overflow_menu<T: 'static>(
 /// placeholder and the contain image share this measure, so
 /// centering holds with or without pixels.
 fn viewer_stage_size(width: f32) -> (f32, f32) {
-    let stage_w = (width * 0.86).max(240.0);
+    // A stray non-finite width rests at the
+    // floor instead of staging infinite.
+    let width = if width.is_finite() { width } else { 0.0 };
+    // A huge finite width caps instead of
+    // staging an infinite measure.
+    let stage_w = (width * 0.86).clamp(240.0, 16_384.0);
     let stage_h = (stage_w * 0.72).max(200.0);
     (stage_w, stage_h)
 }
@@ -5622,25 +9606,34 @@ fn viewer_stage<T: 'static>(
             .into_any_element(),
         }
     };
-    let mut stage = div()
-        .id("media-viewer-stage")
-        .w_full()
-        .flex_1()
-        .relative()
-        .flex()
-        .items_center()
-        .justify_center()
-        .overflow_hidden()
-        .cursor_pointer()
-        .child(media)
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(this, MediaAction::ViewerToggleChrome, cx);
-        }));
+    // The stage registers ahead of the doors painted
+    // over it, its click's chrome toggle in painted
+    // order, and paints the ring on its own edge.
+    let (stage_focused, stage_label) = register_viewer_stage_stop(state.chrome, props.locale);
+    let mut stage = a11y::button(stage_label).apply(
+        div()
+            .id("media-viewer-stage")
+            .w_full()
+            .flex_1()
+            .relative()
+            .flex()
+            .items_center()
+            .justify_center()
+            .overflow_hidden()
+            .when(stage_focused, |stage| {
+                stage.border_2().border_color(theme.colors.focus_ring.gpui())
+            })
+            .cursor_pointer()
+            .child(media)
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, MediaAction::ViewerToggleChrome, cx);
+            })),
+    );
     if state.has_previous(viewable) {
-        stage = stage.child(viewer_arrow(theme, true, cx, on_action));
+        stage = stage.child(viewer_arrow(theme, true, props.locale, cx, on_action));
     }
     if state.has_next(viewable) {
-        stage = stage.child(viewer_arrow(theme, false, cx, on_action));
+        stage = stage.child(viewer_arrow(theme, false, props.locale, cx, on_action));
     }
     match viewer_video_chrome(item.kind.has_playback(), item.view_once, props.playback) {
         ViewerVideoChrome::Transport => {
@@ -5670,62 +9663,124 @@ fn viewer_stage<T: 'static>(
                     move |this, action, cx| {
                         on_action(this, MediaAction::ViewerTransport(action), cx);
                     },
+                    &mut |id, label, action| register_viewer_transport_stop(id, label, action),
                 ));
             if let Some(note) = playback.failed.as_deref().or(playback.audio_note.as_deref()) {
-                foot = foot.child(crate::video_stage::render_audio_note(theme, note));
+                // The note line under the transport is
+                // a stop after the transport controls
+                // in painted order, its click claiming
+                // the ring instead of toggling the
+                // chrome behind it.
+                let note_focused = register_viewer_audio_note_stop(note);
+                foot = foot.child(crate::video_stage::render_audio_note(
+                    theme,
+                    note,
+                    note_focused,
+                    cx,
+                    move |this, cx| {
+                        on_action(this, MediaAction::ViewerAudioNote, cx);
+                    },
+                ));
             }
             stage = stage.child(foot);
         }
         ViewerVideoChrome::GifBadge => {
             // The looping GIF's whole chrome: the badge
             // at the frame's lower-left, the egui seat.
-            // No transport, no disc, no toggle.
+            // No transport, no disc, no toggle. The
+            // badge is a stop after the arrows in
+            // painted order, named by the word it
+            // paints, its click claiming the ring
+            // instead of toggling the chrome behind it.
+            // The 2 pt ring seat is reserved from the
+            // first paint: the badge is an absolute
+            // overlay with no padding to take the width
+            // out of, so it comes out of the offsets
+            // instead and the rest colour stands
+            // transparent, the word holding its 10 pt
+            // and 8 pt seat and the badge never growing
+            // or moving when the ring lands.
+            let (badge_focused, badge_label) = register_viewer_gif_badge_stop(props.locale);
             stage = stage.child(
-                div()
-                    .absolute()
-                    .left(px(10.0))
-                    .bottom(px(8.0))
-                    .text_size(px(theme.type_scale.caption))
-                    .text_color(ON_SCRIM.gpui())
-                    .child(i18n::t("message.gif", props.locale)),
+                a11y::status(badge_label).apply(
+                    div()
+                        .id("media-viewer-gif-badge")
+                        .absolute()
+                        .left(px(10.0 - 2.0))
+                        .bottom(px(8.0 - 2.0))
+                        .border_2()
+                        .border_color(
+                            if badge_focused {
+                                theme.colors.focus_ring
+                            } else {
+                                Color::TRANSPARENT
+                            }
+                            .gpui(),
+                        )
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(ON_SCRIM.gpui())
+                        .cursor_pointer()
+                        .child(badge_label)
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            cx.stop_propagation();
+                            on_action(this, MediaAction::ViewerGifBadge, cx);
+                        })),
+                ),
             );
         }
         ViewerVideoChrome::FailureNote => {
             // A looping GIF that failed speaks its
             // failure and wears nothing else, the egui
-            // branch order.
+            // branch order. The line is the same note
+            // stop the transport foot carries, so Tab
+            // lands on the words here too.
             if let Some(note) = props.playback.and_then(|playback| playback.failed.as_deref()) {
+                let note_focused = register_viewer_audio_note_stop(note);
                 stage = stage.child(
                     div()
                         .absolute()
                         .left(px(0.0))
                         .right(px(0.0))
                         .bottom(px(0.0))
-                        .child(crate::video_stage::render_audio_note(theme, note)),
+                        .child(crate::video_stage::render_audio_note(
+                            theme,
+                            note,
+                            note_focused,
+                            cx,
+                            move |this, cx| {
+                                on_action(this, MediaAction::ViewerAudioNote, cx);
+                            },
+                        )),
                 );
             }
         }
         ViewerVideoChrome::PlayDisc => {
             // No player yet: the poster stage's play
             // disc is the fetch (or retry) gesture.
+            let (play_focused, play_label) = register_viewer_play_stop(props.locale);
             stage = stage.child(
-                div()
-                    .id("media-viewer-play-disc")
-                    .absolute()
-                    .left(px((props.width - 64.0) / 2.0))
-                    .top(px(180.0))
-                    .size(px(64.0))
-                    .rounded_full()
-                    .bg(theme.colors.modal_backdrop.gpui())
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .child(icons::element_resting(Icon::Play, icons::SIZE_LARGE, ON_SCRIM))
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
-                        cx.stop_propagation();
-                        on_action(this, MediaAction::ViewerTogglePlay, cx);
-                    })),
+                a11y::button(play_label).apply(
+                    div()
+                        .id("media-viewer-play-disc")
+                        .absolute()
+                        .left(px((props.width - 64.0) / 2.0))
+                        .top(px(180.0))
+                        .size(px(64.0))
+                        .rounded_full()
+                        .bg(theme.colors.modal_backdrop.gpui())
+                        .when(play_focused, |disc| {
+                            disc.border_2().border_color(theme.colors.focus_ring.gpui())
+                        })
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .child(icons::element_resting(Icon::Play, icons::SIZE_LARGE, ON_SCRIM))
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            cx.stop_propagation();
+                            on_action(this, MediaAction::ViewerTogglePlay, cx);
+                        })),
+                ),
             );
         }
         ViewerVideoChrome::None => {}
@@ -5776,39 +9831,107 @@ fn viewer_stage<T: 'static>(
     stage
 }
 
+/// One stage arrow disc, stepping the strip the way
+/// its click and its focus stop both dispatch. The
+/// click stops at the disc, never falling through to
+/// the stage's chrome toggle behind it, the play
+/// disc's nested-control rule.
 fn viewer_arrow<T: 'static>(
     theme: Theme,
     previous: bool,
+    locale: Locale,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
 ) -> Stateful<Div> {
-    let arrow = div()
-        .id(if previous { "media-viewer-previous" } else { "media-viewer-next" })
-        .absolute()
-        .top(px(180.0))
-        .size(px(44.0))
-        .rounded_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(theme.colors.modal_backdrop.gpui())
-        .cursor_pointer()
-        .child(icons::element_resting(
-            if previous { Icon::ChevronLeft } else { Icon::ChevronRight },
-            icons::SIZE_LARGE,
-            ON_SCRIM,
-        ))
-        .on_click(cx.listener(move |this, _event, _window, cx| {
-            on_action(
-                this,
-                if previous { MediaAction::ViewerPrevious } else { MediaAction::ViewerNext },
-                cx,
-            );
-        }));
+    let (focused, label) = register_viewer_arrow_stop(previous, locale);
+    let arrow = a11y::button(label).apply(
+        div()
+            .id(if previous { "media-viewer-previous" } else { "media-viewer-next" })
+            .absolute()
+            .top(px(180.0))
+            .size(px(44.0))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme.colors.modal_backdrop.gpui())
+            .when(focused, |disc| {
+                disc.border_2().border_color(theme.colors.focus_ring.gpui())
+            })
+            .cursor_pointer()
+            .child(icons::element_resting(
+                if previous { Icon::ChevronLeft } else { Icon::ChevronRight },
+                icons::SIZE_LARGE,
+                ON_SCRIM,
+            ))
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                cx.stop_propagation();
+                on_action(
+                    this,
+                    if previous { MediaAction::ViewerPrevious } else { MediaAction::ViewerNext },
+                    cx,
+                );
+            })),
+    );
     if previous {
         arrow.left(px(theme.spacing.s4))
     } else {
         arrow.right(px(theme.spacing.s4))
+    }
+}
+
+/// The slice of the thumbnail strip that stands on
+/// stage: every thumb while they fit, else a window of
+/// `capacity` centred on the current item and clamped
+/// to both ends, so the standing thumb is always the
+/// bordered one on screen. The strip used to centre the
+/// whole row and clip both ends symmetrically, which
+/// hid the current thumb entirely once a conversation
+/// carried more media than the surface is wide.
+fn viewer_strip_window(total: usize, current: usize, capacity: usize) -> std::ops::Range<usize> {
+    if total <= capacity || capacity == 0 {
+        return 0..total;
+    }
+    let current = current.min(total - 1);
+    let start = current.saturating_sub(capacity / 2).min(total - capacity);
+    start..start + capacity
+}
+
+/// The strip window a Tab landing reveals: the
+/// current item's window while the ring stands
+/// elsewhere or on a cell that window already paints,
+/// else the window shifted the least that paints the
+/// ringed cell, the ringed cell standing at the edge
+/// it entered from, the scroll reveal's nearest rule
+/// over the window. A ring naming no standing cell
+/// reveals nothing, the current window standing
+/// whole, and a strip that fits paints whole under
+/// every ring.
+fn viewer_strip_reveal_window(
+    total: usize,
+    current: usize,
+    focused: Option<usize>,
+    capacity: usize,
+) -> std::ops::Range<usize> {
+    let window = viewer_strip_window(total, current, capacity);
+    let Some(focused) = focused.filter(|focused| *focused < total) else {
+        return window;
+    };
+    if window.contains(&focused) {
+        window
+    } else if focused < window.start {
+        // The ringed cell stands left of the window,
+        // itself the new left edge; the window keeps
+        // its capacity inside the strip because the
+        // ringed cell stands before a window start
+        // the strip end already clamped.
+        focused..focused + capacity
+    } else {
+        // The ringed cell stands right of the window,
+        // itself the new right edge; its index past
+        // the window end keeps the start inside the
+        // strip the same way.
+        focused + 1 - capacity..focused + 1
     }
 }
 
@@ -5820,12 +9943,58 @@ fn viewer_strip<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let thumb = 56.0;
-    let cells: Vec<AnyElement> = props
+    let capacity = if props.width.is_finite() {
+        (((props.width - theme.spacing.s4 * 2.0 + GRID_GAP) / (thumb + GRID_GAP)).floor()
+            as usize)
+            .min(256)
+    } else {
+        1
+    };
+    let current_index = props
         .strip
+        .iter()
+        .position(|entry| entry.id == props.state.current)
+        .unwrap_or(0);
+    // Every strip cell registers its stop in strip
+    // order, the cells outside the painted window
+    // included, so Tab walks the whole strip; a
+    // landing outside the current item's window
+    // reveals its cell through the shifted window
+    // below, the ring painting on the cell it names.
+    // The reveal latches per landing: it stands while
+    // the ring and the current item hold, and the
+    // current item moving under the held ring spends
+    // it, the window following the current thumb
+    // again. Outside a collection a screenshot paint
+    // reveals no landing and leaves the latch whole,
+    // the standing paint exact.
+    register_viewer_strip_stops(props.strip, props.locale);
+    let focused_stop = collecting_focused_stop();
+    let focused_index = crate::r#virtual::stop_suffix(
+        focused_stop.as_deref(),
+        &["media-viewer-strip-"],
+    )
+    .filter(|index| *index < props.strip.len());
+    let window = if focus_collection_active() {
+        props.state.strip_reveal.window(
+            props.strip.len(),
+            current_index,
+            props.state.current,
+            focused_index.map(|index| (index, props.strip[index].id)),
+            capacity.max(1),
+        )
+    } else {
+        viewer_strip_window(props.strip.len(), current_index, capacity.max(1))
+    };
+    let window_start = window.start;
+    let cells: Vec<AnyElement> = props.strip[window]
         .iter()
         .enumerate()
         .map(|(index, entry)| {
+            let index = window_start + index;
             let current = entry.id == props.state.current;
+            let stop_id = format!("media-viewer-strip-{index}");
+            let focused = focused_stop.as_deref() == Some(stop_id.as_str());
             let content: AnyElement = match entry.tile_source() {
                 Some(source) => sized_image(
                     theme,
@@ -5839,13 +10008,18 @@ fn viewer_strip<T: 'static>(
             };
             let id = entry.id;
             div()
-                .id(("media-viewer-strip", index))
+                .id(stop_id)
+                .role(Role::Button)
+                .aria_label(gallery_cell_label(entry, props.locale))
                 .size(px(thumb))
                 .flex_none()
                 .rounded(px(theme.radius.micro))
                 .overflow_hidden()
                 .cursor_pointer()
                 .when(current, |cell| cell.border_2().border_color(colors.accent.gpui()))
+                .when(focused, |cell| {
+                    cell.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .child(content)
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, MediaAction::ViewerJump(id), cx);
@@ -5941,8 +10115,8 @@ pub fn render_attach<T: 'static>(
 /// with remove controls, the caption field, the view-once
 /// toggle when it applies, and Send. An empty tray renders
 /// nothing; staging itself is the caller's file flow.
-pub fn render_staged<T: 'static>(
-    props: &StagedProps<'_>,
+pub fn render_staged<T: 'static, I: AsRef<StagedItem>>(
+    props: &StagedProps<'_, I>,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
 ) -> AnyElement {
@@ -5952,11 +10126,42 @@ pub fn render_staged<T: 'static>(
         return div().into_any_element();
     }
     let tile = 72.0;
-    let stops = staged_focus_stops(props.items, props.locale, props.sending);
-    let tiles: Vec<AnyElement> = props
-        .items
-        .iter()
-        .map(|item| {
+    let stops = staged_focus_stops_by(
+        || props.items.iter().map(|entry| (entry.as_ref().id, entry.as_ref().kind)),
+        props.items.len(),
+        props.locale,
+        props.sending,
+    );
+    // The words no stop names stand beside the stops
+    // in the same locale, shared whole per paint.
+    let words = staged_locale_words(props.locale);
+    // The tile row stands as the iterator the row
+    // children read whole over the caller entry
+    // slice the props borrow, no reference list or
+    // element list collecting between the standing
+    // entries and their tiles. The row builds
+    // before the caption row below, so the tile
+    // stops register in painted order ahead of the
+    // caption, view-once and Send stops, the order
+    // the collected list painted in. The stop
+    // cursor walks the standing stops in the same
+    // painted order beside the tiles, so each tile
+    // and the tail behind it read their stops
+    // direct where they stand, no scan over the
+    // standing stops per control or row; the
+    // cursor rests at the end marker where the
+    // stops drifted from the tiles, and each
+    // control and row behind it shares its drift
+    // stop whole from the standing words there,
+    // with no scan over the standing stops either
+    // way.
+    let stop_pos = std::cell::Cell::new(0usize);
+    let tile_row = div()
+        .flex()
+        .gap(px(theme.spacing.s3))
+        .overflow_hidden()
+        .children(props.items.iter().map(|entry| {
+            let item = entry.as_ref();
             let content: AnyElement = match &item.thumb {
                 Some(source) => sized_image(
                     theme,
@@ -5973,7 +10178,88 @@ pub fn render_staged<T: 'static>(
             };
             let id = item.id;
             let editable = staged_photo_editable(item);
-            let focused = |stop: String| props.focused_stop == Some(stop.as_str());
+            // The tile stops stand direct at the
+            // cursor, in painted order, while they
+            // answer this tile's actions; a drift
+            // rests the cursor at its end marker and
+            // every control behind it builds its
+            // stop direct instead of scanning for
+            // it.
+            let width = if editable { 3 } else { 1 };
+            let pos = stop_pos.get();
+            let tile_stops: Option<&[StagedFocusStop]> = if pos == usize::MAX {
+                None
+            } else {
+                match stops.get(pos..pos + width) {
+                    Some([edit, remove, hd])
+                        if editable
+                            && edit.action == MediaAction::EditStaged(id)
+                            && remove.action == MediaAction::RemoveStaged(id)
+                            && hd.action == MediaAction::ToggleStagedHd(id) =>
+                    {
+                        stop_pos.set(pos + width);
+                        Some(&stops[pos..pos + width])
+                    }
+                    Some([remove])
+                        if !editable && remove.action == MediaAction::RemoveStaged(id) =>
+                    {
+                        stop_pos.set(pos + width);
+                        Some(&stops[pos..pos + width])
+                    }
+                    _ => {
+                        stop_pos.set(usize::MAX);
+                        None
+                    }
+                }
+            };
+            // The tile element id and word are the
+            // standing stop's own shared paint forms,
+            // read direct off the tile stops at the
+            // cursor: a repaint formats no tile id,
+            // builds no label copy, scans no standing
+            // stops and registers no stop by a fresh
+            // string, cloning each standing word
+            // cheaply instead. Where the stops
+            // drifted from the tiles, a stop set
+            // built from these same items cannot
+            // reach, the control shares its drift
+            // stop whole, built once where it first
+            // stood with its id word shared from the
+            // standing tile ids and its label the
+            // locale word, the HD chip's label
+            // included, and registers that stop
+            // whole, so the control still paints
+            // and collects if the two ever drift,
+            // no control builds its stop per paint
+            // and no control scans the standing
+            // stops for its stop.
+            let tile_stop = |index: usize,
+                             control: u8,
+                             action: MediaAction,
+                             prefix: &str,
+                             fallback: &dyn Fn() -> &'static str| {
+                let direct = tile_stops
+                    .and_then(|slice| slice.get(index))
+                    .filter(|stop| stop.action == action);
+                match direct {
+                    Some(stop) => {
+                        register_staged_stop(stop);
+                        (stop.element_id.clone(), stop.word.clone(), true)
+                    }
+                    None => {
+                        let stop = staged_drift_tile_stop(
+                            control,
+                            prefix,
+                            id,
+                            props.locale,
+                            action,
+                            fallback,
+                        );
+                        register_staged_stop(&stop);
+                        (stop.element_id.clone(), stop.word.clone(), true)
+                    }
+                }
+            };
             // The tile's controls are siblings, never a
             // button inside a button: the edit surface
             // covers the photo, the remove badge and the
@@ -5988,14 +10274,19 @@ pub fn render_staged<T: 'static>(
                 .bg(colors.bg_tile.gpui())
                 .child(content);
             if editable {
-                let stop_id = format!("staged-edit-{id}");
-                register_staged_stop(&stops, &stop_id);
-                let ring = focused(stop_id.clone());
+                let (stop_id, stop_word, _) = tile_stop(
+                    0,
+                    0,
+                    MediaAction::EditStaged(id),
+                    "staged-edit-",
+                    &|| i18n::t("composer.edit_photo", props.locale),
+                );
+                let ring = props.focused_stop == Some(&*stop_id);
                 tile_div = tile_div.child(
                     div()
                         .id(stop_id)
                         .role(Role::Button)
-                        .aria_label(i18n::t("composer.edit_photo", props.locale))
+                        .aria_label(stop_word)
                         .absolute()
                         .top(px(0.0))
                         .left(px(0.0))
@@ -6008,14 +10299,19 @@ pub fn render_staged<T: 'static>(
                         })),
                 );
             }
-            let remove_id = format!("staged-remove-{id}");
-            register_staged_stop(&stops, &remove_id);
-            let remove_ring = focused(remove_id.clone());
+            let (remove_id, remove_word, _) = tile_stop(
+                if editable { 1 } else { 0 },
+                1,
+                MediaAction::RemoveStaged(id),
+                "staged-remove-",
+                &|| i18n::t("common.remove", props.locale),
+            );
+            let remove_ring = props.focused_stop == Some(&*remove_id);
             tile_div = tile_div.child(
                 div()
                     .id(remove_id)
                     .role(Role::Button)
-                    .aria_label(i18n::t("common.remove", props.locale))
+                    .aria_label(remove_word)
                     .absolute()
                     .top(px(theme.spacing.s1))
                     .right(px(theme.spacing.s1))
@@ -6039,15 +10335,20 @@ pub fn render_staged<T: 'static>(
                 // on the scrim, and its hint rides the
                 // description. A GIF never offers it; only
                 // an editable photo is capped.
-                let hd_id = format!("staged-hd-{id}");
-                register_staged_stop(&stops, &hd_id);
-                let hd_ring = focused(hd_id.clone());
+                let (hd_id, hd_word, hd_stood) = tile_stop(
+                    2,
+                    2,
+                    MediaAction::ToggleStagedHd(id),
+                    "staged-hd-",
+                    &|| i18n::t("editor.hd", props.locale),
+                );
+                let hd_ring = props.focused_stop == Some(&*hd_id);
                 tile_div = tile_div.child(
                     div()
                         .id(hd_id)
                         .role(Role::Button)
-                        .aria_label(i18n::t("editor.hd", props.locale))
-                        .aria_description(i18n::t("editor.hd_hint", props.locale))
+                        .aria_label(hd_word.clone())
+                        .aria_description(words.hd_hint.clone())
                         .aria_selected(item.hd)
                         .absolute()
                         .bottom(px(theme.spacing.s1))
@@ -6065,7 +10366,11 @@ pub fn render_staged<T: 'static>(
                         .text_color(if item.hd { theme.colors.on_accent } else { ON_SCRIM }.gpui())
                         .cursor_pointer()
                         .when(hd_ring, |chip| chip.border_2().border_color(colors.accent.gpui()))
-                        .child(i18n::t("editor.hd", props.locale))
+                        .child(if hd_stood {
+                            hd_word
+                        } else {
+                            i18n::t("editor.hd", props.locale).into()
+                        })
                         .on_click(cx.listener(move |this, _event, _window, cx| {
                             on_action(this, MediaAction::ToggleStagedHd(id), cx);
                         })),
@@ -6092,8 +10397,7 @@ pub fn render_staged<T: 'static>(
                         .child(item.size_label.clone()),
                 )
                 .into_any_element()
-        })
-        .collect();
+        }));
     // The caption field, the view-once toggle and Send
     // paint below the tiles in that order and register
     // as focus stops in the same order, with the egui
@@ -6103,12 +10407,103 @@ pub fn render_staged<T: 'static>(
     // long description, Send a button that rests
     // disabled, answering no click and leaving the
     // stops, while a send stands.
-    register_staged_stop(&stops, "media-staged-caption");
-    let caption_hint = i18n::t("attach.caption_hint", props.locale);
+    // The tail stops stand direct behind the
+    // tiles at the stop cursor, where the standing
+    // tail already names them, so each row
+    // registers and its element id and word clone
+    // off its standing stop with no pass over the
+    // standing stops, no scan per row or word and
+    // no copy built from the standing word; where
+    // the stops drifted from the tiles, a stop
+    // set built from these same items cannot
+    // reach, each row shares its drift tail stop
+    // whole, built once from the literal id and
+    // the standing locale or Send word, instead
+    // of building it per paint or scanning the
+    // standing stops for it. The rows
+    // stamp their role and accessible name direct,
+    // the tile controls' own form, so the
+    // accessibility node owns the same shared word
+    // the paint owns instead of a string copy of
+    // it: the caption a text input carrying its
+    // value, its hint speaking as the name alone
+    // and never stamped again as a placeholder,
+    // the view-once toggle a toggled button under
+    // its long name, and Send a plain button, its
+    // disabled state answering no click while a
+    // send stands.
+    let tail_pos = stop_pos.get();
+    let direct_tail = if tail_pos == usize::MAX {
+        None
+    } else {
+        staged_tail_direct(&stops[tail_pos..])
+    };
+    // The direct tail validates slot by slot
+    // against the tray standing now, the view-once
+    // offer, the sending leg and the Send count
+    // among them: a slot that stands registers its
+    // standing stop whole, a missing slot builds
+    // direct beside the rows that read it, and a
+    // slot the tray no longer names, a toggle no
+    // longer offered or a Send behind a standing
+    // send, registers nothing. A missing slot
+    // shares its drift tail stop whole, built
+    // once where it first stood, instead of
+    // building it per paint. An empty tray
+    // builds no tail slot at all.
+    let first_kind = props.items.first().map(|entry| entry.as_ref().kind);
+    let stands = staged_direct_tail_stands(
+        direct_tail,
+        props.items.len(),
+        first_kind,
+        props.sending,
+        props.locale,
+    );
+    let (direct_caption, direct_view_once, direct_send) =
+        direct_tail.unwrap_or((None, None, None));
+    let built_caption = (!props.items.is_empty() && !stands[0])
+        .then(|| staged_drift_caption_stop(props.locale));
+    let built_view_once = (view_once_offered_for(props.items.len(), first_kind)
+        && !stands[1])
+        .then(|| staged_drift_view_once_stop(props.locale));
+    let built_send = (!props.items.is_empty() && !props.sending && !stands[2])
+        .then(|| staged_drift_send_stop(props.items.len(), props.locale));
+    let caption_stop = if stands[0] {
+        direct_caption
+    } else {
+        built_caption.as_deref()
+    };
+    let view_once_stop = if stands[1] {
+        direct_view_once
+    } else {
+        built_view_once.as_deref()
+    };
+    let send_stop = if stands[2] {
+        direct_send
+    } else {
+        built_send.as_deref()
+    };
+    if let Some(stop) = caption_stop {
+        register_staged_stop(stop);
+    }
+    let caption_hint = caption_stop
+        .map(|stop| stop.word.clone())
+        .unwrap_or_else(|| i18n::t("attach.caption_hint", props.locale).into());
+    let caption_id = caption_stop
+        .map(|stop| stop.element_id.clone())
+        .unwrap_or_else(|| "media-staged-caption".into());
     let caption_empty = props.caption.is_empty();
+    // The caption value stands shared whole while
+    // it stands, cloned for the accessibility
+    // value and the painted child alike instead
+    // of copying the caller string into both.
+    let caption_value = staged_caption_value(props.caption);
     let caption_ring = props.caption_focused || props.focused_stop == Some("media-staged-caption");
-    let caption_field = a11y::text_input(caption_hint, props.caption, caption_hint)
-        .apply(div().id("media-staged-caption"))
+    let caption_field = div()
+        .id(caption_id)
+        .role(Role::TextInput)
+        .aria_label(caption_hint.clone())
+        .aria_value(caption_value.clone())
         .min_h(px(theme.layout.search_pill))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2_5))
@@ -6129,9 +10524,9 @@ pub fn render_staged<T: 'static>(
                     if caption_empty { colors.text_secondary } else { colors.text_primary }.gpui(),
                 )
                 .child(if caption_empty {
-                    caption_hint.to_owned()
+                    caption_hint
                 } else {
-                    props.caption.to_owned()
+                    caption_value
                 }),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -6142,15 +10537,29 @@ pub fn render_staged<T: 'static>(
         .flex()
         .flex_col()
         .gap(px(theme.spacing.s3))
-        .child(div().flex().gap(px(theme.spacing.s3)).overflow_hidden().children(tiles))
+        .child(tile_row)
         .child(caption_field);
-    if view_once_offered(props.items) {
-        register_staged_stop(&stops, "media-staged-view-once");
-        let on = props.items[0].view_once;
+    if view_once_offered_for(
+        props.items.len(),
+        props.items.first().map(|entry| entry.as_ref().kind),
+    ) {
+        if let Some(stop) = view_once_stop {
+            register_staged_stop(stop);
+        }
+        let on = props.items[0].as_ref().view_once;
         let ring = props.focused_stop == Some("media-staged-view-once");
+        let view_once_word = view_once_stop
+            .map(|stop| stop.word.clone())
+            .unwrap_or_else(|| i18n::t("attach.view_once", props.locale).into());
+        let view_once_id = view_once_stop
+            .map(|stop| stop.element_id.clone())
+            .unwrap_or_else(staged_view_once_element_id);
         tray = tray.child(
-            a11y::toggle_button(i18n::t("attach.view_once", props.locale), on)
-                .apply(div().id("media-staged-view-once"))
+            div()
+                .id(view_once_id)
+                .role(Role::Button)
+                .aria_label(view_once_word)
+                .aria_toggled(if on { Toggled::True } else { Toggled::False })
                 .py(px(theme.spacing.s2_5))
                 .px(px(theme.spacing.s2))
                 .flex()
@@ -6164,7 +10573,7 @@ pub fn render_staged<T: 'static>(
                         .flex_1()
                         .text_size(px(theme.type_scale.body2))
                         .text_color(colors.text_primary.gpui())
-                        .child(i18n::t("view_once.label", props.locale)),
+                        .child(words.view_once_short.clone()),
                 )
                 .child(
                     div()
@@ -6191,12 +10600,32 @@ pub fn render_staged<T: 'static>(
                 })),
         );
     }
-    register_staged_stop(&stops, "media-staged-send");
-    let send_label = staged_send_label(props.items.len(), props.sending, props.locale);
+    if let Some(stop) = send_stop {
+        register_staged_stop(stop);
+    }
+    // The Send word and element id stand on the
+    // standing stop the same way, the count already
+    // riding the word for an album, so the paint
+    // formats no send word of its own; while a send
+    // stands no Send stop stands, and the sending
+    // word and the literal element id stand in the
+    // locale words and the literal ids instead,
+    // shared whole per paint the same way.
+    let send_label = if props.sending {
+        words.sending.clone()
+    } else {
+        send_stop
+            .map(|stop| stop.word.clone())
+            .unwrap_or_else(|| staged_send_label(props.items.len(), false, props.locale).into())
+    };
+    let send_id = send_stop
+        .map(|stop| stop.element_id.clone())
+        .unwrap_or_else(staged_send_element_id);
     let send_ring = !props.sending && props.focused_stop == Some("media-staged-send");
-    let send_button = a11y::button(send_label.clone())
-        .with_disabled(props.sending)
-        .apply(div().id("media-staged-send"))
+    let send_button = div()
+        .id(send_id)
+        .role(Role::Button)
+        .aria_label(send_label.clone())
         .px(px(theme.spacing.s5))
         .py(px(theme.spacing.s2_5))
         .rounded(px(theme.radius.button_medium))
@@ -6232,6 +10661,23 @@ pub fn render_staged<T: 'static>(
 /// grid. The caller anchors it above the composer. Sticker
 /// and GIF thumbnails scope one `image_cache(retain_all(..))`;
 /// the GIF tab is local only and says so in its empty state.
+/// Every painted control registers a focus stop in painted
+/// order while the shell collects, so Tab traps inside the
+/// popover and Enter dispatches the standing stop, the
+/// modal pattern; outside a collection no ring paints.
+/// The picker scroll body's height: the standard
+/// 320 pt, yielding when the caller's available height
+/// cannot hold the tab strip, the search field and
+/// the body together, never under a usable floor. A
+/// stray measure rests at the standard height.
+#[must_use]
+pub fn picker_scroll_height(max_height: Option<f32>) -> f32 {
+    match max_height {
+        Some(height) if height.is_finite() => (height - 160.0).clamp(96.0, 320.0),
+        _ => 320.0,
+    }
+}
+
 pub fn render_picker<T: 'static>(
     props: &PickerProps<'_>,
     cx: &mut Context<T>,
@@ -6246,11 +10692,18 @@ pub fn render_picker<T: 'static>(
         .map(|(index, tab)| {
             let tab = *tab;
             let active = state.tab == tab;
+            let stop_id = format!("media-picker-tab-{index}");
+            let focused = register_focus_stop(
+                &stop_id,
+                tab.label(props.locale),
+                MediaAction::SelectPickerTab(tab),
+            );
             div()
-                .id(("media-picker-tab", index))
+                .id(stop_id)
                 .role(Role::Button)
                 .aria_label(tab.label(props.locale))
                 .aria_selected(active)
+                .when(focused, |tab| tab.border_2().border_color(colors.focus_ring.gpui()))
                 .flex_1()
                 .h(px(TAB_H))
                 .flex()
@@ -6282,34 +10735,49 @@ pub fn render_picker<T: 'static>(
                 .into_any_element()
         })
         .collect();
-    let body: AnyElement = match state.tab {
-        PickerTab::Emoji => emoji_body(props, cx, on_action).into_any_element(),
-        PickerTab::Stickers => sticker_body(props, cx, on_action).into_any_element(),
-        PickerTab::Gifs => gif_body(props, cx, on_action).into_any_element(),
+    // The search field builds before the body so its
+    // stop registers in painted order, tabs then
+    // search then the open tab's controls.
+    let search = search_field(
+        theme,
+        "media-picker-search",
+        &state.query,
+        state.tab.search_hint(props.locale),
+        FieldId::PickerSearch,
+        SearchTarget::Picker,
+        props.locale,
+        cx,
+        on_action,
+    );
+    // The body sections are the scroll body's direct
+    // children, grid rows included, and the body names
+    // the child the Tab ring stands on: landing on a
+    // cell below the fold scrolls its row into view.
+    let (body, focused_child) = match state.tab {
+        PickerTab::Emoji => emoji_body(props, cx, on_action),
+        PickerTab::Stickers => sticker_body(props, cx, on_action),
+        PickerTab::Gifs => gif_body(props, cx, on_action),
     };
+    if focus_collection_active() {
+        state
+            .scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
+    }
     let panel = surface(theme)
         .w(px(props.width))
         .flex()
         .flex_col()
         .child(div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).flex().children(tabs))
-        .child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s3)).child(search_field(
-            theme,
-            "media-picker-search",
-            &state.query,
-            state.tab.search_hint(props.locale),
-            FieldId::PickerSearch,
-            SearchTarget::Picker,
-            cx,
-            on_action,
-        )))
+        .child(div().px(px(theme.spacing.s4)).py(px(theme.spacing.s3)).child(search))
         .child(
             div()
                 .id("media-picker-scroll")
-                .h(px(320.0))
+                .h(px(picker_scroll_height(props.max_height)))
                 .overflow_y_scroll()
+                .track_scroll(state.scroll.handle())
                 .flex()
                 .flex_col()
-                .child(body),
+                .children(body),
         );
     image_cache(retain_all("media-picker")).child(panel).into_any_element()
 }
@@ -6318,7 +10786,7 @@ fn emoji_body<T: 'static>(
     props: &PickerProps<'_>,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let state = props.state;
@@ -6328,14 +10796,21 @@ fn emoji_body<T: 'static>(
         .map(|(index, category)| {
             let category = *category;
             let active = state.category == category && state.query.trim().is_empty();
+            let stop_id = format!("media-emoji-category-{index}");
+            let focused = register_focus_stop(
+                &stop_id,
+                category.label(props.locale),
+                MediaAction::SelectEmojiCategory(category),
+            );
             div()
-                .id(("media-emoji-category", index))
+                .id(stop_id)
                 .role(Role::Button)
                 .aria_label(category.label(props.locale))
                 .aria_selected(active)
                 .size(px(theme.layout.hit_target_min))
                 .flex_none()
                 .rounded_full()
+                .when(focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -6354,36 +10829,8 @@ fn emoji_body<T: 'static>(
                 .into_any_element()
         })
         .collect();
-    let tones: Vec<AnyElement> = SkinTone::ALL
-        .iter()
-        .enumerate()
-        .map(|(index, tone)| {
-            let tone = *tone;
-            let active = state.skin_tone == tone;
-            div()
-                .id(("media-skin-tone", index))
-                .role(Role::Button)
-                .aria_label(tone.label(props.locale))
-                .aria_selected(active)
-                .size(px(theme.layout.hit_target_min))
-                .flex_none()
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(theme.type_scale.body))
-                .when(active, |disc| disc.bg(colors.chip_active.gpui()))
-                .cursor_pointer()
-                .hover(|style| style.bg(colors.bg_search.gpui()))
-                .child(format!("\u{270b}{}", tone.modifier()))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, MediaAction::SetSkinTone(tone), cx);
-                }))
-                .into_any_element()
-        })
-        .collect();
     let visible = state.visible_emoji(props.emojis);
-    let content: AnyElement = if visible.is_empty() {
+    let content: Vec<AnyElement> = if visible.is_empty() {
         let (title, body) = if !state.query.trim().is_empty() {
             (
                 i18n::tf("gallery.no_results_for", props.locale, &[("query", state.query.trim())]),
@@ -6400,9 +10847,15 @@ fn emoji_body<T: 'static>(
                 i18n::t("picker.no_emoji_body", props.locale).to_string(),
             )
         };
-        empty_state(theme, Icon::Smile, title, body).into_any_element()
+        vec![empty_state(theme, Icon::Smile, title, body).into_any_element()]
     } else {
-        let cell = (props.width - theme.spacing.s4 * 2.0) / EMOJI_COLS as f32;
+        // A stray pane width rests at an empty cell
+        // instead of painting a negative or non-finite grid.
+        let cell = if props.width.is_finite() {
+            ((props.width - theme.spacing.s4 * 2.0) / EMOJI_COLS as f32).clamp(0.0, 16_384.0)
+        } else {
+            0.0
+        };
         let rows: Vec<AnyElement> = visible
             .chunks(EMOJI_COLS)
             .enumerate()
@@ -6414,13 +10867,25 @@ fn emoji_body<T: 'static>(
                         // The cell paints and inserts the
                         // toned glyph, the egui picker rule.
                         let glyph = apply_skin_tone(&entry.glyph, state.skin_tone);
+                        let stop_id = format!(
+                            "media-emoji-cell-{}",
+                            row_index.saturating_mul(EMOJI_COLS).saturating_add(col_index)
+                        );
+                        let focused = register_focus_stop(
+                            &stop_id,
+                            &entry.name,
+                            MediaAction::PickEmoji(glyph.clone()),
+                        );
                         div()
-                            .id(("media-emoji-cell", row_index * EMOJI_COLS + col_index))
+                            .id(stop_id)
                             .role(Role::Button)
                             .aria_label(entry.name.clone())
                             .size(px(cell))
                             .flex_none()
                             .rounded(px(theme.radius.small))
+                            .when(focused, |cell| {
+                                cell.border_2().border_color(colors.focus_ring.gpui())
+                            })
                             .flex()
                             .items_center()
                             .justify_center()
@@ -6434,65 +10899,240 @@ fn emoji_body<T: 'static>(
                             .into_any_element()
                     })
                     .collect();
-                div().flex().children(cells).into_any_element()
+                div().px(px(theme.spacing.s4)).flex().children(cells).into_any_element()
             })
             .collect();
-        div().px(px(theme.spacing.s4)).flex().flex_col().children(rows).into_any_element()
+        rows
     };
-    div()
-        .flex()
-        .flex_col()
-        .child(
+    // The tone row paints under the grid, so it
+    // builds after the cells and its stops register
+    // last, in painted order.
+    let tones: Vec<AnyElement> = SkinTone::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, tone)| {
+            let tone = *tone;
+            let active = state.skin_tone == tone;
+            let stop_id = format!("media-skin-tone-{index}");
+            let focused = register_focus_stop(
+                &stop_id,
+                tone.label(props.locale),
+                MediaAction::SetSkinTone(tone),
+            );
             div()
-                .px(px(theme.spacing.s4))
-                .pb(px(theme.spacing.s2))
+                .id(stop_id)
+                .role(Role::Button)
+                .aria_label(tone.label(props.locale))
+                .aria_selected(active)
+                .size(px(theme.layout.hit_target_min))
+                .flex_none()
+                .rounded_full()
+                .when(focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
                 .flex()
                 .items_center()
-                .gap(px(theme.spacing.s1))
-                .overflow_hidden()
-                .children(categories),
-        )
-        .child(content)
-        .child(
-            div()
-                .px(px(theme.spacing.s4))
-                .py(px(theme.spacing.s2))
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s1))
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(theme.type_scale.caption))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(i18n::t("emoji.skin_tone", props.locale)),
-                )
-                .children(tones),
-        )
+                .justify_center()
+                .text_size(px(theme.type_scale.body))
+                .when(active, |disc| disc.bg(colors.chip_active.gpui()))
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.bg_search.gpui()))
+                .child(format!("\u{270b}{}", tone.modifier()))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, MediaAction::SetSkinTone(tone), cx);
+                }))
+                .into_any_element()
+        })
+        .collect();
+    let focused = collecting_focused_stop();
+    let focused_child = if crate::r#virtual::stop_suffix(
+        focused.as_deref(),
+        &["media-emoji-category-"],
+    )
+    .is_some()
+    {
+        Some(0)
+    } else if let Some(index) =
+        crate::r#virtual::stop_suffix(focused.as_deref(), &["media-emoji-cell-"])
+            .filter(|index| *index < visible.len())
+    {
+        Some(1 + index / EMOJI_COLS)
+    } else if crate::r#virtual::stop_suffix(focused.as_deref(), &["media-skin-tone-"]).is_some() {
+        Some(1 + content.len())
+    } else {
+        None
+    };
+    let mut sections = vec![
+        div()
+            .px(px(theme.spacing.s4))
+            .pb(px(theme.spacing.s2))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s1))
+            .overflow_hidden()
+            .children(categories)
+            .into_any_element(),
+    ];
+    sections.extend(content);
+    sections.push(
+        div()
+            .px(px(theme.spacing.s4))
+            .py(px(theme.spacing.s2))
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s1))
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(i18n::t("emoji.skin_tone", props.locale)),
+            )
+            .children(tones)
+            .into_any_element(),
+    );
+    (sections, focused_child)
 }
 
 fn sticker_body<T: 'static>(
     props: &PickerProps<'_>,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let state = props.state;
-    if props.packs.is_empty() {
-        return empty_state(
-            theme,
-            Icon::Sticker,
-            i18n::t("picker.no_stickers_title", props.locale).to_string(),
-            i18n::t("pickers.no_packs_yet", props.locale).to_string(),
+    // A standing query searches every pack, so no pack
+    // chip stands selected over results it does not own;
+    // clearing the query re-seats the open pack. The
+    // synced sections carry no names, so they stand
+    // aside while searching rather than pretending to
+    // be searched, the egui rule.
+    let searching = !state.query.trim().is_empty();
+    let synced_stand = !searching
+        && (!props.synced_favorites.is_empty() || !props.synced_recents.is_empty());
+    if props.packs.is_empty() && !synced_stand {
+        return (
+            vec![empty_state(
+                theme,
+                Icon::Sticker,
+                i18n::t("picker.no_stickers_title", props.locale).to_string(),
+                i18n::t("pickers.no_packs_yet", props.locale).to_string(),
+            )
+            .into_any_element()],
+            None,
         );
     }
+    // The synced sections sit above the local packs,
+    // separate from them: favorites and recents are
+    // the account's stickers, the packs below are this
+    // device's files, the egui sections whole. Each
+    // section shows only when non-empty.
+    let cell = if props.width.is_finite() {
+        ((props.width - theme.spacing.s4 * 2.0 - GRID_GAP * (STICKER_COLS - 1) as f32)
+            / STICKER_COLS as f32)
+            .clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    };
+    let mut synced_sections: Vec<AnyElement> = Vec::new();
+    if synced_stand {
+        for (section, label_key, items) in [
+            (0usize, "pickers.favorites", props.synced_favorites),
+            (1usize, "pickers.recents", props.synced_recents),
+        ] {
+            if items.is_empty() {
+                continue;
+            }
+            synced_sections.push(
+                div()
+                    .px(px(theme.spacing.s4))
+                    .pb(px(theme.spacing.s2))
+                    .text_size(px(theme.type_scale.caption))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(i18n::t(label_key, props.locale).to_string())
+                    .into_any_element(),
+            );
+            let row_total = items.len().div_ceil(STICKER_COLS);
+            for (row_index, chunk) in items.chunks(STICKER_COLS).enumerate() {
+                let cells: Vec<AnyElement> = chunk
+                    .iter()
+                    .enumerate()
+                    .map(|(col_index, item)| {
+                        let index =
+                            row_index.saturating_mul(STICKER_COLS).saturating_add(col_index);
+                        let label = i18n::t("stickers.sticker", props.locale).to_string();
+                        let content: AnyElement = match &item.thumb {
+                            Some(source) => sized_image(
+                                theme,
+                                source,
+                                crate::asset_cache::ImageClass::Sticker,
+                                cell,
+                                cell,
+                                ObjectFit::Contain,
+                            ),
+                            None => tile_placeholder(theme, Icon::Sticker, &label, cell)
+                                .into_any_element(),
+                        };
+                        let stop_id = format!("media-synced-sticker-cell-{section}-{index}");
+                        // Only a landed tile is a control:
+                        // a tile still fetching has nothing
+                        // to send yet, so it registers no
+                        // stop and takes no click.
+                        let focused = item.sendable
+                            && register_focus_stop(
+                                &stop_id,
+                                &label,
+                                MediaAction::PickSyncedSticker(item.filehash.clone()),
+                            );
+                        let filehash = item.filehash.clone();
+                        let sendable = item.sendable;
+                        div()
+                            .id(stop_id)
+                            .role(Role::Button)
+                            .aria_label(label)
+                            .size(px(cell))
+                            .flex_none()
+                            .rounded(px(theme.radius.small))
+                            .when(focused, |cell| {
+                                cell.border_2().border_color(colors.focus_ring.gpui())
+                            })
+                            .overflow_hidden()
+                            .when(sendable, |cell| {
+                                cell.cursor_pointer()
+                                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                            })
+                            .child(content)
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                if sendable {
+                                    on_action(
+                                        this,
+                                        MediaAction::PickSyncedSticker(filehash.clone()),
+                                        cx,
+                                    );
+                                }
+                            }))
+                            .into_any_element()
+                    })
+                    .collect();
+                synced_sections.push(
+                    div()
+                        .px(px(theme.spacing.s4))
+                        .when(row_index + 1 < row_total, |row| row.mb(px(GRID_GAP)))
+                        .pb(px(theme.spacing.s2))
+                        .flex()
+                        .gap(px(GRID_GAP))
+                        .children(cells)
+                        .into_any_element(),
+                );
+            }
+        }
+    }
+    let synced_children = synced_sections.len();
     let mut pack_row: Vec<AnyElement> = vec![pack_chip(
         theme,
         0,
         None,
         i18n::t("picker.favorites_recents", props.locale).to_string(),
-        state.pack.is_none(),
+        state.pack.is_none() && !searching,
         None,
         cx,
         on_action,
@@ -6505,14 +11145,14 @@ fn sticker_body<T: 'static>(
             index + 1,
             Some(initial),
             pack.name.clone(),
-            state.pack == Some(index),
+            state.pack == Some(index) && !searching,
             Some(index),
             cx,
             on_action,
         ));
     }
     let visible = state.visible_stickers(props.packs);
-    let content: AnyElement = if visible.is_empty() {
+    let content: Vec<AnyElement> = if visible.is_empty() {
         let (title, body) = if !state.query.trim().is_empty() {
             (
                 i18n::tf("gallery.no_results_for", props.locale, &[("query", state.query.trim())]),
@@ -6529,10 +11169,9 @@ fn sticker_body<T: 'static>(
                 i18n::t("picker.pack_empty_body", props.locale).to_string(),
             )
         };
-        empty_state(theme, Icon::Sticker, title, body).into_any_element()
+        vec![empty_state(theme, Icon::Sticker, title, body).into_any_element()]
     } else {
-        let cell = (props.width - theme.spacing.s4 * 2.0 - GRID_GAP * (STICKER_COLS - 1) as f32)
-            / STICKER_COLS as f32;
+        let row_total = visible.len().div_ceil(STICKER_COLS);
         let rows: Vec<AnyElement> = visible
             .chunks(STICKER_COLS)
             .enumerate()
@@ -6541,7 +11180,7 @@ fn sticker_body<T: 'static>(
                     .iter()
                     .enumerate()
                     .map(|(col_index, sticker)| {
-                        let index = row_index * STICKER_COLS + col_index;
+                        let index = row_index.saturating_mul(STICKER_COLS).saturating_add(col_index);
                         let content: AnyElement = match &sticker.thumb {
                             Some(source) => sized_image(
                                 theme,
@@ -6555,17 +11194,40 @@ fn sticker_body<T: 'static>(
                                 .into_any_element(),
                         };
                         let id = sticker.id;
+                        let stop_id = format!("media-sticker-cell-{index}");
+                        let focused = register_focus_stop(
+                            &stop_id,
+                            &sticker.label,
+                            MediaAction::PickSticker(id),
+                        );
+                        let favorite_label = i18n::t(
+                            if sticker.favorite {
+                                "profile.remove_favorite"
+                            } else {
+                                "profile.add_favorite"
+                            },
+                            props.locale,
+                        );
+                        let favorite_id = format!("media-sticker-favorite-{index}");
+                        let favorite_focused = register_focus_stop(
+                            &favorite_id,
+                            favorite_label,
+                            MediaAction::ToggleStickerFavorite(id),
+                        );
                         div()
                             .relative()
                             .size(px(cell))
                             .flex_none()
                             .child(
                                 div()
-                                    .id(("media-sticker-cell", index))
+                                    .id(stop_id)
                                     .role(Role::Button)
                                     .aria_label(sticker.label.clone())
                                     .size(px(cell))
                                     .rounded(px(theme.radius.small))
+                                    .when(focused, |cell| {
+                                        cell.border_2().border_color(colors.focus_ring.gpui())
+                                    })
                                     .overflow_hidden()
                                     .cursor_pointer()
                                     .hover(|style| style.bg(colors.bg_search.gpui()))
@@ -6580,21 +11242,17 @@ fn sticker_body<T: 'static>(
                             // the favorites grid and a pack.
                             .child(
                                 div()
-                                    .id(("media-sticker-favorite", index))
+                                    .id(favorite_id)
                                     .role(Role::Button)
-                                    .aria_label(i18n::t(
-                                        if sticker.favorite {
-                                            "profile.remove_favorite"
-                                        } else {
-                                            "profile.add_favorite"
-                                        },
-                                        props.locale,
-                                    ))
+                                    .aria_label(favorite_label)
                                     .absolute()
                                     .top(px(theme.spacing.s1))
                                     .right(px(theme.spacing.s1))
                                     .size(px(24.0))
                                     .rounded_full()
+                                    .when(favorite_focused, |disc| {
+                                        disc.border_2().border_color(colors.focus_ring.gpui())
+                                    })
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -6616,16 +11274,16 @@ fn sticker_body<T: 'static>(
                             .into_any_element()
                     })
                     .collect();
-                div().flex().gap(px(GRID_GAP)).children(cells).into_any_element()
+                div()
+                    .px(px(theme.spacing.s4))
+                    .when(row_index + 1 < row_total, |row| row.mb(px(GRID_GAP)))
+                    .flex()
+                    .gap(px(GRID_GAP))
+                    .children(cells)
+                    .into_any_element()
             })
             .collect();
-        div()
-            .px(px(theme.spacing.s4))
-            .flex()
-            .flex_col()
-            .gap(px(GRID_GAP))
-            .children(rows)
-            .into_any_element()
+        rows
     };
     let pack_name = state.pack.and_then(|index| props.packs.get(index)).map_or_else(
         || i18n::t("picker.favorites_recents", props.locale).to_string(),
@@ -6641,27 +11299,67 @@ fn sticker_body<T: 'static>(
             )
         },
     );
-    div()
-        .flex()
-        .flex_col()
-        .child(
+    let focused = collecting_focused_stop();
+    // The synced rows stand ahead of the pack row, so
+    // every later child index shifts by their count; a
+    // synced cell names its own section and index, and
+    // its row is the label plus the rows before it.
+    let synced_focused_child = focused.as_deref().and_then(|stop| {
+        let rest = stop.strip_prefix("media-synced-sticker-cell-")?;
+        let (section, index) = rest.split_once('-')?;
+        let section: usize = section.parse().ok()?;
+        let index: usize = index.parse().ok()?;
+        let mut child = 0usize;
+        for (standing, items) in
+            [(0usize, props.synced_favorites), (1usize, props.synced_recents)]
+        {
+            if items.is_empty() || searching {
+                continue;
+            }
+            if standing == section {
+                return (index < items.len()).then_some(child + 1 + index / STICKER_COLS);
+            }
+            child += 1 + items.len().div_ceil(STICKER_COLS);
+        }
+        None
+    });
+    let focused_child = if synced_focused_child.is_some() {
+        synced_focused_child
+    } else if crate::r#virtual::stop_suffix(focused.as_deref(), &["media-sticker-pack-"]).is_some()
+    {
+        Some(synced_children)
+    } else {
+        crate::r#virtual::stop_suffix(
+            focused.as_deref(),
+            &["media-sticker-cell-", "media-sticker-favorite-"],
+        )
+        .filter(|index| *index < visible.len())
+        .map(|index| synced_children + 2 + index / STICKER_COLS)
+    };
+    let mut sections = synced_sections;
+    if !props.packs.is_empty() {
+        sections.push(
             div()
                 .px(px(theme.spacing.s4))
                 .pb(px(theme.spacing.s2))
                 .flex()
                 .gap(px(theme.spacing.s2))
                 .overflow_hidden()
-                .children(pack_row),
-        )
-        .child(
+                .children(pack_row)
+                .into_any_element(),
+        );
+        sections.push(
             div()
                 .px(px(theme.spacing.s4))
                 .pb(px(theme.spacing.s2))
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
-                .child(pack_name),
-        )
-        .child(content)
+                .child(pack_name)
+                .into_any_element(),
+        );
+        sections.extend(content);
+    }
+    (sections, focused_child)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -6676,14 +11374,17 @@ fn pack_chip<T: 'static>(
     on_action: MediaHandler<T>,
 ) -> AnyElement {
     let colors = theme.colors;
+    let stop_id = format!("media-sticker-pack-{index}");
+    let focused = register_focus_stop(&stop_id, &label, MediaAction::SelectStickerPack(pack));
     div()
-        .id(("media-sticker-pack", index))
+        .id(stop_id)
         .role(Role::Button)
         .aria_label(label)
         .aria_selected(active)
         .size(px(40.0))
         .flex_none()
         .rounded(px(theme.radius.small))
+        .when(focused, |chip| chip.border_2().border_color(colors.focus_ring.gpui()))
         .flex()
         .items_center()
         .justify_center()
@@ -6709,7 +11410,7 @@ fn gif_body<T: 'static>(
     props: &PickerProps<'_>,
     cx: &mut Context<T>,
     on_action: MediaHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let visible = props.state.visible_gifs(props.gifs);
@@ -6729,10 +11430,17 @@ fn gif_body<T: 'static>(
                 i18n::t("picker.gif_empty_body", props.locale).to_string(),
             )
         };
-        return empty_state(theme, Icon::Play, title, body);
+        return (vec![empty_state(theme, Icon::Play, title, body).into_any_element()], None);
     }
-    let cell_w = (props.width - theme.spacing.s4 * 2.0 - GRID_GAP) / GIF_COLS as f32;
+    // A stray pane width rests at an empty cell
+    // instead of painting a negative or non-finite grid.
+    let cell_w = if props.width.is_finite() {
+        ((props.width - theme.spacing.s4 * 2.0 - GRID_GAP) / GIF_COLS as f32).clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    };
     let cell_h = cell_w * 0.66;
+    let row_total = visible.len().div_ceil(GIF_COLS);
     let rows: Vec<AnyElement> = visible
         .chunks(GIF_COLS)
         .enumerate()
@@ -6741,7 +11449,7 @@ fn gif_body<T: 'static>(
                 .iter()
                 .enumerate()
                 .map(|(col_index, gif)| {
-                    let index = row_index * GIF_COLS + col_index;
+                    let index = row_index.saturating_mul(GIF_COLS).saturating_add(col_index);
                     let content: AnyElement = match &gif.thumb {
                         Some(source) => sized_image(
                             theme,
@@ -6763,8 +11471,11 @@ fn gif_body<T: 'static>(
                             .into_any_element(),
                     };
                     let id = gif.id;
+                    let stop_id = format!("media-gif-cell-{index}");
+                    let focused =
+                        register_focus_stop(&stop_id, &gif.label, MediaAction::PickGif(id));
                     div()
-                        .id(("media-gif-cell", index))
+                        .id(stop_id)
                         .role(Role::Button)
                         .aria_label(gif.label.clone())
                         .relative()
@@ -6772,6 +11483,9 @@ fn gif_body<T: 'static>(
                         .h(px(cell_h))
                         .flex_none()
                         .rounded(px(theme.radius.small))
+                        .when(focused, |cell| {
+                            cell.border_2().border_color(colors.focus_ring.gpui())
+                        })
                         .overflow_hidden()
                         .bg(colors.bg_tile.gpui())
                         .cursor_pointer()
@@ -6803,15 +11517,271 @@ fn gif_body<T: 'static>(
                         .into_any_element()
                 })
                 .collect();
-            div().flex().gap(px(GRID_GAP)).children(cells).into_any_element()
+            div()
+                .px(px(theme.spacing.s4))
+                .when(row_index + 1 < row_total, |row| row.mb(px(GRID_GAP)))
+                .flex()
+                .gap(px(GRID_GAP))
+                .children(cells)
+                .into_any_element()
         })
         .collect();
-    div().px(px(theme.spacing.s4)).flex().flex_col().gap(px(GRID_GAP)).children(rows)
+    let focused = collecting_focused_stop();
+    let focused_child = crate::r#virtual::stop_suffix(focused.as_deref(), &["media-gif-cell-"])
+        .filter(|index| *index < visible.len())
+        .map(|index| index / GIF_COLS);
+    (rows, focused_child)
 }
 
 // ----------------------------------------------------------------
 // Camera capture render
 // ----------------------------------------------------------------
+
+
+/// One frame of the sticker pack dialog, caller-resolved
+/// from the tap's snapshot.
+#[derive(Clone, Copy)]
+pub struct StickerPackProps<'a> {
+    /// Tokens for the active scheme.
+    pub theme: Theme,
+    /// The open pack snapshot.
+    pub view: &'a StickerPackView,
+    /// Panel width; the egui dialog keeps its wider
+    /// 400 pt content, clamped narrow by the caller.
+    pub width: f32,
+    /// Interface locale for the dialog words.
+    pub locale: Locale,
+}
+
+impl std::fmt::Debug for StickerPackProps<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StickerPackProps")
+            .field("theme", &self.theme)
+            .field("view", &self.view)
+            .field("width", &self.width)
+            .finish()
+    }
+}
+
+/// Render the sticker pack dialog, the egui pack view
+/// whole: the pack icon and name at the head with its
+/// sticker count and the close button, the tapped
+/// sticker large above the grid it belongs to, the
+/// favorite state when it stands, and the pack grid
+/// whose tiles send, the tapped one ringed in the
+/// accent, scrolling inside the dialog. A view with no
+/// known pack heads with the tapped sticker itself and
+/// the plain kind label: no name is invented, and no
+/// grid stands behind it. Every painted control
+/// registers a focus stop in painted order while the
+/// shell collects, so Tab traps inside the modal.
+pub fn render_sticker_pack<T: 'static>(
+    props: &StickerPackProps<'_>,
+    cx: &mut Context<T>,
+    on_action: MediaHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let view = props.view;
+    let width = if props.width.is_finite() {
+        props.width.clamp(0.0, 16_384.0)
+    } else {
+        400.0
+    };
+    // Header: the tapped sticker, else the pack's first
+    // decoded sticker, as its icon beside the name, the
+    // native pack page's head.
+    let icon = view.preview.clone().or_else(|| {
+        view.stickers.iter().find_map(|sticker| sticker.thumb.clone())
+    });
+    let title = view
+        .pack_name
+        .clone()
+        .unwrap_or_else(|| i18n::t("stickers.sticker", props.locale).to_string());
+    let mut header = div()
+        .px(px(theme.spacing.s4))
+        .pt(px(theme.spacing.s4))
+        .flex()
+        .items_start()
+        .gap(px(theme.spacing.s2));
+    if let Some(source) = &icon {
+        header = header.child(sized_image(
+            theme,
+            source,
+            crate::asset_cache::ImageClass::Sticker,
+            40.0,
+            40.0,
+            ObjectFit::Contain,
+        ));
+    }
+    let mut head_text = div().flex_1().flex().flex_col().child(
+        div()
+            .text_size(px(theme.type_scale.body))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colors.text_primary.gpui())
+            .child(title),
+    );
+    if view.pack_name.is_some() {
+        head_text = head_text.child(
+            div()
+                .text_size(px(theme.type_scale.caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(i18n::tf(
+                    "stickers.pack_count",
+                    props.locale,
+                    &[("count", &view.stickers.len().to_string())],
+                )),
+        );
+    }
+    header = header.child(head_text).child(icon_button(
+        theme,
+        "media-sticker-pack-close",
+        Icon::X,
+        false,
+        colors.text_primary,
+        i18n::t("common.close", props.locale),
+        MediaAction::CloseStickerPack,
+        cx,
+        on_action,
+    ));
+    let mut panel = surface(theme).w(px(width)).flex().flex_col().child(header);
+    // The tapped sticker, large, when its pack stands:
+    // the sticker the user tapped is the subject, above
+    // the grid it belongs to. With no known pack the
+    // header icon already is that sticker, so no second
+    // large copy stands.
+    if let (Some(source), true) = (&view.preview, view.pack_name.is_some()) {
+        panel = panel.child(
+            div()
+                .pt(px(theme.spacing.s3))
+                .flex()
+                .justify_center()
+                .child(sized_image(
+                    theme,
+                    source,
+                    crate::asset_cache::ImageClass::Sticker,
+                    120.0,
+                    120.0,
+                    ObjectFit::Contain,
+                )),
+        );
+    }
+    // Favorite state, only when it stands: favorites
+    // are set by the phone's sync and the picker's own
+    // disc, so the row reports the state and offers no
+    // toggle.
+    if view.favorite {
+        panel = panel.child(
+            div()
+                .px(px(theme.spacing.s4))
+                .pt(px(theme.spacing.s2_5))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(icons::element_selected(
+                    Icon::Star,
+                    icons::SIZE_BADGE,
+                    colors.accent,
+                ))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(i18n::t("stickers.in_favorites", props.locale)),
+                ),
+        );
+    }
+    if !view.stickers.is_empty() {
+        // The pack grid: one 52 pt tile per sticker, the
+        // tapped one ringed in the accent, a tap sending
+        // that sticker through the picker's own send
+        // path, scrolling inside the dialog past 320.
+        let cols = (((width - theme.spacing.s4 * 2.0 + theme.spacing.s2) / 60.0).floor()
+            as usize)
+            .clamp(1, 12);
+        let rows: Vec<AnyElement> = view
+            .stickers
+            .chunks(cols)
+            .enumerate()
+            .map(|(row_index, chunk)| {
+                let cells: Vec<AnyElement> = chunk
+                    .iter()
+                    .enumerate()
+                    .map(|(col_index, sticker)| {
+                        let index = row_index.saturating_mul(cols).saturating_add(col_index);
+                        let content: AnyElement = match &sticker.thumb {
+                            Some(source) => sized_image(
+                                theme,
+                                source,
+                                crate::asset_cache::ImageClass::Sticker,
+                                52.0,
+                                52.0,
+                                ObjectFit::Contain,
+                            ),
+                            None => tile_placeholder(
+                                theme,
+                                Icon::Sticker,
+                                &sticker.label,
+                                52.0,
+                            )
+                            .into_any_element(),
+                        };
+                        let id = sticker.id;
+                        let stop_id = format!("media-sticker-pack-cell-{index}");
+                        let focused = register_focus_stop(
+                            &stop_id,
+                            &sticker.label,
+                            MediaAction::PickSticker(id),
+                        );
+                        let highlighted = view.highlight == Some(id);
+                        div()
+                            .id(stop_id)
+                            .role(Role::Button)
+                            .aria_label(sticker.label.clone())
+                            .size(px(52.0))
+                            .flex_none()
+                            .rounded(px(theme.radius.small))
+                            .when(highlighted, |cell| {
+                                cell.border_2().border_color(colors.accent.gpui())
+                            })
+                            .when(focused, |cell| {
+                                cell.border_2().border_color(colors.focus_ring.gpui())
+                            })
+                            .overflow_hidden()
+                            .cursor_pointer()
+                            .hover(|style| style.bg(colors.bg_search.gpui()))
+                            .child(content)
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                on_action(this, MediaAction::PickSticker(id), cx);
+                            }))
+                            .into_any_element()
+                    })
+                    .collect();
+                div()
+                    .px(px(theme.spacing.s4))
+                    .pb(px(theme.spacing.s2))
+                    .flex()
+                    .gap(px(theme.spacing.s2))
+                    .children(cells)
+                    .into_any_element()
+            })
+            .collect();
+        panel = panel.child(
+            div()
+                .id("media-sticker-pack-scroll")
+                .mt(px(theme.spacing.s3))
+                .max_h(px(320.0))
+                .overflow_y_scroll()
+                .track_scroll(view.scroll.handle())
+                .flex()
+                .flex_col()
+                .children(rows),
+        );
+    }
+    image_cache(retain_all("media-sticker-pack"))
+        .child(panel.pb(px(theme.spacing.s4)))
+        .into_any_element()
+}
 
 /// One frame of the camera capture dialog, caller-resolved
 /// from the capture session: the latest preview frame, or
@@ -6856,7 +11826,13 @@ pub fn render_camera<T: 'static>(
 ) -> AnyElement {
     let theme = props.theme;
     let colors = theme.colors;
-    let preview_w = (props.width - theme.spacing.s4 * 2.0).max(160.0);
+    // A stray pane width rests at the preview floor
+    // instead of painting a non-finite stage.
+    let preview_w = if props.width.is_finite() {
+        (props.width - theme.spacing.s4 * 2.0).clamp(160.0, 16_384.0)
+    } else {
+        160.0
+    };
     let preview_h = preview_w * 0.75;
     let stage: AnyElement = if let Some(error) = props.error {
         div()
@@ -6965,7 +11941,13 @@ pub fn render_location<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let state = props.state;
-    let map_w = props.width - theme.spacing.s4 * 2.0;
+    // A stray pane width rests at an empty map
+    // instead of painting a negative or non-finite stage.
+    let map_w = if props.width.is_finite() {
+        (props.width - theme.spacing.s4 * 2.0).clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    };
     let map_h = map_w * 0.62;
     let map_content: AnyElement = match (state.tiles, props.map) {
         (TileState::Ready, Some(source)) => sized_image(
@@ -7013,6 +11995,111 @@ pub fn render_location<T: 'static>(
         (Some(lat), Some(lon)) => format!("{lat:.6}, {lon:.6}"),
         _ => i18n::t("attach.location_no_pin", props.locale).to_string(),
     };
+    // Header, search, map and name build before the
+    // results so the collected stops stand in painted
+    // order.
+    let header = panel_header(
+        theme,
+        i18n::t("attach.location", props.locale),
+        props.locale,
+        MediaAction::CloseLocation,
+        cx,
+        on_action,
+    );
+    let search = div()
+        .px(px(theme.spacing.s4))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .child(div().flex_1().child(search_field(
+            theme,
+            "media-location-search",
+            &state.query,
+            i18n::t("attach.location_search_hint", props.locale),
+            FieldId::LocationSearch,
+            SearchTarget::Location,
+            props.locale,
+            cx,
+            on_action,
+        )))
+        .child(pill_button(
+            theme,
+            "media-location-search-run",
+            i18n::t("attach.location_search", props.locale).to_string(),
+            !state.searching,
+            MediaAction::LocationSearch,
+            cx,
+            on_action,
+        ));
+    let map = div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).child(
+        div()
+            .relative()
+            .w(px(map_w))
+            .h(px(map_h))
+            .rounded(px(theme.radius.panel))
+            .overflow_hidden()
+            .bg(colors.bg_tile.gpui())
+            .child(map_content)
+            .child(
+                div()
+                    .absolute()
+                    .top(px(map_h / 2.0 - 18.0))
+                    .left(px(map_w / 2.0 - 18.0))
+                    .size(px(36.0))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(colors.accent.gpui())
+                    .child(icons::element_selected(
+                        Icon::LocationOn,
+                        icons::SIZE_MENU,
+                        colors.on_accent,
+                    )),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .right(px(theme.spacing.s3))
+                    .bottom(px(theme.spacing.s3))
+                    .flex()
+                    .flex_col()
+                    .gap(px(theme.spacing.s1))
+                    .child(icon_button(
+                        theme,
+                        "media-location-zoom-in",
+                        Icon::Plus,
+                        false,
+                        theme.colors.text_primary,
+                        i18n::t("attach.location_zoom_in", props.locale),
+                        MediaAction::LocationZoomBy(1),
+                        cx,
+                        on_action,
+                    ))
+                    .child(icon_button(
+                        theme,
+                        "media-location-zoom-out",
+                        Icon::Minus,
+                        false,
+                        theme.colors.text_primary,
+                        i18n::t("attach.location_zoom_out", props.locale),
+                        MediaAction::LocationZoomBy(-1),
+                        cx,
+                        on_action,
+                    )),
+            ),
+    );
+    let name_field = div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).child(form_field(
+        theme,
+        "media-location-name",
+        i18n::t("attach.location_name", props.locale),
+        &state.name,
+        i18n::t("attach.location_name_hint", props.locale),
+        FieldId::LocationName,
+        None,
+        cx,
+        on_action,
+    ));
     let results: AnyElement = if state.searching {
         div()
             .py(px(theme.spacing.s4))
@@ -7045,8 +12132,14 @@ pub fn render_location<T: 'static>(
             .enumerate()
             .map(|(index, place)| {
                 let selected = state.selected == Some(index);
+                let row_id = format!("media-place-row-{index}");
+                let focused =
+                    register_focus_stop(&row_id, &place.name, MediaAction::PickPlace(index));
                 div()
-                    .id(("media-place-row", index))
+                    .id(row_id)
+                    .when(focused, |row| {
+                        row.border_2().border_color(colors.focus_ring.gpui())
+                    })
                     .role(Role::Button)
                     .aria_label(place.name.clone())
                     .aria_selected(selected)
@@ -7116,100 +12209,9 @@ pub fn render_location<T: 'static>(
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(
-            theme,
-            i18n::t("attach.location", props.locale),
-            props.locale,
-            MediaAction::CloseLocation,
-            cx,
-            on_action,
-        ))
-        .child(
-            div()
-                .px(px(theme.spacing.s4))
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s2))
-                .child(div().flex_1().child(search_field(
-                    theme,
-                    "media-location-search",
-                    &state.query,
-                    i18n::t("attach.location_search_hint", props.locale),
-                    FieldId::LocationSearch,
-                    SearchTarget::Location,
-                    cx,
-                    on_action,
-                )))
-                .child(pill_button(
-                    theme,
-                    "media-location-search-run",
-                    i18n::t("attach.location_search", props.locale).to_string(),
-                    !state.searching,
-                    MediaAction::LocationSearch,
-                    cx,
-                    on_action,
-                )),
-        )
-        .child(
-            div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).child(
-                div()
-                    .relative()
-                    .w(px(map_w))
-                    .h(px(map_h))
-                    .rounded(px(theme.radius.panel))
-                    .overflow_hidden()
-                    .bg(colors.bg_tile.gpui())
-                    .child(map_content)
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(map_h / 2.0 - 18.0))
-                            .left(px(map_w / 2.0 - 18.0))
-                            .size(px(36.0))
-                            .rounded_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(colors.accent.gpui())
-                            .child(icons::element_selected(
-                                Icon::LocationOn,
-                                icons::SIZE_MENU,
-                                colors.on_accent,
-                            )),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .right(px(theme.spacing.s3))
-                            .bottom(px(theme.spacing.s3))
-                            .flex()
-                            .flex_col()
-                            .gap(px(theme.spacing.s1))
-                            .child(icon_button(
-                                theme,
-                                "media-location-zoom-in",
-                                Icon::Plus,
-                                false,
-                                theme.colors.text_primary,
-                                i18n::t("attach.location_zoom_in", props.locale),
-                                MediaAction::LocationZoomBy(1),
-                                cx,
-                                on_action,
-                            ))
-                            .child(icon_button(
-                                theme,
-                                "media-location-zoom-out",
-                                Icon::Minus,
-                                false,
-                                theme.colors.text_primary,
-                                i18n::t("attach.location_zoom_out", props.locale),
-                                MediaAction::LocationZoomBy(-1),
-                                cx,
-                                on_action,
-                            )),
-                    ),
-            ),
-        )
+        .child(header)
+        .child(search)
+        .child(map)
         .child(
             div()
                 .px(px(theme.spacing.s4))
@@ -7235,17 +12237,7 @@ pub fn render_location<T: 'static>(
                         )),
                 ),
         )
-        .child(div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s3)).child(form_field(
-            theme,
-            "media-location-name",
-            i18n::t("attach.location_name", props.locale),
-            &state.name,
-            i18n::t("attach.location_name_hint", props.locale),
-            FieldId::LocationName,
-            None,
-            cx,
-            on_action,
-        )))
+        .child(name_field)
         .child(div().px(px(theme.spacing.s4)).child(results))
         .child(
             div()
@@ -7287,8 +12279,31 @@ pub fn render_contacts<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let state = props.state;
+    // Header and search build before the rows so the
+    // collected stops stand in painted order.
+    let header = panel_header(
+        theme,
+        i18n::t("attach.contact", props.locale),
+        props.locale,
+        MediaAction::CloseContacts,
+        cx,
+        on_action,
+    );
+    let search = div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
+        theme,
+        "media-contact-search",
+        &state.query,
+        i18n::t("attach.contact_search", props.locale),
+        FieldId::ContactSearch,
+        SearchTarget::Contact,
+        props.locale,
+        cx,
+        on_action,
+    ));
     let visible = state.visible(props.contacts);
-    let body: AnyElement = if visible.is_empty() {
+    let rows_stand = !visible.is_empty();
+    let body: Vec<AnyElement> = if visible.is_empty() {
+        vec![
         if !state.query.trim().is_empty() {
             empty_state(
                 theme,
@@ -7305,43 +12320,38 @@ pub fn render_contacts<T: 'static>(
                 i18n::t("attach.contact_empty", props.locale).to_string(),
             )
             .into_any_element()
-        }
+        }]
     } else {
         let rows: Vec<AnyElement> = visible
             .iter()
             .enumerate()
             .map(|(index, contact)| {
                 let selected = state.selected.contains(&contact.id);
-                let initial = contact
-                    .name
-                    .chars()
-                    .next()
-                    .map(|ch| ch.to_uppercase().to_string())
-                    .unwrap_or_default();
-                let avatar: AnyElement = match &contact.avatar {
-                    Some(source) => sized_image(
-                        theme,
-                        source,
-                        crate::asset_cache::ImageClass::Avatar,
-                        theme.layout.avatar_list,
-                        theme.layout.avatar_list,
-                        ObjectFit::Cover,
-                    ),
-                    None => div()
-                        .size(px(theme.layout.avatar_list))
-                        .rounded_full()
-                        .bg(colors.bg_search.gpui())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(colors.text_secondary.gpui())
-                        .text_size(px(theme.type_scale.heading))
-                        .child(initial)
-                        .into_any_element(),
-                };
+                // The one avatar facade: the photo as
+                // itself, otherwise the person silhouette
+                // in the identity tint pair, never a
+                // manual initial disc.
+                let avatar: AnyElement = crate::avatar::seeded_state(
+                    theme,
+                    &contact.name,
+                    crate::avatar::AvatarKind::Person,
+                    match &contact.avatar {
+                        Some(source) => crate::avatar::AvatarPhoto::Photo(source),
+                        None if contact.avatar_loading => crate::avatar::AvatarPhoto::Loading,
+                        None => crate::avatar::AvatarPhoto::Absent,
+                    },
+                    theme.layout.avatar_list,
+                    contact.avatar_seed,
+                );
                 let id = contact.id;
+                let row_id = format!("media-contact-row-{index}");
+                let focused =
+                    register_focus_stop(&row_id, &contact.name, MediaAction::ToggleContact(id));
                 div()
-                    .id(("media-contact-row", index))
+                    .id(row_id)
+                    .when(focused, |row| {
+                        row.border_2().border_color(colors.focus_ring.gpui())
+                    })
                     .role(Role::Button)
                     .aria_label(contact.name.clone())
                     .aria_selected(selected)
@@ -7412,38 +12422,37 @@ pub fn render_contacts<T: 'static>(
                     .into_any_element()
             })
             .collect();
-        div().py(px(theme.spacing.s2)).flex().flex_col().children(rows).into_any_element()
+        rows
     };
+    if focus_collection_active() {
+        // Tab landing on a contact row reveals it: the
+        // rows are the scroll body's direct children,
+        // so the carried index is the child to show.
+        let focused = collecting_focused_stop();
+        let focused_child = rows_stand
+            .then(|| crate::r#virtual::stop_suffix(focused.as_deref(), &["media-contact-row-"]))
+            .flatten()
+            .filter(|index| *index < visible.len());
+        state
+            .scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
+    }
     let mut panel = surface(theme)
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(
-            theme,
-            i18n::t("attach.contact", props.locale),
-            props.locale,
-            MediaAction::CloseContacts,
-            cx,
-            on_action,
-        ))
-        .child(div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
-            theme,
-            "media-contact-search",
-            &state.query,
-            i18n::t("attach.contact_search", props.locale),
-            FieldId::ContactSearch,
-            SearchTarget::Contact,
-            cx,
-            on_action,
-        )))
+        .child(header)
+        .child(search)
         .child(
             div()
                 .id("media-contact-scroll")
                 .h(px(360.0))
                 .overflow_y_scroll()
+                .track_scroll(state.scroll.handle())
+                .when(rows_stand, |scroll| scroll.py(px(theme.spacing.s2)))
                 .flex()
                 .flex_col()
-                .child(body),
+                .children(body),
         );
     if state.multi {
         let label = if state.selected.is_empty() {
@@ -7486,6 +12495,27 @@ pub fn render_forward<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let state = props.state;
+    // Header and search build before the chips and rows
+    // so the collected stops stand in painted order.
+    let header = panel_header(
+        theme,
+        i18n::t("forward.title", props.locale),
+        props.locale,
+        MediaAction::CloseForward,
+        cx,
+        on_action,
+    );
+    let search = div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
+        theme,
+        "media-forward-search",
+        &state.query,
+        i18n::t("forward.search", props.locale),
+        FieldId::ForwardSearch,
+        SearchTarget::Forward,
+        props.locale,
+        cx,
+        on_action,
+    ));
     let visible = state.visible(props.targets);
     let chips: Vec<AnyElement> = state
         .picked
@@ -7494,14 +12524,24 @@ pub fn render_forward<T: 'static>(
         .enumerate()
         .map(|(index, target)| {
             let chat_id = target.chat_id;
+            let chip_id = format!("media-forward-chip-{index}");
+            let chip_label = i18n::tf(
+                "common.remove_named",
+                props.locale,
+                &[("name", &target.name)],
+            );
+            let focused = register_focus_stop(
+                &chip_id,
+                &chip_label,
+                MediaAction::ToggleForwardTarget(chat_id),
+            );
             div()
-                .id(("media-forward-chip", index))
+                .id(chip_id)
+                .when(focused, |chip| {
+                    chip.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .role(Role::Button)
-                .aria_label(i18n::tf(
-                    "common.remove_named",
-                    props.locale,
-                    &[("name", &target.name)],
-                ))
+                .aria_label(chip_label)
                 .px(px(theme.spacing.s3))
                 .py(px(theme.spacing.s1_5))
                 .rounded_full()
@@ -7524,8 +12564,10 @@ pub fn render_forward<T: 'static>(
                 .into_any_element()
         })
         .collect();
-    let body: AnyElement = if visible.is_empty() {
-        if !state.query.trim().is_empty() {
+    let rows_stand = !visible.is_empty();
+    let caption_stands = rows_stand && state.query.trim().is_empty();
+    let body: Vec<AnyElement> = if visible.is_empty() {
+        vec![if !state.query.trim().is_empty() {
             empty_state(
                 theme,
                 Icon::Search,
@@ -7541,43 +12583,41 @@ pub fn render_forward<T: 'static>(
                 i18n::t("forward.empty_body", props.locale).to_string(),
             )
             .into_any_element()
-        }
+        }]
     } else {
         let rows: Vec<AnyElement> = visible
             .iter()
             .enumerate()
             .map(|(index, target)| {
                 let selected = state.picked.contains(&target.chat_id);
-                let initial = target
-                    .name
-                    .chars()
-                    .next()
-                    .map(|ch| ch.to_uppercase().to_string())
-                    .unwrap_or_default();
-                let avatar: AnyElement = match &target.avatar {
-                    Some(source) => sized_image(
-                        theme,
-                        source,
-                        crate::asset_cache::ImageClass::Avatar,
-                        theme.layout.avatar_list,
-                        theme.layout.avatar_list,
-                        ObjectFit::Cover,
-                    ),
-                    None => div()
-                        .size(px(theme.layout.avatar_list))
-                        .rounded_full()
-                        .bg(colors.bg_search.gpui())
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(colors.text_secondary.gpui())
-                        .text_size(px(theme.type_scale.heading))
-                        .child(initial)
-                        .into_any_element(),
-                };
+                // The one avatar facade: the photo as
+                // itself, otherwise the chat kind's
+                // silhouette form, never a manual initial
+                // disc.
+                let avatar: AnyElement = crate::avatar::seeded_state(
+                    theme,
+                    &target.name,
+                    target.kind,
+                    match &target.avatar {
+                        Some(source) => crate::avatar::AvatarPhoto::Photo(source),
+                        None if target.avatar_loading => crate::avatar::AvatarPhoto::Loading,
+                        None => crate::avatar::AvatarPhoto::Absent,
+                    },
+                    theme.layout.avatar_list,
+                    target.avatar_seed,
+                );
                 let chat_id = target.chat_id;
+                let row_id = format!("media-forward-row-{index}");
+                let focused = register_focus_stop(
+                    &row_id,
+                    &target.name,
+                    MediaAction::ToggleForwardTarget(chat_id),
+                );
                 div()
-                    .id(("media-forward-row", index))
+                    .id(row_id)
+                    .when(focused, |row| {
+                        row.border_2().border_color(colors.focus_ring.gpui())
+                    })
                     .role(Role::Button)
                     .aria_label(target.name.clone())
                     .aria_selected(selected)
@@ -7628,41 +12668,41 @@ pub fn render_forward<T: 'static>(
                     .into_any_element()
             })
             .collect();
-        let mut list = div().py(px(theme.spacing.s2)).flex().flex_col();
-        if state.query.trim().is_empty() {
-            list = list.child(
+        let mut list: Vec<AnyElement> = Vec::new();
+        if caption_stands {
+            list.push(
                 div()
                     .px(px(theme.spacing.s4))
                     .py(px(theme.spacing.s2))
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_secondary.gpui())
-                    .child(i18n::t("forward.recent_chats", props.locale)),
+                    .child(i18n::t("forward.recent_chats", props.locale))
+                    .into_any_element(),
             );
         }
-        list.children(rows).into_any_element()
+        list.extend(rows);
+        list
     };
+    if focus_collection_active() {
+        // Tab landing on a destination row reveals it:
+        // the caption, while it stands, is the scroll
+        // body's first child and the rows follow.
+        let focused = collecting_focused_stop();
+        let focused_child = rows_stand
+            .then(|| crate::r#virtual::stop_suffix(focused.as_deref(), &["media-forward-row-"]))
+            .flatten()
+            .filter(|index| *index < visible.len())
+            .map(|index| index + usize::from(caption_stands));
+        state
+            .scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
+    }
     let mut panel = surface(theme)
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(
-            theme,
-            i18n::t("forward.title", props.locale),
-            props.locale,
-            MediaAction::CloseForward,
-            cx,
-            on_action,
-        ))
-        .child(div().px(px(theme.spacing.s4)).pb(px(theme.spacing.s3)).child(search_field(
-            theme,
-            "media-forward-search",
-            &state.query,
-            i18n::t("forward.search", props.locale),
-            FieldId::ForwardSearch,
-            SearchTarget::Forward,
-            cx,
-            on_action,
-        )));
+        .child(header)
+        .child(search);
     if !chips.is_empty() {
         panel = panel.child(
             div()
@@ -7679,9 +12719,11 @@ pub fn render_forward<T: 'static>(
             .id("media-forward-scroll")
             .h(px(360.0))
             .overflow_y_scroll()
+            .track_scroll(state.scroll.handle())
+            .when(rows_stand, |scroll| scroll.py(px(theme.spacing.s2)))
             .flex()
             .flex_col()
-            .child(body),
+            .children(body),
     );
     if state.can_send() {
         panel = panel.child(
@@ -7717,6 +12759,27 @@ pub fn render_poll<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let draft = props.draft;
+    // Header and question build before the options so
+    // the collected stops stand in painted order.
+    let header = panel_header(
+        theme,
+        i18n::t("poll.create_title", props.locale),
+        props.locale,
+        MediaAction::ClosePoll,
+        cx,
+        on_action,
+    );
+    let question = form_field(
+        theme,
+        "media-poll-question",
+        i18n::t("poll.question", props.locale),
+        &draft.question,
+        i18n::t("poll.ask_question", props.locale),
+        FieldId::PollQuestion,
+        props.focused,
+        cx,
+        on_action,
+    );
     let options: Vec<AnyElement> = draft
         .options
         .iter()
@@ -7728,7 +12791,7 @@ pub fn render_poll<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .child(div().flex_1().child(form_field(
                     theme,
-                    ("media-poll-option", index),
+                    format!("media-poll-option-{index}"),
                     i18n::t("poll.option", props.locale),
                     option,
                     i18n::t("poll.option", props.locale),
@@ -7740,7 +12803,7 @@ pub fn render_poll<T: 'static>(
                 .when(draft.options.len() > 2, |row| {
                     row.child(icon_button(
                         theme,
-                        ("media-poll-remove", index),
+                        format!("media-poll-remove-{index}"),
                         Icon::X,
                         false,
                         theme.colors.text_primary,
@@ -7757,31 +12820,14 @@ pub fn render_poll<T: 'static>(
         .w(px(props.width))
         .flex()
         .flex_col()
-        .child(panel_header(
-            theme,
-            i18n::t("poll.create_title", props.locale),
-            props.locale,
-            MediaAction::ClosePoll,
-            cx,
-            on_action,
-        ))
+        .child(header)
         .child(
             div()
                 .px(px(theme.spacing.s4))
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.s3))
-                .child(form_field(
-                    theme,
-                    "media-poll-question",
-                    i18n::t("poll.question", props.locale),
-                    &draft.question,
-                    i18n::t("poll.ask_question", props.locale),
-                    FieldId::PollQuestion,
-                    props.focused,
-                    cx,
-                    on_action,
-                ))
+                .child(question)
                 .children(options),
         );
     if draft.options.len() < POLL_MAX_OPTIONS {
@@ -8032,11 +13078,25 @@ mod tests {
         // cap, under the 256 sticker cap) stay Sticker
         // and count as no media at all.
         let theme = Theme::dark();
+        // Real files: a path source now stands only
+        // behind a header inside the decode bound, so
+        // invented paths would build no source at all.
+        let dir = std::env::temp_dir()
+            .join(format!("whatnext-gpui-sticker-class-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut png: Vec<u8> = Vec::new();
+        image::DynamicImage::new_rgb8(8, 8)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
         for id in 0..200 {
+            let path = dir.join(format!("{id}.png"));
+            std::fs::write(&path, &png).unwrap();
             let source = crate::asset_cache::resource_source(
-                std::path::PathBuf::from(format!("/stickers/{id}.webp")),
+                path,
                 crate::asset_cache::ImageClass::Sticker,
-            );
+            )
+            .expect("a sound sticker file builds its source");
             let _painted = sized_image(
                 theme,
                 &source,
@@ -8046,11 +13106,12 @@ mod tests {
                 ObjectFit::Contain,
             );
         }
-        assert_eq!(
-            crate::asset_cache::registered_count(crate::asset_cache::ImageClass::Sticker),
-            200
-        );
-        assert_eq!(crate::asset_cache::registered_count(crate::asset_cache::ImageClass::Media), 0);
+        let stickers =
+            crate::asset_cache::registered_count(crate::asset_cache::ImageClass::Sticker);
+        let media = crate::asset_cache::registered_count(crate::asset_cache::ImageClass::Media);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(stickers, 200);
+        assert_eq!(media, 0);
     }
 
     #[test]
@@ -8125,8 +13186,22 @@ mod tests {
         assert!(state.toggle(ChatId(5)));
         assert!(state.toggle(ChatId(6)));
         let targets = vec![
-            ForwardTarget { chat_id: ChatId(1), name: "Emma".to_owned(), avatar: None },
-            ForwardTarget { chat_id: ChatId(2), name: "Liam".to_owned(), avatar: None },
+            ForwardTarget {
+                chat_id: ChatId(1),
+                name: "Emma".to_owned(),
+                kind: crate::avatar::AvatarKind::Person,
+                avatar: None,
+                avatar_loading: false,
+                avatar_seed: crate::avatar::seed_for("Emma"),
+            },
+            ForwardTarget {
+                chat_id: ChatId(2),
+                name: "Liam".to_owned(),
+                kind: crate::avatar::AvatarKind::Person,
+                avatar: None,
+                avatar_loading: false,
+                avatar_seed: crate::avatar::seed_for("Liam"),
+            },
         ];
         state.query = "emm".to_owned();
         let visible = state.visible(&targets);
@@ -8146,7 +13221,7 @@ mod tests {
         item
     }
 
-    fn sample() -> Vec<MediaItem> {
+    pub(super) fn sample() -> Vec<MediaItem> {
         let mut photo = item(1, MediaKind::Photo);
         photo.chat = Some(ChatId(1));
         photo.chat_name = "Emma".to_string();
@@ -8347,6 +13422,28 @@ mod tests {
     }
 
     #[test]
+    fn a_carousel_message_stands_on_the_photos_tab() {
+        let model = crate::model::DemoModel::demo();
+        let message = model
+            .messages_for(ChatId(2))
+            .into_iter()
+            .find(|message| message.kind == MessageKind::Carousel)
+            .expect("demo dataset carries a carousel")
+            .clone();
+        let kind = MediaKind::from_message(&message, None).expect("a carousel stands on a tab");
+        assert_eq!(kind, MediaKind::Carousel);
+        assert!(GalleryTab::Photos.matches(&kind));
+        assert!(!kind.viewable(), "the cards open in chat, not the viewer");
+        let mut item = item(message.id.0, kind);
+        item.apply_message_media(&message);
+        assert!(item.tile_source().is_none(), "the placeholder cell paints no card content");
+        assert_eq!(open_route(&item), OpenRoute::LocateInChat);
+        assert!(!download_eligible(&item), "no single bytes stand to download");
+        let counts = GalleryState::global().counts(std::slice::from_ref(&item));
+        assert_eq!(counts.photos, 1);
+    }
+
+    #[test]
     fn gallery_filters_by_scope_tab_and_query() {
         let items = sample();
         let mut gallery = GalleryState::for_chat(ChatId(1), "Emma");
@@ -8401,6 +13498,35 @@ mod tests {
             MediaKind::from_message(&message, Some(&link)),
             Some(MediaKind::Link { .. })
         ));
+    }
+
+    #[test]
+    fn a_carousel_message_files_as_media_and_locates() {
+        // Core counts and collects a carousel as
+        // media; the gallery files it under its own
+        // kind on the Photos tab, counts it there,
+        // paints its blocks placeholder and locates
+        // the message on tap, never a viewer or a
+        // download, the egui cell whole.
+        let model = crate::model::DemoModel::demo();
+        let mut message = model
+            .messages_for(ChatId(1))
+            .into_iter()
+            .next()
+            .expect("demo dataset carries a message")
+            .clone();
+        message.kind = MessageKind::Carousel;
+        let kind = MediaKind::from_message(&message, None).expect("a carousel stands on a tab");
+        assert_eq!(kind, MediaKind::Carousel);
+        assert_eq!(kind.label(Locale::En), "Carousel");
+        assert!(!kind.viewable());
+        assert!(GalleryTab::Photos.matches(&kind));
+        assert!(!GalleryTab::Videos.matches(&kind));
+        let carousel = item(9, kind);
+        let counts = GalleryState::global().counts(std::slice::from_ref(&carousel));
+        assert_eq!((counts.photos, counts.videos, counts.links), (1, 0, 0));
+        assert_eq!(open_route(&carousel), OpenRoute::LocateInChat);
+        assert!(!download_eligible(&carousel));
     }
 
     #[test]
@@ -8555,6 +13681,110 @@ mod tests {
     }
 
     #[test]
+    fn viewer_strip_window_keeps_the_current_thumb_on_stage() {
+        // Everything fits: the whole strip stands.
+        assert_eq!(viewer_strip_window(5, 4, 8), 0..5);
+        // A long strip windows around the current item,
+        // clamped at both ends, current always inside.
+        assert_eq!(viewer_strip_window(40, 0, 8), 0..8);
+        assert_eq!(viewer_strip_window(40, 20, 8), 16..24);
+        assert_eq!(viewer_strip_window(40, 39, 8), 32..40);
+        for current in 0..40 {
+            assert!(viewer_strip_window(40, current, 8).contains(&current));
+        }
+        // Degenerate capacities never hide the strip.
+        assert_eq!(viewer_strip_window(3, 1, 0), 0..3);
+        assert_eq!(viewer_strip_window(0, 0, 8), 0..0);
+    }
+
+    #[test]
+    fn viewer_strip_reveal_window_paints_the_ringed_cell() {
+        // No ring on the strip, a ring inside the
+        // current window and a stale ring past the
+        // strip end all keep the current window whole.
+        assert_eq!(viewer_strip_reveal_window(40, 20, None, 8), 16..24);
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(16), 8), 16..24);
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(23), 8), 16..24);
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(40), 8), 16..24);
+        // A landing outside shifts the window the
+        // least that paints it, the ringed cell at the
+        // edge it entered from, and walking on slides
+        // the window one cell per landing instead of
+        // snapping back to the current item.
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(15), 8), 15..23);
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(14), 8), 14..22);
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(24), 8), 17..25);
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(25), 8), 18..26);
+        // The far ends reveal whole at capacity, a
+        // strip that fits paints whole under every
+        // ring, and every ringed cell stands painted.
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(0), 8), 0..8);
+        assert_eq!(viewer_strip_reveal_window(40, 20, Some(39), 8), 32..40);
+        assert_eq!(viewer_strip_reveal_window(5, 4, Some(0), 8), 0..5);
+        assert_eq!(viewer_strip_reveal_window(3, 1, Some(2), 0), 0..3);
+        assert_eq!(viewer_strip_reveal_window(0, 0, Some(0), 8), 0..0);
+        for current in 0..40 {
+            for focused in 0..40 {
+                let window = viewer_strip_reveal_window(40, current, Some(focused), 8);
+                assert!(window.contains(&focused), "{current} {focused} {window:?}");
+                assert_eq!(window.len(), 8);
+            }
+        }
+    }
+
+    #[test]
+    fn viewer_strip_reveal_latch_spends_when_the_current_moves() {
+        // Item ids stand apart from strip indexes, so
+        // the latch answers for the items it names,
+        // never the seats alone. A landing far outside
+        // the current window reveals its cell, and a
+        // repaint under the same ring and current item
+        // keeps the reveal whole instead of snapping
+        // back to the current thumb.
+        let reveal = StripReveal::default();
+        let ringed = Some((0, MediaId(100)));
+        assert_eq!(reveal.window(40, 20, MediaId(120), ringed, 8), 0..8);
+        assert_eq!(reveal.window(40, 20, MediaId(120), ringed, 8), 0..8);
+        // The current item moving under the held ring,
+        // an arrow step or a jump, spends the landing:
+        // the window follows the current thumb again,
+        // keeps following it, and the current item
+        // returning to the seat the reveal answered
+        // against resurrects nothing under the same
+        // ring.
+        assert_eq!(reveal.window(40, 21, MediaId(121), ringed, 8), 17..25);
+        assert_eq!(reveal.window(40, 30, MediaId(130), ringed, 8), 26..34);
+        assert_eq!(reveal.window(40, 20, MediaId(120), ringed, 8), 16..24);
+        // The ring moving to the next cell names a
+        // fresh landing and reveals it the least shift
+        // from the current window; the ring leaving the
+        // strip clears the landing, so tabbing back to
+        // the same cell reveals it again.
+        let next = Some((1, MediaId(101)));
+        assert_eq!(reveal.window(40, 20, MediaId(120), next, 8), 1..9);
+        assert_eq!(reveal.window(40, 20, MediaId(120), None, 8), 16..24);
+        assert_eq!(reveal.window(40, 20, MediaId(120), next, 8), 1..9);
+        // Another item swapping under the ringed index
+        // names a fresh landing even after the current
+        // item spent the standing one, and a stale ring
+        // past the strip end clears the landing whole.
+        assert_eq!(reveal.window(40, 21, MediaId(121), next, 8), 17..25);
+        let swapped = Some((1, MediaId(999)));
+        assert_eq!(reveal.window(40, 21, MediaId(121), swapped, 8), 1..9);
+        assert_eq!(
+            reveal.window(40, 21, MediaId(121), Some((40, MediaId(140))), 8),
+            17..25
+        );
+        assert_eq!(reveal.window(40, 21, MediaId(121), swapped, 8), 1..9);
+        // A jump onto the ringed cell itself lands the
+        // current item inside its own window, the
+        // bordered and ringed thumb painted together.
+        let jumped = StripReveal::default();
+        assert_eq!(jumped.window(40, 20, MediaId(120), ringed, 8), 0..8);
+        assert_eq!(jumped.window(40, 0, MediaId(100), ringed, 8), 0..8);
+    }
+
+    #[test]
     fn viewer_walks_viewable_items_and_clamps() {
         let items = sample();
         let mut gallery = GalleryState::global();
@@ -8594,6 +13824,35 @@ mod tests {
         assert_eq!(AttachKind::ALL[attach.highlighted.unwrap()], AttachKind::Audio);
         assert_eq!(attach.handle_key(NavKey::Activate, &disabled), Some(AttachKind::Audio));
         assert!(!attach.open, "picking closes");
+        // Tab cycles the trap like Down, Shift+Tab like
+        // Up, wrapping at both ends and skipping the
+        // disabled rows; Home and End land on the first
+        // and last enabled rows. Enter then dispatches
+        // the row Tab landed on, and Escape closes with
+        // no pick.
+        let mut attach = AttachState::default();
+        attach.open_first(&disabled);
+        attach.handle_key(NavKey::End, &disabled);
+        assert_eq!(AttachKind::ALL[attach.highlighted.unwrap()], AttachKind::Event);
+        attach.handle_key(NavKey::Tab, &disabled);
+        assert_eq!(
+            AttachKind::ALL[attach.highlighted.unwrap()],
+            AttachKind::PhotoVideo,
+            "Tab wraps inside the trap"
+        );
+        attach.handle_key(NavKey::BackTab, &disabled);
+        assert_eq!(
+            AttachKind::ALL[attach.highlighted.unwrap()],
+            AttachKind::Event,
+            "Shift+Tab wraps back inside the trap"
+        );
+        attach.handle_key(NavKey::Home, &disabled);
+        assert_eq!(AttachKind::ALL[attach.highlighted.unwrap()], AttachKind::PhotoVideo);
+        attach.handle_key(NavKey::Tab, &disabled);
+        assert_eq!(attach.handle_key(NavKey::Activate, &disabled), Some(AttachKind::Document));
+        attach.open_first(&disabled);
+        assert_eq!(attach.handle_key(NavKey::Escape, &disabled), None);
+        assert!(!attach.open, "Escape closes with no pick");
     }
 
     #[test]
@@ -8623,6 +13882,11 @@ mod tests {
         assert_eq!(apply_skin_tone("\u{1f44d}", SkinTone::Medium), "\u{1f44d}\u{1f3fd}");
         assert_eq!(apply_skin_tone("\u{270c}\u{fe0f}", SkinTone::Dark), "\u{270c}\u{1f3ff}");
         assert_eq!(apply_skin_tone("\u{1f600}", SkinTone::Dark), "\u{1f600}");
+        // The two person entries the catalog carries past
+        // the hand set take the tone too; the selector
+        // used to repaint and change nothing for them.
+        assert_eq!(apply_skin_tone("\u{1f6b4}", SkinTone::Medium), "\u{1f6b4}\u{1f3fd}");
+        assert_eq!(apply_skin_tone("\u{1f9d8}", SkinTone::Dark), "\u{1f9d8}\u{1f3ff}");
         assert_eq!(apply_skin_tone("\u{1f44d}", SkinTone::Default), "\u{1f44d}");
     }
 
@@ -8668,6 +13932,26 @@ mod tests {
             ],
         }];
         assert_eq!(picker.visible_stickers(&packs).len(), 2, "favorite recent shows once");
+        // A query searches past the favorites seat: a
+        // sticker neither favorite nor recent still
+        // answers, by label and by its pack's name.
+        let packs = vec![StickerPack {
+            id: 2,
+            name: "Cats".to_string(),
+            stickers: vec![StickerItem {
+                id: 3,
+                label: "sleepy".to_string(),
+                thumb: None,
+                favorite: false,
+                recent: false,
+            }],
+        }];
+        picker.query = "sleep".to_string();
+        assert_eq!(picker.visible_stickers(&packs).len(), 1, "query crosses packs");
+        picker.query = "cats".to_string();
+        assert_eq!(picker.visible_stickers(&packs).len(), 1, "pack name answers");
+        picker.query.clear();
+        assert!(picker.visible_stickers(&packs).is_empty(), "rest stays favorites");
         let gifs = vec![
             GifItem {
                 id: 1,
@@ -8685,6 +13969,32 @@ mod tests {
             },
         ];
         assert_eq!(picker.visible_gifs(&gifs)[0].id, 2, "local recents first");
+    }
+
+    #[test]
+    fn sticker_pack_index_names_the_holding_pack_only() {
+        let pack = |id: u64, items: &[u64]| StickerPack {
+            id,
+            name: format!("Pack {id}"),
+            stickers: items
+                .iter()
+                .map(|item| StickerItem {
+                    id: *item,
+                    label: format!("sticker {item}"),
+                    thumb: None,
+                    favorite: false,
+                    recent: false,
+                })
+                .collect(),
+        };
+        let packs = vec![pack(1, &[10, 11]), pack(2, &[20])];
+        assert_eq!(sticker_pack_index_for_item(&packs, 10), Some(0));
+        assert_eq!(sticker_pack_index_for_item(&packs, 20), Some(1));
+        // A sticker no local pack holds names no pack:
+        // the dialog heads with the sticker itself,
+        // never an invented pack.
+        assert_eq!(sticker_pack_index_for_item(&packs, 99), None);
+        assert_eq!(sticker_pack_index_for_item(&[], 10), None);
     }
 
     #[test]
@@ -8761,7 +14071,29 @@ mod tests {
         );
         std::fs::write(dir.join(EMOJI_RECENTS_FILE), "not json").expect("corrupt fixture");
         assert!(load_emoji_recents(&dir).is_empty(), "corrupt file loads empty");
+        // A file past the byte cap loads empty too,
+        // however valid its JSON stands: the read and
+        // the parse stay bounded before the strip cap.
+        let oversize = format!("[\"{}\"]", "x".repeat(MAX_EMOJI_RECENTS_BYTES as usize));
+        std::fs::write(dir.join(EMOJI_RECENTS_FILE), oversize).expect("oversize fixture");
+        assert!(load_emoji_recents(&dir).is_empty(), "oversize file loads empty");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn media_recents_book_orders_dedupes_and_caps() {
+        let mut recents: Vec<u64> = Vec::new();
+        push_media_recent(&mut recents, 7);
+        push_media_recent(&mut recents, 9);
+        push_media_recent(&mut recents, 7);
+        assert_eq!(recents, vec![7, 9], "a standing recent moves to the front");
+        for id in 100..100 + MEDIA_RECENT_CAP as u64 + 5 {
+            push_media_recent(&mut recents, id);
+        }
+        assert_eq!(recents.len(), MEDIA_RECENT_CAP, "the book stands capped");
+        assert_eq!(recents.first(), Some(&(100 + MEDIA_RECENT_CAP as u64 + 4)));
+        assert!(!recents.contains(&7), "the oldest recent leaves past the cap");
+        assert!(!recents.contains(&9), "the next oldest leaves with it");
     }
 
     #[test]
@@ -8823,6 +14155,8 @@ mod tests {
         assert_eq!(event_minutes("2026-13-01", "09:00"), None);
         assert_eq!(event_minutes("2026-12-10", "24:00"), None);
         assert_eq!(event_minutes("2026-02-31", "09:00"), None);
+        assert_eq!(event_minutes("999999999999999999-01-01", "09:00"), None);
+        assert_eq!(event_minutes("0000-01-01", "09:00"), None);
     }
 
     #[test]
@@ -8916,6 +14250,20 @@ mod tests {
     }
 
     #[test]
+    fn picker_scroll_height_yields_on_a_short_window() {
+        // The standard body stands at desktop heights
+        // and with no caller bound; at the window
+        // minimum the body yields so the tab strip and
+        // search field stay inside the window, and a
+        // stray measure rests at the standard height.
+        assert_eq!(picker_scroll_height(None), 320.0);
+        assert_eq!(picker_scroll_height(Some(900.0)), 320.0);
+        assert_eq!(picker_scroll_height(Some(376.0)), 216.0);
+        assert_eq!(picker_scroll_height(Some(200.0)), 96.0);
+        assert_eq!(picker_scroll_height(Some(f32::NAN)), 320.0);
+    }
+
+    #[test]
     fn format_helpers_and_grid_geometry() {
         assert_eq!(format_duration(65), "1:05");
         assert_eq!(format_duration(3661), "1:01:01");
@@ -8984,6 +14332,8 @@ mod tests {
         assert!((h - 619.2).abs() < 0.01);
         // Narrow windows keep the floors.
         assert_eq!(viewer_stage_size(200.0), (240.0, 200.0));
+        assert!(viewer_stage_size(f32::MAX).0.is_finite());
+        assert!(viewer_stage_size(f32::MAX).1.is_finite());
     }
 
     #[test]
@@ -8998,7 +14348,8 @@ mod tests {
         assert!(resolved.viewer_source().is_some());
         // A JPEG header claims a source too: the format is
         // sniffed, never assumed from the caller.
-        let jpeg = item(2, MediaKind::Photo).with_photo_bytes(Some(&[0xff, 0xd8, 0xff, 0xe0]));
+        let jpeg =
+            item(2, MediaKind::Photo).with_photo_bytes(Some(crate::model::DEMO_MEDIA_PHOTO_JPEG));
         assert_eq!(jpeg.load, LoadState::Ready);
         assert!(jpeg.tile_source().is_some());
     }
@@ -9038,10 +14389,24 @@ mod tests {
             .find(|message| message.kind == crate::model::MessageKind::Image)
             .expect("demo dataset carries a photo")
             .clone();
-        // The gallery item paints the same model bytes
-        // the conversation tile paints.
+        // The demo photo carries its bytes now, so the
+        // unresolved leg clears them first: no bytes yet
+        // stands on the placeholder tile.
+        let mut bare = photo.clone();
+        bare.media_bytes = None;
+        let mut unresolved = item(photo.id.0, MediaKind::Photo);
+        unresolved.apply_message_media(&bare);
+        assert!(!unresolved.view_once);
+        assert_eq!(unresolved.load, LoadState::NotDownloaded);
+        assert!(unresolved.tile_source().is_none());
+        assert!(unresolved.viewer_source().is_none());
+        // Bytes landed on the message resolve the item
+        // through the same field the conversation tile
+        // paints.
+        let mut landed = photo.clone();
+        landed.media_bytes = Some(std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG));
         let mut resolved = item(photo.id.0, MediaKind::Photo);
-        resolved.apply_message_media(&photo);
+        resolved.apply_message_media(&landed);
         assert!(!resolved.view_once);
         assert_eq!(resolved.load, LoadState::Ready);
         assert!(resolved.tile_source().is_some());
@@ -9106,10 +14471,10 @@ mod tests {
     fn view_once_offered_only_for_single_photo_or_video() {
         let staged = |kind| StagedItem {
             id: 1,
-            name: "file".to_string(),
+            name: "file".into(),
             kind,
             thumb: None,
-            size_label: String::new(),
+            size_label: "".into(),
             view_once: false,
             hd: false,
         };
@@ -9128,10 +14493,10 @@ mod tests {
     fn staged_view_once_sent_only_for_the_single_armed_photo_or_video() {
         let armed = |id, kind| StagedItem {
             id,
-            name: "file".to_string(),
+            name: "file".into(),
             kind,
             thumb: None,
-            size_label: String::new(),
+            size_label: "".into(),
             view_once: true,
             hd: false,
         };
@@ -9157,10 +14522,10 @@ mod tests {
     fn staged_reorder_target_moves_the_ring_tile_inside_the_album() {
         let item = |id| StagedItem {
             id,
-            name: "file".to_string(),
+            name: "file".into(),
             kind: StagedKind::Photo,
             thumb: None,
-            size_label: String::new(),
+            size_label: "".into(),
             view_once: false,
             hd: false,
         };
@@ -9176,14 +14541,2150 @@ mod tests {
         assert_eq!(staged_reorder_target(&album, "staged-edit-x", 1), None, "unparsable id");
     }
 
+    /// The standing tray replays its interned stops:
+    /// a second derivation under the same key shares
+    /// every id and label allocation, the tile labels
+    /// share across tiles, and a moved key leg (the
+    /// sending flag, the locale, a tile kind) rebuilds
+    /// instead of replaying the standing words.
+    #[test]
+    fn staged_focus_stops_replay_the_interned_pair() {
+        let item = |id, kind| StagedItem {
+            id,
+            name: "file".into(),
+            kind,
+            thumb: None,
+            size_label: "".into(),
+            view_once: false,
+            hd: false,
+        };
+        let album = [item(5701, StagedKind::Photo), item(5702, StagedKind::Photo)];
+        let first = staged_focus_stops(&album, Locale::En, false);
+        let replay = staged_focus_stops(&album, Locale::En, false);
+        assert_eq!(first, replay);
+        // The replay shares the stop buffer itself, not
+        // only the interned pair inside it, and the
+        // keys-only form a shell entry walk uses shares
+        // the same buffer without an item list.
+        assert!(std::rc::Rc::ptr_eq(&first, &replay));
+        let by_keys = staged_focus_stops_by(
+            || album.iter().map(|item| (item.id, item.kind)),
+            album.len(),
+            Locale::En,
+            false,
+        );
+        assert!(std::rc::Rc::ptr_eq(&first, &by_keys));
+        for (standing, replayed) in first.iter().zip(replay.iter()) {
+            assert!(std::rc::Rc::ptr_eq(&standing.id, &replayed.id));
+            assert!(std::rc::Rc::ptr_eq(&standing.label, &replayed.label));
+        }
+        // The edit, remove and HD labels intern once
+        // and share across the album's tiles.
+        assert!(std::rc::Rc::ptr_eq(&first[0].label, &first[3].label));
+        assert!(std::rc::Rc::ptr_eq(&first[1].label, &first[4].label));
+        assert!(std::rc::Rc::ptr_eq(&first[2].label, &first[5].label));
+        // A moved tail rebuilds: Send leaves while a
+        // send stands, the matched tile prefix shares
+        // its standing allocations whole, and the
+        // rebuilt caption shares the standing pair,
+        // its word standing the same.
+        let sending = staged_focus_stops(&album, Locale::En, true);
+        assert!(!sending.iter().any(|stop| &*stop.id == "media-staged-send"));
+        assert!(std::rc::Rc::ptr_eq(&first[0].id, &sending[0].id));
+        assert!(std::rc::Rc::ptr_eq(
+            &first[first.len() - 2].id,
+            &sending[sending.len() - 1].id
+        ));
+        assert!(std::rc::Rc::ptr_eq(
+            &first[first.len() - 2].label,
+            &sending[sending.len() - 1].label
+        ));
+        // The locale leg rebuilds the labels whole.
+        let localized = staged_focus_stops(&album, Locale::Id, false);
+        assert!(!std::rc::Rc::ptr_eq(&first[0].label, &localized[0].label));
+        // A kind leg rebuilds the tile stops: a GIF
+        // tile offers its badge alone.
+        let gif = [item(5701, StagedKind::Gif), item(5702, StagedKind::Photo)];
+        let rebuilt = staged_focus_stops(&gif, Locale::En, false);
+        assert_eq!(&*rebuilt[0].id, "staged-remove-5701");
+        assert!(!std::rc::Rc::ptr_eq(&first[0].id, &rebuilt[0].id));
+    }
+
+    /// The borrowed props shape and the shared word
+    /// values: the props name the standing caller
+    /// entry slice whole, each entry naming its item
+    /// in place with no reference list between, and a
+    /// clone of either shared tile word carries its
+    /// value.
+    #[test]
+    fn staged_paint_borrows_items_and_shares_tile_words() {
+        struct Entry {
+            item: StagedItem,
+        }
+        impl AsRef<StagedItem> for Entry {
+            fn as_ref(&self) -> &StagedItem {
+                &self.item
+            }
+        }
+        let entries = [Entry {
+            item: StagedItem {
+                id: 5801,
+                name: "weekend".into(),
+                kind: StagedKind::Photo,
+                thumb: None,
+                size_label: "large".into(),
+                view_once: false,
+                hd: false,
+            },
+        }];
+        let props = StagedProps {
+            theme: Theme::dark(),
+            locale: Locale::En,
+            items: &entries[..],
+            caption: "",
+            sending: false,
+            caption_focused: false,
+            focused_stop: None,
+        };
+        assert!(std::ptr::eq(props.items[0].as_ref(), &entries[0].item));
+        assert_eq!(&*props.items[0].as_ref().name.clone(), "weekend");
+        assert_eq!(&*props.items[0].as_ref().size_label.clone(), "large");
+    }
+
+    /// The standing stops carry the cache legs whole:
+    /// a kind move no stop reads replays the buffer,
+    /// a document standing where a video stood behind
+    /// the first tile and an audio file where a GIF
+    /// stood alone, while a single video standing
+    /// where a GIF stood rebuilds, the view-once stop
+    /// arriving with it.
+    #[test]
+    fn staged_stops_replay_a_kind_no_stop_reads() {
+        let item = |id, kind| StagedItem {
+            id,
+            name: "file".into(),
+            kind,
+            thumb: None,
+            size_label: "".into(),
+            view_once: false,
+            hd: false,
+        };
+        let album = [item(5901, StagedKind::Photo), item(5902, StagedKind::Video)];
+        let first = staged_focus_stops(&album, Locale::En, false);
+        let moved = [item(5901, StagedKind::Photo), item(5902, StagedKind::Document)];
+        let replay = staged_focus_stops(&moved, Locale::En, false);
+        assert!(std::rc::Rc::ptr_eq(&first, &replay));
+        let gif = [item(5903, StagedKind::Gif)];
+        let standing = staged_focus_stops(&gif, Locale::En, false);
+        assert!(!standing.iter().any(|stop| &*stop.id == "media-staged-view-once"));
+        let audio = [item(5903, StagedKind::Audio)];
+        let replay = staged_focus_stops(&audio, Locale::En, false);
+        assert!(std::rc::Rc::ptr_eq(&standing, &replay));
+        let video = [item(5903, StagedKind::Video)];
+        let rebuilt = staged_focus_stops(&video, Locale::En, false);
+        assert!(rebuilt.iter().any(|stop| &*stop.id == "media-staged-view-once"));
+        assert!(!std::rc::Rc::ptr_eq(&standing, &rebuilt));
+    }
+
+    /// A cache miss walks the keys once: the matched
+    /// standing prefix and its tile words share whole
+    /// into the rebuilt stops, the moved tile builds
+    /// from the same walk, and the caption and Send
+    /// words the paint reads stand on the standing
+    /// stops themselves.
+    #[test]
+    fn staged_miss_walks_keys_once_and_shares_the_standing_prefix() {
+        let item = |id, kind| StagedItem {
+            id,
+            name: "file".into(),
+            kind,
+            thumb: None,
+            size_label: "".into(),
+            view_once: false,
+            hd: false,
+        };
+        let album = [item(6101, StagedKind::Photo), item(6102, StagedKind::Photo)];
+        let first = staged_focus_stops(&album, Locale::En, false);
+        let walks = std::cell::Cell::new(0usize);
+        let moved = [item(6101, StagedKind::Photo), item(6103, StagedKind::Photo)];
+        let rebuilt = staged_focus_stops_by(
+            || {
+                walks.set(walks.get() + 1);
+                moved.iter().map(|item| (item.id, item.kind))
+            },
+            moved.len(),
+            Locale::En,
+            false,
+        );
+        assert_eq!(walks.get(), 1, "a miss walks the keys once");
+        // The matched first tile shares its standing
+        // id and label allocations, and the moved tile
+        // shares the standing tile words behind it.
+        assert!(std::rc::Rc::ptr_eq(&first[0].id, &rebuilt[0].id));
+        assert!(std::rc::Rc::ptr_eq(&first[0].label, &rebuilt[0].label));
+        assert_eq!(&*rebuilt[3].id, "staged-edit-6103");
+        assert!(std::rc::Rc::ptr_eq(&first[0].label, &rebuilt[3].label));
+        assert!(std::rc::Rc::ptr_eq(&first[1].label, &rebuilt[4].label));
+        // The caption and Send stops stand direct
+        // in the standing tail, shared whole from
+        // it, the count riding Send.
+        let (caption, view_once, send) = staged_tail_stops(&rebuilt);
+        let caption = caption.expect("caption stop stands");
+        assert!(view_once.is_none(), "an album offers no view-once stop");
+        assert!(std::rc::Rc::ptr_eq(&caption.id, &first[first.len() - 2].id));
+        assert!(std::rc::Rc::ptr_eq(&caption.label, &first[first.len() - 2].label));
+        assert_eq!(&*caption.label, "Add a caption\u{2026}");
+        let send = send.expect("send stop stands");
+        assert!(std::rc::Rc::ptr_eq(&send.id, &first[first.len() - 1].id));
+        assert!(std::rc::Rc::ptr_eq(&send.label, &first[first.len() - 1].label));
+        assert_eq!(&*send.label, "Send 2");
+        // A hit walks once too and replays the buffer.
+        walks.set(0);
+        let replay = staged_focus_stops_by(
+            || {
+                walks.set(walks.get() + 1);
+                moved.iter().map(|item| (item.id, item.kind))
+            },
+            moved.len(),
+            Locale::En,
+            false,
+        );
+        assert_eq!(walks.get(), 1, "a hit walks the keys once");
+        assert!(std::rc::Rc::ptr_eq(&rebuilt, &replay));
+    }
+
+    /// A moved first tile and a moved tail intern
+    /// their words from the standing stops where the
+    /// word stands the same: the tile labels and the
+    /// caption, view-once and Send pairs share whole
+    /// behind a tile no prefix matched, and a Send
+    /// word the count moved interns fresh under the
+    /// shared id.
+    #[test]
+    fn staged_moved_tile_and_tail_share_the_standing_words() {
+        let item = |id, kind| StagedItem {
+            id,
+            name: "file".into(),
+            kind,
+            thumb: None,
+            size_label: "".into(),
+            view_once: false,
+            hd: false,
+        };
+        let single = [item(6201, StagedKind::Photo)];
+        let first = staged_focus_stops(&single, Locale::En, false);
+        // The first tile moves with no matched prefix:
+        // its labels and the whole tail share the
+        // standing allocations, the count standing.
+        let moved = [item(6202, StagedKind::Photo)];
+        let rebuilt = staged_focus_stops(&moved, Locale::En, false);
+        assert_eq!(&*rebuilt[0].id, "staged-edit-6202");
+        assert!(std::rc::Rc::ptr_eq(&first[0].label, &rebuilt[0].label));
+        assert!(std::rc::Rc::ptr_eq(&first[1].label, &rebuilt[1].label));
+        assert!(std::rc::Rc::ptr_eq(&first[2].label, &rebuilt[2].label));
+        let (caption, view_once, send) = staged_tail_stops(&rebuilt);
+        let caption = caption.expect("caption stop stands");
+        let view_once = view_once.expect("view-once stop stands");
+        let send = send.expect("send stop stands");
+        assert!(std::rc::Rc::ptr_eq(&caption.id, &first[3].id));
+        assert!(std::rc::Rc::ptr_eq(&caption.label, &first[3].label));
+        assert!(std::rc::Rc::ptr_eq(&view_once.id, &first[4].id));
+        assert!(std::rc::Rc::ptr_eq(&view_once.label, &first[4].label));
+        assert!(std::rc::Rc::ptr_eq(&send.id, &first[5].id));
+        assert!(std::rc::Rc::ptr_eq(&send.label, &first[5].label));
+        // The count moves: the Send word interns
+        // fresh under the shared id, the caption pair
+        // still sharing whole.
+        let album = [item(6202, StagedKind::Photo), item(6203, StagedKind::Photo)];
+        let grown = staged_focus_stops(&album, Locale::En, false);
+        let (caption, _, send) = staged_tail_stops(&grown);
+        let caption = caption.expect("caption stop stands");
+        let send = send.expect("send stop stands");
+        assert!(std::rc::Rc::ptr_eq(&caption.label, &first[3].label));
+        assert!(std::rc::Rc::ptr_eq(&send.id, &first[5].id));
+        assert!(!std::rc::Rc::ptr_eq(&send.label, &first[5].label));
+        assert_eq!(&*send.label, "Send 2");
+    }
+
+    /// The paint forms stand on the stops themselves:
+    /// every stop's element id and word read as its
+    /// interned id and label, the long view-once word
+    /// clones by refcount, a partial tail gaining the
+    /// view-once toggle or Send shares the literal id
+    /// and its standing word whole, and the locale
+    /// words replay whole across a locale move and
+    /// back, no locale evicting another.
+    #[test]
+    fn staged_paint_forms_and_partial_tail_ids_share_the_standing_words() {
+        let item = |id, kind| StagedItem {
+            id,
+            name: "file".into(),
+            kind,
+            thumb: None,
+            size_label: "".into(),
+            view_once: false,
+            hd: false,
+        };
+        let album = [item(6301, StagedKind::Photo), item(6302, StagedKind::Photo)];
+        let standing = staged_focus_stops(&album, Locale::En, false);
+        for stop in standing.iter() {
+            assert_eq!(&*stop.element_id, &*stop.id);
+            assert_eq!(&*stop.word, &*stop.label);
+        }
+        // The album tail names no view-once stop: the
+        // single gaining it shares the literal id and
+        // the standing locale word whole, and that
+        // word clones by refcount for the paint and
+        // its accessibility node.
+        let single = [item(6301, StagedKind::Photo)];
+        let gained = staged_focus_stops(&single, Locale::En, false);
+        let (_, view_once, send) = staged_tail_stops(&gained);
+        let view_once = view_once.expect("view-once stop stands");
+        let send = send.expect("send stop stands");
+        assert_eq!(&*view_once.element_id, "media-staged-view-once");
+        assert!(std::ptr::eq(
+            view_once.word.as_ptr(),
+            view_once.word.clone().as_ptr()
+        ));
+        let first_view_once_id = view_once.id.clone();
+        let first_view_once_label = view_once.label.clone();
+        let first_send_id = send.id.clone();
+        let first_send_label = send.label.clone();
+        // The toggle leaves with the album and gains
+        // again behind a moved tile: the literal id
+        // and the standing word share across both
+        // gains, the word standing in its locale
+        // cache while the tail lacked it.
+        let _ = staged_focus_stops(&album, Locale::En, false);
+        let moved = [item(6303, StagedKind::Photo)];
+        let regained = staged_focus_stops(&moved, Locale::En, false);
+        let (_, view_once, _) = staged_tail_stops(&regained);
+        let view_once = view_once.expect("view-once stop stands");
+        assert!(std::rc::Rc::ptr_eq(&view_once.id, &first_view_once_id));
+        assert!(std::rc::Rc::ptr_eq(&view_once.label, &first_view_once_label));
+        // Send leaves while a send stands and gains
+        // again when it settles: the literal id and
+        // the standing Send word share the same way.
+        let sending = staged_focus_stops(&moved, Locale::En, true);
+        assert!(!sending.iter().any(|stop| &*stop.id == "media-staged-send"));
+        let settled = staged_focus_stops(&moved, Locale::En, false);
+        let (_, _, send) = staged_tail_stops(&settled);
+        let send = send.expect("send stop stands");
+        assert!(std::rc::Rc::ptr_eq(&send.id, &first_send_id));
+        assert!(std::rc::Rc::ptr_eq(&send.label, &first_send_label));
+        assert_eq!(&*send.word, "Send");
+        // The locale words replay whole in their
+        // locale, the sending word among them, and
+        // moving to the other locale and back evicts
+        // nothing.
+        let english = staged_locale_words(Locale::En);
+        assert!(std::rc::Rc::ptr_eq(&english, &staged_locale_words(Locale::En)));
+        assert_eq!(&*english.sending, "Sending\u{2026}");
+        assert_eq!(&*english.view_once_short, "View once");
+        assert!(english.hd_hint.contains("HD"));
+        let indonesian = staged_locale_words(Locale::Id);
+        assert!(!std::rc::Rc::ptr_eq(&english, &indonesian));
+        assert_eq!(&*indonesian.sending, "Mengirim\u{2026}");
+        assert!(std::rc::Rc::ptr_eq(&english, &staged_locale_words(Locale::En)));
+    }
+
+    /// The tail names its stops direct behind the
+    /// tiles and a moved tile shares its id words
+    /// whole: the direct tail reads the caption,
+    /// view-once and Send stops in painted order
+    /// with no scan, a slice naming tile stops
+    /// answers nothing for the fallback, tiles
+    /// standing in the other order share every id
+    /// allocation with the order they left, and
+    /// the caption value shares whole while it
+    /// stands and again behind another caption.
+    #[test]
+    fn staged_tail_direct_and_moved_tile_ids_share_the_standing_words() {
+        let item = |id, kind| StagedItem {
+            id,
+            name: "file".into(),
+            kind,
+            thumb: None,
+            size_label: "".into(),
+            view_once: false,
+            hd: false,
+        };
+        let album = [item(6401, StagedKind::Photo), item(6402, StagedKind::Photo)];
+        let standing = staged_focus_stops(&album, Locale::En, false);
+        // The tail stands direct behind the six
+        // tile stops: caption then Send, no
+        // view-once stop in an album.
+        let (caption, view_once, send) =
+            staged_tail_direct(&standing[6..]).expect("the tail names its stops direct");
+        assert_eq!(&*caption.expect("caption stands").id, "media-staged-caption");
+        assert!(view_once.is_none());
+        assert_eq!(&*send.expect("send stands").label, "Send 2");
+        assert!(staged_tail_direct(&standing[..2]).is_none());
+        assert!(staged_tail_direct(&[]).is_none());
+        // The tiles stand in the other order: every
+        // moved tile id shares its standing
+        // allocation, and the tail shares whole.
+        let moved = [item(6402, StagedKind::Photo), item(6401, StagedKind::Photo)];
+        let rebuilt = staged_focus_stops(&moved, Locale::En, false);
+        for (before, after) in [(0, 3), (1, 4), (2, 5), (3, 0), (4, 1), (5, 2)] {
+            assert!(std::rc::Rc::ptr_eq(
+                &standing[before].id,
+                &rebuilt[after].id
+            ));
+        }
+        assert!(std::rc::Rc::ptr_eq(&standing[6].id, &rebuilt[6].id));
+        assert!(std::rc::Rc::ptr_eq(&standing[7].label, &rebuilt[7].label));
+        // The caption value shares while it stands.
+        let value = staged_caption_value("Weekend plans with the whole album attached");
+        assert!(std::ptr::eq(
+            value.as_ptr(),
+            staged_caption_value("Weekend plans with the whole album attached").as_ptr()
+        ));
+        assert_eq!(
+            &*staged_caption_value("Other plans with the whole album attached"),
+            "Other plans with the whole album attached"
+        );
+        // The first caption stands again behind the
+        // other caption, sharing its allocation
+        // whole from the bounded row.
+        assert!(std::ptr::eq(
+            value.as_ptr(),
+            staged_caption_value("Weekend plans with the whole album attached").as_ptr()
+        ));
+        // The row holds eight captions: six further
+        // captions beside the two standing leave the
+        // first sharing whole, and eight newer
+        // captions behind it evict it, so it rebuilds
+        // in a fresh allocation.
+        for n in 0..6 {
+            staged_caption_value(&format!("Filler caption {n} for the row"));
+        }
+        assert!(std::ptr::eq(
+            value.as_ptr(),
+            staged_caption_value("Weekend plans with the whole album attached").as_ptr()
+        ));
+        for n in 0..8 {
+            staged_caption_value(&format!("Newer caption {n} for the row"));
+        }
+        assert!(!std::ptr::eq(
+            value.as_ptr(),
+            staged_caption_value("Weekend plans with the whole album attached").as_ptr()
+        ));
+        // The seats stand fixed and a hit stands
+        // most recent by relinking its seat alone:
+        // eight fresh captions fill the row, a hit
+        // on the first
+        // behind the other seven refreshes it, seven
+        // newer captions evict the other seven
+        // around it while it still shares whole, and
+        // eight newer captions behind that hit evict
+        // it, so it rebuilds in a fresh allocation.
+        let seats: Vec<String> = (0..8)
+            .map(|n| format!("Seat direct caption {n} standing"))
+            .collect();
+        let first = staged_caption_value(&seats[0]);
+        for caption in &seats[1..] {
+            staged_caption_value(caption);
+        }
+        assert!(std::ptr::eq(
+            first.as_ptr(),
+            staged_caption_value(&seats[0]).as_ptr()
+        ));
+        for n in 0..7 {
+            staged_caption_value(&format!("Seat direct newer {n} standing"));
+        }
+        assert!(std::ptr::eq(
+            first.as_ptr(),
+            staged_caption_value(&seats[0]).as_ptr()
+        ));
+        for n in 7..15 {
+            staged_caption_value(&format!("Seat direct newer {n} standing"));
+        }
+        assert!(!std::ptr::eq(
+            first.as_ptr(),
+            staged_caption_value(&seats[0]).as_ptr()
+        ));
+        // Captions of one length stand beside each
+        // other in seats of their own, each sharing
+        // whole behind the other, and a caption of a
+        // length no standing seat names builds whole
+        // and shares behind its own length mask.
+        // The pair stands past the shared string
+        // inline bound, where a clone copies the
+        // bytes into its own buffer and pointer
+        // identity names no shared allocation.
+        let amber = staged_caption_value("Seat direct amber standing x");
+        let ivory = staged_caption_value("Seat direct ivory standing x");
+        assert_eq!(amber.len(), ivory.len());
+        assert!(std::ptr::eq(
+            amber.as_ptr(),
+            staged_caption_value("Seat direct amber standing x").as_ptr()
+        ));
+        assert!(std::ptr::eq(
+            ivory.as_ptr(),
+            staged_caption_value("Seat direct ivory standing x").as_ptr()
+        ));
+        let apart =
+            staged_caption_value("Seat direct length mask caption standing apart from the row");
+        assert!(std::ptr::eq(
+            apart.as_ptr(),
+            staged_caption_value("Seat direct length mask caption standing apart from the row")
+                .as_ptr()
+        ));
+        // Captions whose lengths differ by the
+        // whole residue cycle share one mask byte
+        // and stand in seats of their own beside
+        // each other, each sharing whole behind the
+        // other where the mask names both seats and
+        // the length alone tells them apart.
+        let mask_short = format!("Seat direct mask {}", "x".repeat(10));
+        let mask_long = format!("Seat direct mask {}", "x".repeat(74));
+        assert_eq!(mask_long.len(), mask_short.len() + 64);
+        let short_value = staged_caption_value(&mask_short);
+        let long_value = staged_caption_value(&mask_long);
+        assert!(std::ptr::eq(
+            short_value.as_ptr(),
+            staged_caption_value(&mask_short).as_ptr()
+        ));
+        assert!(std::ptr::eq(
+            long_value.as_ptr(),
+            staged_caption_value(&mask_long).as_ptr()
+        ));
+    }
+
+    /// The drift and bound legs answer direct: the
+    /// probe dedupe keeps the first stop under one
+    /// id, tile ids past the map bound evict the
+    /// least recent alone while the standing ids share
+    /// whole, the plain Send word shares the locale
+    /// base word on its first gain and an album
+    /// word shares behind another album count, and
+    /// a tray shape standing again behind another
+    /// shape replays its buffer whole.
+    #[test]
+    fn staged_drift_bounds_and_shape_return_share_the_standing_words() {
+        let item = |id, kind| StagedItem {
+            id,
+            name: "file".into(),
+            kind,
+            thumb: None,
+            size_label: "".into(),
+            view_once: false,
+            hd: false,
+        };
+        // The probe keeps the first registration
+        // under one id and admits the next id.
+        let album = [item(6501, StagedKind::Photo), item(6502, StagedKind::Photo)];
+        let standing = staged_focus_stops(&album, Locale::En, false);
+        let (_, collected) = collect_staged_focus_stops(|| {
+            register_staged_stop(&standing[0]);
+            register_staged_stop(&standing[0]);
+            register_staged_stop(&standing[1]);
+        });
+        assert_eq!(collected.len(), 2);
+        assert!(std::rc::Rc::ptr_eq(&collected[0].id, &standing[0].id));
+        assert!(std::rc::Rc::ptr_eq(&collected[1].id, &standing[1].id));
+        // Past the tile id bound the least recent id alone
+        // leaves: a recent id still shares whole
+        // after the map fills past its bound.
+        for id in 9_650_100..9_650_100 + 96 {
+            let _ = staged_tile_id(1, "staged-remove-", id);
+        }
+        let recent = staged_tile_id(1, "staged-remove-", 9_650_001);
+        for id in 9_650_300..9_650_308 {
+            let _ = staged_tile_id(1, "staged-remove-", id);
+        }
+        assert!(std::rc::Rc::ptr_eq(
+            &recent.text,
+            &staged_tile_id(1, "staged-remove-", 9_650_001).text
+        ));
+        let standing_ids = STAGED_TILE_IDS.with(|standing| standing.borrow().len());
+        assert!(standing_ids <= 96, "the tile id map stands at its bound");
+        // A hit stands most recent whole: the id
+        // the paint keeps naming survives a fill
+        // that evicts every other standing id, the
+        // least recent leaving first.
+        let evicted = staged_tile_id(1, "staged-remove-", 9_650_307);
+        let _ = staged_tile_id(1, "staged-remove-", 9_650_001);
+        for id in 9_650_400..9_650_400 + 95 {
+            let _ = staged_tile_id(1, "staged-remove-", id);
+        }
+        assert!(std::rc::Rc::ptr_eq(
+            &recent.text,
+            &staged_tile_id(1, "staged-remove-", 9_650_001).text
+        ));
+        assert!(!std::rc::Rc::ptr_eq(
+            &evicted.text,
+            &staged_tile_id(1, "staged-remove-", 9_650_307).text
+        ));
+        // The plain Send word is the locale base
+        // word whole, and an album word standing
+        // again behind another album count shares.
+        let base = staged_locale_words(Locale::En).send_base.clone();
+        assert!(std::rc::Rc::ptr_eq(
+            &staged_send_word(1, Locale::En).text,
+            &base.text
+        ));
+        let album_word = staged_send_word(7, Locale::En);
+        let _ = staged_send_word(9, Locale::En);
+        assert!(std::rc::Rc::ptr_eq(
+            &album_word.text,
+            &staged_send_word(7, Locale::En).text
+        ));
+        assert_eq!(&*album_word.text, "Send 7");
+        // A shape standing again behind another
+        // shape replays its buffer whole, the
+        // single behind the album and the album
+        // behind the single alike.
+        let single = [item(6501, StagedKind::Photo)];
+        let single_stops = staged_focus_stops(&single, Locale::En, false);
+        let album_again = staged_focus_stops(&album, Locale::En, false);
+        assert!(std::rc::Rc::ptr_eq(&standing, &album_again));
+        let single_again = staged_focus_stops(&single, Locale::En, false);
+        assert!(std::rc::Rc::ptr_eq(&single_stops, &single_again));
+        // The direct tail validates slot by slot
+        // against the tray standing now: the
+        // view-once toggle only while it stands
+        // offered, Send only while no send stands
+        // and its word names the count standing
+        // now, and an empty tray stands no slot.
+        let single_tail = staged_tail_direct(&single_stops[3..]);
+        assert_eq!(
+            staged_direct_tail_stands(
+                single_tail,
+                1,
+                Some(StagedKind::Photo),
+                false,
+                Locale::En
+            ),
+            [true, true, true]
+        );
+        assert_eq!(
+            staged_direct_tail_stands(
+                single_tail,
+                1,
+                Some(StagedKind::Photo),
+                true,
+                Locale::En
+            ),
+            [true, true, false],
+            "a Send behind a standing send registers nothing"
+        );
+        assert_eq!(
+            staged_direct_tail_stands(
+                single_tail,
+                2,
+                Some(StagedKind::Photo),
+                false,
+                Locale::En
+            ),
+            [true, false, false],
+            "a toggle no longer offered and a Send word another count named stand nowhere"
+        );
+        assert_eq!(
+            staged_direct_tail_stands(
+                single_tail,
+                0,
+                None,
+                false,
+                Locale::En
+            ),
+            [false, false, false],
+            "an empty tray stands no tail slot"
+        );
+        // An album word hit stands most recent
+        // whole: the count the paint keeps naming
+        // survives the fill that evicts the count
+        // behind it.
+        let mut album_words = Vec::new();
+        for count in 20..28 {
+            album_words.push(staged_send_word(count, Locale::En));
+        }
+        let _ = staged_send_word(20, Locale::En);
+        let _ = staged_send_word(28, Locale::En);
+        assert!(std::rc::Rc::ptr_eq(
+            &album_words[0].text,
+            &staged_send_word(20, Locale::En).text
+        ));
+        assert!(!std::rc::Rc::ptr_eq(
+            &album_words[1].text,
+            &staged_send_word(21, Locale::En).text
+        ));
+        // A caption hit stands most recent whole
+        // the same way, the caption behind it
+        // leaving first past the row's eight seats.
+        // Eight fresh captions seat the whole row
+        // whatever stood there before them, and
+        // each stands past the shared string inline
+        // bound so pointer identity names the
+        // shared allocation.
+        let captions: Vec<SharedString> = [
+            "caption alpha standing direct",
+            "caption bravo standing direct",
+            "caption charlie standing direct",
+            "caption delta standing direct",
+            "caption echo standing direct",
+            "caption foxtrot standing direct",
+            "caption golf standing direct",
+            "caption hotel standing direct",
+        ]
+        .into_iter()
+        .map(staged_caption_value)
+        .collect();
+        let _ = staged_caption_value("caption alpha standing direct");
+        let _ = staged_caption_value("caption india standing direct");
+        assert!(std::ptr::eq(
+            captions[0].as_ptr(),
+            staged_caption_value("caption alpha standing direct").as_ptr()
+        ));
+        assert!(!std::ptr::eq(
+            captions[1].as_ptr(),
+            staged_caption_value("caption bravo standing direct").as_ptr()
+        ));
+    }
+
+    /// The direct key names the first tile, its
+    /// photo leg and the view-once leg beside the
+    /// locale, count and sending legs: a miss a
+    /// moved first tile, first photo or view-once
+    /// leg settles walks the keys the resolve leg
+    /// alone behind another standing shape, a
+    /// kind move no stop reads still replays the
+    /// standing buffer whole in the shapes walk,
+    /// and a later tile move under a standing
+    /// first tile settles on its own direct leg
+    /// the same way.
+    #[test]
+    fn staged_direct_key_first_tile_and_view_once_legs_settle_the_miss() {
+        let walks = std::cell::Cell::new(0usize);
+        let call = |standing: &[(u64, StagedKind)]| {
+            walks.set(0);
+            let stops = staged_focus_stops_by(
+                || {
+                    walks.set(walks.get() + 1);
+                    standing.iter().copied()
+                },
+                standing.len(),
+                Locale::En,
+                false,
+            );
+            (stops, walks.get())
+        };
+        // A single video stands behind an album,
+        // then the same tile as a GIF: the
+        // view-once leg alone settles the standing
+        // shape apart, so the miss walks the
+        // resolve leg alone and builds no toggle.
+        let (video, _) = call(&[(9_730_101, StagedKind::Video)]);
+        assert_eq!(video.len(), 4, "the single video offers view once");
+        let (album, _) = call(&[
+            (9_730_201, StagedKind::Photo),
+            (9_730_202, StagedKind::Photo),
+        ]);
+        let (gif, walked) = call(&[(9_730_101, StagedKind::Gif)]);
+        assert_eq!(walked, 1, "a view-once move walks the resolve leg alone");
+        assert_eq!(gif.len(), 3, "the single GIF offers no view once");
+        assert!(
+            gif.iter()
+                .all(|stop| stop.action != MediaAction::ToggleStagedViewOnce),
+            "no view-once stop stands for the GIF"
+        );
+        // The same tile as a photo behind those
+        // shapes: the first photo leg settles both
+        // single shapes apart the same way.
+        let (photo, walked) = call(&[(9_730_101, StagedKind::Photo)]);
+        assert_eq!(walked, 1, "a first photo move walks the resolve leg alone");
+        assert_eq!(photo.len(), 6, "the single photo names its editor stops");
+        assert_eq!(&*photo[0].id, "staged-edit-9730101");
+        // A kind move no stop reads replays whole:
+        // an audio tile standing again as a GIF
+        // behind the album replays its buffer in
+        // the one shapes walk.
+        let (audio, _) = call(&[(9_730_301, StagedKind::Audio)]);
+        let (replay, walked) = call(&[
+            (9_730_201, StagedKind::Photo),
+            (9_730_202, StagedKind::Photo),
+        ]);
+        assert_eq!(walked, 1, "the album hit walks the keys once");
+        assert!(std::rc::Rc::ptr_eq(&album, &replay));
+        let (replay, walked) = call(&[(9_730_301, StagedKind::Gif)]);
+        assert_eq!(walked, 1, "the kind move hit walks the keys once");
+        assert!(
+            std::rc::Rc::ptr_eq(&audio, &replay),
+            "a kind move no stop reads replays the standing buffer"
+        );
+        // A later tile move under the standing
+        // first tile settles on its own direct
+        // leg: no shapes walk stands beside the
+        // resolve walk.
+        let (moved, walked) = call(&[
+            (9_730_201, StagedKind::Photo),
+            (9_730_299, StagedKind::Photo),
+        ]);
+        assert_eq!(walked, 1, "a later tile move walks the resolve leg alone");
+        assert_eq!(&*moved[3].id, "staged-edit-9730299");
+        // An album first kind move no stop reads
+        // replays whole the same way: a document
+        // standing where a video stood first, the
+        // photo behind it standing whole.
+        let (video_first, _) = call(&[
+            (9_730_401, StagedKind::Video),
+            (9_730_402, StagedKind::Photo),
+        ]);
+        let (_, _) = call(&[(9_730_501, StagedKind::Audio)]);
+        let (replay, walked) = call(&[
+            (9_730_401, StagedKind::Document),
+            (9_730_402, StagedKind::Photo),
+        ]);
+        assert_eq!(walked, 1, "the album kind move hit walks the keys once");
+        assert!(
+            std::rc::Rc::ptr_eq(&video_first, &replay),
+            "an album first kind move no stop reads replays whole"
+        );
+    }
+
+    /// The direct key names the later tile legs
+    /// behind the first, each leading tile id and
+    /// photo leg for the first four tiles: a
+    /// second, third or fourth tile move settles
+    /// the standing shape apart behind another
+    /// shape and walks the resolve leg alone, a
+    /// kind move no stop reads on a later tile
+    /// still replays the standing buffer whole
+    /// in the one shapes walk, and a fifth tile
+    /// move past the direct legs still pays both
+    /// walks where the candidate stands past the
+    /// recent shape.
+    #[test]
+    fn staged_direct_key_later_tile_legs_settle_the_miss() {
+        let walks = std::cell::Cell::new(0usize);
+        let call = |standing: &[(u64, StagedKind)]| {
+            walks.set(0);
+            let stops = staged_focus_stops_by(
+                || {
+                    walks.set(walks.get() + 1);
+                    standing.iter().copied()
+                },
+                standing.len(),
+                Locale::En,
+                false,
+            );
+            (stops, walks.get())
+        };
+        // A four photo album stands behind a
+        // single, then its second tile moves: the
+        // second tile leg alone settles the album
+        // apart, so the miss walks the resolve leg
+        // alone.
+        let album = [
+            (9_740_101, StagedKind::Photo),
+            (9_740_102, StagedKind::Photo),
+            (9_740_103, StagedKind::Photo),
+            (9_740_104, StagedKind::Photo),
+        ];
+        let (album_stops, _) = call(&album);
+        let (_, _) = call(&[(9_740_201, StagedKind::Audio)]);
+        let (moved, walked) = call(&[
+            (9_740_101, StagedKind::Photo),
+            (9_740_199, StagedKind::Photo),
+            (9_740_103, StagedKind::Photo),
+            (9_740_104, StagedKind::Photo),
+        ]);
+        assert_eq!(walked, 1, "a second tile move walks the resolve leg alone");
+        assert_eq!(&*moved[3].id, "staged-edit-9740199");
+        // The album standing again behind the
+        // moved shape replays its buffer whole in
+        // the one shapes walk.
+        let (replay, walked) = call(&album);
+        assert_eq!(walked, 1, "the album hit walks the keys once");
+        assert!(std::rc::Rc::ptr_eq(&album_stops, &replay));
+        // The third tile standing as a video on
+        // the same id: its photo leg settles the
+        // album apart the same way, and the tile
+        // names its remove stop alone.
+        let (moved, walked) = call(&[
+            (9_740_101, StagedKind::Photo),
+            (9_740_102, StagedKind::Photo),
+            (9_740_103, StagedKind::Video),
+            (9_740_104, StagedKind::Photo),
+        ]);
+        assert_eq!(walked, 1, "a third photo move walks the resolve leg alone");
+        assert_eq!(moved.len(), 12, "the video tile names one stop");
+        assert_eq!(&*moved[6].id, "staged-remove-9740103");
+        // A kind move no stop reads on a later
+        // tile replays whole: an audio tile behind
+        // a photo standing again as a GIF behind
+        // another shape replays its buffer in the
+        // one shapes walk.
+        let (pair, _) = call(&[
+            (9_740_301, StagedKind::Photo),
+            (9_740_302, StagedKind::Audio),
+        ]);
+        let (_, _) = call(&[(9_740_401, StagedKind::Audio)]);
+        let (replay, walked) = call(&[
+            (9_740_301, StagedKind::Photo),
+            (9_740_302, StagedKind::Gif),
+        ]);
+        assert_eq!(walked, 1, "the later kind move hit walks the keys once");
+        assert!(
+            std::rc::Rc::ptr_eq(&pair, &replay),
+            "a later kind move no stop reads replays the standing buffer"
+        );
+        // A five photo album behind a single: its
+        // fourth tile move settles on the last
+        // direct leg and walks the resolve leg
+        // alone, the album standing again replays
+        // whole, and its fifth tile move past the
+        // direct legs still pays the shapes walk
+        // beside the resolve walk.
+        let five = [
+            (9_740_501, StagedKind::Photo),
+            (9_740_502, StagedKind::Photo),
+            (9_740_503, StagedKind::Photo),
+            (9_740_504, StagedKind::Photo),
+            (9_740_505, StagedKind::Photo),
+        ];
+        let (five_stops, _) = call(&five);
+        let (single, _) = call(&[(9_740_601, StagedKind::Audio)]);
+        let (moved, walked) = call(&[
+            (9_740_501, StagedKind::Photo),
+            (9_740_502, StagedKind::Photo),
+            (9_740_503, StagedKind::Photo),
+            (9_740_599, StagedKind::Photo),
+            (9_740_505, StagedKind::Photo),
+        ]);
+        assert_eq!(walked, 1, "a fourth tile move walks the resolve leg alone");
+        assert_eq!(&*moved[9].id, "staged-edit-9740599");
+        let (replay, walked) = call(&five);
+        assert_eq!(walked, 1, "the five album hit walks the keys once");
+        assert!(std::rc::Rc::ptr_eq(&five_stops, &replay));
+        let (replay, walked) = call(&[(9_740_601, StagedKind::Audio)]);
+        assert_eq!(walked, 1, "the single hit walks the keys once");
+        assert!(std::rc::Rc::ptr_eq(&single, &replay));
+        let (moved, walked) = call(&[
+            (9_740_501, StagedKind::Photo),
+            (9_740_502, StagedKind::Photo),
+            (9_740_503, StagedKind::Photo),
+            (9_740_504, StagedKind::Photo),
+            (9_740_598, StagedKind::Photo),
+        ]);
+        assert_eq!(walked, 2, "a fifth tile move still pays both walks");
+        assert_eq!(&*moved[12].id, "staged-edit-9740598");
+    }
+
+    /// The shape fingerprint names each direct
+    /// leg alone: a shape differing in the
+    /// locale, the tile count, the sending leg,
+    /// a leading tile id, a leading photo leg
+    /// or the view-once leg mixes another word,
+    /// an empty slot stands apart from a tile
+    /// id of zero, the same legs mix the same
+    /// word whole, and a locale move alone
+    /// settles the standing shape apart behind
+    /// it while the standing locale replays its
+    /// buffer whole behind the move.
+    #[test]
+    fn staged_shape_fingerprint_names_each_direct_leg() {
+        let ids = [Some(9_750_101), Some(9_750_102), None, None];
+        let photo = [true, false, false, false];
+        let base = staged_shape_fingerprint(Locale::En, 2, false, &ids, &photo, false);
+        assert_eq!(
+            base,
+            staged_shape_fingerprint(Locale::En, 2, false, &ids, &photo, false),
+            "the same legs mix the same word whole"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(Locale::Id, 2, false, &ids, &photo, false),
+            "the locale leg stands in the word"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(Locale::En, 3, false, &ids, &photo, false),
+            "the tile count leg stands in the word"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(Locale::En, 2, true, &ids, &photo, false),
+            "the sending leg stands in the word"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(
+                Locale::En,
+                2,
+                false,
+                &[Some(9_750_199), Some(9_750_102), None, None],
+                &photo,
+                false
+            ),
+            "a leading tile id stands in the word"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(
+                Locale::En,
+                2,
+                false,
+                &[Some(9_750_101), Some(9_750_198), None, None],
+                &photo,
+                false
+            ),
+            "a later leading tile id stands in the word"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(
+                Locale::En,
+                2,
+                false,
+                &ids,
+                &[false, false, false, false],
+                false
+            ),
+            "a leading photo leg stands in the word"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(Locale::En, 2, false, &ids, &photo, true),
+            "the view-once leg stands in the word"
+        );
+        assert_ne!(
+            base,
+            staged_shape_fingerprint(
+                Locale::En,
+                2,
+                false,
+                &[Some(9_750_101), Some(9_750_102), Some(0), None],
+                &photo,
+                false
+            ),
+            "an empty slot stands apart from a tile id of zero"
+        );
+        // A locale move alone settles the standing
+        // shape apart: the same tiles in the other
+        // locale walk the resolve leg alone and
+        // name their own labels, and the standing
+        // locale replays its buffer whole behind
+        // the move.
+        let walks = std::cell::Cell::new(0usize);
+        let call = |locale: Locale| {
+            walks.set(0);
+            let stops = staged_focus_stops_by(
+                || {
+                    walks.set(walks.get() + 1);
+                    [(9_750_201, StagedKind::Photo)].into_iter()
+                },
+                1,
+                locale,
+                false,
+            );
+            (stops, walks.get())
+        };
+        let (english, _) = call(Locale::En);
+        let (indonesian, walked) = call(Locale::Id);
+        assert_eq!(walked, 1, "a locale move walks the resolve leg alone");
+        assert!(
+            !std::rc::Rc::ptr_eq(&english, &indonesian),
+            "a locale move settles the standing shape apart"
+        );
+        assert_ne!(english[0].label, indonesian[0].label);
+        let (replay, walked) = call(Locale::En);
+        assert_eq!(walked, 1, "the standing locale hit walks the keys once");
+        assert!(
+            std::rc::Rc::ptr_eq(&english, &replay),
+            "the standing locale replays its buffer whole"
+        );
+    }
+
+    /// A keys walk that answers empty at the
+    /// peek and names a tile only behind that
+    /// answer stands empty whole: the peeked
+    /// empty answer chains ahead of the fused
+    /// rest, so no stop builds off the tile
+    /// behind it and the keys walk the one leg
+    /// alone.
+    #[test]
+    fn staged_peeked_empty_walk_stays_empty_behind_a_late_tile() {
+        let walks = std::cell::Cell::new(0usize);
+        let stops = staged_focus_stops_by(
+            || {
+                walks.set(walks.get() + 1);
+                let mut step = 0usize;
+                std::iter::from_fn(move || {
+                    step += 1;
+                    (step == 2).then_some((9_730_601, StagedKind::Photo))
+                })
+            },
+            1,
+            Locale::En,
+            false,
+        );
+        assert!(stops.is_empty(), "the peeked empty walk builds no stops");
+        assert_eq!(walks.get(), 1, "the empty walk walks the keys once");
+    }
+
+    /// The drift stops share whole and a shape
+    /// miss the direct key settles walks the keys
+    /// the resolve leg alone: a drifted HD
+    /// control builds its stop once, shares its
+    /// label from the locale words and shares
+    /// both behind every paint,
+    /// the drift tail stops share the same
+    /// way, the probe keeps the first stop under
+    /// one id past its index line, and a first
+    /// tile miss behind two standing shapes pays
+    /// the resolve walk alone while a shape
+    /// standing again behind another replays in
+    /// the one shapes walk.
+    #[test]
+    fn staged_drift_stops_share_and_shape_miss_walks_keys_once_per_leg() {
+        let item = |id, kind| StagedItem {
+            id,
+            name: "file".into(),
+            kind,
+            thumb: None,
+            size_label: "".into(),
+            view_once: false,
+            hd: false,
+        };
+        // Two shapes stand in the locale, then a
+        // miss on a moved first tile settles on
+        // the direct key whole, the single shape
+        // apart on its first tile leg and the
+        // album shape on its tile count, and walks
+        // the keys the resolve build alone.
+        let single = [item(9_660_201, StagedKind::Photo)];
+        let single_stops = staged_focus_stops(&single, Locale::En, false);
+        let album = [
+            item(9_660_201, StagedKind::Photo),
+            item(9_660_202, StagedKind::Photo),
+        ];
+        let album_stops = staged_focus_stops(&album, Locale::En, false);
+        let walks = std::cell::Cell::new(0usize);
+        let missed = staged_focus_stops_by(
+            || {
+                walks.set(walks.get() + 1);
+                [(9_660_203, StagedKind::Photo)].into_iter()
+            },
+            1,
+            Locale::En,
+            false,
+        );
+        assert_eq!(walks.get(), 1, "a first tile miss walks the resolve leg alone");
+        assert_eq!(&*missed[0].id, "staged-edit-9660203");
+        // A shape standing again behind another
+        // replays its buffer in the one shapes walk.
+        walks.set(0);
+        let replay = staged_focus_stops_by(
+            || {
+                walks.set(walks.get() + 1);
+                album.iter().map(|item| (item.id, item.kind))
+            },
+            album.len(),
+            Locale::En,
+            false,
+        );
+        assert_eq!(walks.get(), 1, "a shape hit walks the keys once");
+        assert!(std::rc::Rc::ptr_eq(&album_stops, &replay));
+        walks.set(0);
+        let replay = staged_focus_stops_by(
+            || {
+                walks.set(walks.get() + 1);
+                single.iter().map(|item| (item.id, item.kind))
+            },
+            single.len(),
+            Locale::En,
+            false,
+        );
+        assert_eq!(walks.get(), 1, "the older shape hit walks the keys once");
+        assert!(std::rc::Rc::ptr_eq(&single_stops, &replay));
+        // A drifted HD control builds its stop once
+        // and shares its label whole from the
+        // standing locale words: the fallback word
+        // reads nowhere for a control a locale word
+        // names and every paint behind it shares
+        // the stop whole.
+        let builds = std::cell::Cell::new(0usize);
+        let fallback = || {
+            builds.set(builds.get() + 1);
+            "HD"
+        };
+        let drift = staged_drift_tile_stop(
+            2,
+            "staged-hd-",
+            9_660_001,
+            Locale::En,
+            MediaAction::ToggleStagedHd(9_660_001),
+            &fallback,
+        );
+        let drift_again = staged_drift_tile_stop(
+            2,
+            "staged-hd-",
+            9_660_001,
+            Locale::En,
+            MediaAction::ToggleStagedHd(9_660_001),
+            &fallback,
+        );
+        assert_eq!(builds.get(), 0, "the drift label shares the locale word");
+        assert!(std::rc::Rc::ptr_eq(&drift, &drift_again));
+        assert!(std::rc::Rc::ptr_eq(&drift.label, &drift_again.label));
+        assert!(std::rc::Rc::ptr_eq(
+            &drift.label,
+            &staged_locale_words(Locale::En).hd.text
+        ));
+        assert_eq!(&*drift.id, "staged-hd-9660001");
+        assert_eq!(&*drift.label, "HD");
+        // A hit drift stop stands most recent whole:
+        // it survives the fill past the map bound
+        // that evicts the stop behind it.
+        for id in 9_661_100..9_661_100 + 95 {
+            let _ = staged_drift_tile_stop(
+                1,
+                "staged-remove-",
+                id,
+                Locale::En,
+                MediaAction::RemoveStaged(id),
+                &|| "Remove",
+            );
+        }
+        let _ = staged_drift_tile_stop(
+            2,
+            "staged-hd-",
+            9_660_001,
+            Locale::En,
+            MediaAction::ToggleStagedHd(9_660_001),
+            &fallback,
+        );
+        let _ = staged_drift_tile_stop(
+            1,
+            "staged-remove-",
+            9_661_300,
+            Locale::En,
+            MediaAction::RemoveStaged(9_661_300),
+            &|| "Remove",
+        );
+        assert!(std::rc::Rc::ptr_eq(
+            &drift,
+            &staged_drift_tile_stop(
+                2,
+                "staged-hd-",
+                9_660_001,
+                Locale::En,
+                MediaAction::ToggleStagedHd(9_660_001),
+                &fallback,
+            )
+        ));
+        assert_eq!(builds.get(), 0, "the standing drift stop builds nothing again");
+        // The drift tail stops share whole, the
+        // Send stop behind another count alike.
+        assert!(std::rc::Rc::ptr_eq(
+            &staged_drift_caption_stop(Locale::En),
+            &staged_drift_caption_stop(Locale::En)
+        ));
+        assert!(std::rc::Rc::ptr_eq(
+            &staged_drift_view_once_stop(Locale::En),
+            &staged_drift_view_once_stop(Locale::En)
+        ));
+        let send = staged_drift_send_stop(7, Locale::En);
+        let _ = staged_drift_send_stop(9, Locale::En);
+        assert!(std::rc::Rc::ptr_eq(
+            &send,
+            &staged_drift_send_stop(7, Locale::En)
+        ));
+        assert_eq!(&*send.label, "Send 7");
+        // The probe keeps the first registration
+        // under one id past its index line, the
+        // short tray the earlier legs collected
+        // answering off the inline table alone.
+        let long: Vec<StagedItem> = (0..24)
+            .map(|at| item(9_660_100 + at as u64, StagedKind::Photo))
+            .collect();
+        let standing = staged_focus_stops(&long, Locale::En, false);
+        let (_, collected) = collect_staged_focus_stops(|| {
+            for stop in standing.iter() {
+                register_staged_stop(stop);
+            }
+            register_staged_stop(&standing[0]);
+            register_staged_stop(&standing[standing.len() - 1]);
+        });
+        assert_eq!(collected.len(), standing.len());
+        assert!(std::rc::Rc::ptr_eq(&collected[0].id, &standing[0].id));
+        assert!(std::rc::Rc::ptr_eq(
+            &collected[collected.len() - 1].id,
+            &standing[standing.len() - 1].id
+        ));
+    }
+
+    /// The bounded caches answer a hit and a miss
+    /// direct: an album word, a drift Send stop and
+    /// a caption hit stand most recent whole and
+    /// survive the fill past the bound that evicts
+    /// the entry behind each, the caption answering
+    /// on length first over its eight seats and no
+    /// stamp scan on any eviction, and the probe
+    /// keeps the first stop under one
+    /// id on a short tray and registers no blank id.
+    #[test]
+    fn staged_caches_evict_the_head_and_answer_hits_direct() {
+        // An album hit stands most recent whole.
+        let mut album_words = Vec::new();
+        for count in 510..518 {
+            album_words.push(staged_send_word(count, Locale::En));
+        }
+        let _ = staged_send_word(510, Locale::En);
+        let _ = staged_send_word(518, Locale::En);
+        assert!(std::rc::Rc::ptr_eq(
+            &album_words[0].text,
+            &staged_send_word(510, Locale::En).text
+        ));
+        assert!(!std::rc::Rc::ptr_eq(
+            &album_words[1].text,
+            &staged_send_word(511, Locale::En).text
+        ));
+        // A drift Send hit stands most recent whole
+        // the same way.
+        let mut send_stops = Vec::new();
+        for count in 410..418 {
+            send_stops.push(staged_drift_send_stop(count, Locale::En));
+        }
+        let _ = staged_drift_send_stop(410, Locale::En);
+        let _ = staged_drift_send_stop(418, Locale::En);
+        assert!(std::rc::Rc::ptr_eq(
+            &send_stops[0],
+            &staged_drift_send_stop(410, Locale::En)
+        ));
+        assert!(!std::rc::Rc::ptr_eq(
+            &send_stops[1],
+            &staged_drift_send_stop(411, Locale::En)
+        ));
+        // A caption hit stands most recent whole,
+        // same-length captions answering apart.
+        // Eight fresh captions seat the whole row
+        // whatever stood there before them.
+        let captions: Vec<SharedString> = [
+            "caption kilo standing direct",
+            "caption lima standing direct",
+            "caption mike standing direct",
+            "caption november standing x",
+            "caption oscar standing direct",
+            "caption papa standing direct",
+            "caption quebec standing direct",
+            "caption romeo standing direct",
+        ]
+        .into_iter()
+        .map(staged_caption_value)
+        .collect();
+        let _ = staged_caption_value("caption kilo standing direct");
+        let _ = staged_caption_value("caption sierra standing direct");
+        assert!(std::ptr::eq(
+            captions[0].as_ptr(),
+            staged_caption_value("caption kilo standing direct").as_ptr()
+        ));
+        assert!(!std::ptr::eq(
+            captions[1].as_ptr(),
+            staged_caption_value("caption lima standing direct").as_ptr()
+        ));
+        // Two captions of one length stand in seats
+        // of their own: naming each in turn shares
+        // both allocations whole instead of either
+        // evicting the other behind a shared hash
+        // and length.
+        let amber = staged_caption_value("caption amber standing x");
+        let ivory = staged_caption_value("caption ivory standing x");
+        assert!(std::ptr::eq(
+            amber.as_ptr(),
+            staged_caption_value("caption amber standing x").as_ptr()
+        ));
+        assert!(std::ptr::eq(
+            ivory.as_ptr(),
+            staged_caption_value("caption ivory standing x").as_ptr()
+        ));
+        // The probe on a short tray keeps the first
+        // stop under one id and registers no blank.
+        let item = StagedItem {
+            id: 9_670_001,
+            name: "file".into(),
+            kind: StagedKind::Photo,
+            thumb: None,
+            size_label: "".into(),
+            view_once: false,
+            hd: false,
+        };
+        let standing = staged_focus_stops(&[item], Locale::En, false);
+        let mut blank = standing[0].clone();
+        blank.id = " ".into();
+        let (_, collected) = collect_staged_focus_stops(|| {
+            register_staged_stop(&standing[0]);
+            register_staged_stop(&standing[0]);
+            register_staged_stop(&blank);
+            register_staged_stop(&standing[1]);
+        });
+        assert_eq!(collected.len(), 2);
+        assert!(std::rc::Rc::ptr_eq(&collected[0].id, &standing[0].id));
+        assert!(std::rc::Rc::ptr_eq(&collected[1].id, &standing[1].id));
+    }
+
+    /// The direct shape key, the caption samples
+    /// and the narrow caches answer direct: a
+    /// count or sending move pays the resolve walk
+    /// alone with no shapes walk behind it, a
+    /// shape behind fifteen newer shapes replays
+    /// whole and a shape behind sixteen newer
+    /// shapes rebuilds once while the sixteen
+    /// standing replay whole, the eight standing
+    /// shapes and the shape behind eight newer
+    /// shapes standing within the sixteen, a tile
+    /// move past the fourth
+    /// behind an unrelated recent tray seeds its
+    /// rebuild from the standing candidate whole
+    /// and a deeper move seeds from the candidate
+    /// the shapes walk left standing deepest over
+    /// a more recent candidate and the recent
+    /// shape alike while a candidate settling at
+    /// the fifth tile, and a candidate matching
+    /// five tiles against a recent shape matching
+    /// six, leave the recent seed standing,
+    /// candidates tied deepest off sparse seats
+    /// compacted in seat order under the seat
+    /// and alive masks name the most recent of
+    /// them beside the seed depth the same walk
+    /// measured, a candidate settling shallower
+    /// between tied candidates and a walk
+    /// settling every candidate leave the
+    /// deepest standing as named, and a
+    /// candidate off a sparse seat matching
+    /// whole stands named off its compacted
+    /// entry,
+    /// same-length captions sharing their head and
+    /// tail samples stand apart on their middles
+    /// and a caption inside its samples shares
+    /// whole, a narrow cache evicts its head with
+    /// no map standing, and staging ids a bucket
+    /// cycle apart scatter under the mixed fold.
+    #[test]
+    fn staged_direct_key_samples_and_narrow_caches_answer_direct() {
+        let item = |id, kind| StagedItem {
+            id,
+            name: "file".into(),
+            kind,
+            thumb: None,
+            size_label: "".into(),
+            view_once: false,
+            hd: false,
+        };
+        // Two shapes stand, a single and an album.
+        // A count move no direct key names and a
+        // sending move behind it each walk the
+        // keys the resolve leg alone.
+        let single = [item(9_680_201, StagedKind::Photo)];
+        let single_stops = staged_focus_stops(&single, Locale::En, false);
+        let album = [
+            item(9_680_201, StagedKind::Photo),
+            item(9_680_202, StagedKind::Photo),
+        ];
+        let album_stops = staged_focus_stops(&album, Locale::En, false);
+        let walks = std::cell::Cell::new(0usize);
+        let trio = [
+            item(9_680_201, StagedKind::Photo),
+            item(9_680_202, StagedKind::Photo),
+            item(9_680_203, StagedKind::Photo),
+        ];
+        let grown = staged_focus_stops_by(
+            || {
+                walks.set(walks.get() + 1);
+                trio.iter().map(|item| (item.id, item.kind))
+            },
+            trio.len(),
+            Locale::En,
+            false,
+        );
+        assert_eq!(walks.get(), 1, "a count move walks the resolve leg alone");
+        assert_eq!(&*grown[grown.len() - 1].label, "Send 3");
+        walks.set(0);
+        let sending = staged_focus_stops_by(
+            || {
+                walks.set(walks.get() + 1);
+                trio.iter().map(|item| (item.id, item.kind))
+            },
+            trio.len(),
+            Locale::En,
+            true,
+        );
+        assert_eq!(walks.get(), 1, "a sending move walks the resolve leg alone");
+        assert!(!sending.iter().any(|stop| &*stop.id == "media-staged-send"));
+        // The shapes the direct key left standing
+        // still replay whole behind the moves.
+        assert!(std::rc::Rc::ptr_eq(
+            &album_stops,
+            &staged_focus_stops(&album, Locale::En, false)
+        ));
+        assert!(std::rc::Rc::ptr_eq(
+            &single_stops,
+            &staged_focus_stops(&single, Locale::En, false)
+        ));
+        // The eight standing shapes and the shape
+        // behind eight newer shapes stand within
+        // the sixteen seats: the eight replay whole
+        // in turn and the oldest shape behind the
+        // eight newer shapes replays whole beside
+        // them, no shape leaving the row.
+        let shapes: Vec<std::rc::Rc<[StagedFocusStop]>> = (0..9)
+            .map(|at| {
+                staged_focus_stops(
+                    &[item(9_680_300 + at, StagedKind::Photo)],
+                    Locale::En,
+                    false,
+                )
+            })
+            .collect();
+        for at in 1..9 {
+            assert!(std::rc::Rc::ptr_eq(
+                &shapes[at],
+                &staged_focus_stops(
+                    &[item(9_680_300 + at as u64, StagedKind::Photo)],
+                    Locale::En,
+                    false,
+                )
+            ));
+        }
+        assert!(std::rc::Rc::ptr_eq(
+            &shapes[0],
+            &staged_focus_stops(
+                &[item(9_680_300, StagedKind::Photo)],
+                Locale::En,
+                false,
+            )
+        ));
+        // Sixteen standing shapes named again
+        // oldest first replay whole, the oldest
+        // behind the other fifteen, and a
+        // seventeenth shape evicts the oldest alone:
+        // the sixteen standing replay whole in turn
+        // and the evicted shape rebuilds once in a
+        // fresh buffer, standing whole behind it.
+        let wide_shapes: Vec<std::rc::Rc<[StagedFocusStop]>> = (0..16)
+            .map(|at| {
+                staged_focus_stops(
+                    &[item(9_680_320 + at, StagedKind::Photo)],
+                    Locale::En,
+                    false,
+                )
+            })
+            .collect();
+        for at in 0..16 {
+            assert!(std::rc::Rc::ptr_eq(
+                &wide_shapes[at],
+                &staged_focus_stops(
+                    &[item(9_680_320 + at as u64, StagedKind::Photo)],
+                    Locale::En,
+                    false,
+                )
+            ));
+        }
+        let seventeenth_stops = staged_focus_stops(
+            &[item(9_680_336, StagedKind::Photo)],
+            Locale::En,
+            false,
+        );
+        for at in 1..16 {
+            assert!(std::rc::Rc::ptr_eq(
+                &wide_shapes[at],
+                &staged_focus_stops(
+                    &[item(9_680_320 + at as u64, StagedKind::Photo)],
+                    Locale::En,
+                    false,
+                )
+            ));
+        }
+        assert!(std::rc::Rc::ptr_eq(
+            &seventeenth_stops,
+            &staged_focus_stops(
+                &[item(9_680_336, StagedKind::Photo)],
+                Locale::En,
+                false,
+            )
+        ));
+        let rebuilt_stops = staged_focus_stops(
+            &[item(9_680_320, StagedKind::Photo)],
+            Locale::En,
+            false,
+        );
+        assert!(!std::rc::Rc::ptr_eq(&wide_shapes[0], &rebuilt_stops));
+        assert!(std::rc::Rc::ptr_eq(
+            &rebuilt_stops,
+            &staged_focus_stops(
+                &[item(9_680_320, StagedKind::Photo)],
+                Locale::En,
+                false,
+            )
+        ));
+        // A tile move past the fourth behind an
+        // unrelated recent tray seeds the rebuild
+        // from the standing candidate, not the
+        // recent shape: the candidate album stands,
+        // a single tray stands recent behind it,
+        // and the tile id cache evicts the album
+        // ids whole, so only a prefix copied from
+        // the candidate shares its stop ids whole
+        // where a rebuild behind the single would
+        // mint them fresh.
+        let seeded_album: Vec<StagedItem> = (0..6)
+            .map(|at| item(9_680_400 + at, StagedKind::Photo))
+            .collect();
+        let seeded_stops = staged_focus_stops(&seeded_album, Locale::En, false);
+        let unrelated = [item(9_680_499, StagedKind::Photo)];
+        let unrelated_stops = staged_focus_stops(&unrelated, Locale::En, false);
+        for at in 0..200u64 {
+            let _ = staged_tile_id(1, "staged-remove-", 9_681_000 + at);
+        }
+        let mut moved_album = seeded_album.clone();
+        moved_album[4] = item(9_680_406, StagedKind::Photo);
+        let moved_stops = staged_focus_stops(&moved_album, Locale::En, false);
+        assert_eq!(moved_stops.len(), seeded_stops.len());
+        for at in 0..12 {
+            assert!(
+                std::rc::Rc::ptr_eq(&moved_stops[at].id, &seeded_stops[at].id),
+                "the seeded prefix shares the candidate stop ids whole"
+            );
+            assert_eq!(moved_stops[at].action, seeded_stops[at].action);
+        }
+        assert_eq!(
+            moved_stops[13].action,
+            MediaAction::RemoveStaged(9_680_406)
+        );
+        assert_eq!(
+            &*moved_stops[moved_stops.len() - 1].label,
+            "Send 6"
+        );
+        // The candidate and the unrelated recent
+        // tray still replay whole behind the move.
+        assert!(std::rc::Rc::ptr_eq(
+            &seeded_stops,
+            &staged_focus_stops(&seeded_album, Locale::En, false)
+        ));
+        assert!(std::rc::Rc::ptr_eq(
+            &unrelated_stops,
+            &staged_focus_stops(&unrelated, Locale::En, false)
+        ));
+        // A move deeper than the fourth tile
+        // seeds from the candidate the shapes
+        // walk left standing deepest, not the
+        // most recent candidate and not the
+        // recent shape whose leading legs stand:
+        // the deep album matches six tiles, a
+        // more recent candidate and the recent
+        // tray settle at the fifth, and the tile
+        // id cache evicts the deep ids whole, so
+        // only a prefix copied from the deep
+        // candidate shares its fifth and sixth
+        // tile stop ids whole where either other
+        // seed would mint them fresh.
+        let deep_album: Vec<StagedItem> = (0..7)
+            .map(|at| item(9_680_500 + at, StagedKind::Photo))
+            .collect();
+        let deep_stops = staged_focus_stops(&deep_album, Locale::En, false);
+        let mut shallow_album = deep_album[..4].to_vec();
+        shallow_album.extend(
+            (0..3).map(|at| item(9_680_520 + at, StagedKind::Photo)),
+        );
+        let shallow_stops =
+            staged_focus_stops(&shallow_album, Locale::En, false);
+        let mut recent_tray = deep_album[..4].to_vec();
+        recent_tray.push(item(9_680_530, StagedKind::Photo));
+        let recent_stops = staged_focus_stops(&recent_tray, Locale::En, false);
+        for at in 0..200u64 {
+            let _ = staged_tile_id(1, "staged-remove-", 9_682_000 + at);
+        }
+        let mut deep_moved = deep_album.clone();
+        deep_moved[6] = item(9_680_507, StagedKind::Photo);
+        let deep_moved_stops =
+            staged_focus_stops(&deep_moved, Locale::En, false);
+        assert_eq!(deep_moved_stops.len(), deep_stops.len());
+        for at in 0..18 {
+            assert!(
+                std::rc::Rc::ptr_eq(&deep_moved_stops[at].id, &deep_stops[at].id),
+                "the deepest prefix shares the deep candidate stop ids whole"
+            );
+            assert_eq!(deep_moved_stops[at].action, deep_stops[at].action);
+        }
+        assert_eq!(
+            deep_moved_stops[19].action,
+            MediaAction::RemoveStaged(9_680_507)
+        );
+        assert_eq!(
+            &*deep_moved_stops[deep_moved_stops.len() - 1].label,
+            "Send 7"
+        );
+        // The deep and shallow candidates and
+        // the recent tray still replay whole
+        // behind the move.
+        assert!(std::rc::Rc::ptr_eq(
+            &deep_stops,
+            &staged_focus_stops(&deep_album, Locale::En, false)
+        ));
+        assert!(std::rc::Rc::ptr_eq(
+            &shallow_stops,
+            &staged_focus_stops(&shallow_album, Locale::En, false)
+        ));
+        assert!(std::rc::Rc::ptr_eq(
+            &recent_stops,
+            &staged_focus_stops(&recent_tray, Locale::En, false)
+        ));
+        // A candidate settling at the fifth
+        // tile leaves the recent seed standing:
+        // the candidate matches the direct four
+        // alone, the recent tray matches six
+        // tiles behind a count move, and only
+        // the recent prefix shares the fifth and
+        // sixth tile stop ids whole behind the
+        // tile id eviction.
+        let mut settling_album: Vec<StagedItem> = (0..4)
+            .map(|at| item(9_680_600 + at, StagedKind::Photo))
+            .collect();
+        settling_album.extend(
+            (0..3).map(|at| item(9_680_620 + at, StagedKind::Photo)),
+        );
+        let settling_stops =
+            staged_focus_stops(&settling_album, Locale::En, false);
+        let standing_tray: Vec<StagedItem> = (0..6)
+            .map(|at| item(9_680_600 + at, StagedKind::Photo))
+            .collect();
+        let standing_stops =
+            staged_focus_stops(&standing_tray, Locale::En, false);
+        for at in 0..200u64 {
+            let _ = staged_tile_id(1, "staged-remove-", 9_683_000 + at);
+        }
+        let mut standing_moved = standing_tray.clone();
+        standing_moved.push(item(9_680_607, StagedKind::Photo));
+        let standing_moved_stops =
+            staged_focus_stops(&standing_moved, Locale::En, false);
+        for at in 0..18 {
+            assert!(
+                std::rc::Rc::ptr_eq(
+                    &standing_moved_stops[at].id,
+                    &standing_stops[at].id
+                ),
+                "the recent prefix shares its stop ids whole"
+            );
+        }
+        assert_eq!(
+            standing_moved_stops[19].action,
+            MediaAction::RemoveStaged(9_680_607)
+        );
+        assert_eq!(
+            &*standing_moved_stops[standing_moved_stops.len() - 1].label,
+            "Send 7"
+        );
+        assert!(std::rc::Rc::ptr_eq(
+            &settling_stops,
+            &staged_focus_stops(&settling_album, Locale::En, false)
+        ));
+        // A candidate matching five tiles leaves
+        // a recent shape matching six seeding the
+        // rebuild: the candidate stands past the
+        // fourth tile yet shallower than the seed
+        // the same walk measured, so only the
+        // recent prefix shares its first six tile
+        // stop ids whole behind the tile id
+        // eviction, where the candidate seed
+        // would mint the sixth tile ids fresh.
+        let mut five_album: Vec<StagedItem> = (0..5)
+            .map(|at| item(9_680_700 + at, StagedKind::Photo))
+            .collect();
+        five_album.extend(
+            (0..2).map(|at| item(9_680_720 + at, StagedKind::Photo)),
+        );
+        let five_stops = staged_focus_stops(&five_album, Locale::En, false);
+        let six_tray: Vec<StagedItem> = (0..6)
+            .map(|at| item(9_680_700 + at, StagedKind::Photo))
+            .collect();
+        let six_stops = staged_focus_stops(&six_tray, Locale::En, false);
+        for at in 0..200u64 {
+            let _ = staged_tile_id(1, "staged-remove-", 9_684_000 + at);
+        }
+        let mut six_moved = six_tray.clone();
+        six_moved.push(item(9_680_707, StagedKind::Photo));
+        let six_moved_stops =
+            staged_focus_stops(&six_moved, Locale::En, false);
+        for at in 0..18 {
+            assert!(
+                std::rc::Rc::ptr_eq(&six_moved_stops[at].id, &six_stops[at].id),
+                "the deeper recent prefix shares its stop ids whole"
+            );
+            assert_eq!(six_moved_stops[at].action, six_stops[at].action);
+        }
+        assert_eq!(
+            six_moved_stops[19].action,
+            MediaAction::RemoveStaged(9_680_707)
+        );
+        assert_eq!(
+            &*six_moved_stops[six_moved_stops.len() - 1].label,
+            "Send 7"
+        );
+        assert!(std::rc::Rc::ptr_eq(
+            &five_stops,
+            &staged_focus_stops(&five_album, Locale::En, false)
+        ));
+        assert!(std::rc::Rc::ptr_eq(
+            &six_stops,
+            &staged_focus_stops(&six_tray, Locale::En, false)
+        ));
+        // Candidates tied at the deepest depth
+        // name the most recent of them, and the
+        // seed lane beside them measures the
+        // standing seed depth in the same walk:
+        // both candidates match six tiles and
+        // settle at the seventh, the seed matches
+        // the same six, and the deeper seat
+        // stands named beside that seed depth.
+        let tied_shape = |last: u64| {
+            let mut stops = Vec::new();
+            for id in (9_680_800..9_680_806).chain([last]) {
+                for action in [
+                    MediaAction::EditStaged(id),
+                    MediaAction::RemoveStaged(id),
+                    MediaAction::ToggleStagedHd(id),
+                ] {
+                    stops.push(staged_stop(
+                        StagedWord::new("tied"),
+                        StagedWord::new("tied"),
+                        action,
+                    ));
+                }
+            }
+            staged_shape(
+                Locale::En,
+                stops.into(),
+                7,
+                false,
+                [
+                    Some((9_680_800, StagedKind::Photo)),
+                    Some((9_680_801, StagedKind::Photo)),
+                    Some((9_680_802, StagedKind::Photo)),
+                    Some((9_680_803, StagedKind::Photo)),
+                ],
+            )
+        };
+        let tied_seed = tied_shape(9_680_840).stops;
+        // The candidates stand compacted in seat
+        // order off sparse seats, their stops
+        // alone under the alive mask, so the tie
+        // still names the candidate off the later
+        // seat whole.
+        let tied_retained: [Option<std::rc::Rc<[StagedFocusStop]>>; 2] = [
+            Some(tied_shape(9_680_820).stops),
+            Some(tied_shape(9_680_830).stops),
+        ];
+        let (tied_matched, tied_deepest, tied_seed_depth) =
+            staged_shapes_match(
+                &tied_retained,
+                Some(&tied_seed),
+                None,
+                (9_680_800..9_680_807)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(tied_matched, None);
+        assert_eq!(tied_deepest, Some((6, 1)));
+        assert_eq!(tied_seed_depth, 6);
+        // A candidate off a sparse seat matching
+        // whole beside a more recent candidate
+        // settling at the seventh tile still
+        // stands named whole off its compacted
+        // entry, tail included.
+        let mut whole_stops = tied_shape(9_680_806).stops.to_vec();
+        for action in [
+            MediaAction::FocusField(FieldId::Caption),
+            MediaAction::SendStaged,
+        ] {
+            whole_stops.push(staged_stop(
+                StagedWord::new("tied"),
+                StagedWord::new("tied"),
+                action,
+            ));
+        }
+        let whole_retained: [Option<std::rc::Rc<[StagedFocusStop]>>; 2] = [
+            Some(whole_stops.into()),
+            Some(tied_shape(9_680_830).stops),
+        ];
+        let (whole_matched, whole_deepest, _) = staged_shapes_match(
+            &whole_retained,
+            Some(&tied_seed),
+            None,
+            (9_680_800..9_680_807)
+                .map(|id| (id, StagedKind::Photo)),
+            7,
+            false,
+        );
+        assert_eq!(whole_matched, Some(0));
+        assert_eq!(whole_deepest, Some((7, 0)));
+        // A candidate settling shallower between
+        // two tied deepest candidates leaves the
+        // alive mask at its tile, so the tie
+        // still names the most recent standing
+        // candidate, and a walk settling every
+        // candidate leaves the deepest standing
+        // as the tile before it named it, no
+        // shallower candidate behind it taking
+        // the deepest over the deeper one.
+        let seated_shape = |ids: [u64; 7]| {
+            let mut stops = Vec::new();
+            for id in ids {
+                for action in [
+                    MediaAction::EditStaged(id),
+                    MediaAction::RemoveStaged(id),
+                    MediaAction::ToggleStagedHd(id),
+                ] {
+                    stops.push(staged_stop(
+                        StagedWord::new("tied"),
+                        StagedWord::new("tied"),
+                        action,
+                    ));
+                }
+            }
+            staged_shape(
+                Locale::En,
+                stops.into(),
+                7,
+                false,
+                [
+                    Some((9_680_800, StagedKind::Photo)),
+                    Some((9_680_801, StagedKind::Photo)),
+                    Some((9_680_802, StagedKind::Photo)),
+                    Some((9_680_803, StagedKind::Photo)),
+                ],
+            )
+            .stops
+        };
+        let shallow_ids = [
+            9_680_800, 9_680_801, 9_680_802, 9_680_803, 9_680_820, 9_680_821,
+            9_680_822,
+        ];
+        let masked_retained: [Option<std::rc::Rc<[StagedFocusStop]>>; 3] = [
+            Some(tied_shape(9_680_820).stops),
+            Some(seated_shape(shallow_ids)),
+            Some(tied_shape(9_680_830).stops),
+        ];
+        let (masked_matched, masked_deepest, masked_seed_depth) =
+            staged_shapes_match(
+                &masked_retained,
+                Some(&tied_seed),
+                None,
+                (9_680_800..9_680_807)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(masked_matched, None);
+        assert_eq!(masked_deepest, Some((6, 2)));
+        assert_eq!(masked_seed_depth, 6);
+        let fallen_retained: [Option<std::rc::Rc<[StagedFocusStop]>>; 3] = [
+            Some(tied_shape(9_680_820).stops),
+            Some(seated_shape(shallow_ids)),
+            Some(seated_shape([
+                9_680_800, 9_680_801, 9_680_802, 9_680_803, 9_680_830,
+                9_680_831, 9_680_832,
+            ])),
+        ];
+        let (fallen_matched, fallen_deepest, fallen_seed_depth) =
+            staged_shapes_match(
+                &fallen_retained,
+                Some(&tied_seed),
+                None,
+                (9_680_800..9_680_807)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(fallen_matched, None);
+        assert_eq!(fallen_deepest, Some((6, 0)));
+        assert_eq!(fallen_seed_depth, 6);
+        // A seed naming a candidate derives its
+        // depth off that candidate alive bit
+        // with no seed lane beside it. A seed
+        // candidate settling at the fifth tile
+        // beside a candidate settling there too
+        // names the seed depth one short of that
+        // tile at the early empty-mask return,
+        // the deepest candidate standing at the
+        // direct four alone, so no candidate
+        // past the fourth takes the seed over
+        // and the seed candidate stands.
+        let alias_settling_retained: [Option<std::rc::Rc<[StagedFocusStop]>>; 2] = [
+            Some(seated_shape(shallow_ids)),
+            Some(seated_shape([
+                9_680_800, 9_680_801, 9_680_802, 9_680_803, 9_680_830,
+                9_680_831, 9_680_832,
+            ])),
+        ];
+        let (alias_settling_matched, alias_settling_deepest, alias_settling_seed_depth) =
+            staged_shapes_match(
+                &alias_settling_retained,
+                None,
+                Some(0),
+                (9_680_800..9_680_807)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(alias_settling_matched, None);
+        assert_eq!(alias_settling_deepest, Some((4, 1)));
+        assert_eq!(alias_settling_seed_depth, 4);
+        // The seed depth stands frozen where the
+        // seed candidate settles behind later
+        // tiles a deeper candidate still stands
+        // through, and a short walk ending behind
+        // that settling names the same frozen
+        // depth beside the deepest candidate the
+        // walked tiles left standing.
+        let alias_frozen_retained: [Option<std::rc::Rc<[StagedFocusStop]>>; 2] = [
+            Some(seated_shape(shallow_ids)),
+            Some(tied_shape(9_680_830).stops),
+        ];
+        let (alias_frozen_matched, alias_frozen_deepest, alias_frozen_seed_depth) =
+            staged_shapes_match(
+                &alias_frozen_retained,
+                None,
+                Some(0),
+                (9_680_800..9_680_807)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(alias_frozen_matched, None);
+        assert_eq!(alias_frozen_deepest, Some((6, 1)));
+        assert_eq!(alias_frozen_seed_depth, 4);
+        let (alias_short_matched, alias_short_deepest, alias_short_seed_depth) =
+            staged_shapes_match(
+                &alias_frozen_retained,
+                None,
+                Some(0),
+                (9_680_800..9_680_806)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(alias_short_matched, None);
+        assert_eq!(alias_short_deepest, Some((6, 1)));
+        assert_eq!(alias_short_seed_depth, 4);
+        // A seed candidate tied deepest past the
+        // fourth tile names the seed depth at
+        // that tied depth whole, no deeper at
+        // the tile settling both, so the most
+        // recent tied candidate stands no
+        // shallower than the seed and takes it
+        // over.
+        let (alias_tied_matched, alias_tied_deepest, alias_tied_seed_depth) =
+            staged_shapes_match(
+                &tied_retained,
+                None,
+                Some(0),
+                (9_680_800..9_680_807)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(alias_tied_matched, None);
+        assert_eq!(alias_tied_deepest, Some((6, 1)));
+        assert_eq!(alias_tied_seed_depth, 6);
+        // A seed candidate standing whole beside
+        // a tail miss names the seed depth at
+        // the full count, its tiles matching
+        // whole where its tail settles it apart.
+        let alias_whole_retained: [Option<std::rc::Rc<[StagedFocusStop]>>; 2] = [
+            Some(tied_shape(9_680_806).stops),
+            Some(tied_shape(9_680_830).stops),
+        ];
+        let (alias_whole_matched, alias_whole_deepest, alias_whole_seed_depth) =
+            staged_shapes_match(
+                &alias_whole_retained,
+                None,
+                Some(0),
+                (9_680_800..9_680_807)
+                    .map(|id| (id, StagedKind::Photo)),
+                7,
+                false,
+            );
+        assert_eq!(alias_whole_matched, None);
+        assert_eq!(alias_whole_deepest, Some((7, 0)));
+        assert_eq!(alias_whole_seed_depth, 7);
+        // Same-length captions sharing their head
+        // and tail samples stand apart on the
+        // middle byte between them, each sharing
+        // whole behind the other, and a caption
+        // inside its samples whole answers beside
+        // a same-length neighbour, its bytes riding
+        // inline in the shared string so content,
+        // not pointer identity, names the answer.
+        let amber = staged_caption_value("caption sample amber standing");
+        let ember = staged_caption_value("caption sample ember standing");
+        assert_eq!(amber.len(), ember.len());
+        assert!(std::ptr::eq(
+            amber.as_ptr(),
+            staged_caption_value("caption sample amber standing").as_ptr()
+        ));
+        assert!(std::ptr::eq(
+            ember.as_ptr(),
+            staged_caption_value("caption sample ember standing").as_ptr()
+        ));
+        let short = staged_caption_value("caption amber");
+        let neighbour = staged_caption_value("caption ember");
+        assert_eq!(&*short, "caption amber");
+        assert_eq!(&*staged_caption_value("caption amber"), "caption amber");
+        assert_eq!(&*neighbour, "caption ember");
+        assert_eq!(&*staged_caption_value("caption ember"), "caption ember");
+        assert_eq!(
+            staged_caption_sample(b"caption amber"),
+            staged_caption_sample(b"caption amber")
+        );
+        assert_ne!(
+            staged_caption_sample(b"caption amber"),
+            staged_caption_sample(b"caption ember")
+        );
+        // A narrow cache answers off its slots
+        // direct and evicts its head alone past
+        // the bound, a hit standing most recent
+        // whole behind the fill.
+        let mut narrow: StagedLru<usize, usize> = StagedLru::new(2);
+        narrow.insert(7, 70);
+        narrow.insert(8, 80);
+        assert_eq!(narrow.get(&7), Some(70));
+        narrow.insert(9, 90);
+        assert_eq!(narrow.len(), 2);
+        assert_eq!(narrow.get(&8), None);
+        assert_eq!(narrow.get(&7), Some(70));
+        assert_eq!(narrow.get(&9), Some(90));
+        narrow.insert(7, 71);
+        assert_eq!(narrow.get(&7), Some(71));
+        assert_eq!(narrow.len(), 2);
+        // Staging ids a whole bucket cycle apart
+        // scatter under the mixed fold instead of
+        // naming the one bucket their shared low
+        // bits named before it.
+        use std::hash::Hasher as _;
+        let mut buckets = std::collections::HashSet::new();
+        for at in 0..96u64 {
+            let mut hasher = StagedKeyHasher::default();
+            hasher.write_u8(1);
+            hasher.write_u64(at * 128);
+            buckets.insert(hasher.finish() & 127);
+        }
+        assert!(
+            buckets.len() > 64,
+            "structured staging ids scatter over the buckets"
+        );
+    }
+
     #[test]
     fn editor_is_offered_for_photos_but_never_gifs() {
         let staged = |kind| StagedItem {
             id: 1,
-            name: "file".to_string(),
+            name: "file".into(),
             kind,
             thumb: None,
-            size_label: String::new(),
+            size_label: "".into(),
             view_once: false,
             hd: false,
         };
@@ -9339,5 +16840,522 @@ mod tests {
         assert_eq!(gif_mime(std::path::Path::new("loop.webm")), Some("video/webm"));
         assert_eq!(gif_mime(std::path::Path::new("still.png")), None);
         assert_eq!(gif_mime(std::path::Path::new("noext")), None);
+    }
+}
+
+#[cfg(test)]
+mod modal_focus_tests {
+    use super::tests::sample;
+    use super::*;
+
+    #[test]
+    fn modal_focus_collection_registers_painted_order_once() {
+        // Outside a collection a control registers
+        // nothing and paints no ring.
+        assert!(!register_focus_stop(
+            "media-panel-close",
+            "Close",
+            MediaAction::ClosePoll
+        ));
+        let (rings, stops) = collect_focus_stops(Some("media-poll-send"), || {
+            let first =
+                register_focus_stop("media-panel-close", "Close", MediaAction::ClosePoll);
+            let second =
+                register_focus_stop("media-poll-send", "Send", MediaAction::SendPoll);
+            // A repeated id registers once, first wins.
+            let repeat =
+                register_focus_stop("media-panel-close", "Close again", MediaAction::ClosePoll);
+            (first, second, repeat)
+        });
+        assert_eq!(rings, (false, true, false));
+        assert_eq!(stops.len(), 2);
+        assert_eq!(&*stops[0].id, "media-panel-close");
+        assert_eq!(&*stops[0].label, "Close");
+        assert_eq!(&*stops[1].id, "media-poll-send");
+        assert_eq!(stops[1].action, MediaAction::SendPoll);
+    }
+
+    #[test]
+    fn gallery_item_stops_register_in_order_with_tap_actions() {
+        let items = sample();
+        let mut state = GalleryState::global();
+        let (rings, stops) = collect_focus_stops(Some("media-row-2"), || {
+            let cell = register_gallery_cell_stop(0, &items[0], Locale::En, false);
+            let row = register_gallery_row_stop(2, &state, &items[2], Locale::En);
+            (cell, row)
+        });
+        assert_eq!(rings, (false, true), "the ring answers its row");
+        assert_eq!(stops.len(), 2);
+        assert_eq!(&*stops[0].id, "media-cell-0");
+        assert_eq!(stops[0].action, MediaAction::OpenItem(MediaId(1)));
+        assert_eq!(&*stops[1].id, "media-row-2");
+        assert!(stops[1].label.starts_with("report"), "{}", stops[1].label);
+        assert_eq!(stops[1].action, MediaAction::OpenItem(MediaId(3)));
+        // Selecting swaps the tap action for the pick
+        // toggle on both shapes.
+        state.selecting = true;
+        let (_, stops) = collect_focus_stops(None, || {
+            register_gallery_cell_stop(0, &items[0], Locale::En, true);
+            register_gallery_row_stop(2, &state, &items[2], Locale::En);
+        });
+        assert_eq!(stops[0].action, MediaAction::ToggleSelect(MediaId(1)));
+        assert_eq!(stops[1].action, MediaAction::ToggleSelect(MediaId(3)));
+        // Outside a collection nothing registers and no
+        // ring paints, the screenshot paint rule.
+        assert!(!register_gallery_cell_stop(0, &items[0], Locale::En, false));
+    }
+
+    #[test]
+    fn gallery_tab_stops_register_ahead_of_items() {
+        let (rings, stops) = collect_focus_stops(Some("media-gallery-tab-1"), || {
+            GalleryTab::ALL
+                .iter()
+                .enumerate()
+                .map(|(index, tab)| {
+                    register_gallery_tab_stop(index, *tab, index + 2, Locale::En)
+                })
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(rings, [false, true, false, false]);
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "media-gallery-tab-0",
+                "media-gallery-tab-1",
+                "media-gallery-tab-2",
+                "media-gallery-tab-3",
+            ]
+        );
+        assert_eq!(stops[0].action, MediaAction::SelectTab(GalleryTab::Photos));
+        assert_eq!(stops[1].action, MediaAction::SelectTab(GalleryTab::Videos));
+        // The label is the painted tab text, count
+        // included.
+        assert!(stops[0].label.ends_with(" (2)"), "{}", stops[0].label);
+        assert!(!register_gallery_tab_stop(0, GalleryTab::Photos, 2, Locale::En));
+    }
+
+    #[test]
+    fn gallery_menu_viewer_and_overflow_stops_register_and_park() {
+        let items = sample();
+        let (rings, stops) = collect_focus_stops(Some("media-viewer-strip-7"), || {
+            let menu = register_item_menu_stop(1, &items[0], ItemAction::Forward, Locale::En);
+            let overflow = register_viewer_overflow_stop(
+                0,
+                &items[0],
+                ViewerOverflow::DeleteForMe,
+                Locale::En,
+            );
+            let strip = register_viewer_strip_stop(7, &items[1], Locale::En);
+            (menu, overflow, strip)
+        });
+        assert_eq!(rings, (false, false, true), "the ring answers its strip cell");
+        assert_eq!(stops.len(), 3);
+        assert_eq!(&*stops[0].id, "media-item-menu-row-1");
+        assert_eq!(
+            stops[0].action,
+            MediaAction::Item { id: MediaId(1), action: ItemAction::Forward }
+        );
+        assert_eq!(&*stops[1].id, "media-viewer-overflow-row-0");
+        assert_eq!(
+            stops[1].action,
+            MediaAction::ViewerOverflow { id: MediaId(1), action: ViewerOverflow::DeleteForMe }
+        );
+        assert_eq!(&*stops[2].id, "media-viewer-strip-7");
+        assert_eq!(stops[2].action, MediaAction::ViewerJump(MediaId(2)));
+        // The parked layer stops drain on take, so a
+        // frame painting no layer reads none instead of
+        // the last layer's rows.
+        let _ = take_gallery_menu_focus_stops();
+        let _ = take_gallery_viewer_focus_stops();
+        let _ = take_gallery_viewer_overflow_focus_stops();
+        store_gallery_menu_focus_stops(stops.clone());
+        store_gallery_viewer_focus_stops(stops.clone());
+        store_gallery_viewer_overflow_focus_stops(stops);
+        assert_eq!(take_gallery_menu_focus_stops().len(), 3);
+        assert!(take_gallery_menu_focus_stops().is_empty());
+        assert_eq!(take_gallery_viewer_focus_stops().len(), 3);
+        assert!(take_gallery_viewer_focus_stops().is_empty());
+        assert_eq!(take_gallery_viewer_overflow_focus_stops().len(), 3);
+        assert!(take_gallery_viewer_overflow_focus_stops().is_empty());
+    }
+
+    #[test]
+    fn viewer_strip_stops_register_every_cell_and_replay() {
+        // Every strip cell registers in strip order,
+        // the cells a painted window would leave out
+        // included, each jumping to its own item; the
+        // standing strip replays its harvest, and a
+        // moved sender or locale rebuilds the labels.
+        let mut items = sample();
+        items[0].sender = "Strip Sender".to_owned();
+        let stops = |items: &[MediaItem], locale: Locale| {
+            let strip: Vec<&MediaItem> = items.iter().collect();
+            collect_focus_stops(Some("media-viewer-strip-3"), || {
+                register_viewer_strip_stops(&strip, locale);
+            })
+            .1
+        };
+        let first = stops(&items, Locale::En);
+        let ids: Vec<&str> = first.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "media-viewer-strip-0",
+                "media-viewer-strip-1",
+                "media-viewer-strip-2",
+                "media-viewer-strip-3",
+            ]
+        );
+        assert_eq!(first[0].action, MediaAction::ViewerJump(MediaId(1)));
+        assert_eq!(first[3].action, MediaAction::ViewerJump(MediaId(4)));
+        assert!(first[0].label.contains("Strip Sender"), "{}", first[0].label);
+        let replay = stops(&items, Locale::En);
+        assert_eq!(replay, first, "the standing strip replays");
+        // The replay shares the harvested id and label
+        // allocations instead of cloning each string
+        // into the standing collection again.
+        assert!(std::rc::Rc::ptr_eq(&first[1].id, &replay[1].id));
+        assert!(std::rc::Rc::ptr_eq(&first[1].label, &replay[1].label));
+        items[0].sender = "Other Sender".to_owned();
+        let moved = stops(&items, Locale::En);
+        assert!(moved[0].label.contains("Other Sender"), "{}", moved[0].label);
+        assert_ne!(stops(&items, Locale::Id)[0].label, moved[0].label);
+        // The strip key answers its own legs whole: a
+        // kind move and another locale miss, the
+        // standing strip alone hits, and registering
+        // outside a collection stands down. A sender
+        // renamed at the same length under a standing
+        // identity still misses, the tail identity
+        // moving misses, and a sender repeated across
+        // cells stands interned in the one allocation.
+        let strip: Vec<&MediaItem> = items.iter().collect();
+        let key = gallery_strip_harvest_key(Locale::En, &strip);
+        assert!(gallery_strip_harvest_matches(&key, Locale::En, &strip));
+        assert!(!gallery_strip_harvest_matches(&key, Locale::Id, &strip));
+        assert!(std::rc::Rc::ptr_eq(&key.items[1].sender, &key.items[2].sender));
+        items[0].sender = "Strip Sender".to_owned();
+        let strip: Vec<&MediaItem> = items.iter().collect();
+        assert!(!gallery_strip_harvest_matches(&key, Locale::En, &strip));
+        items[0].sender = "Other Sender".to_owned();
+        items[3].id = MediaId(99);
+        let strip: Vec<&MediaItem> = items.iter().collect();
+        assert!(!gallery_strip_harvest_matches(&key, Locale::En, &strip));
+        items[3].id = MediaId(4);
+        items[1].kind = MediaKind::Photo;
+        let strip: Vec<&MediaItem> = items.iter().collect();
+        assert!(!gallery_strip_harvest_matches(&key, Locale::En, &strip));
+        register_viewer_strip_stops(&strip, Locale::En);
+        // The replay keeps the registry rule whole: a
+        // strip id already registered keeps its first
+        // stop, the rest of the strip standing after it
+        // in strip order with their jumps rebuilt.
+        let strip: Vec<&MediaItem> = items.iter().collect();
+        let (_, deduped) = collect_focus_stops(None, || {
+            let _ = register_focus_stop(
+                "media-viewer-strip-0",
+                "Chrome first",
+                MediaAction::CloseGallery,
+            );
+            register_viewer_strip_stops(&strip, Locale::En);
+        });
+        assert_eq!(deduped.len(), items.len());
+        assert_eq!(&*deduped[0].label, "Chrome first");
+        assert_eq!(deduped[0].action, MediaAction::CloseGallery);
+        assert_eq!(&*deduped[1].id, "media-viewer-strip-1");
+        assert_eq!(deduped[1].action, MediaAction::ViewerJump(MediaId(2)));
+    }
+
+    #[test]
+    fn viewer_stage_doors_register_in_painted_order() {
+        // The stage chrome toggle stands ahead of the
+        // arrows and the transport it carries, each
+        // stop dispatching its click whole, the seek
+        // carrying the standing position it registered.
+        let (rings, stops) = collect_focus_stops(Some("video-transport-seek"), || {
+            let stage = register_viewer_stage_stop(true, Locale::En);
+            let previous = register_viewer_arrow_stop(true, Locale::En);
+            let next = register_viewer_arrow_stop(false, Locale::En);
+            let play = register_viewer_transport_stop(
+                "video-transport-play",
+                "Pause",
+                crate::video_stage::TransportAction::TogglePlay,
+            );
+            let seek = register_viewer_transport_stop(
+                "video-transport-seek",
+                "Seek",
+                crate::video_stage::TransportAction::Seek(12.5),
+            );
+            let note = register_viewer_audio_note_stop("No audio output");
+            (stage, previous, next, play, seek, note)
+        });
+        assert_eq!(
+            (rings.0.0, rings.1.0, rings.2.0, rings.3, rings.4, rings.5),
+            (false, false, false, false, true, false),
+            "the ring answers its seek track"
+        );
+        assert_eq!(rings.0.1, "Hide controls");
+        assert_eq!(rings.1.1, "Previous");
+        assert_eq!(rings.2.1, "Next");
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "media-viewer-stage",
+                "media-viewer-previous",
+                "media-viewer-next",
+                "video-transport-play",
+                "video-transport-seek",
+                "video-audio-note",
+            ]
+        );
+        assert_eq!(stops[0].action, MediaAction::ViewerToggleChrome);
+        assert_eq!(stops[1].action, MediaAction::ViewerPrevious);
+        assert_eq!(stops[2].action, MediaAction::ViewerNext);
+        assert_eq!(
+            stops[4].action,
+            MediaAction::ViewerTransport(crate::video_stage::TransportAction::Seek(12.5))
+        );
+        // The note line stands after the transport it
+        // paints under, named by the note itself, its
+        // activation claiming the stop alone.
+        assert_eq!(&*stops[5].label, "No audio output");
+        assert_eq!(stops[5].action, MediaAction::ViewerAudioNote);
+        // The hidden chrome names the way back, and
+        // the poster disc names the transport's play.
+        let (doors, stops) = collect_focus_stops(Some("media-viewer-play-disc"), || {
+            (
+                register_viewer_stage_stop(false, Locale::Id),
+                register_viewer_play_stop(Locale::Id),
+            )
+        });
+        assert_eq!(doors.0, (false, "Tampilkan kontrol"));
+        assert_eq!(doors.1, (true, "Putar".to_owned()));
+        assert_eq!(stops[1].action, MediaAction::ViewerTogglePlay);
+        // The looping GIF's badge and the caption
+        // line register in painted order, each named
+        // by the words it paints, the caption trimmed
+        // whole, each activation claiming its stop
+        // alone, the note line's rule.
+        let (rings, stops) = collect_focus_stops(Some("media-viewer-gif-badge"), || {
+            (
+                register_viewer_gif_badge_stop(Locale::En),
+                register_viewer_caption_stop("  harbour lights  "),
+            )
+        });
+        assert_eq!(rings.0, (true, "GIF"));
+        assert!(!rings.1, "the ring answers its badge");
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(ids, ["media-viewer-gif-badge", "media-viewer-caption"]);
+        assert_eq!(&*stops[0].label, "GIF");
+        assert_eq!(stops[0].action, MediaAction::ViewerGifBadge);
+        assert_eq!(&*stops[1].label, "harbour lights");
+        assert_eq!(stops[1].action, MediaAction::ViewerCaption);
+    }
+
+    #[test]
+    fn caption_note_and_gif_badge_ring_seats_stand_reserved() {
+        // The caption, note and GIF badge seats carry
+        // their 2 pt ring border from the first paint,
+        // the width taken out of the padding (the
+        // failure line, with no vertical padding, out
+        // of its foot offset too; the badge, an
+        // absolute overlay with no padding at all, out
+        // of its offsets) and the rest colour
+        // transparent, so no seat grows and no words
+        // move when the ring lands. A conditional
+        // border on any of them is the layout shift
+        // returning.
+        let media = include_str!(concat!("media", ".rs"));
+        let badge = media
+            .split(".id(\"media-viewer-gif-badge\")")
+            .nth(1)
+            .and_then(|rest| rest.split(".on_click").next())
+            .expect("the GIF badge stands in this file");
+        let caption = media
+            .split(".id(\"media-viewer-caption\")")
+            .nth(1)
+            .and_then(|rest| rest.split(".on_click").next())
+            .expect("the caption line stands in this file");
+        let status = include_str!(concat!("status", ".rs"));
+        let band = status
+            .split("fn caption_band")
+            .nth(1)
+            .and_then(|rest| rest.split("fn viewer_footer").next())
+            .expect("the caption band stands in the status file");
+        let failure = status
+            .split(".id(\"status-viewer-failure-note\")")
+            .nth(1)
+            .and_then(|rest| rest.split(".on_click").next())
+            .expect("the failure line stands in the status file");
+        let stage = include_str!(concat!("video_stage", ".rs"));
+        let note = stage
+            .split("pub fn render_audio_note")
+            .nth(1)
+            .and_then(|rest| rest.split("#[cfg(test)]").next())
+            .expect("the note line stands in the stage file");
+        for (seat, conditional) in [
+            (badge, ".when(badge_focused"),
+            (caption, ".when(caption_focused"),
+            (band, ".when(caption_focused"),
+            (failure, ".when(note_focused"),
+            (note, ".when(focused"),
+        ] {
+            assert!(seat.contains(".border_2()"), "the ring seat stands reserved");
+            assert!(seat.contains("Color::TRANSPARENT"), "the rest colour paints nothing");
+            assert!(!seat.contains(conditional), "no conditional border beside the seat");
+        }
+        assert!(badge.contains("10.0 - 2.0"), "the badge seat comes out of its left offset");
+        assert!(badge.contains("8.0 - 2.0"), "the badge seat comes out of its foot offset");
+        assert!(caption.contains("theme.spacing.s6 - 2.0"));
+        assert!(caption.contains("theme.spacing.s2 - 2.0"));
+        assert!(band.contains("theme.spacing.s4 - 2.0"));
+        assert!(band.contains("theme.spacing.s3 - 2.0"));
+        assert_eq!(failure.matches("theme.spacing.s6 - 2.0").count(), 2);
+        assert!(note.contains("theme.spacing.s3 - 2.0"));
+        assert!(note.contains("theme.spacing.s1 - 2.0"));
+        assert_eq!(Color::TRANSPARENT.alpha, 0, "the rest colour is fully clear");
+    }
+
+    #[test]
+    fn gallery_escape_peels_the_viewer_overflow_first() {
+        let mut state = GalleryState::global();
+        state.viewer = Some(ViewerState::open(MediaId(1)));
+        state.viewer.as_mut().expect("viewer stands").overflow_open = true;
+        state.selecting = true;
+        assert!(state.escape(), "the overflow sheet peels");
+        assert!(state.viewer.is_some(), "the viewer stands under it");
+        assert!(state.selecting, "the selection stands under both");
+        assert!(state.escape(), "the viewer peels next");
+        assert!(state.viewer.is_none());
+        assert!(state.escape(), "the selection peels last");
+        assert!(!state.selecting);
+    }
+
+    #[test]
+    fn gallery_harvest_cache_replays_until_the_key_moves() {
+        // The standing cells replay their harvested
+        // stops frame after frame; a moved sender, kind,
+        // selecting flag or locale rebuilds once, and a
+        // replay into a collection that already holds a
+        // cell id keeps the first stop, the direct
+        // harvest's rule.
+        let builds = std::cell::Cell::new(0usize);
+        let mut items = sample();
+        let harvest = |items: &[MediaItem], selecting: bool, locale: Locale| {
+            let visible: Vec<&MediaItem> = items.iter().take(2).collect();
+            collect_focus_stops(None, || {
+                harvest_gallery_stops(
+                    &GALLERY_HARVEST,
+                    |key| gallery_cells_harvest_matches(key, locale, selecting, &visible),
+                    || gallery_cells_harvest_key(locale, selecting, &visible),
+                    visible.len(),
+                    |index| {
+                        builds.set(builds.get() + 1);
+                        let _ = register_gallery_cell_stop(
+                            index,
+                            visible[index],
+                            locale,
+                            selecting,
+                        );
+                    },
+                )
+            })
+            .1
+        };
+        let first = harvest(&items, false, Locale::En);
+        assert_eq!(builds.get(), 2, "one build per cell on a miss");
+        assert_eq!(harvest(&items, false, Locale::En), first);
+        assert_eq!(builds.get(), 2);
+        items[0].sender = "Mallory".to_owned();
+        let moved = harvest(&items, false, Locale::En);
+        assert_eq!(builds.get(), 4);
+        assert_ne!(moved[0].label, first[0].label);
+        let visible: Vec<&MediaItem> = items.iter().take(2).collect();
+        let (_, deduped) = collect_focus_stops(None, || {
+            let _ = register_focus_stop("media-cell-0", "Chrome first", MediaAction::ClosePoll);
+            harvest_gallery_stops(
+                &GALLERY_HARVEST,
+                |key| gallery_cells_harvest_matches(key, Locale::En, false, &visible),
+                || gallery_cells_harvest_key(Locale::En, false, &visible),
+                visible.len(),
+                |_| builds.set(builds.get() + 1),
+            );
+        });
+        assert_eq!(builds.get(), 4);
+        assert_eq!(deduped.len(), moved.len());
+        assert_eq!(&*deduped[0].label, "Chrome first");
+        let _ = harvest(&items, true, Locale::En);
+        assert_eq!(builds.get(), 6);
+        let _ = harvest(&items, true, Locale::Id);
+        assert_eq!(builds.get(), 8);
+        // The row key answers its own legs whole: a
+        // same length document name move, a link title
+        // move and the Links tab gate each miss, the
+        // standing rows alone hit.
+        let mut rows = sample();
+        let visible: Vec<&MediaItem> = rows.iter().skip(2).collect();
+        let key = gallery_rows_harvest_key(Locale::En, false, false, &visible);
+        assert!(gallery_rows_harvest_matches(&key, Locale::En, false, false, &visible));
+        assert!(!gallery_rows_harvest_matches(&key, Locale::En, false, true, &visible));
+        if let MediaKind::Document { name, .. } = &mut rows[2].kind {
+            name.pop();
+            name.push('x');
+        }
+        let visible: Vec<&MediaItem> = rows.iter().skip(2).collect();
+        assert!(!gallery_rows_harvest_matches(&key, Locale::En, false, false, &visible));
+        if let MediaKind::Document { name, .. } = &mut rows[2].kind {
+            name.pop();
+            name.push('f');
+        }
+        rows[3].link = Some(MediaLink {
+            url: "https://example/a".to_owned(),
+            title: "Example".to_owned(),
+        });
+        let visible: Vec<&MediaItem> = rows.iter().skip(2).collect();
+        assert!(
+            gallery_rows_harvest_matches(&key, Locale::En, false, false, &visible),
+            "a carried link on a link row stands behind its kind pair"
+        );
+        rows[2].link = Some(MediaLink {
+            url: "https://example/b".to_owned(),
+            title: String::new(),
+        });
+        let visible: Vec<&MediaItem> = rows.iter().skip(2).collect();
+        assert!(
+            gallery_rows_harvest_matches(&key, Locale::En, false, false, &visible),
+            "a payload landing on a document row off the Links tab moves no heading leg"
+        );
+        let links_key = gallery_rows_harvest_key(Locale::En, false, true, &visible);
+        rows[2].link = None;
+        let visible: Vec<&MediaItem> = rows.iter().skip(2).collect();
+        assert!(
+            !gallery_rows_harvest_matches(&links_key, Locale::En, false, true, &visible),
+            "the same payload leaving on the Links tab moves the heading leg"
+        );
+    }
+}
+
+#[cfg(test)]
+mod batch11_grid_tests {
+    use super::*;
+
+    #[test]
+    fn stray_width_rests_at_the_cell_floor() {
+        assert_eq!(grid_cell(f32::INFINITY, 3), 48.0);
+        assert_eq!(grid_cell(f32::NAN, 3), 48.0);
+        assert!(grid_cell(400.0, 3) > 48.0);
+        assert!(grid_cell(f32::MAX, 3).is_finite());
+    }
+
+    #[test]
+    fn stray_zoom_recovers_to_fit() {
+        let mut viewer = ViewerState::open(MediaId(1));
+        viewer.zoom = f32::NAN;
+        viewer.zoom_in();
+        assert_eq!(viewer.zoom, 1.25);
+        viewer.zoom = f32::INFINITY;
+        viewer.zoom_out();
+        assert_eq!(viewer.zoom, 1.0);
     }
 }

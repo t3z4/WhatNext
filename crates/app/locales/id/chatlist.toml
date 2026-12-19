@@ -1,4 +1,4 @@
-# whatNext interface strings, Indonesian: chatlist domain.
+# WhatNext interface strings, Indonesian: chatlist domain.
 # Translations of locales/chatlist.toml; native WhatsApp
 # wording is used where the string exists in native (the
 # search hint, filter chips and new-chat rows among them).
@@ -67,7 +67,7 @@
 "chats_page.display" = "Tampilan"
 "chats_page.theme_system_default" = "Default sistem"
 "chats.theme" = "Tema"
-"chats_page.chat_settings" = "Pengaturan chat"
+"chats_page.chat_settings" = "Pengaturan obrolan"
 "chats_page.spell_check" = "Pemeriksa ejaan"
 "chats_page.spell_check_caption" = "Periksa ejaan saat Anda mengetik"
 "chats_page.spell_personal" = "Kamus pribadi"

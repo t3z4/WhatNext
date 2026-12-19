@@ -1,5 +1,5 @@
 #!/bin/sh
-# Sharded whatNext gate, phase 0 (fail-fast) on the static box.
+# Sharded WhatNext gate, phase 0 (fail-fast) on the static box.
 # Cheap static checks only, no compilation. Usage:
 #   sh ~/gate-shard-phase0.sh <TIP> <BASE>
 # TIP is the full commit SHA to gate; BASE is the previous release

@@ -22,7 +22,7 @@ impl crate::state::App {
             }
             Err(e) => {
                 self.shell.notice = Some(Notice::error(format!(
-                    "whatNext could not set the old data aside, so nothing was changed. {e}"
+                    "WhatNext could not set the old data aside, so nothing was changed. {e}"
                 )));
             }
         }
@@ -164,7 +164,7 @@ impl crate::state::App {
         self.session.logged_out = false;
         if let Some(e) = conversion_error {
             self.shell.notice = Some(Notice::error(format!(
-                "whatNext could not convert the stored session to its encrypted form: {e}"
+                "WhatNext could not convert the stored session to its encrypted form: {e}"
             )));
         }
         if let Some(note) = archive_note {
@@ -244,7 +244,7 @@ impl crate::state::App {
                 started: std::time::Instant::now(),
             });
             let spawned = std::thread::Builder::new()
-                .name("whatNext-archive-load".to_owned())
+                .name("whatnext-archive-load".to_owned())
                 .spawn(move || {
                     let _ = tx.send(load_archive_snapshot(store));
                     // Wake the UI so the snapshot applies on the

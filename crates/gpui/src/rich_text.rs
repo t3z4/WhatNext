@@ -1,16 +1,16 @@
 //! WhatsApp rich text for message bodies and captions.
 //!
 //! The grammar is WhatsApp's own eight formats, read off the
-//! WA Web format mutators (`WAWebBoldFormatRegex` and kin in
-//! the local WA Web bundle): `*bold*`, `_italic_`,
+//! WA Web format mutators (`WAWebBoldFormatRegex` and
+//! kin): `*bold*`, `_italic_`,
 //! `~strikethrough~`, triple-backtick monospace (inline, the
 //! content may span lines and keeps its newlines),
 //! single-backtick inline code, `* ` and `- ` bulleted items,
 //! `1. ` numbered items (one or two digits, never zero, the
 //! author's own number paints, never a renumbering), and
 //! `> ` block quotes. Markers only count at a word boundary:
-//! the WA Web format regexes (`WAWebBoldFormatRegex` and kin,
-//! read in the local bundle) require the neighbour outside a
+//! the WA Web format regexes (`WAWebBoldFormatRegex` and kin)
+//! require the neighbour outside a
 //! marker to be a line edge, whitespace, or a punctuation or
 //! symbol character, read off the neighbour's Unicode
 //! general category, so `a_b_c`, `snake_case`, `2*3*4`, a
@@ -29,6 +29,25 @@
 //! run keeps the bold, and monospace inside a quote or list
 //! item stays inside that block. Code and monospace content
 //! is literal.
+//!
+//! The native grammar and the layers over it stand
+//! separate in this module. The native surface is the
+//! eight formats above plus the mention and link painting
+//! WhatsApp itself does, and that grammar is the whole
+//! parser: no other syntax parses here, so LaTeX math
+//! (`$...$`), markdown headings, tables and link labels,
+//! spoiler bars and HTML tags stay literal text, and a
+//! doubled marker is only the single WhatsApp marker
+//! standing inside its twin, never a markdown pair.
+//! Everything else in the file rides on the parsed runs
+//! without extending the grammar and is labelled where it
+//! stands: the in-chat search mark, the keyboard link
+//! selection and pointer cursor, the single-line quote
+//! preview, the parse cache, and the styled-run seam a
+//! math flow lays out beside its formula images. The math
+//! rendering itself lives outside this module and never
+//! feeds back into the parse, so a body paints the native
+//! formats whether or not any layer over them is engaged.
 //!
 //! Mentions paint only from metadata: the caller hands the
 //! exact display ranges the wire's mentioned JIDs resolved
@@ -279,21 +298,20 @@ const CACHE_CAP_BYTES: usize = 4 * 1024 * 1024;
 const CACHE_MAX_ENTRY_BYTES: usize = 256 * 1024;
 
 fn entry_bytes(body: &str, spans: &[MentionSpan], parsed: &Parsed) -> usize {
-    let segments: usize = parsed
-        .blocks
-        .iter()
-        .map(|block| {
-            block
-                .segments()
-                .iter()
-                .map(|segment| {
-                    segment.text.len() + segment.href.as_ref().map_or(0, String::len) + 64
-                })
-                .sum::<usize>()
-                + 64
-        })
-        .sum();
-    body.len() + spans.iter().map(|span| span.text.len() + 32).sum::<usize>() + segments
+    // Saturating throughout: cache accounting must read
+    // over budget, never wrap under it.
+    let segments: usize = parsed.blocks.iter().fold(0_usize, |total, block| {
+        let block_bytes = block.segments().iter().fold(0_usize, |sum, segment| {
+            sum.saturating_add(segment.text.len())
+                .saturating_add(segment.href.as_ref().map_or(0, String::len))
+                .saturating_add(64)
+        });
+        total.saturating_add(block_bytes).saturating_add(64)
+    });
+    let span_bytes = spans.iter().fold(0_usize, |sum, span| {
+        sum.saturating_add(span.text.len()).saturating_add(32)
+    });
+    body.len().saturating_add(span_bytes).saturating_add(segments)
 }
 
 pub(crate) fn parse_cached(body: &str, spans: &[MentionSpan]) -> Rc<Parsed> {
@@ -303,7 +321,7 @@ pub(crate) fn parse_cached(body: &str, spans: &[MentionSpan]) -> Rc<Parsed> {
     let key = hasher.finish();
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        cache.tick += 1;
+        cache.tick = cache.tick.saturating_add(1);
         let tick = cache.tick;
         if let Some(entry) = cache.map.get_mut(&key) {
             if entry.body == body && entry.spans == spans {
@@ -315,19 +333,19 @@ pub(crate) fn parse_cached(body: &str, spans: &[MentionSpan]) -> Rc<Parsed> {
         let bytes = entry_bytes(body, spans, &parsed);
         if bytes <= CACHE_MAX_ENTRY_BYTES {
             if let Some(old) = cache.map.remove(&key) {
-                cache.bytes -= old.bytes;
+                cache.bytes = cache.bytes.saturating_sub(old.bytes);
             }
-            while cache.map.len() >= CACHE_CAP_ENTRIES || cache.bytes + bytes > CACHE_CAP_BYTES {
+            while cache.map.len() >= CACHE_CAP_ENTRIES || cache.bytes.saturating_add(bytes) > CACHE_CAP_BYTES {
                 let Some(coldest) =
                     cache.map.iter().min_by_key(|(_, entry)| entry.tick).map(|(key, _)| *key)
                 else {
                     break;
                 };
                 if let Some(evicted) = cache.map.remove(&coldest) {
-                    cache.bytes -= evicted.bytes;
+                    cache.bytes = cache.bytes.saturating_sub(evicted.bytes);
                 }
             }
-            cache.bytes += bytes;
+            cache.bytes = cache.bytes.saturating_add(bytes);
             cache.map.insert(
                 key,
                 CacheEntry {
@@ -411,7 +429,7 @@ fn tokenize_lines(body: &str) -> Vec<Vec<Atom>> {
             Some((start, content, end)) => {
                 push_text_atoms(&mut lines, &mut line, &rest[..start], offset);
                 line.push(Atom::Mono(content.replace("\r\n", "\n")));
-                offset += end;
+                offset = offset.saturating_add(end);
                 rest = &rest[end..];
             }
             None => {
@@ -658,7 +676,7 @@ fn parse_run(
         if let Atom::Mono(text) = &atoms[i] {
             flush(out, &mut cur, base);
             out.push(Segment { text: text.clone(), style: base | Style::MONO, href: None });
-            i += 1;
+            i = i.saturating_add(1);
             continue;
         }
         let c = atoms[i].ch().unwrap_or_default();
@@ -705,7 +723,7 @@ fn parse_run(
             }
         }
         cur.push(c);
-        i += 1;
+        i = i.saturating_add(1);
     }
     flush(out, &mut cur, base);
 }
@@ -758,7 +776,7 @@ fn closing_marker(atoms: &[Atom], open: usize, marker: char) -> Closing {
                 Closing::Rejected
             };
         }
-        end += 1;
+        end = end.saturating_add(1);
     }
     Closing::NoCloser
 }
@@ -793,7 +811,7 @@ fn try_mention(
         if atom_char(atoms, index) != Some(expected) {
             return None;
         }
-        index += 1;
+        index = index.saturating_add(1);
     }
     if matches!(atom_char(atoms, index), Some(next) if is_word(next)) {
         return None;
@@ -917,7 +935,7 @@ fn link_at(atoms: &[Atom], start: usize, link_dead_until: &mut usize) -> Option<
     let mut authority_end = authority_start;
     while authority_end - authority_start < MAX_AUTHORITY_CHARS {
         match atom_char(atoms, authority_end) {
-            Some(c) if is_authority_char(c) => authority_end += 1,
+            Some(c) if is_authority_char(c) => authority_end = authority_end.saturating_add(1),
             _ => break,
         }
     }
@@ -930,7 +948,7 @@ fn link_at(atoms: &[Atom], start: usize, link_dead_until: &mut usize) -> Option<
         // rescan it (see `record_link_dead_span`).
         let mut run_end = authority_end;
         while atom_char(atoms, run_end).is_some_and(is_authority_char) {
-            run_end += 1;
+            run_end = run_end.saturating_add(1);
         }
         record_link_dead_span(atoms, start, run_end, link_dead_until, true);
         return None;
@@ -950,7 +968,7 @@ fn link_at(atoms: &[Atom], start: usize, link_dead_until: &mut usize) -> Option<
         {
             break;
         }
-        authority_end -= 1;
+        authority_end = authority_end.saturating_sub(1);
     }
     if authority_end == authority_start {
         return None;
@@ -1003,7 +1021,7 @@ fn link_at(atoms: &[Atom], start: usize, link_dead_until: &mut usize) -> Option<
             {
                 break;
             }
-            end += 1;
+            end = end.saturating_add(1);
         }
         end = trim_link_tail(atoms, start, authority_end, end);
     }
@@ -1129,7 +1147,7 @@ fn record_link_dead_span(
         {
             break;
         }
-        end -= 1;
+        end = end.saturating_sub(1);
     }
     let end = end - window;
     if end == 0 {
@@ -1152,7 +1170,7 @@ fn record_link_dead_span(
         }
         let mut seg_start = name_end;
         while seg_start > 0 && chars[seg_start - 1] != '.' {
-            seg_start -= 1;
+            seg_start = seg_start.saturating_sub(1);
         }
         is_tld(&chars[seg_start..name_end])
     };
@@ -1181,16 +1199,16 @@ fn record_link_dead_span(
     for s in (0..end).rev() {
         let c = chars[s];
         if c == '.' {
-            suffix_dots += 1;
+            suffix_dots = suffix_dots.saturating_add(1);
         }
         if at_count >= 1 {
             // The local part of the one `@` already
             // walked, growing leftwards.
             if c == '@' {
-                at_count += 1;
+                at_count = at_count.saturating_add(1);
             } else {
                 if !(c.is_alphanumeric() || matches!(c, '.' | '_' | '%' | '+' | '-')) {
-                    local_bad += 1;
+                    local_bad = local_bad.saturating_add(1);
                 }
                 if c == '.' && s + 1 < end && chars[s + 1] == '.' {
                     local_double_dot = true;
@@ -1213,7 +1231,7 @@ fn record_link_dead_span(
             continue;
         }
         if c == ':' {
-            colon_count += 1;
+            colon_count = colon_count.saturating_add(1);
             if colon_count == 1 {
                 port_valid = valid_port(&chars[s + 1..end]);
                 name_end = if s > 0 && chars[s - 1] == '.' { s - 1 } else { s };
@@ -1259,14 +1277,14 @@ fn record_link_dead_span(
             {
                 completed_ip_ok = false;
             }
-            dots += 1;
+            dots = dots.saturating_add(1);
             cur_len = 0;
             cur_digit = true;
             cur_value = 0;
             cur_place = 1;
             cur_last = if s > 0 { chars[s - 1] } else { '\0' };
         } else {
-            cur_len += 1;
+            cur_len = cur_len.saturating_add(1);
             if let Some(digit) = c.to_digit(10) {
                 cur_value = cur_value.saturating_add(digit * cur_place).min(256);
                 cur_place = cur_place.saturating_mul(10);
@@ -1274,7 +1292,7 @@ fn record_link_dead_span(
                 cur_digit = false;
             }
             if !(c.is_alphanumeric() || c == '-') {
-                bad_chars += 1;
+                bad_chars = bad_chars.saturating_add(1);
             }
         }
         let ip_valid = dots == 3
@@ -1360,9 +1378,9 @@ fn trim_link_tail(atoms: &[Atom], start: usize, floor: usize, mut end: usize) ->
         if let Some(c) = atom_char(atoms, index) {
             for (slot, &(open, close)) in pairs.iter().enumerate() {
                 if c == open {
-                    counts[slot].0 += 1;
+                    counts[slot].0 = counts[slot].0.saturating_add(1);
                 } else if c == close {
-                    counts[slot].1 += 1;
+                    counts[slot].1 = counts[slot].1.saturating_add(1);
                 }
             }
         }
@@ -1385,13 +1403,13 @@ fn trim_link_tail(atoms: &[Atom], start: usize, floor: usize, mut end: usize) ->
                 | '~'
                 | '_'
         ) {
-            end -= 1;
+            end = end.saturating_sub(1);
             continue;
         }
         let Some(slot) = pairs.iter().position(|&(_, close)| close == last) else { break };
         if counts[slot].1 > counts[slot].0 {
-            counts[slot].1 -= 1;
-            end -= 1;
+            counts[slot].1 = counts[slot].1.saturating_sub(1);
+            end = end.saturating_sub(1);
         } else {
             break;
         }
@@ -1417,7 +1435,7 @@ fn phone_at(atoms: &[Atom], start: usize) -> Option<(usize, String)> {
             if digits.len() > 15 {
                 return None;
             }
-            i += 1;
+            i = i.saturating_add(1);
             last_end = i;
         } else if c == '('
             && !open_paren
@@ -1425,20 +1443,20 @@ fn phone_at(atoms: &[Atom], start: usize) -> Option<(usize, String)> {
             && atom_char(atoms, i + 1).is_some_and(|next| next.is_ascii_digit())
         {
             open_paren = true;
-            i += 1;
+            i = i.saturating_add(1);
         } else if c == ')'
             && open_paren
             && atom_char(atoms, i - 1).is_some_and(|prev| prev.is_ascii_digit())
         {
             open_paren = false;
             closed_paren = true;
-            i += 1;
+            i = i.saturating_add(1);
             last_end = i;
         } else if (c == ' ' || c == '-')
             && !digits.is_empty()
             && matches!(atom_char(atoms, i + 1), Some(next) if next.is_ascii_digit() || next == '(')
         {
-            i += 1;
+            i = i.saturating_add(1);
         } else {
             break;
         }
@@ -1620,11 +1638,11 @@ fn tld_list_contains(list: &str, tld: &str) -> bool {
         let mid = (lo + hi) / 2;
         let mut start = mid;
         while start > 0 && bytes[start - 1] != b' ' {
-            start -= 1;
+            start = start.saturating_sub(1);
         }
         let mut end = start;
         while end < bytes.len() && bytes[end] != b' ' {
-            end += 1;
+            end = end.saturating_add(1);
         }
         match tld.cmp(&list[start..end]) {
             std::cmp::Ordering::Equal => return true,
@@ -1820,13 +1838,19 @@ fn highlight(theme: Theme, style: Style, selected: bool) -> HighlightStyle {
 }
 
 /// One styled run as its own element, at a caller's size
-/// and leading: the word grain the Meta AI math flow
-/// (`crate::latex`) lays out beside formula images, so a
-/// word there paints with the same highlights and mono
-/// family a block run paints with here. Links in such a
-/// run paint their ink but carry no action, the egui math
-/// path's own rule.
+/// and leading. This is a seam for an additional surface,
+/// not part of the native grammar: the math flow
+/// (`crate::latex`) lays these word runs out beside its
+/// formula images, so a word there paints with the same
+/// highlights and mono family a block run paints with
+/// here, while the math syntax itself never enters this
+/// module's parse. Links in such a run paint their ink
+/// but carry no action, the math path's own rule.
 pub(crate) fn styled_run(theme: Theme, segment: &Segment, size: f32, leading: f32) -> Div {
+    // Stray text measures rest finite instead of
+    // painting the run without bound.
+    let size = if size.is_finite() { size.clamp(0.0, 1_024.0) } else { 0.0 };
+    let leading = if leading.is_finite() { leading.clamp(0.0, 1_024.0) } else { 0.0 };
     let range = 0..segment.text.len();
     let highlights = if segment.style != Style::default() && !range.is_empty() {
         vec![(range.clone(), highlight(theme, segment.style, false))]
@@ -1838,17 +1862,20 @@ pub(crate) fn styled_run(theme: Theme, segment: &Segment, size: f32, leading: f3
     } else {
         Vec::new()
     };
+    let (highlights, overrides) = claim_emoji_runs(&segment.text, highlights, mono);
     div().flex_none().max_w_full().text_size(px(size)).line_height(px(leading)).child(
         StyledText::new(segment.text.clone())
             .with_highlights(highlights)
-            .with_font_family_overrides(mono),
+            .with_font_family_overrides(overrides),
     )
 }
 
 /// How a rich text surface paints its links: a bubble's
 /// links open, a quote card's links are plain text in a
 /// single truncated line, because the card itself is the
-/// tap target.
+/// tap target. The single-line preview and the search
+/// term are layers over the native runs; neither adds a
+/// format to the grammar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RichOptions<'a> {
     pub interactive_links: bool,
@@ -1866,13 +1893,77 @@ impl RichOptions<'static> {
         Self { interactive_links: false, single_line: true, search_term: "" };
 }
 
+/// The highlights and font family overrides one block
+/// paints with its emoji clusters claimed for the color
+/// emoji family, the message text half of the reaction
+/// pill's rule: the root fallback list alone never asks
+/// the color face for a codepoint the text face already
+/// carries, so a typed heart painted monochrome beside
+/// a red reaction heart. Every elementary span between
+/// the standing highlights' and the emoji ranges' edges
+/// keeps the style covering it, an emoji span with no
+/// standing style takes the default highlight that
+/// splits the run at its boundaries, and the override
+/// lands on the emoji range whole. Emoji inside a mono
+/// or code run keep the mono family: that content is
+/// literal, and the mono override already names it.
+fn claim_emoji_runs(
+    text: &str,
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    mono_ranges: Vec<(Range<usize>, SharedString)>,
+) -> (Vec<(Range<usize>, HighlightStyle)>, Vec<(Range<usize>, SharedString)>) {
+    let emoji: Vec<Range<usize>> = crate::emoji_font::emoji_ranges(text)
+        .into_iter()
+        .filter(|range| {
+            !mono_ranges
+                .iter()
+                .any(|(mono, _)| mono.start < range.end && range.start < mono.end)
+        })
+        .collect();
+    if emoji.is_empty() {
+        return (highlights, mono_ranges);
+    }
+    let mut edges: Vec<usize> = Vec::new();
+    for (range, _) in &highlights {
+        edges.push(range.start);
+        edges.push(range.end);
+    }
+    for range in &emoji {
+        edges.push(range.start);
+        edges.push(range.end);
+    }
+    edges.sort_unstable();
+    edges.dedup();
+    let mut painted = Vec::new();
+    for span in edges.windows(2) {
+        let range = span[0]..span[1];
+        if range.is_empty() {
+            continue;
+        }
+        let standing = highlights
+            .iter()
+            .find(|(styled, _)| styled.start <= range.start && range.end <= styled.end)
+            .map(|(_, style)| *style);
+        let claimed =
+            emoji.iter().any(|cluster| cluster.start <= range.start && range.end <= cluster.end);
+        if standing.is_none() && !claimed {
+            continue;
+        }
+        painted.push((range, standing.unwrap_or_default()));
+    }
+    let family = SharedString::from(crate::emoji_font::emoji_family());
+    let mut overrides = mono_ranges;
+    overrides.extend(emoji.into_iter().map(|range| (range, family.clone())));
+    (painted, overrides)
+}
+
 /// The highlights one block paints with the in-chat
-/// search mark laid over them: every elementary span
-/// between the standing highlights' and the term
+/// search mark laid over them, a layer over the native
+/// runs rather than a format of its own: every elementary
+/// span between the standing highlights' and the term
 /// ranges' edges keeps the style covering it, and a
 /// span inside a term range takes the warning wash as
-/// its ground, the egui `paint_search_highlights`
-/// colour at its alpha, under the same glyphs. Spans
+/// its ground, under the same glyphs. Spans
 /// neither styled nor marked paint plain and stand
 /// aside, so an empty term returns the standing
 /// highlights untouched in shape.
@@ -2033,7 +2124,7 @@ pub(crate) fn element_sized(
         let links_in_block =
             block.segments().iter().filter(|segment| segment.href.is_some()).count();
         if block_index < first_block || block_index >= first_block + block_count {
-            link_index += links_in_block;
+            link_index = link_index.saturating_add(links_in_block);
             continue;
         }
         let clipped =
@@ -2041,7 +2132,7 @@ pub(crate) fn element_sized(
         let paint =
             BlockPaint { theme, size, leading, scope, first_link: link_index, options, clipped };
         let (child, links_here) = block_element(paint, block_index, block, Rc::clone(&on_link));
-        link_index += links_here;
+        link_index = link_index.saturating_add(links_here);
         root = root.child(child);
     }
     if parsed.blocks.is_empty() || block_count == 0 {
@@ -2052,9 +2143,13 @@ pub(crate) fn element_sized(
     root
 }
 
-/// One block's keyboard link selection. The scope is
-/// the message the block belongs to, handed in by the
-/// caller, so an identical-text block in another
+/// One block's keyboard link selection, an interaction
+/// layer over the native link runs, never a format: it
+/// paints only once the keyboard engages the block, so a
+/// resting bubble reads exactly as the native paint.
+/// The scope is the message the block belongs to,
+/// handed in by the caller, so an identical-text block
+/// in another
 /// message never reads this selection; block index and
 /// first link index place it inside that message, and
 /// the text verifies the entry still describes the
@@ -2247,7 +2342,7 @@ fn block_element(
         if segment.href.is_some() {
             link_ranges.push(range);
             link_labels.push(&segment.text);
-            link_ordinal += 1;
+            link_ordinal = link_ordinal.saturating_add(1);
         }
     }
     if options.single_line {
@@ -2292,11 +2387,15 @@ fn block_element(
         highlights,
         &crate::search::in_chat_term_ranges(&text, options.search_term),
     );
+    // Emoji clusters claim the color family whole,
+    // after the search mark so a marked emoji keeps
+    // its wash under the color glyph.
+    let (highlights, overrides) = claim_emoji_runs(&text, highlights, mono_ranges);
     let links_here = if options.interactive_links { link_ranges.len() } else { 0 };
     let rtl = crate::composer::first_strong_direction(&text) == TextDirection::Rtl;
     let styled = StyledText::new(text.clone())
         .with_highlights(highlights)
-        .with_font_family_overrides(mono_ranges);
+        .with_font_family_overrides(overrides);
     let layout = styled.layout().clone();
     let over_link = links_here > 0 && link_hover(scope, block_index, first_link, &text);
     let mut body_div = div()
@@ -2322,7 +2421,7 @@ fn block_element(
             let Ok(index) = layout.index_for_position(event.position()) else { return };
             if let Some(link) = click_ranges.iter().position(|range| range.contains(&index)) {
                 app.stop_propagation();
-                click_link(first_link + link, app);
+                click_link(first_link.saturating_add(link), app);
             }
         });
         // The pointer cursor follows the same hit test
@@ -2358,7 +2457,7 @@ fn block_element(
                 match key {
                     "enter" => {
                         app.stop_propagation();
-                        key_link(first_link + current, app);
+                        key_link(first_link.saturating_add(current), app);
                     }
                     "tab" if !shift => {
                         if current + 1 < links_here {
@@ -2461,7 +2560,11 @@ fn block_element(
             // and wrapped lines align under the item text.
             // A right-to-left item hangs its marker on the
             // right, its start side.
-            let gutter = if marker == "\u{2022}" { 12.0 } else { 12.0 + 8.0 * marker.len() as f32 };
+            let gutter = if marker == "\u{2022}" {
+                12.0
+            } else {
+                (12.0 + 8.0 * marker.len().min(64) as f32).min(16_384.0)
+            };
             let marker_div = div()
                 .w(px(gutter))
                 .flex_none()
@@ -2721,6 +2824,44 @@ mod tests {
     }
 
     #[test]
+    fn non_native_syntax_stays_literal() {
+        // The parser is the eight WhatsApp formats alone:
+        // LaTeX math, markdown headings and tables, spoiler
+        // bars and HTML tags are plain text, markers and
+        // all, however the additional surfaces over the
+        // runs treat them elsewhere.
+        for body in [
+            "$E = mc^2$ and $$x^2$$",
+            "\\[x^2\\]",
+            "# Heading",
+            "| a | b |",
+            "||spoiler||",
+            "<b>bold</b>",
+            "-item and >quote",
+        ] {
+            assert!(styled(body).is_empty(), "no styled run in {body:?}: {:?}", styled(body));
+            assert_eq!(plain_text(body, &[]), body);
+            assert!(links(body).is_empty(), "no link in {body:?}");
+        }
+        assert!(matches!(parse_body("# Heading", &[]).blocks[0], Block::Text(_)));
+        // A markdown link label is literal text around the
+        // one link WhatsApp itself linkifies.
+        let body = "[label](https://example.com)";
+        assert_eq!(plain_text(body, &[]), body);
+        assert_eq!(links(body), vec!["https://example.com"]);
+        assert_eq!(styled(body), vec![("https://example.com".to_owned(), Style::LINK)]);
+        // A doubled marker is no markdown pair: the single
+        // WhatsApp marker inside its twin formats, and the
+        // twin stands literal beside it.
+        assert_eq!(plain_text("**bold**", &[]), "*bold*");
+        assert_eq!(styled("**bold**"), vec![("bold".to_owned(), Style::BOLD)]);
+        assert_eq!(plain_text("__italic__", &[]), "_italic_");
+        assert_eq!(styled("__italic__"), vec![("italic".to_owned(), Style::ITALIC)]);
+        assert_eq!(plain_text("~~strike~~", &[]), "~strike~");
+        assert_eq!(styled("~~strike~~"), vec![("strike".to_owned(), Style::STRIKE)]);
+    }
+
+    #[test]
     fn mentions_paint_only_at_their_exact_range() {
         // No spans: every @word is plain ink.
         assert!(styled("hi @alex and @+6283333333333").is_empty());
@@ -2770,7 +2911,7 @@ mod tests {
         assert_eq!(links("see www.example.com/x."), vec!["https://www.example.com/x"]);
         assert_eq!(links("see example.com, ok"), vec!["https://example.com"]);
         assert_eq!(links("mail alex@example.co.id!"), vec!["mailto:alex@example.co.id"]);
-        assert_eq!(links("call +62 851-9651-9731 ok"), vec!["tel:+6285196519731"]);
+        assert_eq!(links("call +62 812-3456-7890 ok"), vec!["tel:+6281234567890"]);
         assert_eq!(links("call +1 (415) 555-0132 ok"), vec!["tel:+14155550132"]);
         assert_eq!(links("go https://example.com/a_(b))"), vec!["https://example.com/a_(b)"]);
         // Trailing quotes, brackets and format markers stay
@@ -2839,16 +2980,15 @@ mod tests {
         assert_eq!(plain_text("a\r\n*b*", &[]), "a\nb");
         // Emoji and Arabic text segment untouched.
         assert_eq!(
-            plain_text("halo \u{1f44b} *\u{645}\u{631}\u{62d}\u{628}\u{627}*", &[]),
-            "halo \u{1f44b} \u{645}\u{631}\u{62d}\u{628}\u{627}"
+            plain_text("hello \u{1f44b} *\u{645}\u{631}\u{62d}\u{628}\u{627}*", &[]),
+            "hello \u{1f44b} \u{645}\u{631}\u{62d}\u{628}\u{627}"
         );
     }
 
     #[test]
     fn adversarial_shapes_parse_linear_and_exact() {
-        // The critic's three quadratic shapes at full size.
-        // Completion inside the suite is the regression
-        // lock; the box probe records the timings.
+        // Three quadratic shapes at full size. Completion
+        // inside the suite is the regression lock.
         let dotted = "a.".repeat(16_000);
         assert!(links(&dotted).is_empty());
         assert_eq!(plain_text(&dotted, &[]), dotted);
@@ -2880,8 +3020,7 @@ mod tests {
         }
         // Boundary-script link starts: a failed authority
         // scan must stay bounded instead of rescanning the
-        // token at every internal start (the round 2
-        // critic measured 2.48 s on the first shape).
+        // token at every internal start.
         for body in [
             "\u{6f22}a@b.".repeat(16_000),
             "\u{627}a@b.".repeat(16_000),
@@ -3061,9 +3200,9 @@ mod tests {
         // A sentence dot still stands outside the link.
         assert_eq!(links("see example.com. Next"), vec!["https://example.com"]);
         // The vendored generic list is the full IANA
-        // root zone, not a common subset: the round 3
-        // critic's names, brand names and the list's
-        // own edges all linkify, email form included,
+        // root zone, not a common subset: brand names
+        // and the list's own edges all linkify, email
+        // form included,
         // and made-up names still do not.
         for tld in [
             "shop",
@@ -3240,6 +3379,40 @@ mod tests {
         let standing = overlay_search_mark(theme, vec![(4..10, bold)], &[]);
         assert_eq!(standing.len(), 1);
         assert_eq!(standing[0].0, 4..10);
+    }
+
+    #[test]
+    fn emoji_clusters_claim_the_color_family_whole() {
+        let theme = Theme::dark();
+        let bold = highlight(theme, Style::BOLD, false);
+        // A bold run carrying a heart splits at the
+        // cluster: the words keep their weight, the
+        // heart span stands whole under the color
+        // family override, and no span is lost.
+        let text = "love \u{2764}\u{fe0f} it";
+        let heart = 5..11;
+        let (painted, overrides) =
+            claim_emoji_runs(text, vec![(0..text.len(), bold)], Vec::new());
+        let ranges: Vec<Range<usize>> = painted.iter().map(|(range, _)| range.clone()).collect();
+        assert_eq!(ranges, vec![0..5, heart.clone(), 11..text.len()]);
+        assert!(painted.iter().all(|(_, style)| style.font_weight == Some(FontWeight::BOLD)));
+        assert_eq!(overrides.len(), 1);
+        assert_eq!(overrides[0].0, heart);
+        assert_eq!(overrides[0].1, SharedString::from(crate::emoji_font::emoji_family()));
+        // A plain emoji with no standing style takes
+        // the default highlight that splits its run.
+        let (painted, overrides) = claim_emoji_runs("hi \u{1f44d}", Vec::new(), Vec::new());
+        assert_eq!(painted.len(), 1);
+        assert_eq!(overrides.len(), 1);
+        // Emoji inside a mono run keep the mono family,
+        // and plain text stands untouched in shape.
+        let mono = vec![(0..text.len(), SharedString::from(MONO_FAMILY))];
+        let (painted, overrides) = claim_emoji_runs(text, Vec::new(), mono);
+        assert!(painted.is_empty());
+        assert_eq!(overrides.len(), 1);
+        assert_eq!(overrides[0].1, SharedString::from(MONO_FAMILY));
+        let (painted, overrides) = claim_emoji_runs("plain words", Vec::new(), Vec::new());
+        assert!(painted.is_empty() && overrides.is_empty());
     }
 
     #[test]

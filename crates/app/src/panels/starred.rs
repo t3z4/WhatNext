@@ -72,6 +72,7 @@ fn chip_label(msg: &Message) -> Option<String> {
         Some(PreviewMedia::Poll) => "starred.kind_poll",
         Some(PreviewMedia::Event) => "starred.kind_event",
         Some(PreviewMedia::Sticker) => "starred.kind_sticker",
+        Some(PreviewMedia::Product) => "business.product",
         None => return None,
     };
     Some(crate::i18n::t(key))

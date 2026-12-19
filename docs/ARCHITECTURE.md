@@ -1,4 +1,4 @@
-# whatNext, Architecture
+# WhatNext, Architecture
 
 This document describes the system **as it actually exists**: a native
 Rust WhatsApp client with a real backend (whatsapp-rust, pinned), an
@@ -25,6 +25,15 @@ Per-feature status lives in `docs/FEATURE-MATRIX.md`.
 │  │              SQLite), PRAGMA user_version migrations.
 │  ├─ camera/     Camera capture for video calls, one module
 │  │              per platform behind a single Camera API.
+│  ├─ passkey/    The passkey link ceremony shared by both
+│  │              shells: WebAuthn request parsing, the
+│  │              authenticator engine, assertion assembly.
+│  ├─ spell/      Composer spell checking shared by both
+│  │              shells: a pure-Rust Hunspell engine over
+│  │              the bundled dictionaries.
+│  ├─ video/      Received-video playback shared by both
+│  │              shells: MP4 demux, OpenH264 decode, the
+│  │              worker player.
 │  ├─ ui-kit/     Pure drawing: widgets, icons, fonts, and
 │  │              theme helpers. Never sees app state or the
 │  │              backend.
@@ -33,7 +42,15 @@ Per-feature status lives in `docs/FEATURE-MATRIX.md`.
 │  ├─ features/   One crate per native feature (stickers).
 │  │              Compiled in, always present;
 │  │              there is no plugin system.
-│  └─ app/        The egui binary (bin name: whatNext). Screens,
+│  ├─ gpui/       The shipped app (package gpui-app, binary
+  │              whatnext): the interface migrated from egui
+  │              to GPUI in 0.3.0. A default member; parity
+  │              standing lives in crates/gpui/PARITY.md,
+  │              the release contract in
+  │              crates/gpui/RELEASE.md.
+  └─ app/        The retired egui shell (binary
+                 whatnext-egui), kept for reference and not
+                 shipped. Screens,
 │                  live session wiring, demo data. Conversation,
 │                  rich-message surfaces, the attach flow
 │                  (attach.rs, including clipboard paste) and
@@ -57,7 +74,7 @@ phone ⇄ whatsapp-rust ⇄ WhatsappBackend ──events──► app ──► 
 
 - **Core never depends on the app, egui, or the backend.** Pure
   logic, fully tested headlessly.
-- **The backend speaks whatNext types only.** No whatsapp-rust
+- **The backend speaks WhatNext types only.** No whatsapp-rust
   type crosses into the app; mapping lives in
   `backend::whatsapp`. The trait + FakeBackend let tests and
   screenshots exercise live mode without a phone.
@@ -180,7 +197,7 @@ on connect and reconnect (the library's `PresencePolicy`
 default), the same posture as WhatsApp Web. Who can *see* that
 presence is the account's Online privacy setting above. The
 library also offers a manual policy under which the host app
-owns every presence transition; whatNext does not take that
+owns every presence transition; WhatNext does not take that
 over, because going manual without owning the transitions
 would silently change when contacts see the account online.
 
@@ -216,7 +233,7 @@ not cover the WhatsApp connection.
   report on the next start, and dismissing or reporting it
   there records the dismissal so it does not return. The
   issue flow uses one repo constant
-  (`core::crash::GITHUB_REPO` = `t3z4/whatNext`, the official
+  (`core::crash::GITHUB_REPO` = `t3z4/WhatNext`, the official
   public repo) and the `open` crate with a clipboard fallback.
 - The workspace keeps `panic = "unwind"` (never `abort`) so
   all of the above can work.
@@ -274,7 +291,7 @@ the release signing public key and refuses a release whose
 signature does not verify, so a substituted checksum file
 cannot bless a substituted binary.
 The Linux release ships an AppImage asset
-(`whatNext-linux-x86_64.AppImage`, packed by
+(`whatnext-linux-x86_64.AppImage`, packed by
 `scripts/ci/package-appimage.sh`); install steps are in
 `docs/INSTALL.md`. On Linux, an AppImage path from the environment is
 only treated as the install target when it exists, is a
@@ -350,7 +367,7 @@ past).
 
 ## First run
 
-whatNext starts from a clean slate. It does not
+WhatNext starts from a clean slate. It does not
 import data, keyring entries, or settings from any earlier
 product: the data directory, the `whatNext-credentials`
 keyring service, and the store key service are new, and

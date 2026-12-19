@@ -11,7 +11,10 @@
 //! the Advanced render scale and the locale current with
 //! [`ComposerView::set_scheme`],
 //! [`ComposerView::set_render_scale`] and
-//! [`ComposerView::set_locale`].
+//! [`ComposerView::set_locale`], and reports the cover
+//! and the standing attach menu with
+//! [`ComposerView::set_covered`] and
+//! [`ComposerView::set_attach_open`] each render.
 //!
 //! API basis, read before writing: docs.rs/gpui-ce (the crate
 //! `Cargo.toml` pins as `gpui = { package = "gpui-ce", version =
@@ -68,7 +71,8 @@ use crate::composer::{
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::platform::{LayoutMode, WindowSize};
-use crate::theme::{Scheme, Theme};
+use crate::primitives::{contains_lowercased, starts_lowercased};
+use crate::theme::{Color, Scheme, Theme};
 
 /// Key context every composer binding is scoped to. The root
 /// element declares it; a mismatch here is silent, so it lives in
@@ -187,6 +191,16 @@ pub struct MentionCandidate {
     /// candidate with no address behind it, which inserts
     /// its name and mentions nobody.
     pub address: String,
+    /// The identity tint seed for the popup row's
+    /// silhouette: derived from the wire address when
+    /// one stands, so the row wears the chat list tint
+    /// for that member, and from the name only for a
+    /// candidate with no address behind it. No photo
+    /// rides the candidate: the popup paints the whole
+    /// roster filtered, and fetching every member's
+    /// picture for a popup that shows a filtered few
+    /// would ask far past the shown rows.
+    pub avatar_seed: u8,
 }
 
 impl MentionCandidate {
@@ -195,7 +209,14 @@ impl MentionCandidate {
         detail: impl Into<String>,
         address: impl Into<String>,
     ) -> Self {
-        Self { name: name.into(), detail: detail.into(), address: address.into() }
+        let name = name.into();
+        let address = address.into();
+        let avatar_seed = if crate::backend::valid_user_jid(&address) {
+            crate::avatar::seed_for_identity(&address)
+        } else {
+            crate::avatar::seed_for(&name)
+        };
+        Self { name, detail: detail.into(), address, avatar_seed }
     }
 
     /// The body span a pick inserts, the egui
@@ -238,7 +259,19 @@ pub fn mention_send_set(body: &str, picks: &[MentionPick]) -> Vec<String> {
         .filter_map(|pick| {
             body.match_indices(&pick.span)
                 .find(|(at, span)| {
-                    !body[at + span.len()..].starts_with(|c: char| c.is_ascii_digit())
+                    // The span must stand as its own token:
+                    // glued to a word on either side (an
+                    // address typed by hand, a name edited
+                    // longer) it is plain text, not a pick.
+                    let before_ok = body[..*at]
+                        .chars()
+                        .next_back()
+                        .is_none_or(|c| !c.is_alphanumeric() && c != '@' && c != '_');
+                    let after_ok = body[at + span.len()..]
+                        .chars()
+                        .next()
+                        .is_none_or(|c| !c.is_alphanumeric() && c != '_');
+                    before_ok && after_ok
                 })
                 .map(|(at, _)| (at, pick.address.as_str()))
         })
@@ -338,14 +371,7 @@ pub fn quick_reply_matches<'a>(
     fragment: &str,
 ) -> Vec<&'a QuickReplyCandidate> {
     let token = fragment.to_lowercase();
-    let starts = |text: &str| {
-        if text.is_ascii() && token.is_ascii() {
-            text.len() >= token.len()
-                && text.as_bytes()[..token.len()].eq_ignore_ascii_case(token.as_bytes())
-        } else {
-            text.to_lowercase().starts_with(&token)
-        }
-    };
+    let starts = |text: &str| starts_lowercased(text, &token);
     let mut hits: Vec<usize> = replies
         .iter()
         .enumerate()
@@ -385,7 +411,11 @@ pub enum ComposerEvent {
     /// for. The composer is already cleared when this
     /// arrives.
     Send { text: String, mentions: Vec<String> },
-    /// Attach button. The owner opens the picker and stages files.
+    /// Attach button. A toggle request, the native and
+    /// egui rule: the owner opens its attach menu while
+    /// the menu stands shut and dismisses it while it
+    /// stands open, the same door the Alt+A shortcut
+    /// answers through. Picks stage files from there.
     AttachRequested,
     /// Mic press began, shown only while there is
     /// nothing to send: the native press-and-hold
@@ -455,6 +485,36 @@ pub fn enter_action(enter_to_send: bool, popup_open: bool) -> EnterAction {
     }
 }
 
+/// What one press of the attach button does. The menu
+/// itself is the owner's surface, so the press only
+/// ever asks; the one thing the composer settles
+/// itself is the emoji picker standing beside it,
+/// because the two composer popovers are mutually
+/// exclusive by state, the egui
+/// `close_composer_surfaces` rule: at most one of
+/// them stands open, so two panels never stack over
+/// the stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachPress {
+    /// A layer covers the composer: the press holds
+    /// and nothing moves behind the backdrop.
+    Held,
+    /// Ask the owner to toggle its menu. `close_emoji`
+    /// stands only on an opening press over a standing
+    /// emoji picker; a dismissing press leaves the
+    /// picker exactly as it stands.
+    Request { close_emoji: bool },
+}
+
+#[must_use]
+pub fn attach_press(covered: bool, attach_open: bool, emoji_open: bool) -> AttachPress {
+    if covered {
+        AttachPress::Held
+    } else {
+        AttachPress::Request { close_emoji: !attach_open && emoji_open }
+    }
+}
+
 pub fn primary_action(state: &ComposerState) -> PrimaryAction {
     if state.can_send() {
         PrimaryAction::Send
@@ -472,8 +532,11 @@ pub fn format_active(state: &ComposerState, format: Format) -> bool {
     let selection = state.selection();
     let text = state.text();
     if selection.is_empty() {
-        return text[..selection.start].ends_with(marker)
-            && text[selection.start..].starts_with(marker);
+        // A stray caret rests clamped and snapped to a
+        // boundary, the format_core_range rule, instead
+        // of panicking on a mid-character slice.
+        let caret = snap_boundary_down(text, selection.start);
+        return text[..caret].ends_with(marker) && text[caret..].starts_with(marker);
     }
     let selection = format_core_range(text, selection);
     if selection.is_empty() {
@@ -526,20 +589,126 @@ pub fn mention_popup_max_width(theme: Theme) -> f32 {
     theme.layout.chat_list
 }
 
+/// Lines the pill shows before it stops growing and the
+/// draft scrolls inside it, the native composer cap.
+pub const COMPOSER_MAX_LINES: usize = 5;
+
+/// One control seat inside the pill: the emoji and attach
+/// buttons and the mic/send slot share the egui row height,
+/// 36 at the native scale, three quarters of the 48
+/// one-line pill. The seats stand inside the pill, never
+/// as 48 discs beside it.
+#[must_use]
+pub fn composer_seat(theme: Theme) -> f32 {
+    let seat = theme.layout.composer * 0.75;
+    if seat.is_finite() { seat.clamp(0.0, 1_024.0) } else { 0.0 }
+}
+
+/// The pill's hairline edge, the `border_1` the render
+/// row paints. It stands in layout, so every pill
+/// measure counts it: padding alone once stood the
+/// one-line pill at 50, not the measured 48.
+pub const COMPOSER_PILL_BORDER: f32 = 1.0;
+
+/// The pill's horizontal padding inside its border: the
+/// 12 inner margin less the hairline, 11 at the native
+/// scale, so margin and border together keep 12.
+#[must_use]
+pub fn composer_pill_pad_x(theme: Theme) -> f32 {
+    let margin = if theme.spacing.s3.is_finite() {
+        theme.spacing.s3.clamp(0.0, 1_024.0)
+    } else {
+        0.0
+    };
+    (margin - COMPOSER_PILL_BORDER).max(0.0)
+}
+
+/// The pill's vertical padding inside its border: the 6
+/// inner margin less the hairline, 5 at the native
+/// scale, so margin and border together keep 6.
+#[must_use]
+pub fn composer_pill_pad_y(theme: Theme) -> f32 {
+    let margin = if theme.spacing.s1_5.is_finite() {
+        theme.spacing.s1_5.clamp(0.0, 1_024.0)
+    } else {
+        0.0
+    };
+    (margin - COMPOSER_PILL_BORDER).max(0.0)
+}
+
+/// The send glyph ink over the accent disc: white only
+/// while the accent stands at the scheme's native
+/// value, the egui morph over the native green. A
+/// custom accent takes the theme's `on_accent` ink
+/// instead, so the custom token is never bypassed by a
+/// hardcoded white.
+#[must_use]
+pub fn composer_send_glyph(theme: Theme) -> Color {
+    if theme.colors.accent == Theme::for_scheme(theme.scheme).colors.accent {
+        Color::opaque(0xff_ffff)
+    } else {
+        theme.colors.on_accent
+    }
+}
+
+/// The field's standing height inside the pill for a draft
+/// of `line_count` lines: one leading per line plus the
+/// field's own vertical padding, never below the control
+/// seat and capped at [`COMPOSER_MAX_LINES`] lines, past
+/// which the field scrolls instead of growing. One line
+/// rests at the 36 seat, three lines stand 84, five lines
+/// 132; with the pill padding and border counted in
+/// [`composer_pill_height`] the pill stands 48, 96 and
+/// 144, the egui one-line pill and its growth whole.
+#[must_use]
+pub fn composer_field_height(theme: Theme, line_count: usize) -> f32 {
+    let lines = line_count.clamp(1, COMPOSER_MAX_LINES) as f32;
+    let clean = |value: f32| if value.is_finite() { value.clamp(0.0, 1_024.0) } else { 0.0 };
+    let height = lines * clean(theme.type_scale.leading_body) + clean(theme.spacing.s3);
+    height.max(composer_seat(theme)).min(16_384.0)
+}
+
+/// The whole pill height for a draft of `line_count`
+/// lines, border counted: the field plus the vertical
+/// padding and the hairline on both sides, 36 plus 5
+/// plus 1 twice over at one line, so 48, and 96 and 144
+/// at three and five lines.
+#[must_use]
+pub fn composer_pill_height(theme: Theme, line_count: usize) -> f32 {
+    (composer_field_height(theme, line_count)
+        + (composer_pill_pad_y(theme) + COMPOSER_PILL_BORDER) * 2.0)
+        .min(16_384.0)
+}
+
+/// The pill corner radius: half the one-line pill
+/// height, border counted, 24 at the native scale, so
+/// the one-line pill keeps its round ends however the
+/// tokens stand. A grown pill keeps this radius.
+#[must_use]
+pub fn composer_pill_radius(theme: Theme) -> f32 {
+    composer_pill_height(theme, 1) / 2.0
+}
+
 /// How far above the composer root's bottom edge a
 /// fragment popup (mention or quick reply) floats: the
 /// field's standing height plus the one gap, the egui
 /// anchor above the whole composer stack. The field
 /// grows a leading per line between its one-line seat
-/// and its five-seat cap, so a fixed one-line offset
+/// and its five-line cap, so a fixed one-line offset
 /// painted the popup over the upper lines of a
 /// multiline draft instead of above the composer.
 #[must_use]
 pub fn composer_popup_bottom(theme: Theme, line_count: usize) -> f32 {
-    let lines = line_count.max(1) as f32;
-    let field = (lines * theme.type_scale.leading_body + theme.spacing.s3 * 2.0)
-        .clamp(theme.layout.composer, theme.layout.composer * 5.0);
-    field + theme.spacing.s2
+    let gap = if theme.spacing.s2.is_finite() {
+        theme.spacing.s2.clamp(0.0, 1_024.0)
+    } else {
+        0.0
+    };
+    // The whole pill, padding and border counted,
+    // rides below the popup seat, so the gap above the
+    // painted pill is the full 8, never the 6 a
+    // border-blind seat left over a 50 pill.
+    (composer_pill_height(theme, line_count) + gap).min(16_384.0)
 }
 
 /// Candidates matching the active mention query, best
@@ -560,10 +729,9 @@ pub fn filter_mentions<'a>(
     };
     let mut ranked: Vec<(u8, usize)> = Vec::new();
     for (index, candidate) in candidates.iter().enumerate() {
-        let name = candidate.name.to_lowercase();
-        let rank = if !token.is_empty() && name.starts_with(&token) {
+        let rank = if !token.is_empty() && starts_lowercased(&candidate.name, &token) {
             0
-        } else if !token.is_empty() && name.contains(&token) {
+        } else if !token.is_empty() && contains_lowercased(&candidate.name, &token) {
             1
         } else if !digits.is_empty()
             && (digits_contain(&candidate.detail)
@@ -718,6 +886,18 @@ pub struct ComposerView {
     mention_dismissed: Option<String>,
     formatting_visible: bool,
     emoji_open: bool,
+    /// The owner's attach menu stands open, fed back
+    /// with [`ComposerView::set_attach_open`] each
+    /// render. The menu is the owner's surface and
+    /// closes through doors the composer never sees
+    /// (Escape, a pick, navigation), so the composer
+    /// never flips this itself: a local flip would
+    /// paint the button active over a menu already
+    /// gone, or resting over one still standing. It
+    /// drives the button's active paint, its expanded
+    /// accessibility state, and whether a press asks
+    /// to open or to dismiss.
+    attach_open: bool,
     /// Settings > Chats > Enter to send. On (the native
     /// default) Enter sends and Shift Enter breaks the
     /// line; off, Enter breaks the line and only the
@@ -779,6 +959,7 @@ impl ComposerView {
             quick_reply_dismissed: None,
             formatting_visible: false,
             emoji_open: false,
+            attach_open: false,
             enter_to_send: true,
             covered: false,
             replace_emoticons: true,
@@ -846,6 +1027,20 @@ impl ComposerView {
     pub fn set_covered(&mut self, covered: bool, cx: &mut Context<Self>) {
         if self.covered != covered {
             self.covered = covered;
+            cx.notify();
+        }
+    }
+
+    /// Report whether the owner's attach menu stands
+    /// open. The shell calls this each render beside
+    /// [`ComposerView::set_covered`]; only a change
+    /// repaints, so a steady frame stays quiet. Until
+    /// the shell feeds it, the button rests shut and
+    /// every press reads as an opening press, the
+    /// standing behaviour, never a false active paint.
+    pub fn set_attach_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        if self.attach_open != open {
+            self.attach_open = open;
             cx.notify();
         }
     }
@@ -994,6 +1189,10 @@ impl ComposerView {
 
     pub fn emoji_open(&self) -> bool {
         self.emoji_open
+    }
+
+    pub fn attach_open(&self) -> bool {
+        self.attach_open
     }
 
     // -- popup state ---------------------------------------------------------
@@ -1416,12 +1615,12 @@ impl ComposerView {
         let quick_count = self.quick_reply_candidates().len();
         if count > 0 {
             // The egui chooser wraps at both ends.
-            self.mention_highlight = (self.mention_highlight(count) + count - 1) % count;
+            self.mention_highlight = self.mention_highlight(count).saturating_add(count).saturating_sub(1) % count;
             self.mention_highlight_prefix = self.state.text()[..self.state.cursor()].to_owned();
             cx.notify();
         } else if quick_count > 0 {
             let highlight = self.quick_reply_highlight(quick_count);
-            self.quick_reply_highlight = (highlight + quick_count - 1) % quick_count;
+            self.quick_reply_highlight = highlight.saturating_add(quick_count).saturating_sub(1) % quick_count;
             self.quick_reply_highlight_prefix = self.state.text()[..self.state.cursor()].to_owned();
             cx.notify();
         } else if self.state.move_up(false) {
@@ -1783,14 +1982,23 @@ impl ComposerView {
     fn approximate_point(&self, byte_offset: usize, bounds: Bounds<Pixels>) -> Point<Pixels> {
         let theme = self.theme();
         let text = self.state.text();
-        let offset = byte_offset.min(text.len());
+        // A stray offset rests clamped and snapped to a
+        // boundary instead of panicking mid-character.
+        let offset = snap_boundary_down(text, byte_offset);
         let before = &text[..offset];
         let line = before.matches('\n').count();
         let column = before.rsplit('\n').next().map_or(0, |tail| tail.chars().count());
         let char_width = theme.type_scale.body * 0.5;
+        // A huge line or column rests at the paint ceiling
+        // instead of reporting a non-finite caret point.
+        let x = (theme.spacing.s4 + column as f32 * char_width).clamp(0.0, 16_384.0);
+        let y = (theme.spacing.s3 + line as f32 * theme.type_scale.leading_body)
+            .clamp(0.0, 16_384.0);
         Point {
-            x: bounds.origin.x + px(theme.spacing.s4 + column as f32 * char_width),
-            y: bounds.origin.y + px(theme.spacing.s3 + line as f32 * theme.type_scale.leading_body),
+            x: px((f32::from(bounds.origin.x) + if x.is_finite() { x } else { 0.0 })
+                .clamp(-16_384.0, 16_384.0)),
+            y: px((f32::from(bounds.origin.y) + if y.is_finite() { y } else { 0.0 })
+                .clamp(-16_384.0, 16_384.0)),
         }
     }
 
@@ -1803,14 +2011,48 @@ impl ComposerView {
         let char_width = theme.type_scale.body * 0.5;
         let rel_y = (point.y - bounds.origin.y).as_f32() - theme.spacing.s3;
         let rel_x = (point.x - bounds.origin.x).as_f32() - theme.spacing.s4;
-        let line = (rel_y / line_height).floor().max(0.0) as usize;
-        let column = (rel_x / char_width).round().max(0.0) as usize;
         let lines = self.state.lines();
-        let line = line.min(lines.len().saturating_sub(1));
-        let mut offset: usize = lines[..line].iter().map(|l| l.len() + 1).sum();
-        offset += lines[line].char_indices().nth(column).map_or(lines[line].len(), |(i, _)| i);
+        let (line, column) =
+            point_line_column(rel_x, rel_y, char_width, line_height, lines.len());
+        // Saturating: the line lengths plus their
+        // separators cannot overflow the offset
+        // a pointer point resolves to.
+        let mut offset: usize = lines[..line]
+            .iter()
+            .fold(0_usize, |total, l| total.saturating_add(l.len()).saturating_add(1));
+        offset = offset.saturating_add(
+            lines[line].char_indices().nth(column).map_or(lines[line].len(), |(i, _)| i),
+        );
         offset
     }
+}
+
+/// The line and column a pointer point names inside the
+/// composer field: a stray non-finite read or a degenerate
+/// measure rests at the field start, and the column caps
+/// far past any real line instead of casting infinity to
+/// an unbounded index walk.
+fn point_line_column(
+    rel_x: f32,
+    rel_y: f32,
+    char_width: f32,
+    line_height: f32,
+    line_count: usize,
+) -> (usize, usize) {
+    if line_count == 0 {
+        return (0, 0);
+    }
+    let line = if rel_y.is_finite() && line_height.is_finite() && line_height > 0.0 {
+        ((rel_y / line_height).floor().max(0.0) as usize).min(4096)
+    } else {
+        0
+    };
+    let column = if rel_x.is_finite() && char_width.is_finite() && char_width > 0.0 {
+        ((rel_x / char_width).round().max(0.0) as usize).min(4096)
+    } else {
+        0
+    };
+    (line.min(line_count - 1), column)
 }
 
 impl EntityInputHandler for ComposerView {
@@ -2012,7 +2254,7 @@ fn utf16_offset_to_byte(text: &str, utf16_offset: usize) -> usize {
         if units >= utf16_offset {
             return index;
         }
-        units += ch.len_utf16();
+        units = units.saturating_add(ch.len_utf16());
         if units > utf16_offset {
             return index;
         }
@@ -2024,6 +2266,19 @@ fn utf16_offset_to_byte(text: &str, utf16_offset: usize) -> usize {
 // Render
 // ---------------------------------------------------------------------------
 
+/// How a composer icon button reports itself: the
+/// emoji button stays pressed while its picker
+/// stands, the attach button expands and collapses
+/// the owner's menu. A selected state on either
+/// would be invalid accessibility state, and the
+/// attach button standing as a plain button hid the
+/// one fact its press changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IconButtonKind {
+    Toggle,
+    Disclosure,
+}
+
 impl ComposerView {
     fn icon_button(
         &self,
@@ -2032,14 +2287,21 @@ impl ComposerView {
         icon: Icon,
         label: &'static str,
         active: bool,
-        toggles: bool,
+        kind: IconButtonKind,
+        shortcut: &'static str,
     ) -> gpui::Stateful<gpui::Div> {
         let colors = theme.colors;
-        // Only the emoji button is a toggle; a selected state
-        // on a plain button is invalid accessibility state.
-        let node = if toggles { a11y::toggle_button(label, active) } else { a11y::button(label) };
+        // Both doors name the keyboard door that
+        // answers the same press, the shortcut table's
+        // own words, so the announced shortcut and the
+        // bound chord never drift apart unnoticed.
+        let node = match kind {
+            IconButtonKind::Toggle => a11y::toggle_button(label, active),
+            IconButtonKind::Disclosure => a11y::disclosure_button(label, active),
+        }
+        .with_keyshortcuts(shortcut);
         node.apply(div().id(id))
-            .size(px(theme.layout.composer))
+            .size(px(composer_seat(theme)))
             .flex_none()
             .rounded_full()
             .flex()
@@ -2218,12 +2480,13 @@ impl ComposerView {
                     .rounded(px(theme.radius.micro))
                     .cursor_pointer()
                     .when(index == highlight, |row| row.bg(colors.menu_hover().gpui()))
-                    .child(crate::avatar::element(
+                    .child(crate::avatar::seeded(
                         theme,
                         &name,
                         crate::avatar::AvatarKind::Person,
                         None,
                         theme.layout.avatar_header,
+                        candidate.avatar_seed,
                     ))
                     .child(
                         div()
@@ -2308,7 +2571,12 @@ impl ComposerView {
         }
         for range in misspelled {
             for edge in [range.start, range.end] {
-                if line_range.contains(&edge) || edge == line_range.end {
+                // A checker edge off a character boundary
+                // rests dropped instead of panicking the
+                // segment slice below.
+                if (line_range.contains(&edge) || edge == line_range.end)
+                    && text.is_char_boundary(edge)
+                {
                     cuts.push(edge);
                 }
             }
@@ -2395,11 +2663,11 @@ impl ComposerView {
             for line in self.state.lines() {
                 lines.push(self.text_line(
                     theme,
-                    offset..offset + line.len(),
+                    offset..offset.saturating_add(line.len()),
                     focused,
                     &misspelled,
                 ));
-                offset += line.len() + 1;
+                offset = offset.saturating_add(line.len()).saturating_add(1);
             }
             div().flex().flex_col().children(lines)
         };
@@ -2413,15 +2681,21 @@ impl ComposerView {
         .apply(div().id("composer-field"))
         .relative()
         .flex_1()
-        .min_h(px(theme.layout.composer))
-        .max_h(px(theme.layout.composer * 5.0))
+        // The floor is the logical line height and the
+        // cap is five lines, so a long draft that wraps
+        // grows the pill like native while past five
+        // visual lines the draft scrolls inside it.
+        .min_h(px(composer_field_height(theme, self.state.line_count())))
+        .max_h(px(composer_field_height(theme, COMPOSER_MAX_LINES)))
         .overflow_y_scroll()
-        .rounded(px(theme.radius.sheet))
-        .bg(colors.bg_panel_alt.gpui())
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s3))
+        // The field paints no surface of its own: the
+        // pill behind it is the only fill, the egui
+        // frame-none field inside the solid pill, with
+        // the egui 4 by 6 field margins. Focus rings
+        // the whole pill in the render row below.
+        .px(px(theme.spacing.s1))
+        .py(px(theme.spacing.s1_5))
         .cursor_text()
-        .when(focused, |field| field.border_1().border_color(colors.focus_ring.gpui()))
         .child(content)
         .child(
             canvas(
@@ -2454,23 +2728,41 @@ impl ComposerView {
             self.locale,
         ))
         .apply(div().id("composer-primary"))
-        .size(px(theme.layout.composer))
+        // The mic/send slot inside the pill's right end,
+        // one control seat across and bottom anchored by
+        // the row's end alignment. The mic is a bare
+        // secondary glyph on the pill, no disc, the
+        // desktop native shape; the green disc is the
+        // send face alone, its plane glyph white only
+        // on the native accent and the on-accent ink on
+        // a custom accent.
+        .size(px(composer_seat(theme)))
         .flex_none()
         .rounded_full()
         .flex()
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .bg(colors.accent.gpui())
+        .when(send, |button| button.bg(colors.accent.gpui()))
         .child(icons::element(
             if send { Icon::Send } else { Icon::Mic },
             icons::SIZE_CONTROL,
-            colors.on_accent,
-            true,
+            if send {
+                composer_send_glyph(theme)
+            } else {
+                colors.text_secondary
+            },
+            send,
         ));
         if send {
             return button.on_click(cx.listener(move |this, _event, window, cx| {
-                this.send(window, cx);
+                // Covered, a press that reached the seat
+                // past a backdrop never sends the draft
+                // the covering layer stands over, the same
+                // hold the mic, emoji and attach seats keep.
+                if !this.covered {
+                    this.send(window, cx);
+                }
             }));
         }
         // The mic is press-and-hold, the native gesture:
@@ -2588,10 +2880,30 @@ impl Render for ComposerView {
             .when_some(self.quick_reply_popup(theme, cx), |root, popup| root.child(popup))
             .when_some(self.mention_popup(theme, cx), |root, popup| root.child(popup))
             .child(
+                // The one solid pill: emoji, attach, the
+                // field and the mic/send slot inside one
+                // surface, 12 by 6 inner margins counting
+                // the 1 hairline, so 11 by 5 padding
+                // inside it, and the tight 4 gap the egui
+                // cluster keeps, on the measured composer
+                // rung. Focus rings the whole pill, never
+                // the field alone.
                 div()
                     .flex()
                     .items_end()
-                    .gap(px(theme.spacing.s2))
+                    .gap(px(theme.spacing.s1))
+                    .px(px(composer_pill_pad_x(theme)))
+                    .py(px(composer_pill_pad_y(theme)))
+                    .rounded(px(composer_pill_radius(theme)))
+                    .bg(theme.colors.bg_panel_alt.gpui())
+                    .border_1()
+                    .border_color(
+                        if window.focused(cx) == Some(self.focus_handle.clone()) {
+                            theme.colors.focus_ring.gpui()
+                        } else {
+                            theme.colors.border.gpui()
+                        },
+                    )
                     .child(
                         self.icon_button(
                             theme,
@@ -2599,7 +2911,8 @@ impl Render for ComposerView {
                             Icon::Smile,
                             i18n::t("emoji.tab", self.locale),
                             self.emoji_open,
-                            true,
+                            IconButtonKind::Toggle,
+                            "Ctrl+Alt+E",
                         )
                         .on_click(cx.listener(
                             |this, _event, _window, cx| {
@@ -2622,13 +2935,36 @@ impl Render for ComposerView {
                             "composer-attach",
                             Icon::Plus,
                             i18n::t("composer.attach_label", self.locale),
-                            false,
-                            false,
+                            self.attach_open,
+                            IconButtonKind::Disclosure,
+                            "Alt+A",
                         )
                         .on_click(cx.listener(
                             |this, _event, _window, cx| {
-                                if !this.covered {
-                                    cx.emit(ComposerEvent::AttachRequested);
+                                // Covered, the press holds
+                                // whole: neither popover
+                                // moves behind a backdrop.
+                                // An opening press closes
+                                // the emoji picker first,
+                                // the mutual exclusion the
+                                // egui surfaces keep by
+                                // state, so the menu never
+                                // stacks over the picker;
+                                // the local flag and the
+                                // owner's panel close
+                                // together, never one
+                                // without the other.
+                                match attach_press(this.covered, this.attach_open, this.emoji_open)
+                                {
+                                    AttachPress::Held => {}
+                                    AttachPress::Request { close_emoji } => {
+                                        if close_emoji {
+                                            this.emoji_open = false;
+                                            cx.emit(ComposerEvent::EmojiToggled(false));
+                                        }
+                                        cx.emit(ComposerEvent::AttachRequested);
+                                        cx.notify();
+                                    }
                                 }
                             },
                         )),
@@ -2656,6 +2992,27 @@ mod tests {
         assert_eq!(enter_action(false, false), EnterAction::NewLine);
         assert_eq!(enter_action(true, true), EnterAction::CompletePopup);
         assert_eq!(enter_action(false, true), EnterAction::CompletePopup);
+    }
+
+    #[test]
+    fn attach_press_holds_covered_and_keeps_the_popovers_exclusive() {
+        // Covered, every press holds, whatever stands
+        // open behind the backdrop.
+        for attach_open in [false, true] {
+            for emoji_open in [false, true] {
+                assert_eq!(attach_press(true, attach_open, emoji_open), AttachPress::Held);
+            }
+        }
+        // An opening press over a standing emoji
+        // picker closes the picker first; over no
+        // picker it asks plainly.
+        assert_eq!(attach_press(false, false, true), AttachPress::Request { close_emoji: true });
+        assert_eq!(attach_press(false, false, false), AttachPress::Request { close_emoji: false });
+        // A dismissing press never touches the picker,
+        // standing or not: toggling the menu shut is
+        // not an opening of anything.
+        assert_eq!(attach_press(false, true, true), AttachPress::Request { close_emoji: false });
+        assert_eq!(attach_press(false, true, false), AttachPress::Request { close_emoji: false });
     }
 
     #[test]
@@ -2754,7 +3111,15 @@ mod tests {
         let candidate =
             MentionCandidate::new("Ana Silva", "+62 811", "628111111111:4@s.whatsapp.net");
         assert_eq!(candidate.span(), "@628111111111");
+        // The popup silhouette seed reads the wire
+        // identity, the chat list tint for that member;
+        // only a candidate with no address seeds by name.
+        assert_eq!(
+            candidate.avatar_seed,
+            crate::avatar::seed_for_identity("628111111111:4@s.whatsapp.net")
+        );
         let demo = MentionCandidate::new("Ana Silva", "", "demo:Ana Silva");
+        assert_eq!(demo.avatar_seed, crate::avatar::seed_for("Ana Silva"));
         assert_eq!(demo.span(), "@Ana Silva");
         let picks = vec![
             MentionPick { address: "628122@s.whatsapp.net".into(), span: "@628122".into() },
@@ -2769,6 +3134,10 @@ mod tests {
         // nothing, and a removed span attaches nothing.
         assert!(mention_send_set("hi @6281119", &picks[1..]).is_empty());
         assert!(mention_send_set("hi there", &picks).is_empty());
+        // A span glued to a word on either side stands
+        // as plain text and attaches nobody.
+        assert!(mention_send_set("mail@628111", &picks[1..]).is_empty());
+        assert!(mention_send_set("hi @628111x", &picks[1..]).is_empty());
     }
 
     #[test]
@@ -2791,8 +3160,59 @@ mod tests {
         assert_eq!(composer_popup_bottom(theme, 1), 56.0);
         assert_eq!(composer_popup_bottom(theme, 3), 104.0);
         assert_eq!(composer_popup_bottom(theme, 5), 152.0);
-        assert_eq!(composer_popup_bottom(theme, 20), 248.0);
+        assert_eq!(composer_popup_bottom(theme, 20), 152.0);
         assert_eq!(composer_popup_bottom(Theme::light(), 3), 104.0);
+        // The gap over the painted pill, border counted,
+        // is the full 8 at every height.
+        for lines in [1, 3, 5] {
+            assert_eq!(
+                composer_popup_bottom(theme, lines) - composer_pill_height(theme, lines),
+                8.0
+            );
+        }
+    }
+
+    #[test]
+    fn composer_pill_grows_one_leading_per_line_to_five() {
+        // The native growth the parity map diffs at one,
+        // three and five lines: the one-line seat, a
+        // leading per added line, then the cap, past
+        // which the draft scrolls inside the pill
+        // instead of growing it further.
+        for theme in [Theme::dark(), Theme::light()] {
+            assert_eq!(composer_seat(theme), 36.0);
+            assert_eq!(composer_field_height(theme, 0), 36.0);
+            assert_eq!(composer_field_height(theme, 1), 36.0);
+            assert_eq!(composer_field_height(theme, 3), 84.0);
+            assert_eq!(composer_field_height(theme, 5), 132.0);
+            assert_eq!(composer_field_height(theme, 6), 132.0);
+            assert_eq!(composer_field_height(theme, 20), 132.0);
+            // Padding inside the hairline is 11 by 5, so
+            // the 12 by 6 margins and the border together
+            // keep the whole pill at the egui heights,
+            // never 50 at one line, and the radius is
+            // half the one-line pill.
+            assert_eq!(composer_pill_pad_x(theme), 11.0);
+            assert_eq!(composer_pill_pad_y(theme), 5.0);
+            assert_eq!(composer_pill_height(theme, 1), 48.0);
+            assert_eq!(composer_pill_height(theme, 3), 96.0);
+            assert_eq!(composer_pill_height(theme, 5), 144.0);
+            assert_eq!(composer_pill_radius(theme), 24.0);
+            assert_eq!(composer_pill_radius(theme) * 2.0, composer_pill_height(theme, 1));
+        }
+    }
+
+    #[test]
+    fn send_glyph_is_white_only_on_the_native_accent() {
+        // The egui white plane over the native green in
+        // both schemes; a custom accent takes the
+        // on-accent ink, never the hardcoded white.
+        for theme in [Theme::dark(), Theme::light()] {
+            assert_eq!(composer_send_glyph(theme), Color::opaque(0xff_ffff));
+            let mut custom = theme;
+            custom.colors.accent = Color::opaque(0x3d_9bf5);
+            assert_eq!(composer_send_glyph(custom), custom.colors.on_accent);
+        }
     }
 
     #[test]
@@ -3023,5 +3443,18 @@ mod tests {
             payload_from_item(&item),
             Some(ClipboardPayload::Image(vec![0x89, b'P', b'N', b'G']))
         );
+    }
+}
+
+#[cfg(test)]
+mod batch11_point_tests {
+    use super::*;
+
+    #[test]
+    fn stray_point_rests_at_the_field_start() {
+        assert_eq!(point_line_column(f32::NAN, f32::INFINITY, 7.0, 20.0, 3), (0, 0));
+        assert_eq!(point_line_column(70.0, 45.0, 7.0, 20.0, 3), (2, 10));
+        assert_eq!(point_line_column(1.0e9, 0.0, 7.0, 20.0, 1), (0, 4096));
+        assert_eq!(point_line_column(10.0, 10.0, 0.0, 0.0, 0), (0, 0));
     }
 }

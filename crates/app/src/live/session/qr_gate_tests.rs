@@ -34,7 +34,7 @@ pub(super) fn app() -> (App, egui::Context, backend::DataDirGuard) {
     // home before the test owns the state.
     let mut guard = backend::acquire_data_dir_lock();
     let temp_home = std::env::temp_dir().join(format!(
-        "whatNext-qr-gate-test-home-{}-{}",
+        "whatnext-qr-gate-test-home-{}-{}",
         std::process::id(),
         TEST_HOME_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     ));

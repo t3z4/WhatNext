@@ -15,7 +15,9 @@
 //! through `FetchVoice`. None of that lives here; this
 //! module owns only what the shell must decide and drive
 //! locally, so every transition is testable without a
-//! microphone or a speaker.
+//! microphone or a speaker. A failure answers the
+//! catalog key of its line, never the wording itself,
+//! so the shell resolves it in the standing locale.
 //!
 //! The recording anatomy is the native one: press and
 //! hold the mic to record, slide up to lock hands-free,
@@ -33,7 +35,26 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::i18n::{self, Locale};
 use crate::model::{ChatId, Message, MessageKind, MessageStatus};
+
+/// The standing words for a voice failure key in the
+/// shell's locale, English where a locale row is ever
+/// missing and the key itself where no row carries it,
+/// so a failure never paints blank.
+#[must_use]
+pub fn failure_text(key: &'static str, locale: Locale) -> &'static str {
+    let table = match locale {
+        Locale::En => i18n::EN,
+        Locale::Id => i18n::ID,
+    };
+    for candidate in [table, i18n::EN] {
+        if let Ok(index) = candidate.binary_search_by(|(name, _)| (*name).cmp(key)) {
+            return candidate[index].1;
+        }
+    }
+    key
+}
 
 /// Recording cap in seconds: capture stops growing past
 /// five minutes and the composer auto-sends, the egui
@@ -262,8 +283,12 @@ pub fn recording_timer_label(secs: u64) -> String {
 /// slice.
 #[must_use]
 pub fn resample_bars(levels: &[f32], bars: usize) -> Vec<f32> {
+    // A level is a magnitude: a non-finite or negative
+    // tap rests empty instead of poisoning the peak
+    // normalization and the waveform bytes.
+    let clean = |level: f32| if level.is_finite() { level.clamp(0.0, 16_384.0) } else { 0.0 };
     if levels.len() <= bars {
-        let mut out = levels.to_vec();
+        let mut out: Vec<f32> = levels.iter().copied().map(clean).collect();
         out.resize(bars, 0.0);
         return out;
     }
@@ -271,7 +296,7 @@ pub fn resample_bars(levels: &[f32], bars: usize) -> Vec<f32> {
         .map(|bar| {
             let start = bar * levels.len() / bars;
             let end = ((bar + 1) * levels.len() / bars).max(start + 1);
-            levels[start..end].iter().copied().fold(0.0_f32, f32::max)
+            levels[start..end].iter().copied().map(clean).fold(0.0_f32, f32::max)
         })
         .collect()
 }
@@ -328,7 +353,9 @@ impl ToTarget {
 
     fn push(&mut self, interleaved: &[i16], out: &mut Vec<i16>) {
         for frame in interleaved.chunks_exact(self.channels) {
-            let sum: i32 = frame.iter().map(|s| i32::from(*s)).sum();
+            // Wide sum: a device may report a channel
+            // count whose full-scale frame overflows i32.
+            let sum: i64 = frame.iter().map(|s| i64::from(*s)).sum();
             self.buf.push(sum as f32 / self.channels as f32);
         }
         while self.pos + 1.0 < self.buf.len() as f64 {
@@ -391,18 +418,18 @@ pub struct Recorder {
 
 impl Recorder {
     /// Starts capturing the default input device. Fails
-    /// honestly, in the egui catalog's words, when
-    /// there is no microphone or the host refuses the
-    /// stream; a recording that captures nothing is
+    /// honestly, with the catalog key of the reason,
+    /// when there is no microphone or the host refuses
+    /// the stream; a recording that captures nothing is
     /// never left standing.
-    pub fn start() -> Result<Self, String> {
+    pub fn start() -> Result<Self, &'static str> {
         use cpal::traits::{DeviceTrait, HostTrait};
         let host = cpal::default_host();
         let device =
-            host.default_input_device().ok_or_else(|| "No microphone found.".to_owned())?;
+            host.default_input_device().ok_or_else(|| "voice.no_microphone")?;
         let supported = device.default_input_config().map_err(|e| {
-            eprintln!("whatNext-gpui: microphone config unavailable: {e}");
-            "Microphone unavailable. Check the microphone permission and try again.".to_owned()
+            eprintln!("whatnext: microphone config unavailable: {e}");
+            "voice.microphone_unavailable"
         })?;
         let capture = Arc::new(Mutex::new(Capture::default()));
         let stop = Arc::new(AtomicBool::new(false));
@@ -410,7 +437,7 @@ impl Recorder {
         let rate = supported.sample_rate();
         let channels = supported.channels();
         let config: cpal::StreamConfig = supported.into();
-        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
+        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<Result<(), &'static str>>(1);
         let thread = spawn_capture_thread(
             device,
             sample_format,
@@ -438,8 +465,25 @@ impl Recorder {
             }
             Err(_) => {
                 stop.store(true, Ordering::SeqCst);
-                Err("Could not start the recorder.".to_owned())
+                Err("voice.recorder_start_failed")
             }
+        }
+    }
+
+    /// A recorder with no capture thread and no
+    /// samples, for tests that arm a whole take
+    /// beside its state without a microphone: the
+    /// finish door takes both halves and the encode
+    /// refuses honestly with nothing recorded,
+    /// exactly as a silent real take would.
+    #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
+    pub(crate) fn silent() -> Self {
+        Self {
+            capture: Arc::new(Mutex::new(Capture::default())),
+            stop: Arc::new(AtomicBool::new(false)),
+            thread: None,
+            started: Instant::now(),
+            clock: Mutex::new(PauseClock::default()),
         }
     }
 
@@ -474,7 +518,7 @@ impl Recorder {
         if paused {
             clock.paused_since = Some(Instant::now());
         } else if let Some(since) = clock.paused_since.take() {
-            clock.accumulated += since.elapsed();
+            clock.accumulated = clock.accumulated.saturating_add(since.elapsed());
         }
         paused
     }
@@ -513,7 +557,7 @@ impl Recorder {
     /// Stops the capture and encodes the note to
     /// Ogg/Opus. Returns the file bytes and its
     /// duration in whole seconds.
-    pub fn finish(mut self) -> Result<(Vec<u8>, u32), String> {
+    pub fn finish(mut self) -> Result<(Vec<u8>, u32), &'static str> {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -528,7 +572,7 @@ impl Recorder {
             }
         };
         if capture.samples.is_empty() {
-            return Err("Nothing was recorded.".to_owned());
+            return Err("voice.nothing_recorded");
         }
         let secs = recorded_secs(capture.samples.len());
         let bytes = encode_ogg_opus(&capture.samples)?;
@@ -560,10 +604,10 @@ fn spawn_capture_thread(
     config: cpal::StreamConfig,
     capture: Arc<Mutex<Capture>>,
     stop: Arc<AtomicBool>,
-    ready_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
-) -> Result<std::thread::JoinHandle<()>, String> {
+    ready_tx: std::sync::mpsc::SyncSender<Result<(), &'static str>>,
+) -> Result<std::thread::JoinHandle<()>, &'static str> {
     std::thread::Builder::new()
-        .name("whatNext-recorder".into())
+        .name("whatnext-recorder".into())
         .spawn(move || match sample_format {
             cpal::SampleFormat::F32 => {
                 let mut conv = ToTarget::new(rate, channels);
@@ -621,12 +665,12 @@ fn spawn_capture_thread(
             ),
             _ => {
                 let _ = ready_tx
-                    .send(Err("That microphone's audio format is not supported.".to_owned()));
+                    .send(Err("voice.microphone_format_unsupported"));
             }
         })
         .map_err(|e| {
-            eprintln!("whatNext-gpui: recorder thread did not start: {e}");
-            "Could not start the recorder.".to_owned()
+            eprintln!("whatnext: recorder thread did not start: {e}");
+            "voice.recorder_start_failed"
         })
 }
 
@@ -641,7 +685,7 @@ fn capture_via_f32<T>(
     capture: Arc<Mutex<Capture>>,
     rate: u32,
     channels: u16,
-    ready: std::sync::mpsc::SyncSender<Result<(), String>>,
+    ready: std::sync::mpsc::SyncSender<Result<(), &'static str>>,
 ) where
     T: cpal::SizedSample,
     f32: cpal::FromSample<T>,
@@ -665,7 +709,7 @@ fn run_stream<T, F>(
     config: cpal::StreamConfig,
     stop: &AtomicBool,
     capture: Arc<Mutex<Capture>>,
-    ready: std::sync::mpsc::SyncSender<Result<(), String>>,
+    ready: std::sync::mpsc::SyncSender<Result<(), &'static str>>,
     mut push: F,
 ) where
     T: cpal::SizedSample,
@@ -678,7 +722,7 @@ fn run_stream<T, F>(
             let mut guard = capture.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             push(data, &mut guard);
         },
-        |err| eprintln!("whatNext-gpui: microphone stream error: {err}"),
+        |err| eprintln!("whatnext: microphone stream error: {err}"),
         None,
     );
     match stream {
@@ -690,18 +734,13 @@ fn run_stream<T, F>(
                 }
             }
             Err(e) => {
-                eprintln!("whatNext-gpui: microphone stream did not start: {e}");
-                let _ = ready.send(Err(
-                    "Microphone unavailable. Check the microphone permission and try again."
-                        .to_owned(),
-                ));
+                eprintln!("whatnext: microphone stream did not start: {e}");
+                let _ = ready.send(Err("voice.microphone_unavailable"));
             }
         },
         Err(e) => {
-            eprintln!("whatNext-gpui: microphone stream did not open: {e}");
-            let _ = ready.send(Err(
-                "Microphone unavailable. Check the microphone permission and try again.".to_owned(),
-            ));
+            eprintln!("whatnext: microphone stream did not open: {e}");
+            let _ = ready.send(Err("voice.microphone_unavailable"));
         }
     }
 }
@@ -772,7 +811,7 @@ fn levels_with_partial(cap: &Capture) -> Vec<f32> {
 /// sub-second note never sends as a 0:00 bubble.
 fn recorded_secs(samples: usize) -> u32 {
     let rate = TARGET_RATE as usize;
-    u32::try_from((samples + rate / 2) / rate).unwrap_or(u32::MAX).max(1)
+    u32::try_from(samples.saturating_add(rate / 2) / rate).unwrap_or(u32::MAX).max(1)
 }
 
 // ---------------------------------------------------------------------------
@@ -789,7 +828,7 @@ const CODEC_STACK_BYTES: usize = 8 * 1024 * 1024;
 
 fn on_codec_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     std::thread::Builder::new()
-        .name("whatNext-opus".into())
+        .name("whatnext-opus".into())
         .stack_size(CODEC_STACK_BYTES)
         .spawn(work)
         .ok()?
@@ -800,14 +839,14 @@ fn on_codec_stack<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
 /// Encodes 48 kHz mono PCM to an Ogg/Opus voice note,
 /// the egui encoder whole: 48 kbps, the announced
 /// length the true sample count.
-pub fn encode_ogg_opus(pcm: &[i16]) -> Result<Vec<u8>, String> {
+pub fn encode_ogg_opus(pcm: &[i16]) -> Result<Vec<u8>, &'static str> {
     let owned = pcm.to_vec();
     on_codec_stack(move || encode_ogg_opus_inner(&owned))
-        .unwrap_or_else(|| Err("That voice note could not be finished.".to_owned()))
+        .unwrap_or_else(|| Err("voice.encode_failed"))
 }
 
-fn encode_ogg_opus_inner(pcm: &[i16]) -> Result<Vec<u8>, String> {
-    let fail = || "That voice note could not be finished.".to_owned();
+fn encode_ogg_opus_inner(pcm: &[i16]) -> Result<Vec<u8>, &'static str> {
+    let fail = || "voice.encode_failed";
     let mut encoder =
         opus::Encoder::new(TARGET_RATE, opus::Channels::Mono, opus::Application::Audio)
             .map_err(|_| fail())?;
@@ -830,7 +869,7 @@ fn encode_ogg_opus_inner(pcm: &[i16]) -> Result<Vec<u8>, String> {
         let mut frame = [0i16; FRAME];
         frame[..chunk.len()].copy_from_slice(chunk);
         let written = encoder.encode(&frame, &mut packet).map_err(|_| fail())?;
-        granule += chunk.len() as u64;
+        granule = granule.saturating_add(chunk.len() as u64);
         let last = granule as usize >= pcm.len();
         writer
             .write_packet(
@@ -863,7 +902,7 @@ fn opus_head(channels: u8, rate: u32) -> Vec<u8> {
 fn opus_tags() -> Vec<u8> {
     let mut tags = Vec::new();
     tags.extend_from_slice(b"OpusTags");
-    let vendor = b"whatNext";
+    let vendor = b"WhatNext";
     tags.extend_from_slice(&(vendor.len() as u32).to_le_bytes());
     tags.extend_from_slice(vendor);
     tags.extend_from_slice(&0u32.to_le_bytes()); // comment count
@@ -872,20 +911,20 @@ fn opus_tags() -> Vec<u8> {
 
 /// Decodes an Ogg/Opus voice note's bytes to mono PCM
 /// at 48 kHz. Anything that is not a well-formed Opus
-/// stream is an error in user words: the caller marks
-/// the note unavailable instead of presenting silent
-/// playback. The stream's pre-skip and final granule
-/// position are honored.
-pub fn decode_voice(bytes: &[u8]) -> Result<Vec<i16>, String> {
+/// stream is an error naming its catalog key: the
+/// caller marks the note unavailable instead of
+/// presenting silent playback. The stream's pre-skip
+/// and final granule position are honored.
+pub fn decode_voice(bytes: &[u8]) -> Result<Vec<i16>, &'static str> {
     let owned = bytes.to_vec();
     on_codec_stack(move || decode_voice_inner(&owned)).unwrap_or_else(|| Err(not_playable()))
 }
 
-fn not_playable() -> String {
-    "That voice note is not in a format whatNext can play.".to_owned()
+fn not_playable() -> &'static str {
+    "voice.not_playable_format"
 }
 
-fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
+fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, &'static str> {
     let mut reader = ogg::PacketReader::new(Cursor::new(bytes));
     let head = reader.read_packet().map_err(|_| not_playable())?.ok_or_else(not_playable)?;
     if head.data.len() < 19 || !head.data.starts_with(b"OpusHead") {
@@ -910,7 +949,7 @@ fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
         let packet = match reader.read_packet() {
             Ok(Some(packet)) => packet,
             Ok(None) => break,
-            Err(_) => return Err("That voice note could not be decoded.".to_owned()),
+            Err(_) => return Err("voice.decode_failed"),
         };
         let absgp = packet.absgp_page();
         if absgp != u64::MAX && absgp > final_granule {
@@ -921,7 +960,7 @@ fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
         }
         let decoded = decoder
             .decode(&packet.data, &mut frame, false)
-            .map_err(|_| "That voice note could not be decoded.".to_owned())?;
+            .map_err(|_| "voice.decode_failed")?;
         if stereo {
             pcm.extend(
                 frame[..decoded * 2]
@@ -934,7 +973,7 @@ fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
             pcm.extend_from_slice(&frame[..decoded]);
         }
         if pcm.len() > MAX_PCM_SAMPLES {
-            return Err("That voice note is too long to play.".to_owned());
+            return Err("voice.too_long");
         }
     }
     if pre_skip > 0 {
@@ -947,7 +986,7 @@ fn decode_voice_inner(bytes: &[u8]) -> Result<Vec<i16>, String> {
         }
     }
     if pcm.is_empty() {
-        return Err("That voice note has no audio.".to_owned());
+        return Err("voice.no_audio");
     }
     Ok(pcm)
 }
@@ -973,7 +1012,12 @@ pub enum VoiceSink {
 /// output thread. `pos` is measured in source frames
 /// and is advanced only by [`pull`], at the sink's
 /// consumption rate: the playhead is the output's own
-/// consumption, never a timed estimate.
+/// consumption, never a timed estimate. The stretch
+/// synthesis position is lookahead the output has not
+/// heard yet, so it never writes `pos`; the waveform
+/// fill and the elapsed label state what was heard,
+/// and a rate change splices from the heard position
+/// instead of skipping the queued segment.
 struct PlayState {
     pcm: Arc<[i16]>,
     pos: f64,
@@ -989,6 +1033,39 @@ impl PlayState {
             Self { pcm, pos: 0.0, playing: true, rate, ended: false, stretch: Stretch::default() };
         state.stretch.reset(0.0);
         state
+    }
+
+    /// Changes the playback rate at the heard
+    /// position: `pos` moves nothing by itself, and
+    /// the stretch restarts there so the segment the
+    /// old rate had queued but not yet played is
+    /// heard at the new rate, never skipped.
+    fn set_rate(&mut self, rate: f64) {
+        if self.rate != rate {
+            self.rate = rate;
+            let pos = self.pos;
+            self.stretch.reset(pos);
+        }
+    }
+
+    /// Moves the playhead to a fraction of the note,
+    /// keeping the playing or paused state: seeking
+    /// is not resuming, and seeking back from the
+    /// very end revives the note without playing it.
+    fn seek_fraction(&mut self, fraction: f64) {
+        if !fraction.is_finite() {
+            return;
+        }
+        let len = self.pcm.len() as f64;
+        self.pos = (fraction.clamp(0.0, 1.0) * len).clamp(0.0, len);
+        if self.pos >= len {
+            self.playing = false;
+            self.ended = true;
+        } else {
+            self.ended = false;
+        }
+        let pos = self.pos;
+        self.stretch.reset(pos);
     }
 }
 
@@ -1116,9 +1193,13 @@ fn stretch_frame(state: &mut PlayState) {
     stretch.acc.copy_within(STRETCH_HOP.., 0);
     stretch.acc[STRETCH_WINDOW - STRETCH_HOP..].fill(0.0);
     stretch.prev_start = Some(start);
+    // The nominal position is synthesis lookahead:
+    // this hop sits in the queue until the sink
+    // consumes it, so it must not move the playhead
+    // the waveform fill and elapsed label read.
+    // `pull_stretched` advances `pos` as each queued
+    // frame is actually heard.
     stretch.nominal += STRETCH_HOP as f64 * rate;
-    let pos = stretch.nominal.min(len as f64);
-    state.pos = pos;
 }
 
 fn lock(state: &Mutex<PlayState>) -> std::sync::MutexGuard<'_, PlayState> {
@@ -1126,7 +1207,7 @@ fn lock(state: &Mutex<PlayState>) -> std::sync::MutexGuard<'_, PlayState> {
 }
 
 fn sample_at(pcm: &[i16], pos: f64) -> f32 {
-    if pcm.is_empty() {
+    if pcm.is_empty() || !pos.is_finite() {
         return 0.0;
     }
     let last = pcm.len() - 1;
@@ -1146,6 +1227,10 @@ fn sample_at(pcm: &[i16], pos: f64) -> f32 {
 /// at the sink's own rate, the rate already folded
 /// into how fast the stretch walks the input.
 fn pull(state: &mut PlayState, out: &mut [f32], source_per_frame: f64) {
+    // A stray sink rate rests at silence instead of
+    // walking the position to NaN or past the note.
+    let source_per_frame =
+        if source_per_frame.is_finite() { source_per_frame.clamp(0.0, 1_024.0) } else { 0.0 };
     if state.rate > 1.0 {
         pull_stretched(state, out, source_per_frame);
         return;
@@ -1191,6 +1276,13 @@ fn pull_stretched(state: &mut PlayState, out: &mut [f32], source_per_frame: f64)
             state.stretch.consume_frac -= 1.0;
             state.stretch.queue.pop_front();
         }
+        // One output frame at this rate is
+        // `rate * source_per_frame` source frames of
+        // the note heard, the same accounting the 1x
+        // path keeps. The synthesis queue standing
+        // ahead of this frame is not heard yet and
+        // does not count.
+        state.pos = (state.pos + state.rate * source_per_frame).min(len);
     }
 }
 
@@ -1209,14 +1301,18 @@ impl VoicePlayer {
     /// actually open before this returns Ok, so a
     /// machine with no output device fails here with
     /// the reason instead of playing to nowhere.
-    pub fn start(pcm: Arc<[i16]>, speed: VoiceSpeed, sink: VoiceSink) -> Result<Self, String> {
+    pub fn start(
+        pcm: Arc<[i16]>,
+        speed: VoiceSpeed,
+        sink: VoiceSink,
+    ) -> Result<Self, &'static str> {
         let state = Arc::new(Mutex::new(PlayState::new(pcm, speed.rate())));
         let stop = Arc::new(AtomicBool::new(false));
-        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<(), &'static str>>();
         let thread_state = Arc::clone(&state);
         let thread_stop = Arc::clone(&stop);
         let thread = std::thread::Builder::new()
-            .name("whatNext-voice".into())
+            .name("whatnext-voice".into())
             .spawn(move || match sink {
                 VoiceSink::Null => {
                     let _ = ready_tx.send(Ok(()));
@@ -1225,8 +1321,8 @@ impl VoicePlayer {
                 VoiceSink::Device => run_device(thread_state, thread_stop, ready_tx),
             })
             .map_err(|e| {
-                eprintln!("whatNext-gpui: voice player thread did not start: {e}");
-                "Could not start playback.".to_owned()
+                eprintln!("whatnext: voice player thread did not start: {e}");
+                "voice.playback_start_failed"
             })?;
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(Self { state, stop, thread: Some(thread) }),
@@ -1238,7 +1334,7 @@ impl VoicePlayer {
             Err(_) => {
                 stop.store(true, Ordering::SeqCst);
                 let _ = thread.join();
-                Err("Playback stopped before it started.".to_owned())
+                Err("voice.playback_stopped")
             }
         }
     }
@@ -1246,7 +1342,8 @@ impl VoicePlayer {
     /// Seconds of the note the output has consumed.
     #[must_use]
     pub fn position_secs(&self) -> f64 {
-        lock(&self.state).pos / f64::from(TARGET_RATE)
+        let pos = lock(&self.state).pos;
+        if pos.is_finite() { pos.clamp(0.0, 16_777_216.0) / f64::from(TARGET_RATE) } else { 0.0 }
     }
 
     /// Progress through the note, 0.0 to 1.0.
@@ -1256,7 +1353,10 @@ impl VoicePlayer {
         if state.pcm.is_empty() {
             return 1.0;
         }
-        (state.pos / state.pcm.len() as f64) as f32
+        if !state.pos.is_finite() {
+            return 0.0;
+        }
+        (state.pos / state.pcm.len() as f64).clamp(0.0, 1.0) as f32
     }
 
     #[must_use]
@@ -1288,31 +1388,13 @@ impl VoicePlayer {
     /// nothing by itself; only the speed of what
     /// follows changes.
     pub fn set_speed(&self, speed: VoiceSpeed) {
-        let mut state = lock(&self.state);
-        if state.rate != speed.rate() {
-            state.rate = speed.rate();
-            let pos = state.pos;
-            state.stretch.reset(pos);
-        }
+        lock(&self.state).set_rate(speed.rate());
     }
 
     /// Moves the playhead to a fraction of the note,
     /// keeping the playing or paused state.
     pub fn seek_fraction(&self, fraction: f64) {
-        if !fraction.is_finite() {
-            return;
-        }
-        let mut state = lock(&self.state);
-        let len = state.pcm.len() as f64;
-        state.pos = (fraction.clamp(0.0, 1.0) * len).clamp(0.0, len);
-        if state.pos >= len {
-            state.playing = false;
-            state.ended = true;
-        } else {
-            state.ended = false;
-        }
-        let pos = state.pos;
-        state.stretch.reset(pos);
+        lock(&self.state).seek_fraction(fraction);
     }
 }
 
@@ -1341,22 +1423,19 @@ fn run_null(state: &Arc<Mutex<PlayState>>, stop: &Arc<AtomicBool>) {
 fn run_device(
     state: Arc<Mutex<PlayState>>,
     stop: Arc<AtomicBool>,
-    ready: std::sync::mpsc::Sender<Result<(), String>>,
+    ready: std::sync::mpsc::Sender<Result<(), &'static str>>,
 ) {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let host = cpal::default_host();
     let Some(device) = host.default_output_device() else {
-        let _ = ready.send(Err("No audio output device found.".to_owned()));
+        let _ = ready.send(Err("voice.output_not_found"));
         return;
     };
     let supported = match device.default_output_config() {
         Ok(config) => config,
         Err(e) => {
-            eprintln!("whatNext-gpui: audio output config unavailable: {e}");
-            let _ =
-                ready
-                    .send(Err("Audio output unavailable. Check the output device and try again."
-                        .to_owned()));
+            eprintln!("whatnext: audio output config unavailable: {e}");
+            let _ = ready.send(Err("voice.output_unavailable"));
             return;
         }
     };
@@ -1371,8 +1450,8 @@ fn run_device(
             ((s.clamp(-1.0, 1.0) * 0.5 + 0.5) * 65535.0) as u16
         }),
         other => {
-            eprintln!("whatNext-gpui: audio output format {other:?} is not supported");
-            Err("That audio output format is not supported.".to_owned())
+            eprintln!("whatnext: audio output format {other:?} is not supported");
+            Err("voice.output_unsupported")
         }
     };
     let stream = match stream {
@@ -1383,8 +1462,8 @@ fn run_device(
         }
     };
     if let Err(e) = stream.play() {
-        eprintln!("whatNext-gpui: audio output did not start: {e}");
-        let _ = ready.send(Err("Could not start playback.".to_owned()));
+        eprintln!("whatnext: audio output did not start: {e}");
+        let _ = ready.send(Err("voice.playback_start_failed"));
         return;
     }
     let _ = ready.send(Ok(()));
@@ -1398,7 +1477,7 @@ fn build_output<T>(
     config: &cpal::StreamConfig,
     state: Arc<Mutex<PlayState>>,
     convert: impl Fn(f32) -> T + Send + 'static,
-) -> Result<cpal::Stream, String>
+) -> Result<cpal::Stream, &'static str>
 where
     T: cpal::SizedSample,
 {
@@ -1420,12 +1499,12 @@ where
                     }
                 }
             },
-            |err| eprintln!("whatNext-gpui: audio output stream error: {err}"),
+            |err| eprintln!("whatnext: audio output stream error: {err}"),
             None,
         )
         .map_err(|e| {
-            eprintln!("whatNext-gpui: audio output did not open: {e}");
-            "Audio output unavailable. Check the output device and try again.".to_owned()
+            eprintln!("whatnext: audio output did not open: {e}");
+            "voice.output_unavailable"
         })
 }
 
@@ -1445,6 +1524,8 @@ mod tests {
             sent_at,
             status,
             starred: false,
+            kept: false,
+            expires_at: 0,
             pinned: false,
             forwarded: false,
             forwarding_score: 0,
@@ -1463,6 +1544,7 @@ mod tests {
             voice_waveform: None,
             voice_played: false,
             video_secs: 0,
+            video_size_bytes: 0,
             gif_playback: false,
             video_note: false,
             video_source: None,
@@ -1476,7 +1558,9 @@ mod tests {
             document_page_count: None,
             event: None,
             order: None,
+            product: None,
             link_preview: None,
+            interactive: None,
             notice: None,
         }
     }
@@ -1548,6 +1632,7 @@ mod tests {
         assert_eq!(resample_bars(&[0.5], 1), vec![0.5]);
         assert_eq!(resample_bars(&[], 3), vec![0.0, 0.0, 0.0]);
         assert!(resample_bars(&[0.5], 0).is_empty());
+        assert_eq!(resample_bars(&[f32::INFINITY, -1.0], 2), vec![0.0, 0.0]);
         // A longer take still folds down by slice peak,
         // the egui fold.
         let levels: Vec<f32> = (0..280).map(|i| i as f32 / 280.0).collect();
@@ -1659,6 +1744,62 @@ mod tests {
             let hz = crossings as f64 / 2.0 / (middle.len() as f64 / 48_000.0);
             assert!((hz - 440.0).abs() < 25.0, "rate {rate} pitch {hz} Hz");
         }
+    }
+
+    #[test]
+    fn stretched_playhead_counts_consumed_output_not_synthesis_lookahead() {
+        // The waveform fill and elapsed label read
+        // `pos`, so at 1.5x and 2x it must state the
+        // frames the sink has heard, not the WSOLA
+        // synthesis position standing a hop or more
+        // ahead in the queue. 240 output frames at 2x
+        // are 480 source frames heard, never the 512
+        // the first synthesis hop alone would claim.
+        let pcm: Arc<[i16]> = Arc::from(vec![1000i16; TARGET_RATE as usize * 2]);
+        let mut state = PlayState::new(Arc::clone(&pcm), VoiceSpeed::Two.rate());
+        let mut out = vec![0.0_f32; 240];
+        pull(&mut state, &mut out, 1.0);
+        assert_eq!(state.pos, 480.0, "2x heard 240 output frames");
+        // Paused output consumes nothing, and resuming
+        // continues from the heard frame.
+        state.playing = false;
+        pull(&mut state, &mut out, 1.0);
+        assert!(out.iter().all(|sample| *sample == 0.0), "paused emits silence");
+        assert_eq!(state.pos, 480.0, "paused consumes nothing");
+        state.playing = true;
+        pull(&mut state, &mut out, 1.0);
+        assert_eq!(state.pos, 960.0);
+        // A rate change moves nothing by itself and
+        // splices from the heard frame: the queued
+        // segment is heard at the new rate instead of
+        // being skipped, at 1x and back up at 1.5x.
+        state.set_rate(VoiceSpeed::One.rate());
+        assert_eq!(state.pos, 960.0, "the pill tap itself hears nothing");
+        pull(&mut state, &mut out, 1.0);
+        assert_eq!(state.pos, 1200.0, "240 output frames at 1x");
+        state.set_rate(VoiceSpeed::OneHalf.rate());
+        pull(&mut state, &mut out, 1.0);
+        assert_eq!(state.pos, 1560.0, "240 output frames at 1.5x");
+        // A sink running below the source rate folds
+        // into the same accounting: 441 output frames
+        // at 44.1 kHz and 1.5x hear 720 source frames.
+        let mut device = PlayState::new(pcm, VoiceSpeed::OneHalf.rate());
+        let mut device_out = vec![0.0_f32; 441];
+        pull(&mut device, &mut device_out, 48_000.0 / 44_100.0);
+        assert!((device.pos - 720.0).abs() < 1e-9, "heard {}", device.pos);
+        // Seeking while paused lands on the fraction
+        // and stays paused; the end finishes the note
+        // and seeking back revives it without playing.
+        state.playing = false;
+        state.seek_fraction(0.5);
+        assert_eq!(state.pos, TARGET_RATE as f64, "half of 2 s");
+        pull(&mut state, &mut out, 1.0);
+        assert_eq!(state.pos, TARGET_RATE as f64, "seeking is not resuming");
+        state.seek_fraction(1.0);
+        assert!(state.ended && !state.playing);
+        state.seek_fraction(0.25);
+        assert!(!state.ended && !state.playing);
+        assert_eq!(state.pos, TARGET_RATE as f64 / 2.0);
     }
 
     #[test]

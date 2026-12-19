@@ -77,7 +77,10 @@
 //! focus freeze the timer) all port the egui surfaces rule
 //! for rule.
 //!
-//! No fake final data anywhere: my statuses, the feed,
+//! No fake final data anywhere: an unobserved status
+//! privacy record paints as unavailable, never as the
+//! contacts default, and its rows and switches stand
+//! down until the record lands; my statuses, the feed,
 //! contacts, viewers, reactions and media are
 //! caller-supplied, an empty feed renders the native empty
 //! state, a sync in flight renders loading rows and never
@@ -126,12 +129,13 @@
 //! the arc geometry for that port and the row's a11y label
 //! carries the counts meanwhile. Video statuses paint the
 //! caller's poster with a play disc until the caller's
-//! player stands on the shown item (the shared video
-//! crate, presented through `crate::video_stage`); then
-//! the presented frame replaces the poster and the
-//! transport bar rides the stage foot. Live playback
-//! against a real account stays UNVERIFIED until the
-//! owner runs it.
+//! player presents its first frame on the shown item
+//! (the shared video crate, presented through
+//! `crate::video_stage`), the disc parking the ring
+//! across the decode; then the presented frame replaces
+//! the poster and the transport bar rides the stage
+//! foot. Live playback against a real account stays
+//! UNVERIFIED until the owner runs it.
 
 use gpui::{
     div, img, prelude::*, px, AnyElement, Context, Div, FontWeight, ImageSource, ObjectFit,
@@ -141,6 +145,7 @@ use gpui::{
 use crate::a11y::{self, TriState};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
+use crate::primitives::contains_lowercased;
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -171,7 +176,10 @@ const AUDIENCE_ROW_GROUPS: [&str; 4] = [
 /// The row and its disc both take the group from here, so
 /// the disc can only ever brighten with its own row.
 fn audience_row_group(position: usize) -> &'static str {
-    AUDIENCE_ROW_GROUPS[position - 1]
+    // A stray position outside the four rows
+    // rests on the nearest row group instead
+    // of indexing past the table.
+    AUDIENCE_ROW_GROUPS[position.clamp(1, AUDIENCE_ROW_GROUPS.len()) - 1]
 }
 
 /// Picker contact row height.
@@ -195,6 +203,24 @@ pub const SEGMENT_H: f32 = 3.0;
 pub const SEGMENT_GAP: f32 = 4.0;
 /// Composer send FAB diameter.
 pub const SEND_FAB: f32 = 56.0;
+/// Staged-file chip top offset: just under the 64pt
+/// composer top bar, as the egui composer seats it.
+pub const STAGED_CHIP_TOP: f32 = 68.0;
+/// Staged-file chip height.
+pub const STAGED_CHIP_H: f32 = 32.0;
+
+/// The widest the staged-file chip may stand in a stage
+/// `width` wide: the chip insets 20pt from the left edge
+/// and keeps the same inset at the right, so a long file
+/// name ellipsizes inside the chip instead of pushing the
+/// remove action off the stage.
+#[must_use]
+pub fn staged_chip_max_w(width: f32) -> f32 {
+    // A stray non-finite stage rests empty instead of
+    // letting the chip grow without bound.
+    if width.is_finite() { (width.clamp(0.0, 16_384.0) - 40.0).max(0.0) } else { 0.0 }
+}
+
 /// Share placeholder creation circle diameter.
 pub const SHARE_CIRCLE: f32 = 64.0;
 /// A status's lifetime: it leaves the feed 24 hours after
@@ -367,12 +393,15 @@ pub const EN: &[(&str, &str)] = &[
     ("updates.media_read_error", "That file could not be read."),
     ("updates.menu_photos_videos", "Photos & videos"),
     ("updates.menu_text", "Text"),
+    ("updates.next", "Next status"),
     ("updates.no_recipients", "Nobody to post to yet. Your status goes to your saved contacts."),
     ("updates.photo", "Photo"),
     ("updates.photo_failed", "This photo could not be loaded. Tap to try again."),
     ("updates.picker_search", "Search contacts"),
     ("updates.posting", "Posting…"),
+    ("updates.previous", "Previous status"),
     ("updates.privacy_none_caption", "Contacts you can choose from will show up here."),
+    ("updates.privacy_unavailable", "Status privacy is not available yet. Try again in a moment."),
     ("updates.react", "React"),
     ("updates.reply_send", "Send reply"),
     ("updates.selected_count", "{count} selected"),
@@ -387,14 +416,14 @@ pub const EN: &[(&str, &str)] = &[
     ("video.audio_codec_type", "MPEG-4 audio (type {type})"),
     (
         "video.audio_codec_unsupported",
-        "This video uses {codec} audio, which whatNext cannot play yet.",
+        "This video uses {codec} audio, which WhatNext cannot play yet.",
     ),
     ("video.audio_decode_failed", "This video's audio track could not be decoded."),
     ("video.audio_read_failed", "This video's audio track could not be read."),
     ("video.audio_too_long", "This video's audio track is too long to play."),
     (
         "video.codec_unsupported",
-        "This video uses the {name} codec, which whatNext cannot play yet.",
+        "This video uses the {name} codec, which WhatNext cannot play yet.",
     ),
     ("video.decode_failed", "That video could not be decoded."),
     ("video.decoder_start_failed", "The video decoder could not start on this device."),
@@ -438,6 +467,7 @@ pub const ID: &[(&str, &str)] = &[
     ("updates.media_read_error", "File tersebut tidak dapat dibaca."),
     ("updates.menu_photos_videos", "Foto & Video"),
     ("updates.menu_text", "Teks"),
+    ("updates.next", "Status berikutnya"),
     (
         "updates.no_recipients",
         "Belum ada penerima untuk posting. Status Anda akan dikirim ke kontak yang tersimpan.",
@@ -446,7 +476,9 @@ pub const ID: &[(&str, &str)] = &[
     ("updates.photo_failed", "Foto ini tidak dapat dimuat. Ketuk untuk mencoba lagi."),
     ("updates.picker_search", "Cari kontak"),
     ("updates.posting", "Memposting…"),
+    ("updates.previous", "Status sebelumnya"),
     ("updates.privacy_none_caption", "Kontak yang bisa dipilih akan muncul di sini."),
+    ("updates.privacy_unavailable", "Privasi status belum tersedia. Coba lagi sebentar lagi."),
     ("updates.react", "Beri reaksi"),
     ("updates.reply_send", "Kirim balasan"),
     ("updates.selected_count", "{count} dipilih"),
@@ -461,14 +493,14 @@ pub const ID: &[(&str, &str)] = &[
     ("video.audio_codec_type", "audio MPEG-4 (tipe {type})"),
     (
         "video.audio_codec_unsupported",
-        "Video ini menggunakan audio {codec}, yang belum dapat diputar whatNext.",
+        "Video ini menggunakan audio {codec}, yang belum dapat diputar WhatNext.",
     ),
     ("video.audio_decode_failed", "Trek audio video ini tidak dapat didekode."),
     ("video.audio_read_failed", "Trek audio video ini tidak dapat dibaca."),
     ("video.audio_too_long", "Trek audio video ini terlalu panjang untuk diputar."),
     (
         "video.codec_unsupported",
-        "Video ini menggunakan codec {name}, yang belum dapat diputar whatNext.",
+        "Video ini menggunakan codec {name}, yang belum dapat diputar WhatNext.",
     ),
     ("video.decode_failed", "Video tersebut tidak dapat didekode."),
     ("video.decoder_start_failed", "Dekoder video tidak dapat dimulai di perangkat ini."),
@@ -512,7 +544,9 @@ pub enum MediaFetch {
 /// the caller owns the player (the shared video stage)
 /// and snapshots its facts per frame. `None` on the kind
 /// while no player stands: the poster and its play disc
-/// paint, exactly the pre-fetch stage.
+/// paint, exactly the pre-fetch stage, and the disc
+/// stands on across a standing player's first-frame
+/// decode until its frame or failure replaces it.
 #[derive(Clone)]
 pub struct VideoPlayback {
     /// The presented frame's pixels, once one presents;
@@ -572,8 +606,8 @@ pub enum StatusKind {
         fetch: MediaFetch,
     },
     /// A video status. The poster paints with a play disc
-    /// until the caller's player stands; then its frame
-    /// and transport paint the stage.
+    /// until the caller's player presents a frame; then
+    /// its frame and transport paint the stage.
     Video {
         /// Poster frame, once fetched.
         poster: Option<ImageSource>,
@@ -703,7 +737,7 @@ impl StatusItem {
     /// has left, the egui prune's rule.
     #[must_use]
     pub const fn is_live(&self, now_unix: i64) -> bool {
-        self.posted_at > now_unix - LIFETIME_SECS
+        self.posted_at > now_unix.saturating_sub(LIFETIME_SECS)
     }
 
     /// One-line preview: the text, the caption, or the
@@ -735,6 +769,9 @@ pub struct StatusContact {
     pub id: String,
     /// Display name.
     pub name: String,
+    /// The chat's avatar tint seed, so the picker disc
+    /// wears the chat list tint for that contact.
+    pub avatar_seed: u8,
     /// Photo, once fetched.
     pub photo: Option<ImageSource>,
 }
@@ -1045,13 +1082,30 @@ pub fn feed_rows(feed: &[StatusItem], now_unix: i64) -> Vec<FeedRow> {
     // fallback label never overwrites one, whatever the
     // newest item carried.
     let mut named: Vec<bool> = Vec::new();
+    // The author seat resolves through one hash index
+    // past a short feed: the per-item author scan
+    // stood items-times-authors in front of the feed
+    // flattening cache, so a repaint paid the product
+    // before the key walk could replay anything. A
+    // short feed keeps the plain scan and pays no
+    // hashing.
+    let mut index: Option<std::collections::HashMap<&str, usize>> =
+        (feed.len() > 32).then(std::collections::HashMap::new);
     for item in feed.iter().filter(|item| item.is_live(now_unix)) {
-        let idx = match authors.iter().position(|row| row.author_id == item.author_id) {
+        let found = match &index {
+            Some(index) => index.get(item.author_id.as_str()).copied(),
+            None => authors.iter().position(|row| row.author_id == item.author_id),
+        };
+        let idx = match found {
             Some(idx) => idx,
             None => {
                 authors.push(FeedRow {
                     author_id: item.author_id.clone(),
-                    name: author_label(item).0,
+                    // The label below names the row in
+                    // the same pass: a fresh row's
+                    // latest stands at the floor, so
+                    // its first item always names it.
+                    name: String::new(),
                     segments: Vec::new(),
                     latest: i64::MIN,
                     count: 0,
@@ -1061,15 +1115,19 @@ pub fn feed_rows(feed: &[StatusItem], now_unix: i64) -> Vec<FeedRow> {
                 });
                 runs.push(Vec::new());
                 named.push(false);
-                authors.len() - 1
+                let idx = authors.len() - 1;
+                if let Some(index) = &mut index {
+                    index.insert(item.author_id.as_str(), idx);
+                }
+                idx
             }
         };
         runs[idx].push((item.posted_at, item.viewed));
         let (label, real) = author_label(item);
         let row = &mut authors[idx];
-        row.count += 1;
+        row.count = row.count.saturating_add(1);
         if !item.viewed {
-            row.unviewed += 1;
+            row.unviewed = row.unviewed.saturating_add(1);
         }
         if item.posted_at >= row.latest {
             row.latest = item.posted_at;
@@ -1125,13 +1183,13 @@ pub fn status_run<'a>(
 /// in minutes east of UTC.
 #[must_use]
 pub fn fmt_time(unix: i64, tz_offset_minutes: i32) -> String {
-    let local = unix + i64::from(tz_offset_minutes) * 60;
+    let local = unix.saturating_add(i64::from(tz_offset_minutes).saturating_mul(60));
     let day_secs = local.rem_euclid(86_400);
     format!("{:02}:{:02}", day_secs / 3600, (day_secs % 3600) / 60)
 }
 
 fn local_day(unix: i64, tz_offset_minutes: i32) -> i64 {
-    (unix + i64::from(tz_offset_minutes) * 60).div_euclid(86_400)
+    unix.saturating_add(i64::from(tz_offset_minutes).saturating_mul(60)).div_euclid(86_400)
 }
 
 /// A status's age in the form the reference client uses:
@@ -1143,7 +1201,7 @@ fn local_day(unix: i64, tz_offset_minutes: i32) -> i64 {
 #[must_use]
 pub fn age_label(now_unix: i64, posted_at: i64, tz_offset_minutes: i32, locale: Locale) -> String {
     let time = fmt_time(posted_at, tz_offset_minutes);
-    match local_day(posted_at, tz_offset_minutes) - local_day(now_unix, tz_offset_minutes) {
+    match local_day(posted_at, tz_offset_minutes).saturating_sub(local_day(now_unix, tz_offset_minutes)) {
         0 => sf("updates.age_today", locale, "time", &time),
         -1 => sf("updates.age_yesterday", locale, "time", &time),
         _ => time,
@@ -1179,8 +1237,12 @@ pub fn ring_segments(count: usize) -> Vec<(f32, f32)> {
     if count == 0 {
         return Vec::new();
     }
-    let gap = if count == 1 { 8.0 } else { 6.0 };
-    let sweep = 360.0 / count as f32 - gap;
+    // A stray run length rests capped instead of
+    // allocating an unbounded segment list.
+    let count = count.min(512);
+    let share = 360.0 / count as f32;
+    let gap = if count == 1 { 8.0 } else { 6.0_f32.min(share / 2.0) };
+    let sweep = (share - gap).max(0.0);
     (0..count).map(|i| (-90.0 + gap / 2.0 + i as f32 * 360.0 / count as f32, sweep)).collect()
 }
 
@@ -1188,8 +1250,14 @@ pub fn ring_segments(count: usize) -> Vec<(f32, f32)> {
 /// length, clamped to the segment.
 #[must_use]
 pub fn item_progress(elapsed_secs: f64, seconds: f64) -> f32 {
-    if seconds <= 0.0 || !elapsed_secs.is_finite() {
-        return if seconds <= 0.0 { 1.0 } else { 0.0 };
+    if seconds == f64::INFINITY {
+        return 0.0;
+    }
+    if !seconds.is_finite() || seconds <= 0.0 {
+        return 1.0;
+    }
+    if !elapsed_secs.is_finite() {
+        return 0.0;
     }
     (elapsed_secs / seconds).clamp(0.0, 1.0) as f32
 }
@@ -1230,6 +1298,52 @@ pub fn segment_fill(segment: usize, index: usize, shown_frac: f32) -> f32 {
     } else {
         0.0
     }
+}
+
+/// A stage measure from a props width: a stray
+/// non-finite read rests empty instead of NaN geometry.
+/// A sheet height share of the surface height: a
+/// stray non-finite or negative read rests empty
+/// instead of painting unbounded geometry.
+fn sheet_height(height: f32, share: f32) -> f32 {
+    if height.is_finite() && share.is_finite() {
+        (height * share).clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    }
+}
+
+fn stage_width(width: f32, inset: f32, cap: f32) -> f32 {
+    // The inset and cap stand beside the width:
+    // a non-finite cap would panic the clamp
+    // and a non-finite inset poison it.
+    if width.is_finite() && inset.is_finite() && cap.is_finite() && cap >= 0.0 {
+        (width - inset).clamp(0.0, cap)
+    } else {
+        0.0
+    }
+}
+
+/// One progress segment's width and the gap between
+/// segments for a run of `run_len` on a stage `stage_w`
+/// wide: the native gap while the run is short, then a
+/// shrinking gap once the fixed gaps alone would crowd
+/// the stage, so a long run's segments stay inside the
+/// stage instead of spilling past its edges with no
+/// width left to paint. The gaps never take more than
+/// half the stage, so every segment keeps a share.
+#[must_use]
+pub fn segment_geometry(stage_w: f32, run_len: usize) -> (f32, f32) {
+    if run_len == 0 || !stage_w.is_finite() || stage_w <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let stage_w = stage_w.min(16_384.0);
+    if run_len == 1 {
+        return (stage_w, SEGMENT_GAP);
+    }
+    let gaps = (run_len - 1) as f32;
+    let gap = SEGMENT_GAP.min(stage_w / (2.0 * gaps));
+    ((stage_w - gap * gaps) / run_len as f32, gap)
 }
 
 /// Where a viewer step lands: the clamped next index, and
@@ -1398,17 +1512,21 @@ pub enum StatusAction {
         /// First unviewed index in the run.
         open_index: usize,
     },
-    /// A feed row's context menu (long press / right
-    /// click): the mute toggle row.
+    /// A feed row's or portrait card's context menu
+    /// (right click, or the Menu key / Shift+F10 on its
+    /// focus stop): the mute toggle row.
     AuthorContext {
         /// Author identity.
         author_id: String,
     },
     /// Mute or unmute one author's status updates. The
-    /// caller writes it; the feed repaints from its data.
+    /// caller writes exactly the value the row promised;
+    /// the feed repaints from its data.
     ToggleMuteAuthor {
         /// Author identity.
         author_id: String,
+        /// The mute value to write.
+        muted: bool,
     },
     /// Hidden row Show/Hide.
     ToggleMutedSection,
@@ -1480,6 +1598,23 @@ pub enum StatusAction {
     /// Video transport fullscreen; the shell owns the
     /// window change.
     VideoToggleFullscreen,
+    /// The note line beside the transport (a sound
+    /// track that is not playing, or the failure line
+    /// standing instead of a transport): the line
+    /// paints words and no destination, so activation
+    /// claims its stop and changes nothing; the stop
+    /// exists so Tab can land on and read the note
+    /// without stepping the run behind it.
+    ViewerAudioNote,
+    /// The caption band over the stage foot: the
+    /// band paints words and no destination, so
+    /// activation claims its stop and changes
+    /// nothing; the stop exists so Tab can land on
+    /// and read the caption without stepping the
+    /// run behind it. Over a failed stage the band
+    /// is part of the retry tap instead and this
+    /// claim never fires there.
+    ViewerCaption,
     /// Viewer header kebab.
     ToggleViewerMenu,
     /// Viewer menu: delete my shown status. Lands the
@@ -1514,6 +1649,15 @@ pub enum StatusAction {
     CancelDelete,
     /// My run's viewers row, or the sheet's close.
     ToggleViewers,
+    /// A viewers sheet row landing. The row paints a
+    /// name and view time with no tap destination, so
+    /// activation claims the row and changes nothing;
+    /// the stop exists so Tab can land on and reveal
+    /// every recorded viewer below the sheet fold.
+    ViewerRow {
+        /// Row place in the recorded viewers list.
+        index: usize,
+    },
     /// A field asks for focus and editing.
     FocusField(Field),
     /// A search pill's clear control.
@@ -1540,7 +1684,8 @@ pub enum StatusAction {
         /// Whether the heart already stands.
         active: bool,
     },
-    /// A failed photo's stage tap: fetch it again.
+    /// A failed item's stage tap, the caption band
+    /// over its foot included: fetch it again.
     RetryMedia {
         /// Shown item id.
         id: String,
@@ -1782,6 +1927,34 @@ pub struct StatusState {
     /// Feed scroll state kept across frames for the
     /// variable height list past the virtualization line.
     pub feed_scroll: crate::r#virtual::VariableScroll,
+    /// Standing scroll below the virtualization line,
+    /// kept across frames like the feed scroll above it,
+    /// so a Tab landing on a short feed row reveals it.
+    pub standing_scroll: crate::r#virtual::StandingScroll,
+    /// Privacy page scroll, kept apart from the feed
+    /// scroll so drilling in and back keeps the feed
+    /// position, and a Tab landing on a privacy
+    /// control reveals it below the fold.
+    pub privacy_scroll: crate::r#virtual::StandingScroll,
+    /// Picker scroll, apart from both above it, so a
+    /// Tab landing on a picker row reveals it below
+    /// the fold.
+    pub picker_scroll: crate::r#virtual::StandingScroll,
+    /// Composer privacy sheet scroll, apart from the
+    /// privacy page scroll above it, so a Tab landing
+    /// on a sheet control reveals it below the fold
+    /// and the sheet opens fresh each time.
+    pub privacy_sheet_scroll: crate::r#virtual::StandingScroll,
+    /// Composer emoji sheet grid scroll, keyed by the
+    /// standing tab and query, so a Tab landing on a
+    /// cell reveals it and another tab or query opens
+    /// at the top.
+    pub emoji_sheet_scroll: crate::r#virtual::StandingScroll,
+    /// Viewers sheet scroll, keyed by the shown item,
+    /// so a Tab landing on a viewer row reveals it
+    /// below the sheet fold and another item opens
+    /// at the top.
+    pub viewers_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl StatusState {
@@ -1978,7 +2151,7 @@ impl StatusState {
             return ViewerTick::Playing;
         }
         if dt_secs.is_finite() && dt_secs > 0.0 {
-            viewer.elapsed_secs += dt_secs;
+            viewer.elapsed_secs += dt_secs.min(16_777_216.0);
         }
         if viewer.elapsed_secs < item_seconds.max(0.0) {
             return ViewerTick::Playing;
@@ -2074,11 +2247,13 @@ impl StatusState {
             StatusAction::ToggleCreateMenu => {
                 self.create_menu_open = !self.create_menu_open;
                 self.kebab_open = false;
+                self.context_author = None;
                 true
             }
             StatusAction::ToggleKebab => {
                 self.kebab_open = !self.kebab_open;
                 self.create_menu_open = false;
+                self.context_author = None;
                 true
             }
             StatusAction::CreateText => {
@@ -2124,6 +2299,8 @@ impl StatusState {
                 } else {
                     Some(author_id.clone())
                 };
+                self.create_menu_open = false;
+                self.kebab_open = false;
                 true
             }
             StatusAction::ToggleMuteAuthor { .. } => {
@@ -2206,6 +2383,13 @@ impl StatusState {
             | StatusAction::VideoSeek(_)
             | StatusAction::VideoToggleMute
             | StatusAction::VideoToggleFullscreen => false,
+            // The note line and the caption band have
+            // no destination to open: the landing
+            // settles here and changes nothing, the
+            // viewers row rule, so Enter and a click
+            // claim the words without stepping the run
+            // behind them.
+            StatusAction::ViewerAudioNote | StatusAction::ViewerCaption => true,
             StatusAction::ToggleViewerMenu => {
                 if let Some(viewer) = &mut self.viewer {
                     viewer.menu_open = !viewer.menu_open;
@@ -2248,6 +2432,12 @@ impl StatusState {
                 }
                 true
             }
+            // A viewer row has no destination to open:
+            // the landing settles here and changes
+            // nothing, so Enter and a click claim the
+            // row without inventing a tap the native
+            // sheet does not paint.
+            StatusAction::ViewerRow { .. } => true,
             StatusAction::FocusField(_) => false,
             StatusAction::ClearSearch(field) => {
                 match field {
@@ -2297,7 +2487,9 @@ impl StatusState {
             StatusAction::CycleBackground => {
                 if let Some(composer) = &mut self.composer {
                     if !composer.posting {
-                        composer.background = (composer.background + 1) % COMPOSER_BG_ARGB.len();
+                        composer.background =
+                            (composer.background % COMPOSER_BG_ARGB.len() + 1)
+                                % COMPOSER_BG_ARGB.len();
                     }
                 }
                 true
@@ -2305,7 +2497,8 @@ impl StatusState {
             StatusAction::CycleFont => {
                 if let Some(composer) = &mut self.composer {
                     if !composer.posting {
-                        composer.font = (composer.font + 1) % COMPOSER_FONTS.len();
+                        composer.font =
+                            (composer.font % COMPOSER_FONTS.len() + 1) % COMPOSER_FONTS.len();
                     }
                 }
                 true
@@ -2420,8 +2613,11 @@ pub struct StatusProps<'a> {
     pub feed: &'a [StatusItem],
     /// Audience picker choices.
     pub contacts: &'a [StatusContact],
-    /// The standing status-privacy record.
-    pub audience: &'a AudienceRecord,
+    /// The standing status-privacy record, or `None`
+    /// while none has been observed yet. Unknown is not
+    /// the contacts default: the privacy surfaces paint
+    /// unavailable and offer no write until it lands.
+    pub audience: Option<&'a AudienceRecord>,
     /// My display name (My Status card, viewer header).
     pub my_name: &'a str,
     /// My photo, once fetched.
@@ -2469,6 +2665,718 @@ impl<'a> StatusProps<'a> {
     }
 }
 
+
+/// One keyboard focus stop on this surface: the painted
+/// control's stable id, its accessible name, and the
+/// action Enter and Space dispatch, the same action its
+/// click fires. The shell collects these while the panel
+/// paints and registers them in its focus registry in
+/// painted order, the toast and nav pattern, so no
+/// painted control stays pointer-only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FocusStop {
+    /// Stable control id, the element id it paints with,
+    /// interned so a replayed stop registers by sharing
+    /// its allocation instead of cloning the string
+    /// into the standing collection or the registry
+    /// each frame.
+    pub id: std::rc::Rc<str>,
+    /// Accessible name, the control's own label,
+    /// interned the same way.
+    pub label: std::rc::Rc<str>,
+    /// The click action, dispatched whole on activation.
+    pub action: StatusAction,
+}
+
+/// The context-menu action for a focus stop's click
+/// action: an author row or card (whose click opens the
+/// run) menus its author, every other stop menus
+/// nothing. The shell's Menu key / Shift+F10 door reads
+/// this off the standing stop, the chat list row menu's
+/// keyboard pattern, so the mute menu is never
+/// right-click only.
+pub fn author_context_action(action: &StatusAction) -> Option<StatusAction> {
+    match action {
+        StatusAction::OpenAuthor { author_id, .. } => {
+            Some(StatusAction::AuthorContext { author_id: author_id.clone() })
+        }
+        _ => None,
+    }
+}
+
+thread_local! {
+    static FOCUS_COLLECT: std::cell::RefCell<
+        Option<(Option<String>, Vec<FocusStop>, crate::primitives::FocusIdIndex)>,
+    > =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Paint `render` while collecting the focus stops its
+/// controls register, in painted order, with
+/// `focused_stop` naming the shell's standing ring so
+/// the focused control paints its ring. Outside a
+/// collection registration is a no-op and no ring
+/// paints, so an overlay or a screenshot paint that
+/// stands outside the shell registry stays exact.
+pub fn collect_focus_stops<R>(
+    focused_stop: Option<&str>,
+    render: impl FnOnce() -> R,
+) -> (R, Vec<FocusStop>) {
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((
+            focused_stop.map(str::to_owned),
+            Vec::new(),
+            crate::primitives::FocusIdIndex::new(),
+        )))
+    });
+    let painted = render();
+    let stops = FOCUS_COLLECT.with(|slot| {
+        let collected = slot.replace(previous);
+        collected.map(|(_, stops, _)| stops).unwrap_or_default()
+    });
+    (painted, stops)
+}
+
+/// Register one painted control as a focus stop and
+/// answer whether the shell ring stands on it, so the
+/// caller paints the ring in the same breath. A second
+/// registration under one id keeps the first, the
+/// settings registry rule: one id, one stop, painted
+/// order preserved.
+fn register_focus_stop(id: &str, label: &str, action: StatusAction) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops, index)) = slot.as_mut() else {
+            return false;
+        };
+        if index.admits_at(id, stops.len(), |seat| &*stops[seat].id) {
+            // Intern only once the stop stands admitted,
+            // so an overlay paint collecting nothing and
+            // a duplicate id allocate nothing, and a
+            // blank label shares the id allocation.
+            let id: std::rc::Rc<str> = id.into();
+            let label: std::rc::Rc<str> =
+                if label.trim().is_empty() { id.clone() } else { label.into() };
+            stops.push(FocusStop { id, label, action });
+        }
+        focused.as_deref() == Some(id)
+    })
+}
+
+/// One transport gesture as the status action its
+/// click and its focus stop both dispatch, the seek
+/// carrying its target whole.
+fn transport_status_action(action: crate::video_stage::TransportAction) -> StatusAction {
+    match action {
+        crate::video_stage::TransportAction::TogglePlay => StatusAction::VideoTogglePlay,
+        crate::video_stage::TransportAction::Seek(target) => StatusAction::VideoSeek(target),
+        crate::video_stage::TransportAction::ToggleMute => StatusAction::VideoToggleMute,
+        crate::video_stage::TransportAction::ToggleFullscreen => {
+            StatusAction::VideoToggleFullscreen
+        }
+    }
+}
+
+/// Register one transport control as a viewer focus
+/// stop and answer whether the ring stands on it:
+/// the bar's painted id and accessible name whole,
+/// the gesture its click fires, the seek carrying
+/// the standing position the bar registered.
+fn register_viewer_transport_stop(
+    id: &str,
+    label: &str,
+    action: crate::video_stage::TransportAction,
+) -> bool {
+    register_focus_stop(id, label, transport_status_action(action))
+}
+
+/// Register the note line beside the transport as a
+/// viewer focus stop and answer whether the ring
+/// stands on it: the line's painted id, the note
+/// itself as its accessible name, and the claim its
+/// click fires, so Enter and Space land on the words
+/// without stepping the run behind them. Painted
+/// order is the caller's: ahead of the transport it
+/// paints above, or alone where a failure states its
+/// line instead of a transport. The failure line
+/// paints its own seat and registers through here
+/// under its own id, the one claim either way.
+fn register_viewer_audio_note_stop(id: &str, note: &str) -> bool {
+    register_focus_stop(id, note, StatusAction::ViewerAudioNote)
+}
+
+/// What a caption band click fires: the claim while
+/// the stage stands, and the retry whole while the
+/// fetch failed, the band standing over the retry
+/// zone at the stage foot so its click is a stage
+/// tap there, never a claim eating the retry the
+/// failure line promises.
+fn caption_band_action(retry_id: Option<&str>) -> StatusAction {
+    match retry_id {
+        Some(id) => StatusAction::RetryMedia { id: id.to_owned() },
+        None => StatusAction::ViewerCaption,
+    }
+}
+
+/// Register the caption band over the stage foot as
+/// a viewer focus stop and answer whether the ring
+/// stands on it: the band's painted id, the caption
+/// itself trimmed as its accessible name, and the
+/// claim its click fires, so Enter and Space land
+/// on the words without stepping the run behind
+/// them, the note line's rule. Painted order is the
+/// caller's: over the tap zones it stands above,
+/// ahead of the disc and transport painted over it.
+/// Over a failed stage no caption stop registers:
+/// the retry zone behind the band is the one Tab
+/// door there, named by the retry its click and
+/// the band's click both fire, so a ring standing
+/// on the caption as the fetch fails hands to that
+/// successor instead of parking on words whose
+/// activation would claim instead of retrying.
+fn register_viewer_caption_stop(caption: &str, retry_id: Option<&str>) -> bool {
+    if retry_id.is_some() {
+        return false;
+    }
+    register_focus_stop("status-viewer-caption", caption.trim(), StatusAction::ViewerCaption)
+}
+
+/// Whether the poster play disc stands on the shown
+/// item: while no player stands it is the fetch or
+/// play gesture over a fetched poster, and while a
+/// player stands waiting for its first frame it
+/// parks the ring and the toggle door across the
+/// decode, the transport painting only once a frame
+/// presents, the egui waiting rule. The frame
+/// landing unpaints the disc in the same paint the
+/// transport registers, so the ring hands to the
+/// transport play instead of landing on the footer
+/// while the player decodes and staying there; a
+/// failure unpaints it beside the failure note the
+/// same way. `playback` names the standing player's
+/// frame and failure legs, `None` while none stands.
+fn viewer_play_disc_stands(
+    is_video: bool,
+    fetch: MediaFetch,
+    has_image: bool,
+    playback: Option<(bool, bool)>,
+) -> bool {
+    if !is_video || fetch != MediaFetch::Ready {
+        return false;
+    }
+    match playback {
+        None => has_image,
+        Some((has_frame, failed)) => !has_frame && !failed,
+    }
+}
+
+/// Register the poster play disc as a viewer focus
+/// stop and answer whether the ring stands on it,
+/// with its label: the disc click whole, asking the
+/// player owner to toggle the shown video, named by
+/// the transport play toggle's own derivation at the
+/// standing playing state, the gallery disc's rule.
+/// The disc paints only while no transport stands,
+/// so its stop and the transport play stop never
+/// stand together.
+fn register_viewer_play_disc_stop(locale: Locale, playing: bool) -> (bool, String) {
+    let label = crate::video_stage::play_label(playing, locale);
+    let focused =
+        register_focus_stop("status-viewer-play-disc", &label, StatusAction::VideoTogglePlay);
+    (focused, label)
+}
+
+/// Register one stop whose id and label already stand
+/// interned, a replay's shape: the standing
+/// collection shares the harvested allocations, so a
+/// repaint clones no string however long the list
+/// stands. A blank label names its id, sharing that
+/// allocation, the registry rule whole.
+fn register_interned_stop(
+    id: std::rc::Rc<str>,
+    label: std::rc::Rc<str>,
+    action: StatusAction,
+) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops, index)) = slot.as_mut() else {
+            return false;
+        };
+        if index.admits_at(&id, stops.len(), |seat| &*stops[seat].id) {
+            let label = if label.trim().is_empty() { id.clone() } else { label };
+            stops.push(FocusStop { id: id.clone(), label, action });
+        }
+        focused.as_deref() == Some(&*id)
+    })
+}
+
+/// Whether a focus collection stands open, so a
+/// virtualized list harvests its rows' stops only for
+/// the shell registry, never for an overlay or
+/// screenshot paint that collects nothing.
+fn focus_collection_active() -> bool {
+    FOCUS_COLLECT.with(|slot| slot.borrow().is_some())
+}
+
+/// The shell ring the standing collection paints, for a
+/// virtualized list closure to carry into its window
+/// paint: the closure runs after the collection closes,
+/// so it captures the ring here and reopens a ring-only
+/// collection per row build (see
+/// [`collect_closure_ring`]). `None` outside a
+/// collection or with no ring standing.
+fn collecting_focused_stop() -> Option<String> {
+    FOCUS_COLLECT.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .and_then(|(focused, _, _)| focused.clone())
+    })
+}
+
+/// The identity of the stop the shell ring stands
+/// on in the standing collection, hashed whole over
+/// its id, its name and its action, so the reveal
+/// latch names the piece by the stop inside it: a
+/// piece swapped under the same index (a query
+/// reordering the rows, a post landing above the
+/// ring) and another stop inside the same piece (a
+/// reaction pill, a confirm button, a dialpad key)
+/// each queue their reveal again. Zero while no
+/// ring stands in the collection or its stop has
+/// not registered yet, the index alone naming the
+/// landing then.
+fn collecting_focused_name() -> u64 {
+    FOCUS_COLLECT.with(|slot| {
+        let slot = slot.borrow();
+        let Some((focused, stops, _)) = slot.as_ref() else {
+            return 0;
+        };
+        let Some(focused) = focused.as_deref() else {
+            return 0;
+        };
+        stops
+            .iter()
+            .find(|stop| &*stop.id == focused)
+            .map_or(0, |stop| {
+                crate::r#virtual::key_hash(&(
+                    &*stop.id,
+                    &*stop.label,
+                    format!("{:?}", stop.action),
+                ))
+            })
+    })
+}
+
+/// Build one virtualized row inside a ring-only
+/// collection naming the captured shell ring, so the
+/// focused row paints its ring in the window paint.
+/// The stops it registers drop: the standing collection
+/// already harvested every row in painted order before
+/// the list closure was built, off-screen rows
+/// included, so Tab reaches the whole list and the
+/// window build only answers the ring.
+fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R) -> R {
+    collect_focus_stops(focused_stop, build).0
+}
+
+/// Build one direct child of the standing (below the
+/// virtualization line) scroll body inside its own
+/// collection, replay its stops into the standing
+/// collection in painted order, and answer whether the
+/// shell ring stands on a stop inside it, so the caller
+/// reveals that child once per Tab landing. The child
+/// builds once and paints its ring under the captured
+/// ring exactly as a direct build does; a stop an
+/// earlier child already registered keeps its first
+/// place through the one registry rule. Outside a
+/// collection the child builds directly and rings
+/// nothing, the overlay and screenshot rule.
+fn standing_child<R>(build: impl FnOnce() -> R) -> (R, bool) {
+    if !focus_collection_active() {
+        return (build(), false);
+    }
+    let focused = collecting_focused_stop();
+    let (painted, stops) = collect_focus_stops(focused.as_deref(), build);
+    let mut ring = false;
+    for stop in stops {
+        if focused.as_deref() == Some(&*stop.id) {
+            ring = true;
+        }
+        register_interned_stop(stop.id, stop.label, stop.action);
+    }
+    (painted, ring)
+}
+
+/// Append one standing child, naming the first child
+/// the Tab ring stands on: a later child registering
+/// the same stop id keeps the first child's place,
+/// the registry's first registration rule.
+fn push_standing_child(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    child: AnyElement,
+    ring: bool,
+) {
+    if ring && focused_child.is_none() {
+        *focused_child = Some(children.len());
+    }
+    children.push(child);
+}
+
+/// Build one piece of a non-list standing page as a
+/// direct child of the panel scroll and append it, so
+/// a Tab landing on a stop inside it reveals that
+/// piece below the fold, the short list rule carried
+/// to the standing pages whose body stood as one
+/// child with no landing to reveal.
+fn push_standing_piece(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    build: impl FnOnce() -> AnyElement,
+) {
+    let (child, ring) = standing_child(build);
+    push_standing_child(children, focused_child, child, ring);
+}
+
+/// One flattened feed item as the harvest cache key
+/// reads it: every input the item's stop reads, in
+/// painted order. A section registers nothing and
+/// stands as a marker so the sequence shape is part of
+/// the key; a row stop reads its position, the author
+/// id and open index (its action), and its label (name,
+/// the age subtitle under the locale, timezone and the
+/// standing local day, and the unviewed count); the
+/// Hidden stop reads the locale alone, its expanded
+/// state painting only the Show and Hide word. Photos,
+/// ring segments and the muted flag paint only, the
+/// muted rows' place already standing in the sequence.
+/// The key stands whole and compares whole, never
+/// hashed, so a hit replays exactly the stops the
+/// standing items would register.
+enum FeedHarvestItem {
+    Section,
+    Row {
+        author_id: String,
+        name: String,
+        latest: i64,
+        unviewed: usize,
+        open_index: usize,
+        position: usize,
+    },
+    Hidden,
+}
+
+struct FeedHarvestKey {
+    locale: Locale,
+    tz_offset_minutes: i32,
+    /// The standing local day, the only leg of the clock
+    /// the age subtitle reads, so the cache stands
+    /// through a day and turns at midnight.
+    local_day: i64,
+    items: Vec<FeedHarvestItem>,
+}
+
+thread_local! {
+    /// The last feed harvest: one list's key, the items
+    /// allocation the key was read from, and its stops,
+    /// so a frame that repaints the standing feed
+    /// (scroll, hover, ring move) replays the stops
+    /// instead of building every row element again. The
+    /// items identity is the cheap leg: the flattening
+    /// cache already walked its key against the standing
+    /// feed this frame, so the same allocation under
+    /// the same locale, timezone and local day proves
+    /// every harvest leg stands and the key walk below
+    /// never runs. Holding the allocation keeps its
+    /// address from standing for another list. One
+    /// entry bounds it; another list evicts and
+    /// rebuilds once.
+    static FEED_HARVEST: std::cell::RefCell<
+        Option<(
+            FeedHarvestKey,
+            std::rc::Rc<[FeedItem]>,
+            std::rc::Rc<[(FocusStop, usize)]>,
+        )>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+fn feed_harvest_key(
+    locale: Locale,
+    tz_offset_minutes: i32,
+    now_unix: i64,
+    items: &[FeedItem],
+) -> FeedHarvestKey {
+    FeedHarvestKey {
+        locale,
+        tz_offset_minutes,
+        local_day: local_day(now_unix, tz_offset_minutes),
+        items: items
+            .iter()
+            .map(|item| match item {
+                FeedItem::Section(_) => FeedHarvestItem::Section,
+                FeedItem::Row { row, position, .. } => FeedHarvestItem::Row {
+                    author_id: row.author_id.clone(),
+                    name: row.name.clone(),
+                    latest: row.latest,
+                    unviewed: row.unviewed,
+                    open_index: row.open_index,
+                    position: *position,
+                },
+                FeedItem::Hidden => FeedHarvestItem::Hidden,
+            })
+            .collect(),
+    }
+}
+
+fn feed_harvest_matches(
+    key: &FeedHarvestKey,
+    locale: Locale,
+    tz_offset_minutes: i32,
+    now_unix: i64,
+    items: &[FeedItem],
+) -> bool {
+    // Cheap legs first, whole list: locale, timezone,
+    // local day, length, the item shapes, the scalar
+    // legs and the string lengths answer before any
+    // string content compares, so a moved count misses
+    // without walking a name. The string pass then
+    // compares whole, never hashed.
+    key.locale == locale
+        && key.tz_offset_minutes == tz_offset_minutes
+        && key.local_day == local_day(now_unix, tz_offset_minutes)
+        && key.items.len() == items.len()
+        && key.items.iter().zip(items.iter()).all(|(cached, item)| match (cached, item) {
+            (FeedHarvestItem::Section, FeedItem::Section(_)) => true,
+            (
+                FeedHarvestItem::Row { author_id, name, latest, unviewed, open_index, position },
+                FeedItem::Row { row, position: standing, .. },
+            ) => {
+                *latest == row.latest
+                    && *unviewed == row.unviewed
+                    && *open_index == row.open_index
+                    && position == standing
+                    && author_id.len() == row.author_id.len()
+                    && name.len() == row.name.len()
+            }
+            (FeedHarvestItem::Hidden, FeedItem::Hidden) => true,
+            _ => false,
+        })
+        && key.items.iter().zip(items.iter()).all(|(cached, item)| match (cached, item) {
+            (FeedHarvestItem::Row { author_id, name, .. }, FeedItem::Row { row, .. }) => {
+                author_id == &row.author_id && name == &row.name
+            }
+            _ => true,
+        })
+}
+
+/// Harvest the feed items' stops into the standing
+/// collection, building each item through `build` only
+/// when the cache key moved. The items identity under
+/// the locale, timezone and local day answers first; a
+/// fresh items allocation (a paint-only leg moved)
+/// still replays when the whole key stands, and its
+/// identity then stands for the next frame. A miss
+/// harvests inside a nested collection and replays, so
+/// the standing collection sees the same sequence
+/// either way: the replay registers through the one
+/// registry rule, and a stop the chrome already
+/// registered keeps its first place exactly as a direct
+/// harvest would leave it. Each stop carries its item
+/// index, so the caller reveals the item a Tab landing
+/// rings however far off-screen it stands.
+fn harvest_feed_stops(
+    locale: Locale,
+    tz_offset_minutes: i32,
+    now_unix: i64,
+    items: &std::rc::Rc<[FeedItem]>,
+    build: impl FnMut(usize),
+) -> std::rc::Rc<[(FocusStop, usize)]> {
+    let cached = FEED_HARVEST.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        match &mut *slot {
+            Some((key, standing, stops))
+                if key.locale == locale
+                    && key.tz_offset_minutes == tz_offset_minutes
+                    && key.local_day == local_day(now_unix, tz_offset_minutes)
+                    && std::rc::Rc::ptr_eq(standing, items) =>
+            {
+                Some(stops.clone())
+            }
+            Some((key, standing, stops))
+                if feed_harvest_matches(key, locale, tz_offset_minutes, now_unix, items) =>
+            {
+                *standing = items.clone();
+                Some(stops.clone())
+            }
+            _ => None,
+        }
+    });
+    let stops = match cached {
+        Some(stops) => stops,
+        None => {
+            let mut build = build;
+            let mut harvested = Vec::new();
+            for index in 0..items.len() {
+                let (_, item_stops) = collect_focus_stops(None, || build(index));
+                harvested.extend(item_stops.into_iter().map(|stop| (stop, index)));
+            }
+            let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
+            FEED_HARVEST.with(|slot| {
+                *slot.borrow_mut() = Some((
+                    feed_harvest_key(locale, tz_offset_minutes, now_unix, items),
+                    items.clone(),
+                    stops.clone(),
+                ));
+            });
+            stops
+        }
+    };
+    for (stop, _) in stops.iter() {
+        register_interned_stop(stop.id.clone(), stop.label.clone(), stop.action.clone());
+    }
+    stops
+}
+
+/// Whether two photo seats hold the one picture: the
+/// same delivered image allocation, or no picture on
+/// either side. A fresh allocation rebuilds rather than
+/// risking a stale tile, and a seat form this rule does
+/// not name never matches, so it rebuilds too.
+fn photo_same(a: &Option<ImageSource>, b: &Option<ImageSource>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(ImageSource::Image(x)), Some(ImageSource::Image(y))) => std::sync::Arc::ptr_eq(x, y),
+        _ => false,
+    }
+}
+
+/// The feed items cache key: every input the flattening
+/// reads, whole. The rows stand whole in painted order,
+/// the section labels under the locale, the Hidden run
+/// under its expanded flag, and each feed item's author,
+/// stamp and photo seat, the legs the author-photo
+/// resolution reads. The key stands whole and compares
+/// whole, never hashed, so a hit reuses exactly the
+/// items the standing feed would flatten.
+struct FeedItemsKey {
+    locale: Locale,
+    muted_expanded: bool,
+    rows: Vec<FeedRow>,
+    photos: Vec<(String, i64, Option<ImageSource>)>,
+}
+
+thread_local! {
+    /// The last flattened feed: one list's key and its
+    /// items, so a frame that repaints the standing
+    /// feed (scroll, hover, ring move) hands the window
+    /// closure and the harvest the standing items
+    /// instead of flattening and cloning every row
+    /// again. One entry bounds it; another feed evicts
+    /// and rebuilds once.
+    static FEED_ITEMS: std::cell::RefCell<
+        Option<(FeedItemsKey, std::rc::Rc<[FeedItem]>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+fn feed_items_key(
+    locale: Locale,
+    muted_expanded: bool,
+    feed: &[StatusItem],
+    rows: &[FeedRow],
+) -> FeedItemsKey {
+    FeedItemsKey {
+        locale,
+        muted_expanded,
+        rows: rows.to_vec(),
+        photos: feed
+            .iter()
+            .map(|item| (item.author_id.clone(), item.posted_at, item.author_photo.clone()))
+            .collect(),
+    }
+}
+
+fn feed_items_matches(
+    key: &FeedItemsKey,
+    locale: Locale,
+    muted_expanded: bool,
+    feed: &[StatusItem],
+    rows: &[FeedRow],
+) -> bool {
+    // Cheap legs first, whole feed: locale, the Hidden
+    // flag, both lengths, the row scalar legs and
+    // segment counts, the string lengths, the photo
+    // stamps and identities answer before any string
+    // or segment content compares, so a moved count
+    // misses without walking a name. The content pass
+    // then compares whole, never hashed, exactly the
+    // row equality it replaces, the harvest walk rule
+    // carried to the flattening in front of it.
+    key.locale == locale
+        && key.muted_expanded == muted_expanded
+        && key.rows.len() == rows.len()
+        && key.photos.len() == feed.len()
+        && key.rows.iter().zip(rows.iter()).all(|(cached, row)| {
+            cached.latest == row.latest
+                && cached.count == row.count
+                && cached.unviewed == row.unviewed
+                && cached.open_index == row.open_index
+                && cached.muted == row.muted
+                && cached.segments.len() == row.segments.len()
+                && cached.author_id.len() == row.author_id.len()
+                && cached.name.len() == row.name.len()
+        })
+        && key.photos.iter().zip(feed.iter()).all(|(cached, item)| {
+            cached.1 == item.posted_at
+                && cached.0.len() == item.author_id.len()
+                && photo_same(&cached.2, &item.author_photo)
+        })
+        && key.rows.iter().zip(rows.iter()).all(|(cached, row)| {
+            cached.author_id == row.author_id
+                && cached.name == row.name
+                && cached.segments == row.segments
+        })
+        && key
+            .photos
+            .iter()
+            .zip(feed.iter())
+            .all(|(cached, item)| cached.0 == item.author_id)
+}
+
+/// The flattened feed items owned for the window
+/// closure, built through `build` only when the items
+/// key moved, the harvest cache's rule carried to the
+/// flattening that stands in front of it.
+fn feed_items_cached(
+    locale: Locale,
+    muted_expanded: bool,
+    feed: &[StatusItem],
+    rows: &[FeedRow],
+    build: impl FnOnce() -> Vec<FeedItem>,
+) -> std::rc::Rc<[FeedItem]> {
+    let cached = FEED_ITEMS.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((key, items))
+                if feed_items_matches(key, locale, muted_expanded, feed, rows) =>
+            {
+                Some(items.clone())
+            }
+            _ => None,
+        }
+    });
+    match cached {
+        Some(items) => items,
+        None => {
+            let items: std::rc::Rc<[FeedItem]> = build().into();
+            FEED_ITEMS.with(|slot| {
+                *slot.borrow_mut() =
+                    Some((feed_items_key(locale, muted_expanded, feed, rows), items.clone()));
+            });
+            items
+        }
+    }
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -2478,7 +3386,7 @@ impl<'a> StatusProps<'a> {
 #[allow(clippy::too_many_arguments)]
 fn icon_button<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     label: String,
     color: Color,
@@ -2487,6 +3395,8 @@ fn icon_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::button(label);
     let button = div()
         .id(id)
@@ -2498,6 +3408,7 @@ fn icon_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .when(focused, |button| button.border_2().border_color(theme.colors.focus_ring.gpui()))
         .child(icons::element(icon, icons::SIZE_MENU, color, selected))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
@@ -2509,7 +3420,7 @@ fn icon_button<T: 'static>(
 /// soft white hover wash, 44pt hit disc.
 #[allow(clippy::too_many_arguments)]
 fn stage_button<T: 'static>(
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     label: String,
     color: Color,
@@ -2518,6 +3429,8 @@ fn stage_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::button(label);
     let button = div()
         .id(id)
@@ -2529,6 +3442,7 @@ fn stage_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(TOOL_HOVER_WASH.gpui()))
+        .when(focused, |button| button.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
         .child(icons::element(icon, icons::SIZE_CONTROL, color, selected))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
@@ -2540,18 +3454,25 @@ fn stage_button<T: 'static>(
 /// when fetched, else the native default form. Never a
 /// fake photo, and the mark is decorative to assistive
 /// tech (the row names the person).
-fn avatar(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> AnyElement {
-    crate::avatar::element(theme, name, crate::avatar::AvatarKind::Person, photo, size)
+fn avatar(
+    theme: Theme,
+    name: &str,
+    seed: u8,
+    photo: Option<&ImageSource>,
+    size: f32,
+) -> AnyElement {
+    crate::avatar::seeded(theme, name, crate::avatar::AvatarKind::Person, photo, size, seed)
 }
 
 fn avatar_kind(
     theme: Theme,
     name: &str,
     kind: crate::avatar::AvatarKind,
+    seed: u8,
     photo: Option<&ImageSource>,
     size: f32,
 ) -> AnyElement {
-    crate::avatar::element(theme, name, kind, photo, size)
+    crate::avatar::seeded(theme, name, kind, photo, size, seed)
 }
 
 /// The status ring around an avatar: accent while anything
@@ -2562,23 +3483,37 @@ fn avatar_kind(
 fn ringed_avatar(
     theme: Theme,
     name: &str,
+    seed: u8,
     photo: Option<&ImageSource>,
     size: f32,
     segments: &[bool],
     muted: bool,
 ) -> Div {
-    ringed_avatar_kind(theme, name, crate::avatar::AvatarKind::Person, photo, size, segments, muted)
+    ringed_avatar_kind(
+        theme,
+        name,
+        crate::avatar::AvatarKind::Person,
+        seed,
+        photo,
+        size,
+        segments,
+        muted,
+    )
 }
 
 fn ringed_avatar_kind(
     theme: Theme,
     name: &str,
     kind: crate::avatar::AvatarKind,
+    seed: u8,
     photo: Option<&ImageSource>,
     size: f32,
     segments: &[bool],
     muted: bool,
 ) -> Div {
+    // A stray size measure rests finite instead of
+    // painting an unbounded ringed avatar.
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let unviewed = segments.iter().any(|viewed| !viewed);
     let ring = if muted || !unviewed { theme.colors.text_faint } else { theme.colors.accent };
     let outer = size + 6.0;
@@ -2591,7 +3526,7 @@ fn ringed_avatar_kind(
         .flex()
         .items_center()
         .justify_center()
-        .child(avatar_kind(theme, name, kind, photo, size))
+        .child(avatar_kind(theme, name, kind, seed, photo, size))
 }
 
 /// The add badge riding the My Status avatar's lower right:
@@ -2635,7 +3570,10 @@ fn section_label(theme: Theme, text: String) -> Div {
 }
 
 /// The feed's honest empty state: status glyph, title,
-/// caption. No invented contacts, ever.
+/// caption. No invented contacts, ever. Title and caption
+/// wrap to the panel and centre every line, the native
+/// empty label's shape: centring the text box alone would
+/// leave a wrapped second line reading from the left edge.
 fn empty_state(theme: Theme, locale: Locale) -> Div {
     div()
         .w_full()
@@ -2648,6 +3586,8 @@ fn empty_state(theme: Theme, locale: Locale) -> Div {
         .child(icons::element(Icon::Status, icons::SIZE_DISPLAY, theme.colors.text_faint, false))
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(theme.colors.text_primary.gpui())
@@ -2655,8 +3595,8 @@ fn empty_state(theme: Theme, locale: Locale) -> Div {
         )
         .child(
             div()
-                .flex()
-                .justify_center()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
                 .text_color(theme.colors.text_secondary.gpui())
@@ -2741,7 +3681,7 @@ fn menu_surface<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn menu_row<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Option<Icon>,
     label: String,
     danger: bool,
@@ -2751,6 +3691,8 @@ fn menu_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let ink = if danger { colors.danger } else { colors.text_primary };
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::menu_item(label.clone(), false);
     // The stock menu row (ui-kit `menu_item_icon`, the
     // primitives menu anatomy): 32 pt, medium caption
@@ -2768,7 +3710,8 @@ fn menu_row<T: 'static>(
         .hover(|style| style.bg(colors.menu_hover().gpui()))
         .text_size(px(theme.type_scale.caption))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(ink.gpui());
+        .text_color(ink.gpui())
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()));
     if let Some(icon) = icon {
         let glyph_ink = if danger { colors.danger } else { colors.text_secondary };
         row =
@@ -2848,6 +3791,7 @@ fn search_pill<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let placeholder = s(placeholder_key, locale).to_owned();
+    let focused = register_focus_stop(id, &placeholder, StatusAction::FocusField(field));
     let node = a11y::search_input(placeholder.clone(), query.to_owned(), placeholder.clone());
     let empty = query.is_empty();
     // The one search pill (ui-kit `search_pill`): glyph
@@ -2864,6 +3808,7 @@ fn search_pill<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
+        .when(focused, |pill| pill.border_2().border_color(colors.focus_ring.gpui()))
         .child(icons::element(Icon::Search, icons::SIZE_MENU, colors.text_faint, false))
         .child(
             div()
@@ -2883,7 +3828,13 @@ fn search_pill<T: 'static>(
             on_action(this, StatusAction::FocusField(field), cx);
         }));
     if !empty {
-        let clear_node = a11y::button(s("search.clear", locale).to_owned());
+        let clear_label = s("search.clear", locale).to_owned();
+        let clear_focused = register_focus_stop(
+            "status-search-clear",
+            &clear_label,
+            StatusAction::ClearSearch(field),
+        );
+        let clear_node = a11y::button(clear_label);
         pill = pill.child(
             clear_node
                 .apply(
@@ -2897,6 +3848,9 @@ fn search_pill<T: 'static>(
                         .justify_center()
                         .cursor_pointer()
                         .hover(|style| style.bg(colors.bg_panel_alt.gpui()))
+                        .when(clear_focused, |disc| {
+                            disc.border_2().border_color(colors.focus_ring.gpui())
+                        })
                         .child(icons::element(
                             Icon::X,
                             icons::SIZE_ROW,
@@ -2942,28 +3896,61 @@ pub fn render<T: 'static>(
         root = root.child(privacy_page(props, cx, on_action));
         return root;
     }
+    // The privacy page and picker stand closed over
+    // the feed: their scrolls rest at the top with no
+    // landing latched, so the next open starts fresh
+    // instead of at the last visit's offset. A picker
+    // standing over the composer keeps its scroll.
+    props.state.privacy_scroll.reset_top();
+    if props.state.picker.is_none() {
+        props.state.picker_scroll.reset_top();
+    }
     root = root.child(panel_header(props, cx, on_action));
     // Past the virtualization line the feed owns its
     // scroller (the variable height row window) and My
-    // Status stands pinned above it; below it the standing
-    // whole body scroll, chrome moving with the rows,
-    // stays exact.
+    // Status stands pinned above it; below it My Status
+    // and every feed item stand as direct children of
+    // the standing whole body scroll, chrome moving
+    // with the rows, so a Tab landing reveals the
+    // child it rings, the virtual list's rule.
     let rows = feed_rows(props.feed, props.now_unix);
     if crate::r#virtual::virtualizes(rows.len()) {
+        if focus_collection_active() {
+            // Crossing the line clears the standing
+            // landing, so coming back below it reveals
+            // the ringed child again.
+            props.state.standing_scroll.reveal_focused_child_named(None, 0);
+        }
         root = root
             .child(my_status_row(props, cx, on_action))
             .child(feed_list(props, rows, cx, on_action));
     } else {
-        let mut body = div()
-            .id("status-feed-scroll")
-            .flex_1()
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .pb(px(theme.spacing.s4));
-        body = body.child(my_status_row(props, cx, on_action));
-        body = body.child(feed_body(props, &rows, cx, on_action));
-        root = root.child(body);
+        props.state.standing_scroll.reset_for("status-feed");
+        let (my_status, my_ring) = standing_child(|| my_status_row(props, cx, on_action));
+        let (feed, feed_ring) = feed_body(props, &rows, cx, on_action);
+        let focused_child = if my_ring {
+            Some(0)
+        } else {
+            feed_ring.map(|index| index.saturating_add(1))
+        };
+        if focus_collection_active() {
+            props
+                .state
+                .standing_scroll
+                .reveal_focused_child_named(focused_child, collecting_focused_name());
+        }
+        root = root.child(
+            div()
+                .id("status-feed-scroll")
+                .flex_1()
+                .overflow_y_scroll()
+                .track_scroll(props.state.standing_scroll.handle())
+                .flex()
+                .flex_col()
+                .pb(px(theme.spacing.s4))
+                .child(my_status)
+                .children(feed),
+        );
     }
     if props.state.create_menu_open {
         root = root.child(
@@ -2996,36 +3983,47 @@ pub fn render<T: 'static>(
             ),
         ));
     }
-    if let Some(author_id) = &props.state.context_author {
-        let muted = props
-            .feed
-            .iter()
-            .find(|item| &item.author_id == author_id)
-            .is_some_and(|item| item.muted);
-        let label =
-            s(if muted { "updates.unmute" } else { "updates.mute" }, props.locale).to_owned();
-        root = root.child(div().absolute().top(px(120.0)).right(px(theme.spacing.s4)).child(
-            menu_surface(
-                theme,
-                props.locale,
-                "status-author-menu",
-                vec![menu_row(
-                        theme,
-                        "status-author-mute",
-                        Some(if muted { Icon::Bell } else { Icon::BellOff }),
-                        label,
-                        false,
-                        StatusAction::ToggleMuteAuthor { author_id: author_id.clone() },
-                        cx,
-                        on_action,
-                    )
-                    .into_any_element()],
-                cx,
-                on_action,
-            ),
-        ));
+    if let Some(menu) = author_context_menu(props, 120.0, cx, on_action) {
+        root = root.child(menu);
     }
     root
+}
+
+/// The author context menu both feed doors open (the
+/// panel row and the portrait card, right-click or the
+/// Menu key / Shift+F10 on the focus stop, like the
+/// settled shell): the one mute toggle row, naming
+/// the value it writes. `top` anchors it under the
+/// surface chrome that carries it.
+fn author_context_menu<T: 'static>(
+    props: &StatusProps<'_>,
+    top: f32,
+    cx: &mut Context<T>,
+    on_action: StatusHandler<T>,
+) -> Option<Div> {
+    let theme = props.theme;
+    let author_id = props.state.context_author.as_ref()?;
+    let muted =
+        props.feed.iter().find(|item| &item.author_id == author_id).is_some_and(|item| item.muted);
+    let label = s(if muted { "updates.unmute" } else { "updates.mute" }, props.locale).to_owned();
+    Some(div().absolute().top(px(top)).right(px(theme.spacing.s4)).child(menu_surface(
+        theme,
+        props.locale,
+        "status-author-menu",
+        vec![menu_row(
+            theme,
+            "status-author-mute",
+            Some(if muted { Icon::Bell } else { Icon::BellOff }),
+            label,
+            false,
+            StatusAction::ToggleMuteAuthor { author_id: author_id.clone(), muted: !muted },
+            cx,
+            on_action,
+        )
+        .into_any_element()],
+        cx,
+        on_action,
+    )))
 }
 
 /// The Updates header: the destination title, the outline
@@ -3038,6 +4036,11 @@ fn panel_header<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
+    let plus_focused = register_focus_stop(
+        "status-header-plus",
+        s("updates.add_status", props.locale),
+        StatusAction::ToggleCreateMenu,
+    );
     div()
         .h(px(theme.layout.header))
         .px(px(theme.spacing.s4))
@@ -3077,6 +4080,7 @@ fn panel_header<T: 'static>(
                 .justify_center()
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_search.gpui()))
+                .when(plus_focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
                 .child(icons::element(Icon::Plus, icons::SIZE_MENU, colors.text_primary, false))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, StatusAction::ToggleCreateMenu, cx);
@@ -3102,18 +4106,28 @@ fn my_status_row<T: 'static>(
     let subtitle =
         my_status_subtitle(props.mine, props.now_unix, props.tz_offset_minutes, props.locale);
     let label = format!("{}, {}", s("updates.my_status", props.locale), subtitle);
+    let badge_focused = register_focus_stop(
+        "status-my-badge",
+        s("updates.add_status", props.locale),
+        StatusAction::MyStatusBadge,
+    );
+    let row_focused =
+        register_focus_stop("status-my-row", &label, StatusAction::MyStatusRow { has_mine });
     let node = a11y::button(label);
     let segments: Vec<bool> = vec![false; run.len()];
     let badge = div()
         .id("status-my-badge")
         .relative()
         .flex_none()
+        .rounded_full()
         .cursor_pointer()
+        .when(badge_focused, |badge| badge.border_2().border_color(colors.focus_ring.gpui()))
         .child(if has_mine {
             ringed_avatar_kind(
                 theme,
                 props.my_name,
                 crate::avatar::AvatarKind::Own,
+                crate::avatar::seed_for(props.my_name),
                 props.my_photo,
                 AVATAR,
                 &segments,
@@ -3125,6 +4139,7 @@ fn my_status_row<T: 'static>(
                 theme,
                 props.my_name,
                 crate::avatar::AvatarKind::Own,
+                crate::avatar::seed_for(props.my_name),
                 props.my_photo,
                 AVATAR + 6.0,
             )
@@ -3142,6 +4157,7 @@ fn my_status_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(row_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(badge)
         .child(
             div()
@@ -3153,7 +4169,7 @@ fn my_status_row<T: 'static>(
                     div()
                         .overflow_hidden()
                         .truncate()
-                        .text_size(px(17.0))
+                        .text_size(px(theme.type_scale.body))
                         .font_weight(FontWeight::MEDIUM)
                         .child(s("updates.my_status", props.locale).to_owned()),
                 )
@@ -3173,28 +4189,38 @@ fn my_status_row<T: 'static>(
 }
 
 /// The feed under My Status: Recent, Viewed, Hidden, or
-/// the load states. Rows carry no content preview and no
-/// count: name and newest time alone, like native.
+/// the load states, as direct children of the standing
+/// scroll body with the child the Tab ring stands on,
+/// counted among these children alone. Rows carry no
+/// content preview and no count: name and newest time
+/// alone, like native.
 fn feed_body<T: 'static>(
     props: &StatusProps<'_>,
     rows: &[FeedRow],
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
-    let mut body = div().flex().flex_col();
     if rows.is_empty() {
-        return match props.load {
-            FeedLoad::Syncing => body.child(loading_rows(theme)),
-            FeedLoad::Failed(error) => body.child(failed_state(props, error, cx, on_action)),
-            FeedLoad::Ready => body.child(empty_state(theme, props.locale)),
-        };
+        let (state, ring) = standing_child(|| match props.load {
+            FeedLoad::Syncing => loading_rows(theme).into_any_element(),
+            FeedLoad::Failed(error) => failed_state(props, error, cx, on_action).into_any_element(),
+            FeedLoad::Ready => empty_state(theme, props.locale).into_any_element(),
+        });
+        return (vec![state], ring.then_some(0));
     }
     let weak = cx.entity().downgrade();
+    let mut children = Vec::new();
+    let mut focused_child = None;
     for item in feed_items(props, rows) {
-        body = body.child(feed_item(props, &item, rows.len(), &weak, on_action));
+        let (child, ring) =
+            standing_child(|| feed_item(props, &item, rows.len(), &weak, on_action));
+        if ring && focused_child.is_none() {
+            focused_child = Some(children.len());
+        }
+        children.push(child);
     }
-    body
+    (children, focused_child)
 }
 
 /// One flattened feed item: a section label, an author
@@ -3222,7 +4248,7 @@ fn feed_items(props: &StatusProps<'_>, rows: &[FeedRow]) -> Vec<FeedItem> {
     let mut items = Vec::new();
     let mut position = 0usize;
     let push_row = |items: &mut Vec<FeedItem>, row: &FeedRow, position: &mut usize| {
-        *position += 1;
+        *position = position.saturating_add(1);
         items.push(FeedItem::Row {
             row: row.clone(),
             photo: photos.get(row.author_id.as_str()).and_then(|(_, photo)| (*photo).cloned()),
@@ -3284,7 +4310,13 @@ fn feed_list<T: 'static>(
     on_action: StatusHandler<T>,
 ) -> Div {
     let total = rows.len();
-    let items: std::rc::Rc<[FeedItem]> = feed_items(props, &rows).into();
+    // The items cache reuses the standing flattening
+    // while every leg it reads stands, so a repaint
+    // clones no row.
+    let items: std::rc::Rc<[FeedItem]> =
+        feed_items_cached(props.locale, props.state.muted_expanded, props.feed, &rows, || {
+            feed_items(props, &rows)
+        });
     // One feed identity, so reopening the panel keeps
     // its scroll; the revision remeasures a same-length
     // section swap (Recent to Viewed, Hidden toggled).
@@ -3304,31 +4336,102 @@ fn feed_list<T: 'static>(
     let tz_offset_minutes = props.tz_offset_minutes;
     let muted_expanded = props.state.muted_expanded;
     let weak = cx.entity().downgrade();
-    div().flex_1().min_h(px(0.0)).child(
-        gpui::list(props.state.feed_scroll.state(), move |index, _window, _app| {
-            match &items[index] {
-                FeedItem::Section(label) => section_label(theme, label.clone()).into_any_element(),
-                FeedItem::Row { row, photo, position } => feed_row_parts(
+    // The list closure runs after the shell collection
+    // closes, so harvest every row's focus stop here in
+    // painted order, off-screen rows included. The
+    // harvest cache builds each item once per standing
+    // feed and replays its stops on later frames, the
+    // items identity answering before any key walk; the
+    // window paint then only answers the captured ring.
+    if focus_collection_active() {
+        let harvest_items = items.clone();
+        let harvest_weak = weak.clone();
+        let stops =
+            harvest_feed_stops(locale, tz_offset_minutes, now_unix, &items, move |index| {
+                let _ = feed_list_item(
                     theme,
                     locale,
                     now_unix,
                     tz_offset_minutes,
-                    row,
-                    photo.as_ref(),
-                    *position,
+                    muted_expanded,
+                    harvest_items.get(index),
+                    total,
+                    &harvest_weak,
+                    on_action,
+                );
+            });
+        // Tab landing on an author row or the Hidden
+        // toggle reveals that item: the harvest tags
+        // every stop with its item, so the ring never
+        // stands outside the window, and the latch keeps
+        // a hand scroll from being fought.
+        let focused = collecting_focused_stop();
+        let focused_item = focused
+            .as_deref()
+            .and_then(|id| stops.iter().find(|(stop, _)| &*stop.id == id).map(|(_, item)| *item));
+        props
+            .state
+            .feed_scroll
+            .reveal_focused_named(focused_item, collecting_focused_name());
+    }
+    let focused_stop = collecting_focused_stop();
+    div().flex_1().min_h(px(0.0)).child(
+        gpui::list(props.state.feed_scroll.state(), move |index, _window, _app| {
+            collect_closure_ring(focused_stop.as_deref(), || {
+                feed_list_item(
+                    theme,
+                    locale,
+                    now_unix,
+                    tz_offset_minutes,
+                    muted_expanded,
+                    items.get(index),
                     total,
                     &weak,
                     on_action,
                 )
-                .into_any_element(),
-                FeedItem::Hidden => {
-                    hidden_row_parts(theme, locale, muted_expanded, &weak, on_action)
-                        .into_any_element()
-                }
-            }
+            })
         })
         .size_full(),
     )
+}
+
+/// One flattened feed item in the virtual window, and
+/// the same build the focus harvest walks: a section
+/// label, an author row, or the Hidden row. A stale
+/// list index past the synced count rests empty instead
+/// of panicking the frame.
+#[allow(clippy::too_many_arguments)]
+fn feed_list_item<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    now_unix: i64,
+    tz_offset_minutes: i32,
+    muted_expanded: bool,
+    item: Option<&FeedItem>,
+    total: usize,
+    weak: &gpui::WeakEntity<T>,
+    on_action: StatusHandler<T>,
+) -> gpui::AnyElement {
+    match item {
+        Some(FeedItem::Section(label)) => section_label(theme, label.clone()).into_any_element(),
+        Some(FeedItem::Row { row, photo, position }) => feed_row_parts(
+            theme,
+            locale,
+            now_unix,
+            tz_offset_minutes,
+            row,
+            photo.as_ref(),
+            *position,
+            total,
+            weak,
+            on_action,
+        )
+        .into_any_element(),
+        Some(FeedItem::Hidden) => {
+            hidden_row_parts(theme, locale, muted_expanded, weak, on_action).into_any_element()
+        }
+        None => div().into_any_element(),
+    }
 }
 
 /// The failed feed: the caller's error line and its retry,
@@ -3341,6 +4444,11 @@ fn failed_state<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
+    let retry_focused = register_focus_stop(
+        "status-feed-retry",
+        s("notice.retry", props.locale),
+        StatusAction::RetryFeed,
+    );
     div()
         .w_full()
         .flex()
@@ -3371,6 +4479,9 @@ fn failed_state<T: 'static>(
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
+                .when(retry_focused, |button| {
+                    button.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .text_size(px(theme.type_scale.body2))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.accent.gpui())
@@ -3382,9 +4493,10 @@ fn failed_state<T: 'static>(
 }
 
 /// One author's feed row: ringed avatar, name, newest
-/// time. The shell binds right-click / long-press to
-/// [`StatusAction::AuthorContext`] for the mute menu, the
-/// native context menu's door.
+/// time. Right-click, or the Menu key / Shift+F10 on
+/// its focus stop, opens [`StatusAction::AuthorContext`]
+/// for the mute menu, the settled shell's context menu
+/// doors; a plain click or Enter opens the run.
 fn feed_row<T: 'static>(
     props: &StatusProps<'_>,
     row: &FeedRow,
@@ -3424,15 +4536,27 @@ fn feed_row_parts<T: 'static>(
     let colors = theme.colors;
     let subtitle = age_label(now_unix, row.latest, tz_offset_minutes, locale);
     let label = if row.unviewed > 0 {
-        format!("{}, {}, {} unviewed", row.name, subtitle, row.unviewed)
+        format!(
+            "{}, {}, {}",
+            row.name,
+            subtitle,
+            sf("updates.unviewed_count", locale, "count", &row.unviewed.to_string())
+        )
     } else {
         format!("{}, {}", row.name, subtitle)
     };
-    let node = a11y::list_item(label, row.unviewed > 0, position, total);
+    let focused = register_focus_stop(
+        &format!("status-feed-row-{position}"),
+        &label,
+        StatusAction::OpenAuthor { author_id: row.author_id.clone(), open_index: row.open_index },
+    );
+    let node = a11y::list_item(label, row.unviewed > 0, position, total)
+        .with_keyshortcuts("Shift+F10");
     let author_id = row.author_id.clone();
+    let context_id = row.author_id.clone();
     let open_index = row.open_index;
     let element = div()
-        .id(("status-feed-row", position))
+        .id(format!("status-feed-row-{position}"))
         .h(px(ROW_H))
         .px(px(theme.spacing.s4))
         .flex()
@@ -3440,7 +4564,8 @@ fn feed_row_parts<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(ringed_avatar(theme, &row.name, photo, AVATAR, &row.segments, row.muted))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
+        .child(ringed_avatar(theme, &row.name, crate::avatar::seed_for_identity(&row.author_id), photo, AVATAR, &row.segments, row.muted))
         .child(
             div()
                 .flex_1()
@@ -3451,7 +4576,7 @@ fn feed_row_parts<T: 'static>(
                     div()
                         .overflow_hidden()
                         .truncate()
-                        .text_size(px(17.0))
+                        .text_size(px(theme.type_scale.body))
                         .font_weight(FontWeight::MEDIUM)
                         .child(row.name.clone()),
                 )
@@ -3464,6 +4589,15 @@ fn feed_row_parts<T: 'static>(
                         .child(subtitle),
                 ),
         )
+        .on_mouse_down(gpui::MouseButton::Right, {
+            let weak = weak.clone();
+            move |_event: &gpui::MouseDownEvent, _window, app| {
+                let author_id = context_id.clone();
+                let _ = weak.update(app, |this, cx| {
+                    on_action(this, StatusAction::AuthorContext { author_id }, cx);
+                });
+            }
+        })
         .on_click(crate::r#virtual::dispatch(
             weak,
             on_action,
@@ -3495,6 +4629,11 @@ fn hidden_row_parts<T: 'static>(
     let colors = theme.colors;
     let action_label =
         s(if expanded { "updates.hide" } else { "updates.show" }, locale).to_uppercase();
+    let focused = register_focus_stop(
+        "status-hidden-toggle",
+        s("updates.hidden", locale),
+        StatusAction::ToggleMutedSection,
+    );
     let node = a11y::disclosure_button(s("updates.hidden", locale).to_owned(), expanded);
     let toggle = div()
         .id("status-hidden-toggle")
@@ -3503,7 +4642,8 @@ fn hidden_row_parts<T: 'static>(
         .flex()
         .items_center()
         .cursor_pointer()
-        .text_size(px(13.0))
+        .when(focused, |toggle| toggle.border_2().border_color(colors.focus_ring.gpui()))
+        .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .text_color(colors.accent.gpui())
         .child(action_label)
@@ -3543,12 +4683,12 @@ fn privacy_page<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
-    div()
-        .flex_1()
-        .flex()
-        .flex_col()
-        .child(
-            div()
+    if props.state.picker.is_none() {
+        props.state.picker_scroll.reset_top();
+    }
+    // The header builds first, so its back stop
+    // keeps its painted place ahead of the controls.
+    let header = div()
                 .h(px(theme.layout.header))
                 .px(px(theme.spacing.s2))
                 .flex()
@@ -3573,64 +4713,141 @@ fn privacy_page<T: 'static>(
                         .text_size(px(theme.type_scale.heading))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(s("updates.status_privacy", props.locale).to_owned()),
-                ),
-        )
-        .child(
-            div()
-                .id("status-privacy-scroll")
-                .flex_1()
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .pb(px(theme.spacing.s4))
-                .child(
+        );
+    // The caption, every control and the footnote
+    // stand direct in the page scroll, so a Tab
+    // landing reveals the control it rings below
+    // the fold, the short list rule.
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
                     div()
                         .px(px(theme.spacing.s4))
                         .pb(px(theme.spacing.s2))
                         .text_size(px(theme.type_scale.body2))
                         .line_height(px(theme.type_scale.leading_body2))
                         .text_color(colors.text_secondary.gpui())
-                        .child(s("privacy.status_privacy_caption", props.locale).to_owned()),
-                )
-                .children(audience_rows(props, cx, on_action))
-                .child(
-                    div()
-                        .px(px(theme.spacing.s4))
-                        .pt(px(theme.spacing.s4))
-                        .pb(px(theme.spacing.s2))
-                        .text_size(px(theme.type_scale.body2))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(s("privacy.status_cross_post_caption", props.locale).to_owned()),
-                )
-                .child(cross_post_row(props, true, cx, on_action))
-                .child(cross_post_row(props, false, cx, on_action))
-                .child(
+            .child(s("privacy.status_privacy_caption", props.locale).to_owned())
+            .into_any_element()
+    });
+    let (controls, controls_focused) = privacy_controls(props, false, cx, on_action);
+    if let Some(index) = controls_focused {
+        focused_child = Some(children.len().saturating_add(index));
+    }
+    children.extend(controls);
+    push_standing_piece(&mut children, &mut focused_child, || {
                     div()
                         .px(px(theme.spacing.s4))
                         .pt(px(theme.spacing.s3))
                         .text_size(px(theme.type_scale.body2))
                         .line_height(px(theme.type_scale.leading_body2))
                         .text_color(colors.text_secondary.gpui())
-                        .child(s("privacy.status_privacy_footnote", props.locale).to_owned()),
-                ),
+            .child(s("privacy.status_privacy_footnote", props.locale).to_owned())
+            .into_any_element()
+    });
+    props.state.privacy_scroll.reset_for("status-privacy");
+    if focus_collection_active() {
+        props
+            .state
+            .privacy_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
+    }
+    div().flex_1().flex().flex_col().child(header).child(
+        div()
+            .id("status-privacy-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .track_scroll(props.state.privacy_scroll.handle())
+            .flex()
+            .flex_col()
+            .pb(px(theme.spacing.s4))
+            .children(children),
         )
 }
 
+/// The privacy controls both surfaces share: the four
+/// audience rows and the cross-post switches (both on
+/// the panel page, Instagram alone in the composer
+/// sheet). While no record has been observed the whole
+/// block stands down behind one unavailable line: no
+/// radio, switch or picker seed is invented from the
+/// contacts default.
+fn privacy_controls<T: 'static>(
+    props: &StatusProps<'_>,
+    sheet: bool,
+    cx: &mut Context<T>,
+    on_action: StatusHandler<T>,
+) -> (Vec<AnyElement>, Option<usize>) {
+    let theme = props.theme;
+    let colors = theme.colors;
+    if props.audience.is_none() {
+        let line = s("updates.privacy_unavailable", props.locale).to_owned();
+        let node = a11y::status(line.clone());
+        let mut children = Vec::new();
+        let mut focused_child = None;
+        push_standing_piece(&mut children, &mut focused_child, || {
+            node.apply(
+                div()
+                    .id("status-privacy-unavailable")
+                    .px(px(theme.spacing.s4))
+                    .py(px(theme.spacing.s3))
+                    .text_size(px(theme.type_scale.body2))
+                    .line_height(px(theme.type_scale.leading_body2))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(line),
+            )
+            .into_any_element()
+        });
+        return (children, focused_child);
+    }
+    // Every control stands as its own piece, so the
+    // panel page and the composer sheet each reveal
+    // the piece a Tab landing rings in their own
+    // scroll.
+    let (mut children, mut focused_child) = audience_rows(props, cx, on_action);
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .px(px(theme.spacing.s4))
+            .pt(px(if sheet { theme.spacing.s3 } else { theme.spacing.s4 }))
+            .pb(px(if sheet { theme.spacing.s1 } else { theme.spacing.s2 }))
+            .text_size(px(theme.type_scale.body2))
+            .text_color(colors.text_secondary.gpui())
+            .child(s("privacy.status_cross_post_caption", props.locale).to_owned())
+            .into_any_element()
+    });
+    if sheet {
+        push_standing_piece(&mut children, &mut focused_child, || {
+            instagram_row(props, cx, on_action).into_any_element()
+        });
+    } else {
+        push_standing_piece(&mut children, &mut focused_child, || {
+            cross_post_row(props, true, cx, on_action).into_any_element()
+        });
+        push_standing_piece(&mut children, &mut focused_child, || {
+            cross_post_row(props, false, cx, on_action).into_any_element()
+        });
+    }
+    (children, focused_child)
+}
+
 /// The four audience rows, shared by the panel page and
-/// the composer sheet so both read identical.
+/// the composer sheet so both read identical. Only
+/// called with a record standing (see
+/// [`privacy_controls`]).
 fn audience_rows<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
-) -> Vec<AnyElement> {
-    AudienceMode::ALL
-        .into_iter()
-        .enumerate()
-        .map(|(index, mode)| {
+) -> (Vec<AnyElement>, Option<usize>) {
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    for (index, mode) in AudienceMode::ALL.into_iter().enumerate() {
+        push_standing_piece(&mut children, &mut focused_child, || {
             audience_row(props, mode, index + 1, AudienceMode::ALL.len(), cx, on_action)
                 .into_any_element()
-        })
-        .collect()
+        });
+    }
+    (children, focused_child)
 }
 
 /// One audience row, the native anatomy: 64pt row, 40pt
@@ -3649,7 +4866,10 @@ fn audience_row<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
-    let selected = props.audience.mode == mode;
+    let Some(record) = props.audience else {
+        return div().id(("status-audience-row", position));
+    };
+    let selected = record.mode == mode;
     let label = s(mode.label_key(), props.locale).to_owned();
     let node = a11y::radio(label.clone(), selected, position, total);
     let glyph =
@@ -3687,8 +4907,8 @@ fn audience_row<T: 'static>(
     }
     let subline: Option<String> = match mode {
         AudienceMode::Contacts => None,
-        AudienceMode::Except => Some(props.audience.excluded_short_label(props.locale)),
-        AudienceMode::ShareWith => Some(props.audience.summary_label(props.locale)),
+        AudienceMode::Except => Some(record.excluded_short_label(props.locale)),
+        AudienceMode::ShareWith => Some(record.summary_label(props.locale)),
         AudienceMode::CloseFriends => {
             Some(s("privacy.status_close_friends_include", props.locale).to_owned())
         }
@@ -3702,16 +4922,22 @@ fn audience_row<T: 'static>(
     );
     if let Some(subline) = subline {
         let edit_label = format!("{}: {}", s("common.edit", props.locale), label);
+        let edit_focused = register_focus_stop(
+            &format!("status-audience-edit-{position}"),
+            &edit_label,
+            StatusAction::EditAudience { mode, list: record.list.clone() },
+        );
         let edit_node = a11y::button(edit_label);
-        let list = props.audience.list.clone();
+        let list = record.list.clone();
         let edit = div()
-            .id(("status-audience-edit", position))
+            .id(format!("status-audience-edit-{position}"))
             .min_h(px(24.0))
             .flex()
             .items_center()
             .gap(px(theme.spacing.half))
             .cursor_pointer()
-            .text_size(px(13.0))
+            .when(edit_focused, |edit| edit.border_2().border_color(colors.focus_ring.gpui()))
+            .text_size(px(theme.type_scale.body2))
             .text_color(colors.accent.gpui())
             .child(format!("{subline} · {}", s("common.edit", props.locale)))
             .child(icons::element(Icon::ChevronRight, icons::SIZE_BADGE, colors.accent, false))
@@ -3734,8 +4960,13 @@ fn audience_row<T: 'static>(
                 div().size(px(theme.layout.radio_dot)).rounded_full().bg(colors.accent.gpui()),
             )
         });
+    let row_focused = register_focus_stop(
+        &format!("status-audience-row-{position}"),
+        &label,
+        StatusAction::SelectAudience { mode },
+    );
     let row = div()
-        .id(("status-audience-row", position))
+        .id(format!("status-audience-row-{position}"))
         .group(group)
         .h(px(AUDIENCE_ROW_H))
         .px(px(theme.spacing.s4))
@@ -3744,6 +4975,7 @@ fn audience_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(row_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(disc)
         .child(text)
         .child(radio)
@@ -3763,12 +4995,20 @@ fn cross_post_row<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
-    let on = if facebook { props.audience.share_facebook } else { props.audience.share_instagram };
+    let Some(record) = props.audience else {
+        return div().id(if facebook { "status-cross-facebook" } else { "status-cross-instagram" });
+    };
+    let on = if facebook { record.share_facebook } else { record.share_instagram };
     let label = s(
         if facebook { "privacy.status_share_facebook" } else { "privacy.status_share_instagram" },
         props.locale,
     )
     .to_owned();
+    let focused = register_focus_stop(
+        if facebook { "status-cross-facebook" } else { "status-cross-instagram" },
+        &label,
+        StatusAction::ToggleCrossPost { facebook, on: !on },
+    );
     let node = a11y::switch(label.clone(), on);
     let row = div()
         .id(if facebook { "status-cross-facebook" } else { "status-cross-instagram" })
@@ -3779,6 +5019,7 @@ fn cross_post_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .flex_1()
@@ -3832,12 +5073,12 @@ fn picker_page<T: 'static>(
         return div();
     };
     let title = s(picker.mode.label_key(), props.locale).to_owned();
-    div()
-        .flex_1()
-        .flex()
-        .flex_col()
-        .child(
-            div()
+    // Header, search and chips build in painted
+    // order ahead of the rows, so their stops keep
+    // their places; the rows stand direct in the
+    // picker scroll, so a Tab landing reveals the
+    // row it rings below the fold.
+    let header = div()
                 .h(px(theme.layout.header))
                 .px(px(theme.spacing.s2))
                 .flex()
@@ -3873,9 +5114,8 @@ fn picker_page<T: 'static>(
                     StatusAction::PickerConfirm { mode: picker.mode, list: picker.draft.clone() },
                     cx,
                     on_action,
-                )),
-        )
-        .child(search_pill(
+        ));
+    let search = search_pill(
             theme,
             props.locale,
             "status-picker-search",
@@ -3884,19 +5124,36 @@ fn picker_page<T: 'static>(
             Field::PickerSearch,
             cx,
             on_action,
-        ))
-        .child(picker_chips(props, cx, on_action))
+    );
+    let chips = picker_chips(props, cx, on_action);
+    let (rows, focused_child) = picker_rows(props, cx, on_action);
+    let footer = picker_footer(props, cx, on_action);
+    props.state.picker_scroll.reset_for((picker.mode, picker.origin == PickerOrigin::Panel));
+    if focus_collection_active() {
+        props
+            .state
+            .picker_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
+    }
+    div()
+        .flex_1()
+        .flex()
+        .flex_col()
+        .child(header)
+        .child(search)
+        .child(chips)
         .child(
             div()
                 .id("status-picker-scroll")
                 .flex_1()
                 .overflow_y_scroll()
+                .track_scroll(props.state.picker_scroll.handle())
                 .flex()
                 .flex_col()
                 .py(px(theme.spacing.s2))
-                .children(picker_rows(props, cx, on_action)),
+                .children(rows),
         )
-        .child(picker_footer(props, cx, on_action))
+        .child(footer)
 }
 
 /// A masked stand-in label for a draft pick the roster no
@@ -3957,12 +5214,18 @@ fn picker_chips<T: 'static>(
     let chips: Vec<AnyElement> = picker_chip_entries(&picker.draft, props.contacts)
         .into_iter()
         .map(|(id, name)| {
-            let photo = props
-                .contacts
-                .iter()
-                .find(|contact| contact.id == id)
-                .and_then(|contact| contact.photo.as_ref());
+            let contact = props.contacts.iter().find(|contact| contact.id == id);
+            let photo = contact.and_then(|contact| contact.photo.as_ref());
+            let seed = contact.map_or_else(
+                || crate::avatar::seed_for_identity(&id),
+                |contact| contact.avatar_seed,
+            );
             let label = i18n::tf("common.remove_named", props.locale, &[("name", name.as_str())]);
+            let focused = register_focus_stop(
+                &format!("status-picker-chip-{id}"),
+                &label,
+                StatusAction::PickerToggle { id: id.clone() },
+            );
             let node = a11y::button(label);
             let chip = div()
                 .id(format!("status-picker-chip-{id}"))
@@ -3975,7 +5238,8 @@ fn picker_chips<T: 'static>(
                 .items_center()
                 .gap(px(theme.spacing.s2))
                 .cursor_pointer()
-                .child(avatar(theme, &name, photo, 24.0))
+                .when(focused, |chip| chip.border_2().border_color(colors.focus_ring.gpui()))
+                .child(avatar(theme, &name, seed, photo, 24.0))
                 .child(div().text_size(px(theme.type_scale.body2)).child(name))
                 .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -3999,14 +5263,14 @@ fn picker_rows<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
     on_action: StatusHandler<T>,
-) -> Vec<AnyElement> {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let Some(picker) = &props.state.picker else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
     if props.contacts.is_empty() {
-        return vec![div()
+        let rows = vec![div()
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s6))
             .flex()
@@ -4027,27 +5291,32 @@ fn picker_rows<T: 'static>(
                     .child(s("updates.privacy_none_caption", props.locale).to_owned()),
             )
             .into_any_element()];
+        return (rows, None);
     }
     let query = picker.query.trim().to_lowercase();
     let matches: Vec<&StatusContact> = props
         .contacts
         .iter()
-        .filter(|contact| query.is_empty() || contact.name.to_lowercase().contains(&query))
+        .filter(|contact| contains_lowercased(&contact.name, &query))
         .collect();
     if matches.is_empty() {
-        return vec![div()
+        let rows = vec![div()
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s4))
             .text_size(px(theme.type_scale.body2))
             .text_color(colors.text_secondary.gpui())
             .child(s("search.no_results", props.locale).to_owned())
             .into_any_element()];
+        return (rows, None);
     }
     let total = matches.len();
-    matches
-        .into_iter()
-        .enumerate()
-        .map(|(index, contact)| {
+    // Every row stands direct in the picker scroll,
+    // so a Tab landing reveals the row it rings
+    // below the fold, the short list rule.
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    for (index, contact) in matches.into_iter().enumerate() {
+        push_standing_piece(&mut children, &mut focused_child, || {
             let checked = picker.contains(&contact.id);
             let node = a11y::checkbox(
                 contact.name.clone(),
@@ -4055,6 +5324,11 @@ fn picker_rows<T: 'static>(
             );
             let _ = (index, total);
             let id = contact.id.clone();
+            let focused = register_focus_stop(
+                &format!("status-picker-row-{id}"),
+                &contact.name,
+                StatusAction::PickerToggle { id: id.clone() },
+            );
             let row = div()
                 .id(format!("status-picker-row-{id}"))
                 .h(px(PICKER_ROW_H))
@@ -4064,7 +5338,8 @@ fn picker_rows<T: 'static>(
                 .gap(px(theme.spacing.s3))
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_search.gpui()))
-                .child(avatar(theme, &contact.name, contact.photo.as_ref(), 40.0))
+                .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
+                .child(avatar(theme, &contact.name, contact.avatar_seed, contact.photo.as_ref(), 40.0))
                 .child(
                     div()
                         .flex_1()
@@ -4078,8 +5353,9 @@ fn picker_rows<T: 'static>(
                     on_action(this, StatusAction::PickerToggle { id: id.clone() }, cx);
                 }));
             node.apply(row).into_any_element()
-        })
-        .collect()
+        });
+    }
+    (children, focused_child)
 }
 
 /// The picker checkbox: accent square and white check
@@ -4114,6 +5390,11 @@ fn picker_footer<T: 'static>(
     };
     let count =
         sf("updates.selected_count", props.locale, "count", &picker.draft.len().to_string());
+    let focused = register_focus_stop(
+        "status-picker-confirm",
+        s("common.done", props.locale),
+        StatusAction::PickerConfirm { mode: picker.mode, list: picker.draft.clone() },
+    );
     let node = a11y::button(s("common.done", props.locale).to_owned());
     let confirm = div()
         .id("status-picker-confirm")
@@ -4125,6 +5406,7 @@ fn picker_footer<T: 'static>(
         .items_center()
         .justify_center()
         .cursor_pointer()
+        .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
         .child(icons::element(Icon::Check, icons::SIZE_CONTROL, colors.on_accent, false))
         .on_click(cx.listener({
             let mode = picker.mode;
@@ -4233,6 +5515,7 @@ fn share_circle<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
+    let focused = register_focus_stop(id, &label, action.clone());
     let node = a11y::button(label.clone());
     let circle = div()
         .id(id)
@@ -4241,7 +5524,9 @@ fn share_circle<T: 'static>(
         .flex_col()
         .items_center()
         .gap(px(theme.spacing.s2))
+        .rounded(px(theme.radius.panel))
         .cursor_pointer()
+        .when(focused, |circle| circle.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .size(px(SHARE_CIRCLE))
@@ -4252,7 +5537,7 @@ fn share_circle<T: 'static>(
                 .justify_center()
                 .child(icons::element(icon, icons::SIZE_MENU, colors.text_primary, false)),
         )
-        .child(div().flex().justify_center().text_size(px(12.5)).child(label))
+        .child(div().flex().justify_center().text_size(px(theme.type_scale.caption)).child(label))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
         }));
@@ -4284,7 +5569,7 @@ pub fn render_portrait<T: 'static>(
         .filter(|row| row.section() == FeedSection::Recent)
         .chain(rows.iter().filter(|row| row.section() == FeedSection::Viewed))
         .chain(rows.iter().filter(|row| row.section() == FeedSection::Muted))
-        .filter(|row| query.is_empty() || row.name.to_lowercase().contains(&query))
+        .filter(|row| contains_lowercased(&row.name, &query))
         .collect();
     let mut cards = div()
         .id("status-portrait-cards")
@@ -4311,7 +5596,7 @@ pub fn render_portrait<T: 'static>(
         .text_color(colors.text_primary.gpui())
         .child(
             div()
-                .text_size(px(19.0))
+                .text_size(px(theme.type_scale.dialog_title))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(s("updates.title", props.locale).to_owned()),
         )
@@ -4345,6 +5630,9 @@ pub fn render_portrait<T: 'static>(
                 .left(px(theme.spacing.s4))
                 .child(create_menu(props, cx, on_action)),
         );
+    }
+    if let Some(menu) = author_context_menu(props, 52.0, cx, on_action) {
+        section = section.child(menu);
     }
     section
 }
@@ -4413,11 +5701,17 @@ fn author_card<T: 'static>(
         .max_by_key(|item| item.posted_at);
     let (cover, dark_cover) = card_cover(theme, newest);
     let photo = newest.and_then(|item| item.author_photo.as_ref());
-    let node = a11y::button(row.name.clone());
+    let focused = register_focus_stop(
+        &format!("status-author-card-{index}"),
+        &row.name,
+        StatusAction::OpenAuthor { author_id: row.author_id.clone(), open_index: row.open_index },
+    );
+    let node = a11y::button(row.name.clone()).with_keyshortcuts("Shift+F10");
     let author_id = row.author_id.clone();
+    let context_id = row.author_id.clone();
     let open_index = row.open_index;
     let card = div()
-        .id(("status-author-card", index))
+        .id(format!("status-author-card-{index}"))
         .relative()
         .w(px(CARD_W))
         .h(px(CARD_H))
@@ -4425,6 +5719,7 @@ fn author_card<T: 'static>(
         .rounded(px(theme.radius.panel))
         .overflow_hidden()
         .cursor_pointer()
+        .when(focused, |card| card.border_2().border_color(colors.focus_ring.gpui()))
         .child(cover)
         .child(
             div()
@@ -4446,6 +5741,7 @@ fn author_card<T: 'static>(
                 .child(ringed_avatar(
                     theme,
                     &row.name,
+                    crate::avatar::seed_for_identity(&row.author_id),
                     photo,
                     CARD_AVATAR,
                     &row.segments,
@@ -4460,10 +5756,16 @@ fn author_card<T: 'static>(
                 .bottom(px(theme.spacing.s2))
                 .overflow_hidden()
                 .truncate()
-                .text_size(px(13.0))
+                .text_size(px(theme.type_scale.body2))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if dark_cover { STAGE_INK.gpui() } else { colors.text_primary.gpui() })
                 .child(row.name.clone()),
+        )
+        .on_mouse_down(
+            gpui::MouseButton::Right,
+            cx.listener(move |this, _event, _window, cx| {
+                on_action(this, StatusAction::AuthorContext { author_id: context_id.clone() }, cx);
+            }),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(
@@ -4488,6 +5790,11 @@ fn my_status_card<T: 'static>(
     let run = props.my_run();
     let (cover, dark_cover) = card_cover(theme, run.last().copied());
     let segments: Vec<bool> = vec![false; run.len()];
+    let focused = register_focus_stop(
+        "status-my-card",
+        s("updates.my_status", props.locale),
+        StatusAction::MyStatusRow { has_mine: true },
+    );
     let node = a11y::button(s("updates.my_status", props.locale).to_owned());
     let card = div()
         .id("status-my-card")
@@ -4498,6 +5805,7 @@ fn my_status_card<T: 'static>(
         .rounded(px(theme.radius.panel))
         .overflow_hidden()
         .cursor_pointer()
+        .when(focused, |card| card.border_2().border_color(colors.focus_ring.gpui()))
         .child(cover)
         .child(
             div()
@@ -4520,6 +5828,7 @@ fn my_status_card<T: 'static>(
                     theme,
                     props.my_name,
                     crate::avatar::AvatarKind::Own,
+                    crate::avatar::seed_for(props.my_name),
                     props.my_photo,
                     CARD_AVATAR,
                     &segments,
@@ -4534,7 +5843,7 @@ fn my_status_card<T: 'static>(
                 .bottom(px(theme.spacing.s2))
                 .overflow_hidden()
                 .truncate()
-                .text_size(px(13.0))
+                .text_size(px(theme.type_scale.body2))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if dark_cover { STAGE_INK.gpui() } else { colors.text_primary.gpui() })
                 .child(s("updates.my_status", props.locale).to_owned()),
@@ -4556,6 +5865,11 @@ fn add_status_card<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
+    let focused = register_focus_stop(
+        "status-add-card",
+        s("updates.add_status", props.locale),
+        StatusAction::ToggleCreateMenu,
+    );
     let node = a11y::button(s("updates.add_status", props.locale).to_owned());
     let card = div()
         .id("status-add-card")
@@ -4567,6 +5881,7 @@ fn add_status_card<T: 'static>(
         .overflow_hidden()
         .bg(colors.bg_panel_alt.gpui())
         .cursor_pointer()
+        .when(focused, |card| card.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .absolute()
@@ -4583,6 +5898,7 @@ fn add_status_card<T: 'static>(
                             theme,
                             props.my_name,
                             crate::avatar::AvatarKind::Own,
+                            crate::avatar::seed_for(props.my_name),
                             props.my_photo,
                             CARD_AVATAR + 6.0,
                         ))
@@ -4597,7 +5913,7 @@ fn add_status_card<T: 'static>(
                 .bottom(px(theme.spacing.s2))
                 .overflow_hidden()
                 .truncate()
-                .text_size(px(13.0))
+                .text_size(px(theme.type_scale.body2))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(s("updates.add_status", props.locale).to_owned()),
         )
@@ -4621,11 +5937,13 @@ pub fn render_overlay<T: 'static>(
     on_action: StatusHandler<T>,
 ) -> AnyElement {
     if props.state.composer.is_some() {
+        props.state.viewers_scroll.reset_top();
         return render_composer(props, cx, on_action).into_any_element();
     }
     if props.state.viewer.is_some() {
         return render_viewer(props, cx, on_action).into_any_element();
     }
+    props.state.viewers_scroll.reset_top();
     div().into_any_element()
 }
 
@@ -4639,7 +5957,13 @@ pub fn render_overlay<T: 'static>(
 /// for someone else's status, viewers row for my own.
 /// Tap zones step the run; the shell binds press-and-hold
 /// to [`StatusAction::ViewerHold`] and arrow keys to
-/// [`StatusAction::ViewerStep`].
+/// [`StatusAction::ViewerStep`]. The caption band, the
+/// poster play disc, the transport and the note line
+/// beside it register focus stops after the zones in
+/// painted order, so Tab walks every door the stage
+/// paints; over a failed stage the retry zone is that
+/// door whole, the caption band over its foot retrying
+/// with it and registering no stop of its own.
 pub fn render_viewer<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
@@ -4647,10 +5971,12 @@ pub fn render_viewer<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let Some(viewer) = &props.state.viewer else {
+        props.state.viewers_scroll.reset_top();
         return div();
     };
     let run = props.viewer_run();
     let Some(item) = props.shown_item() else {
+        props.state.viewers_scroll.reset_top();
         return div()
             .size_full()
             .bg(STAGE_SCRIM.gpui())
@@ -4661,8 +5987,8 @@ pub fn render_viewer<T: 'static>(
             .text_size(px(theme.type_scale.body2))
             .child(s("updates.empty", props.locale).to_owned());
     };
-    let index = viewer.index.min(run.len() - 1);
-    let stage_w = (props.width - 32.0).clamp(0.0, STAGE_MAX_W);
+    let index = viewer.index.min(run.len().saturating_sub(1));
+    let stage_w = stage_width(props.width, 32.0, STAGE_MAX_W);
     let mut root = div()
         .size_full()
         .relative()
@@ -4687,6 +6013,8 @@ pub fn render_viewer<T: 'static>(
     }
     if viewer.mine && viewer.show_viewers {
         root = root.child(viewers_sheet(props, item, stage_w, cx, on_action));
+    } else {
+        props.state.viewers_scroll.reset_top();
     }
     if let Some(id) = &props.state.delete_confirm {
         root = root.child(delete_confirm(props, id, cx, on_action));
@@ -4708,13 +6036,15 @@ fn progress_segments(
     let viewer = props.state.viewer.as_ref();
     let elapsed = viewer.map_or(0.0, |viewer| viewer.elapsed_secs);
     let shown = item_progress(elapsed, item.view_seconds());
-    let stage_w = (props.width - 32.0).clamp(0.0, STAGE_MAX_W);
-    let seg_w = if run_len == 0 {
-        stage_w
-    } else {
-        (stage_w - SEGMENT_GAP * (run_len as f32 - 1.0).max(0.0)) / run_len as f32
-    };
-    let label = format!("{} of {}", index + 1, run_len.max(1));
+    let stage_w = stage_width(props.width, 32.0, STAGE_MAX_W);
+    let (seg_w, seg_gap) = segment_geometry(stage_w, run_len);
+    // A stray segment rests finite instead of painting
+    // the progress bar without bound.
+    let seg_w = if seg_w.is_finite() { seg_w.clamp(0.0, 16_384.0) } else { 0.0 };
+    let seg_gap = if seg_gap.is_finite() { seg_gap.clamp(0.0, 16_384.0) } else { 0.0 };
+    let label = s("updates.viewer_position", props.locale)
+        .replace("{position}", &(index + 1).to_string())
+        .replace("{total}", &run_len.max(1).to_string());
     let node = a11y::progress(
         label,
         Some(a11y::NumericValue {
@@ -4750,7 +6080,7 @@ fn progress_segments(
         .id("status-viewer-segments")
         .pt(px(theme.spacing.s3))
         .flex()
-        .gap(px(SEGMENT_GAP))
+        .gap(px(seg_gap))
         .children(segments);
     node.apply(bar)
 }
@@ -4772,14 +6102,29 @@ fn viewer_header<T: 'static>(
         item.author_name.clone()
     };
     let photo = if mine { props.my_photo } else { item.author_photo.as_ref() };
-    let stage_w = (props.width - 32.0).clamp(0.0, STAGE_MAX_W);
+    let stage_w = stage_width(props.width, 32.0, STAGE_MAX_W);
     div()
         .w(px(stage_w))
         .h(px(56.0))
         .flex()
         .items_center()
         .gap(px(theme.spacing.s3))
-        .child(avatar(theme, &name, photo, 36.0))
+        .child(avatar_kind(
+            theme,
+            &name,
+            if mine {
+                crate::avatar::AvatarKind::Own
+            } else {
+                crate::avatar::AvatarKind::Person
+            },
+            if mine {
+                crate::avatar::seed_for(&name)
+            } else {
+                crate::avatar::seed_for_identity(&item.author_id)
+            },
+            photo,
+            36.0,
+        ))
         .child(
             div()
                 .flex_1()
@@ -4794,7 +6139,7 @@ fn viewer_header<T: 'static>(
                         .font_weight(FontWeight::MEDIUM)
                         .child(name),
                 )
-                .child(div().text_size(px(13.0)).text_color(STAGE_INK_SECONDARY.gpui()).child(
+                .child(div().text_size(px(theme.type_scale.body2)).text_color(STAGE_INK_SECONDARY.gpui()).child(
                     age_label(
                         props.now_unix,
                         item.posted_at,
@@ -4883,10 +6228,13 @@ fn viewer_menu<T: 'static>(
         menu_row(
             theme,
             "status-viewer-mute",
-            Some(Icon::BellOff),
+            Some(if item.muted { Icon::Bell } else { Icon::BellOff }),
             s(if item.muted { "updates.unmute" } else { "updates.mute" }, props.locale).to_owned(),
             false,
-            StatusAction::ToggleMuteAuthor { author_id: item.author_id.clone() },
+            StatusAction::ToggleMuteAuthor {
+                author_id: item.author_id.clone(),
+                muted: !item.muted,
+            },
             cx,
             on_action,
         )
@@ -4917,17 +6265,12 @@ fn viewer_stage<T: 'static>(
         .overflow_hidden()
         .child(stage_content(props, item));
     let playback = item.kind.playback();
-    if !item.kind.caption().trim().is_empty() {
-        // The caption rides above the transport bar while
-        // a player stands, never under it.
-        let bottom = if playback.is_some_and(|playback| playback.failed.is_none()) {
-            crate::video_stage::TRANSPORT_H
-        } else {
-            0.0
-        };
-        stage = stage.child(caption_band(props, item.kind.caption(), bottom));
-    }
     if failed {
+        let retry_focused = register_focus_stop(
+            "status-viewer-retry",
+            s("notice.retry", props.locale),
+            StatusAction::RetryMedia { id: item.id.clone() },
+        );
         let id = item.id.clone();
         stage = stage.child(
             div()
@@ -4937,11 +6280,24 @@ fn viewer_stage<T: 'static>(
                 .left(px(0.0))
                 .size_full()
                 .cursor_pointer()
+                .when(retry_focused, |zone| {
+                    zone.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+                })
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, StatusAction::RetryMedia { id: id.clone() }, cx);
                 })),
         );
     } else {
+        let back_focused = register_focus_stop(
+            "status-viewer-tap-back",
+            s("updates.previous", props.locale),
+            StatusAction::ViewerStageTap { back: true, run_len },
+        );
+        let forward_focused = register_focus_stop(
+            "status-viewer-tap-forward",
+            s("updates.next", props.locale),
+            StatusAction::ViewerStageTap { back: false, run_len },
+        );
         stage = stage
             .child(
                 div()
@@ -4952,6 +6308,9 @@ fn viewer_stage<T: 'static>(
                     .w(px(stage_w / 3.0))
                     .h_full()
                     .cursor_pointer()
+                    .when(back_focused, |zone| {
+                        zone.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+                    })
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, StatusAction::ViewerStageTap { back: true, run_len }, cx);
                     })),
@@ -4965,29 +6324,155 @@ fn viewer_stage<T: 'static>(
                     .w(px(stage_w * 2.0 / 3.0))
                     .h_full()
                     .cursor_pointer()
+                    .when(forward_focused, |zone| {
+                        zone.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+                    })
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, StatusAction::ViewerStageTap { back: false, run_len }, cx);
                     })),
             );
     }
+    if !item.kind.caption().trim().is_empty() {
+        // The caption band stands over the tap zones
+        // at the stage foot: its click stops at the
+        // band and claims its ring instead of stepping
+        // the run the zones behind it step, and its
+        // stop registers after the zones in painted
+        // order, ahead of the disc and transport
+        // painted over it. Over a failed stage the
+        // zone behind it is the retry tap whole, so
+        // the band's click retries the shown item
+        // instead of claiming, and no caption stop
+        // registers beside the retry door. The
+        // caption rides above the transport bar
+        // while a player stands, never under it.
+        let bottom = if playback.is_some_and(|playback| playback.failed.is_none()) {
+            crate::video_stage::TRANSPORT_H
+        } else {
+            0.0
+        };
+        let retry_id = failed.then_some(item.id.as_str());
+        stage = stage.child(caption_band(
+            props,
+            item.kind.caption(),
+            bottom,
+            retry_id,
+            cx,
+            on_action,
+        ));
+    }
+    // The poster play disc stands over the tap zones
+    // at the stage centre while no transport stands:
+    // before the player lands, and parked across its
+    // first-frame decode, when the transport still
+    // waits for a presented frame. Its click stops
+    // at the disc and asks the player owner to
+    // toggle, never stepping the run the zones
+    // behind it step, its glyph and name follow the
+    // standing playing state, and its stop registers
+    // after the zones in painted order, so a ring on
+    // it hands to the transport play in the paint
+    // the frame lands instead of parking on the
+    // footer for the decode. The centring seat
+    // paints nothing and answers no tap, so the zones
+    // keep every press outside the disc itself.
+    let disc_playing = playback.is_some_and(|playback| playback.playing);
+    if viewer_play_disc_stands(
+        item.kind.is_video(),
+        item.kind.fetch(),
+        item.kind.image().is_some(),
+        playback.map(|playback| (playback.frame.is_some(), playback.failed.is_some())),
+    ) {
+        let (disc_focused, disc_label) = register_viewer_play_disc_stop(props.locale, disc_playing);
+        stage = stage.child(
+            div()
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    a11y::button(disc_label).apply(
+                        div()
+                            .id("status-viewer-play-disc")
+                            .size(px(68.0))
+                            .rounded_full()
+                            .bg(PLAY_DISC.gpui())
+                            .when(disc_focused, |disc| {
+                                disc.border_2()
+                                    .border_color(theme.colors.focus_ring.gpui())
+                            })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .child(icons::element(
+                                if disc_playing { Icon::Pause } else { Icon::Play },
+                                icons::SIZE_LARGE,
+                                STAGE_INK,
+                                false,
+                            ))
+                            .on_click(cx.listener(move |this, _event, _window, cx| {
+                                cx.stop_propagation();
+                                on_action(this, StatusAction::VideoTogglePlay, cx);
+                            })),
+                    ),
+                ),
+        );
+    }
     // The video transport stands over the tap zones at
-    // the stage foot: its buttons and seek track own
-    // their gestures, the zones keep the rest. A failed
-    // stream states its line instead of a dead transport.
+    // the stage foot once a frame presents, the egui
+    // waiting rule, the disc above parking the ring
+    // and the toggle until then: its buttons and seek
+    // track own their gestures and register their
+    // stops after the zones in painted order, the
+    // zones keep the rest. A failed stream states
+    // its line instead of a dead transport, and the
+    // note line above the transport is a stop ahead
+    // of it in painted order, its click claiming
+    // the ring instead of stepping the run behind it.
+    // The failure line carries no vertical padding to
+    // take the 2 pt ring seat out of, so the seat is
+    // reserved around the words instead: the border
+    // stands from the first paint in a transparent
+    // rest colour, its width out of the side padding
+    // and the foot offset, and the words never shift
+    // when the ring lands.
     if let Some(playback) = playback {
         if let Some(failed) = &playback.failed {
+            let note_focused =
+                register_viewer_audio_note_stop("status-viewer-failure-note", failed);
             stage = stage.child(
-                div()
-                    .absolute()
-                    .left(px(0.0))
-                    .right(px(0.0))
-                    .bottom(px(theme.spacing.s6))
-                    .px(px(theme.spacing.s6))
-                    .flex()
-                    .justify_center()
-                    .text_size(px(theme.type_scale.caption))
-                    .text_color(STAGE_INK_SECONDARY.gpui())
-                    .child(failed.clone()),
+                a11y::status(failed.clone()).apply(
+                    div()
+                        .id("status-viewer-failure-note")
+                        .absolute()
+                        .left(px(0.0))
+                        .right(px(0.0))
+                        .bottom(px(theme.spacing.s6 - 2.0))
+                        .px(px(theme.spacing.s6 - 2.0))
+                        .flex()
+                        .justify_center()
+                        .border_2()
+                        .border_color(
+                            if note_focused {
+                                theme.colors.focus_ring
+                            } else {
+                                Color::TRANSPARENT
+                            }
+                            .gpui(),
+                        )
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(STAGE_INK_SECONDARY.gpui())
+                        .cursor_pointer()
+                        .child(failed.clone())
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            cx.stop_propagation();
+                            on_action(this, StatusAction::ViewerAudioNote, cx);
+                        })),
+                ),
             );
         } else if playback.frame.is_some() {
             let transport = crate::video_stage::TransportState {
@@ -5000,7 +6485,16 @@ fn viewer_stage<T: 'static>(
             let mut foot =
                 div().absolute().left(px(0.0)).right(px(0.0)).bottom(px(0.0)).flex().flex_col();
             if let Some(note) = &playback.audio_note {
-                foot = foot.child(crate::video_stage::render_audio_note(theme, note));
+                let note_focused = register_viewer_audio_note_stop("video-audio-note", note);
+                foot = foot.child(crate::video_stage::render_audio_note(
+                    theme,
+                    note,
+                    note_focused,
+                    cx,
+                    move |this, cx| {
+                        on_action(this, StatusAction::ViewerAudioNote, cx);
+                    },
+                ));
             }
             foot = foot.child(crate::video_stage::render_transport(
                 theme,
@@ -5009,22 +6503,9 @@ fn viewer_stage<T: 'static>(
                 stage_w,
                 cx,
                 move |this, action, cx| {
-                    let action = match action {
-                        crate::video_stage::TransportAction::TogglePlay => {
-                            StatusAction::VideoTogglePlay
-                        }
-                        crate::video_stage::TransportAction::Seek(target) => {
-                            StatusAction::VideoSeek(target)
-                        }
-                        crate::video_stage::TransportAction::ToggleMute => {
-                            StatusAction::VideoToggleMute
-                        }
-                        crate::video_stage::TransportAction::ToggleFullscreen => {
-                            StatusAction::VideoToggleFullscreen
-                        }
-                    };
-                    on_action(this, action, cx);
+                    on_action(this, transport_status_action(action), cx);
                 },
+                &mut |id, label, action| register_viewer_transport_stop(id, label, action),
             ));
             stage = stage.child(foot);
         }
@@ -5033,7 +6514,8 @@ fn viewer_stage<T: 'static>(
 }
 
 /// Stage content per kind: text on its background in its
-/// Aa font, photo fitted, video poster with play disc,
+/// Aa font, photo fitted, video poster (its play disc
+/// is the stage's own stop, over the tap zones),
 /// loading and failure blocks, typed label otherwise.
 fn stage_content(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
     let theme = props.theme;
@@ -5051,7 +6533,7 @@ fn stage_content(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
                     div()
                         .flex()
                         .justify_center()
-                        .text_size(px(23.0))
+                        .text_size(px(theme.type_scale.headline1))
                         .line_height(px(30.0))
                         .font_weight(match font {
                             3 => FontWeight::SEMIBOLD,
@@ -5098,6 +6580,11 @@ fn stage_content(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
                 .and_then(|playback| playback.frame.as_ref())
                 .or_else(|| item.kind.image())
             {
+                // The poster alone: the play disc over
+                // it is the stage's own stop, painted
+                // over the tap zones in `viewer_stage`,
+                // never a glyph inside the picture the
+                // zones step over.
                 Some(source) => div()
                     .relative()
                     .size_full()
@@ -5110,33 +6597,6 @@ fn stage_content(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
                             .size_full()
                             .object_fit(ObjectFit::Contain),
                     )
-                    .when(item.kind.is_video() && item.kind.playback().is_none(), |stage| {
-                        stage.child(
-                            div()
-                                .absolute()
-                                .top(px(0.0))
-                                .left(px(0.0))
-                                .size_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(
-                                    div()
-                                        .size(px(68.0))
-                                        .rounded_full()
-                                        .bg(PLAY_DISC.gpui())
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .child(icons::element(
-                                            Icon::Play,
-                                            icons::SIZE_LARGE,
-                                            STAGE_INK,
-                                            false,
-                                        )),
-                                ),
-                        )
-                    })
                     .into_any_element(),
                 None => stage_label(props, item),
             },
@@ -5160,7 +6620,7 @@ fn stage_label(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
             div()
                 .flex()
                 .justify_center()
-                .text_size(px(15.0))
+                .text_size(px(theme.type_scale.dialog_body))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(STAGE_INK.gpui())
                 .child(item.preview(props.locale)),
@@ -5170,18 +6630,49 @@ fn stage_label(props: &StatusProps<'_>, item: &StatusItem) -> AnyElement {
 
 /// The media caption: wrapped and centred on a dark band
 /// across the stage foot, readable over a bright photo.
-fn caption_band(props: &StatusProps<'_>, caption: &str, bottom: f32) -> Div {
+/// The band is a focus stop named by the caption itself,
+/// its click claiming the ring instead of stepping the
+/// run behind it, the note line's rule. The 2 pt ring
+/// seat is reserved from the first paint, its width
+/// taken out of the padding and its rest colour
+/// transparent over the band fill, so the band and its
+/// words never shift when the ring lands. Over a failed
+/// stage (`retry_id` naming the shown item) the band
+/// paints its words and status node as before, but
+/// registers no stop and its click retries the item,
+/// the retry zone behind it answering for the foot it
+/// covers.
+fn caption_band<T: 'static>(
+    props: &StatusProps<'_>,
+    caption: &str,
+    bottom: f32,
+    retry_id: Option<&str>,
+    cx: &mut Context<T>,
+    on_action: StatusHandler<T>,
+) -> Stateful<Div> {
+    // A stray band offset rests finite instead of
+    // placing the caption without bound.
+    let bottom = if bottom.is_finite() { bottom.clamp(0.0, 16_384.0) } else { 0.0 };
     let theme = props.theme;
-    div()
+    let caption_focused = register_viewer_caption_stop(caption, retry_id);
+    let action = caption_band_action(retry_id);
+    let node = a11y::status(caption.trim().to_owned());
+    let band = div()
+        .id("status-viewer-caption")
         .absolute()
         .left(px(0.0))
         .right(px(0.0))
         .bottom(px(bottom))
         .bg(CAPTION_FILL.gpui())
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s3))
+        .px(px(theme.spacing.s4 - 2.0))
+        .py(px(theme.spacing.s3 - 2.0))
         .flex()
         .justify_center()
+        .border_2()
+        .border_color(
+            if caption_focused { theme.colors.focus_ring } else { Color::TRANSPARENT }.gpui(),
+        )
+        .cursor_pointer()
         .child(
             div()
                 .flex()
@@ -5191,6 +6682,11 @@ fn caption_band(props: &StatusProps<'_>, caption: &str, bottom: f32) -> Div {
                 .text_color(STAGE_INK.gpui())
                 .child(caption.trim().to_owned()),
         )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            cx.stop_propagation();
+            on_action(this, action.clone(), cx);
+        }));
+    node.apply(band)
 }
 
 /// The footer: one row in both runs. Mine reads the
@@ -5241,6 +6737,8 @@ fn viewer_footer<T: 'static>(
         } else {
             let header =
                 format!("{}  {}", s("updates.viewed_by", props.locale), item.viewers.len());
+            let focused =
+                register_focus_stop("status-viewer-viewers", &header, StatusAction::ToggleViewers);
             let node = a11y::disclosure_button(header.clone(), viewer.show_viewers);
             let row = div()
                 .id("status-viewer-viewers")
@@ -5249,8 +6747,9 @@ fn viewer_footer<T: 'static>(
                 .items_center()
                 .gap(px(theme.spacing.s2))
                 .cursor_pointer()
+                .when(focused, |row| row.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
                 .child(icons::element(Icon::Eye, icons::SIZE_ROW, STAGE_INK, false))
-                .child(div().text_size(px(13.0)).child(header))
+                .child(div().text_size(px(theme.type_scale.body2)).child(header))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, StatusAction::ToggleViewers, cx);
                 }));
@@ -5262,6 +6761,8 @@ fn viewer_footer<T: 'static>(
         item.my_reaction.as_deref().is_some_and(|reaction| reaction.starts_with('\u{2764}'));
     let has_draft = !viewer.reply.trim().is_empty();
     let hint = s("updates.reply_hint", props.locale).to_owned();
+    let reply_focused =
+        register_focus_stop("status-viewer-reply", &hint, StatusAction::FocusField(Field::Reply));
     let node = a11y::text_input(hint.clone(), viewer.reply.clone(), hint.clone());
     let pill = div()
         .id("status-viewer-reply")
@@ -5273,6 +6774,7 @@ fn viewer_footer<T: 'static>(
         .flex()
         .items_center()
         .cursor_pointer()
+        .when(reply_focused, |pill| pill.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
         .child(
             div()
                 .flex_1()
@@ -5289,6 +6791,15 @@ fn viewer_footer<T: 'static>(
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, StatusAction::FocusField(Field::Reply), cx);
         }));
+    let heart_focused = register_focus_stop(
+        "status-viewer-heart",
+        s("updates.react", props.locale),
+        StatusAction::ReactHeart {
+            id: item.id.clone(),
+            author_id: item.author_id.clone(),
+            active: heart_active,
+        },
+    );
     let heart_node = a11y::toggle_button(s("updates.react", props.locale).to_owned(), heart_active);
     let heart = div()
         .id("status-viewer-heart")
@@ -5300,6 +6811,7 @@ fn viewer_footer<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(TOOL_HOVER_WASH.gpui()))
+        .when(heart_focused, |heart| heart.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
         .child(icons::element(
             Icon::Heart,
             icons::SIZE_CONTROL,
@@ -5358,31 +6870,80 @@ fn viewers_sheet<T: 'static>(
     let theme = props.theme;
     let header = format!("{}  {}", s("updates.viewed_by", props.locale), item.viewers.len());
     let summary = reactions_summary(&item.reactions);
-    let rows: Vec<AnyElement> = item
-        .viewers
-        .iter()
-        .map(|viewer| {
-            div()
+    // The header builds first so its close stop stands
+    // ahead of the viewer rows in painted order, even
+    // though the rows collect into the scroll below it.
+    let header_row = div()
+        .flex()
+        .items_center()
+        .child(div().flex_1().text_size(px(theme.type_scale.body2)).child(header))
+        .child(stage_button(
+            "status-viewers-close",
+            Icon::X,
+            s("common.close", props.locale).to_owned(),
+            STAGE_INK,
+            false,
+            StatusAction::ToggleViewers,
+            cx,
+            on_action,
+        ));
+    // Every recorded viewer stands as a direct piece
+    // of the tracked sheet scroll, keyed by the shown
+    // item, so a Tab landing below the fold reveals
+    // that row once and another item opens at the top.
+    // A ring on the close control names no piece and
+    // clears the landing, so tabbing back reveals the
+    // row again. The row itself has no tap destination:
+    // its stop and click claim the landing and settle
+    // without changing the sheet.
+    let total = item.viewers.len();
+    let mut rows: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
+    for (index, viewer) in item.viewers.iter().enumerate() {
+        push_standing_piece(&mut rows, &mut focused_child, || {
+            let viewed = fmt_time(viewer.viewed_at, props.tz_offset_minutes);
+            let label = format!("{}, {}", viewer.name, viewed);
+            let focused = register_focus_stop(
+                &format!("status-viewers-row-{index}"),
+                &label,
+                StatusAction::ViewerRow { index },
+            );
+            let node = a11y::list_item(label, false, index + 1, total);
+            let row = div()
+                .id(("status-viewers-row", index))
                 .py(px(theme.spacing.half))
                 .flex()
                 .items_center()
+                .when(focused, |row| {
+                    row.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+                })
                 .child(
                     div()
                         .flex_1()
                         .overflow_hidden()
                         .truncate()
-                        .text_size(px(13.0))
+                        .text_size(px(theme.type_scale.body2))
                         .child(viewer.name.clone()),
                 )
                 .child(
                     div()
                         .text_size(px(theme.type_scale.caption))
                         .text_color(STAGE_INK_SECONDARY.gpui())
-                        .child(fmt_time(viewer.viewed_at, props.tz_offset_minutes)),
+                        .child(viewed),
                 )
-                .into_any_element()
-        })
-        .collect();
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, StatusAction::ViewerRow { index }, cx);
+                }));
+            node.apply(row).into_any_element()
+        });
+    }
+    props.state.viewers_scroll.reset_for(item.id.as_str());
+    if focus_collection_active() {
+        props
+            .state
+            .viewers_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
+    }
     let mut card = div()
         .w(px(stage_w))
         .rounded(px(theme.radius.sheet))
@@ -5392,22 +6953,7 @@ fn viewers_sheet<T: 'static>(
         .flex()
         .flex_col()
         .gap(px(theme.spacing.s1))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .child(div().flex_1().text_size(px(theme.type_scale.body2)).child(header))
-                .child(stage_button(
-                    "status-viewers-close",
-                    Icon::X,
-                    s("common.close", props.locale).to_owned(),
-                    STAGE_INK,
-                    false,
-                    StatusAction::ToggleViewers,
-                    cx,
-                    on_action,
-                )),
-        );
+        .child(header_row);
     if !summary.is_empty() {
         card = card.child(
             div()
@@ -5421,6 +6967,7 @@ fn viewers_sheet<T: 'static>(
             .id("status-viewers-scroll")
             .max_h(px(260.0))
             .overflow_y_scroll()
+            .track_scroll(props.state.viewers_scroll.handle())
             .flex()
             .flex_col()
             .children(rows),
@@ -5519,6 +7066,7 @@ fn dialog_button<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
+    let focused = register_focus_stop(id, &label, action.clone());
     let node = a11y::button(label.clone());
     let button = div()
         .id(id)
@@ -5530,6 +7078,7 @@ fn dialog_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .text_color(if danger { colors.danger.gpui() } else { colors.accent.gpui() })
@@ -5559,6 +7108,8 @@ pub fn render_composer<T: 'static>(
     on_action: StatusHandler<T>,
 ) -> Div {
     let Some(composer) = &props.state.composer else {
+        props.state.privacy_sheet_scroll.reset_top();
+        props.state.emoji_sheet_scroll.reset_top();
         return div();
     };
     let media = composer.staged.is_some();
@@ -5577,6 +7128,7 @@ pub fn render_composer<T: 'static>(
         .child(composer_top_bar(props, cx, on_action));
     if media {
         root = root.child(composer_media_stage(props));
+        root = root.child(composer_staged_chip(props, cx, on_action));
         root = root.child(composer_caption(props, cx, on_action));
     } else {
         root = root.child(composer_text_field(props, cx, on_action));
@@ -5585,9 +7137,13 @@ pub fn render_composer<T: 'static>(
     root = root.child(composer_bottom_bar(props, cx, on_action));
     if composer.emoji_open {
         root = root.child(emoji_sheet(props, cx, on_action));
+    } else {
+        props.state.emoji_sheet_scroll.reset_top();
     }
     if composer.privacy_open {
         root = root.child(privacy_sheet(props, cx, on_action));
+    } else {
+        props.state.privacy_sheet_scroll.reset_top();
     }
     if props.state.picker.as_ref().is_some_and(|picker| picker.origin == PickerOrigin::Composer) {
         root = root.child(composer_picker(props, cx, on_action));
@@ -5636,6 +7192,11 @@ fn composer_top_bar<T: 'static>(
             on_action,
         ));
     if !media {
+        let font_focused = register_focus_stop(
+            "status-composer-font",
+            s("updates.font_style", props.locale),
+            StatusAction::CycleFont,
+        );
         let font_node = a11y::button(s("updates.font_style", props.locale).to_owned());
         let preview = composer_font_preview(composer.font);
         let font_button = div()
@@ -5648,7 +7209,10 @@ fn composer_top_bar<T: 'static>(
             .justify_center()
             .cursor_pointer()
             .hover(|style| style.bg(TOOL_HOVER_WASH.gpui()))
-            .text_size(px(19.0))
+            .when(font_focused, |button| {
+                button.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+            })
+            .text_size(px(theme.type_scale.dialog_title))
             .font_weight(preview.weight)
             .when(preview.italic, |button| button.italic())
             .when(preview.monospace, |button| button.font_family(COMPOSER_MONO_FAMILY))
@@ -5657,6 +7221,11 @@ fn composer_top_bar<T: 'static>(
                 on_action(this, StatusAction::CycleFont, cx);
             }));
         let next = argb_color(composer_bg_argb(composer.background + 1));
+        let palette_focused = register_focus_stop(
+            "status-composer-palette",
+            s("updates.background_color", props.locale),
+            StatusAction::CycleBackground,
+        );
         let palette_node = a11y::button(s("updates.background_color", props.locale).to_owned());
         let palette = div()
             .id("status-composer-palette")
@@ -5668,6 +7237,9 @@ fn composer_top_bar<T: 'static>(
             .justify_center()
             .cursor_pointer()
             .hover(|style| style.bg(TOOL_HOVER_WASH.gpui()))
+            .when(palette_focused, |button| {
+                button.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+            })
             .child(
                 div()
                     .size(px(26.0))
@@ -5698,6 +7270,11 @@ fn composer_text_field<T: 'static>(
         return div().id("status-composer-text-empty");
     };
     let hint = s("updates.composer_hint", props.locale).to_owned();
+    let focused = register_focus_stop(
+        "status-composer-text",
+        &hint,
+        StatusAction::FocusField(Field::ComposerText),
+    );
     let node = a11y::multiline_input(hint.clone(), composer.draft.clone(), hint.clone());
     let empty = composer.draft.is_empty();
     let preview = composer_font_preview(composer.font);
@@ -5709,11 +7286,12 @@ fn composer_text_field<T: 'static>(
         .items_center()
         .justify_center()
         .cursor_pointer()
+        .when(focused, |field| field.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
         .child(
             div()
                 .flex()
                 .justify_center()
-                .text_size(px(32.0))
+                .text_size(px(theme.type_scale.large_title))
                 .line_height(px(40.0))
                 .font_weight(preview.weight)
                 .when(preview.italic, |text| text.italic())
@@ -5775,10 +7353,56 @@ fn composer_media_stage(props: &StatusProps<'_>) -> Div {
     stage
 }
 
+/// The staged file's chip over the media stage, under
+/// the top bar at the left like the egui composer seats
+/// it, never stacked over the caption pill: dark
+/// translucent, the name and size ellipsized inside the
+/// stage width, the remove action at its right end.
+fn composer_staged_chip<T: 'static>(
+    props: &StatusProps<'_>,
+    cx: &mut Context<T>,
+    on_action: StatusHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let Some(staged) = props.state.composer.as_ref().and_then(|c| c.staged.as_ref()) else {
+        return div();
+    };
+    div()
+        .absolute()
+        .top(px(STAGED_CHIP_TOP))
+        .left(px(theme.spacing.s5))
+        .max_w(px(staged_chip_max_w(props.width)))
+        .h(px(STAGED_CHIP_H))
+        .pl(px(theme.spacing.s3))
+        .pr(px(theme.spacing.s1))
+        .rounded(px(theme.radius.panel))
+        .bg(CAPTION_FILL.gpui())
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s2))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.caption))
+                .child(format!("{} · {}", staged.name, staged.size_label)),
+        )
+        .child(stage_button(
+            "status-composer-unstage",
+            Icon::X,
+            s("common.remove", props.locale).to_owned(),
+            STAGE_INK,
+            false,
+            StatusAction::RemoveStaged,
+            cx,
+            on_action,
+        ))
+}
+
 /// The caption pill over the media stage, above the
-/// bottom bar: dark translucent, centred text. The
-/// staged file's chip rides under the top bar at the
-/// left, with its remove action.
+/// bottom bar: dark translucent, centred text.
 fn composer_caption<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
@@ -5789,61 +7413,42 @@ fn composer_caption<T: 'static>(
         return div();
     };
     let hint = s("updates.caption_hint", props.locale).to_owned();
+    let focused = register_focus_stop(
+        "status-composer-caption",
+        &hint,
+        StatusAction::FocusField(Field::ComposerCaption),
+    );
     let node = a11y::text_input(hint.clone(), composer.draft.clone(), hint.clone());
     let empty = composer.draft.is_empty();
     let pill = div()
         .id("status-composer-caption")
-        .w(px((props.width - 160.0).clamp(0.0, 560.0)))
+        .w(px(stage_width(props.width, 160.0, 560.0)))
         .h(px(46.0))
         .px(px(theme.spacing.s5))
-        .rounded(px(23.0))
+        .rounded_full()
         .bg(CAPTION_FILL.gpui())
         .flex()
         .items_center()
         .justify_center()
         .cursor_pointer()
+        .when(focused, |pill| pill.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
         .child(
             div()
                 .overflow_hidden()
                 .truncate()
-                .text_size(px(15.0))
+                .text_size(px(theme.type_scale.dialog_body))
                 .text_color(if empty { CAPTION_HINT.gpui() } else { STAGE_INK.gpui() })
                 .child(if empty { hint } else { composer.draft.clone() }),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, StatusAction::FocusField(Field::ComposerCaption), cx);
         }));
-    let mut column =
-        div().flex().flex_col().items_center().gap(px(theme.spacing.s3)).pb(px(theme.spacing.s2));
-    if let Some(staged) = &composer.staged {
-        column = column.child(
-            div()
-                .h(px(32.0))
-                .pl(px(theme.spacing.s3))
-                .pr(px(theme.spacing.s1))
-                .rounded(px(theme.radius.panel))
-                .bg(CAPTION_FILL.gpui())
-                .flex()
-                .items_center()
-                .gap(px(theme.spacing.s2))
-                .child(
-                    div()
-                        .text_size(px(theme.type_scale.caption))
-                        .child(format!("{} · {}", staged.name, staged.size_label)),
-                )
-                .child(stage_button(
-                    "status-composer-unstage",
-                    Icon::X,
-                    s("common.remove", props.locale).to_owned(),
-                    STAGE_INK,
-                    false,
-                    StatusAction::RemoveStaged,
-                    cx,
-                    on_action,
-                )),
-        );
-    }
-    column.child(node.apply(pill))
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .pb(px(theme.spacing.s2))
+        .child(node.apply(pill))
 }
 
 /// The stage notice: the inline error pill, or the
@@ -5859,7 +7464,7 @@ fn composer_notice(props: &StatusProps<'_>) -> Div {
             div()
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s2))
-                .rounded(px(17.0))
+                .rounded_full()
                 .bg(NOTICE_FILL.gpui())
                 .text_size(px(theme.type_scale.caption))
                 .child(error.clone()),
@@ -5887,18 +7492,30 @@ fn composer_bottom_bar<T: 'static>(
     let Some(composer) = &props.state.composer else {
         return div();
     };
-    let label = props.audience.pill_label(props.locale);
-    let node = a11y::button(format!("{}: {}", s("updates.audience", props.locale), label));
+    let label = props.audience.map_or_else(
+        || s("updates.privacy_unavailable", props.locale).to_owned(),
+        |record| record.pill_label(props.locale),
+    );
+    let audience_label = format!("{}: {}", s("updates.audience", props.locale), label);
+    let audience_focused = register_focus_stop(
+        "status-composer-audience",
+        &audience_label,
+        StatusAction::OpenAudienceSheet,
+    );
+    let node = a11y::button(audience_label);
     let pill = div()
         .id("status-composer-audience")
         .h(px(40.0))
         .px(px(theme.spacing.s3))
-        .rounded(px(20.0))
+        .rounded_full()
         .bg(Color::with_alpha(0x00_0000, 150).gpui())
         .flex()
         .items_center()
         .gap(px(theme.spacing.s2))
         .cursor_pointer()
+        .when(audience_focused, |pill| {
+            pill.border_2().border_color(Color::opaque(0xff_ffff).gpui())
+        })
         .child(icons::element(Icon::Person, icons::SIZE_ROW, STAGE_INK, false))
         .child(div().text_size(px(theme.type_scale.body2)).child(label))
         .child(icons::element(Icon::ChevronDown, icons::SIZE_ROW, STAGE_INK, false))
@@ -5918,6 +7535,12 @@ fn composer_bottom_bar<T: 'static>(
             font: composer_font_value(composer.font),
         },
     };
+    let send_focused = ready
+        && register_focus_stop(
+            "status-composer-send",
+            s("updates.send_status", props.locale),
+            StatusAction::PostStatus(payload.clone()),
+        );
     let send_node =
         a11y::button(s("updates.send_status", props.locale).to_owned()).with_disabled(!ready);
     let mut fab = div()
@@ -5933,6 +7556,7 @@ fn composer_bottom_bar<T: 'static>(
         .flex()
         .items_center()
         .justify_center()
+        .when(send_focused, |fab| fab.border_2().border_color(Color::opaque(0xff_ffff).gpui()))
         .child(icons::element(Icon::Send, icons::SIZE_CONTROL, STAGE_INK, false));
     if ready {
         fab = fab.cursor_pointer().on_click(cx.listener(move |this, _event, _window, cx| {
@@ -5953,7 +7577,12 @@ fn composer_bottom_bar<T: 'static>(
 /// field, the category tabs and the grid. A pick appends
 /// to the draft. The caller supplies the catalog; while
 /// the query rests empty the standing tab paints, a query
-/// searches the whole catalog.
+/// searches the whole catalog. The cells stand direct
+/// in the tracked grid scroll, keyed by tab and query,
+/// so a Tab landing on a cell reveals it below the
+/// fold once per landing and another tab or query
+/// opens at the top; a ring on the search or a tab
+/// clears the landing.
 fn emoji_sheet<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
@@ -5984,15 +7613,21 @@ fn emoji_sheet<T: 'static>(
         .enumerate()
         .map(|(index, label)| {
             let selected = composer.emoji_tab == index;
+            let focused = register_focus_stop(
+                &format!("status-emoji-tab-{index}"),
+                label,
+                StatusAction::EmojiTab(index),
+            );
             let node = a11y::tab(label.clone(), selected, index + 1, props.emoji_tabs.len());
             let tab = div()
-                .id(("status-emoji-tab", index))
+                .id(format!("status-emoji-tab-{index}"))
                 .min_h(px(36.0))
                 .px(px(theme.spacing.s3))
                 .rounded_full()
                 .flex()
                 .items_center()
                 .cursor_pointer()
+                .when(focused, |tab| tab.border_2().border_color(colors.focus_ring.gpui()))
                 .when(selected, |tab| tab.bg(colors.bg_search.gpui()))
                 .text_size(px(theme.type_scale.body2))
                 .text_color(if selected {
@@ -6007,14 +7642,19 @@ fn emoji_sheet<T: 'static>(
             node.apply(tab).into_any_element()
         })
         .collect();
-    let cells: Vec<AnyElement> = matches
-        .into_iter()
-        .enumerate()
-        .map(|(index, entry)| {
+    let mut cells: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
+    for (index, entry) in matches.into_iter().enumerate() {
+        push_standing_piece(&mut cells, &mut focused_child, || {
             let glyph = entry.glyph.clone();
+            let focused = register_focus_stop(
+                &format!("status-emoji-cell-{index}"),
+                &glyph,
+                StatusAction::PickEmoji(glyph.clone()),
+            );
             let node = a11y::button(glyph.clone());
             let cell = div()
-                .id(("status-emoji-cell", index))
+                .id(format!("status-emoji-cell-{index}"))
                 .size(px(40.0))
                 .flex_none()
                 .rounded(px(theme.radius.micro))
@@ -6023,20 +7663,31 @@ fn emoji_sheet<T: 'static>(
                 .justify_center()
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_search.gpui()))
+                .when(focused, |cell| cell.border_2().border_color(colors.focus_ring.gpui()))
                 .text_size(px(22.0))
                 .child(glyph.clone())
                 .on_click(cx.listener(move |this, _event, _window, cx| {
                     on_action(this, StatusAction::PickEmoji(glyph.clone()), cx);
                 }));
             node.apply(cell).into_any_element()
-        })
-        .collect();
+        });
+    }
+    props
+        .state
+        .emoji_sheet_scroll
+        .reset_for((composer.emoji_tab, composer.emoji_query.as_str()));
+    if focus_collection_active() {
+        props
+            .state
+            .emoji_sheet_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
+    }
     let mut sheet = div()
         .absolute()
         .left(px(0.0))
         .right(px(0.0))
         .bottom(px(0.0))
-        .h(px(340.0_f32.min(props.height * 0.55)))
+        .h(px(sheet_height(props.height, 0.55).min(340.0)))
         .rounded(px(theme.radius.panel))
         .bg(colors.bg_panel.gpui())
         .text_color(colors.text_primary.gpui())
@@ -6076,6 +7727,7 @@ fn emoji_sheet<T: 'static>(
                 .id("status-emoji-grid")
                 .flex_1()
                 .overflow_y_scroll()
+                .track_scroll(props.state.emoji_sheet_scroll.handle())
                 .px(px(theme.spacing.s4))
                 .flex()
                 .flex_wrap()
@@ -6090,7 +7742,13 @@ fn emoji_sheet<T: 'static>(
 /// audiences with their Edit sublines, then the
 /// cross-post section with the Instagram story toggle.
 /// Writes go through the same actions as the panel page.
-/// The dim behind the sheet closes it.
+/// The dim behind the sheet closes it. The control
+/// pieces stand direct in the tracked sheet scroll,
+/// apart from the privacy page scroll, so a Tab
+/// landing on a control reveals it below the fold
+/// once per landing; the sheet rests at the top
+/// while closed, so the next open starts fresh, and
+/// a ring on the close control clears the landing.
 fn privacy_sheet<T: 'static>(
     props: &StatusProps<'_>,
     cx: &mut Context<T>,
@@ -6098,76 +7756,77 @@ fn privacy_sheet<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
-    let width = (props.width - 32.0).clamp(0.0, 460.0);
+    let width = stage_width(props.width, 32.0, 460.0);
     let node = a11y::dialog(s("updates.status_privacy", props.locale).to_owned());
+    // The header and caption build first, so the close
+    // stop keeps its painted place ahead of the
+    // controls below them.
+    let header = div()
+        .px(px(theme.spacing.s5))
+        .flex()
+        .items_center()
+        .child(
+            div()
+                .flex_1()
+                .text_size(px(theme.type_scale.dialog_title))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(s("updates.status_privacy", props.locale).to_owned()),
+        )
+        .child(icon_button(
+            theme,
+            "status-privacy-sheet-close",
+            Icon::X,
+            s("common.close", props.locale).to_owned(),
+            colors.text_primary,
+            false,
+            StatusAction::CloseSheet,
+            cx,
+            on_action,
+        ));
+    let caption = div()
+        .px(px(theme.spacing.s5))
+        .pb(px(theme.spacing.s2))
+        .text_size(px(theme.type_scale.body2))
+        .text_color(colors.text_secondary.gpui())
+        .child(s("privacy.status_privacy_caption", props.locale).to_owned());
+    let (mut children, mut focused_child) = privacy_controls(props, true, cx, on_action);
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .px(px(theme.spacing.s4))
+            .pt(px(theme.spacing.s2))
+            .text_size(px(theme.type_scale.body2))
+            .line_height(px(theme.type_scale.leading_body2))
+            .text_color(colors.text_secondary.gpui())
+            .child(s("privacy.status_privacy_footnote", props.locale).to_owned())
+            .into_any_element()
+    });
+    props.state.privacy_sheet_scroll.reset_for("status-privacy-sheet");
+    if focus_collection_active() {
+        props
+            .state
+            .privacy_sheet_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
+    }
     let sheet = div()
         .id("status-privacy-sheet")
         .w(px(width))
-        .max_h(px(props.height * 0.85))
+        .max_h(px(sheet_height(props.height, 0.85)))
         .rounded(px(theme.radius.panel))
         .bg(colors.bg_panel.gpui())
         .text_color(colors.text_primary.gpui())
         .flex()
         .flex_col()
         .py(px(theme.spacing.s3))
-        .child(
-            div()
-                .px(px(theme.spacing.s5))
-                .flex()
-                .items_center()
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(19.0))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(s("updates.status_privacy", props.locale).to_owned()),
-                )
-                .child(icon_button(
-                    theme,
-                    "status-privacy-sheet-close",
-                    Icon::X,
-                    s("common.close", props.locale).to_owned(),
-                    colors.text_primary,
-                    false,
-                    StatusAction::CloseSheet,
-                    cx,
-                    on_action,
-                )),
-        )
-        .child(
-            div()
-                .px(px(theme.spacing.s5))
-                .pb(px(theme.spacing.s2))
-                .text_size(px(theme.type_scale.body2))
-                .text_color(colors.text_secondary.gpui())
-                .child(s("privacy.status_privacy_caption", props.locale).to_owned()),
-        )
+        .child(header)
+        .child(caption)
         .child(
             div()
                 .id("status-privacy-sheet-scroll")
                 .overflow_y_scroll()
+                .track_scroll(props.state.privacy_sheet_scroll.handle())
                 .flex()
                 .flex_col()
-                .children(audience_rows(props, cx, on_action))
-                .child(
-                    div()
-                        .px(px(theme.spacing.s4))
-                        .pt(px(theme.spacing.s3))
-                        .pb(px(theme.spacing.s1))
-                        .text_size(px(theme.type_scale.body2))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(s("privacy.status_cross_post_caption", props.locale).to_owned()),
-                )
-                .child(instagram_row(props, cx, on_action))
-                .child(
-                    div()
-                        .px(px(theme.spacing.s4))
-                        .pt(px(theme.spacing.s2))
-                        .text_size(px(theme.type_scale.body2))
-                        .line_height(px(theme.type_scale.leading_body2))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(s("privacy.status_privacy_footnote", props.locale).to_owned()),
-                ),
+                .children(children),
         )
         .on_mouse_down(
             gpui::MouseButton::Left,
@@ -6200,8 +7859,16 @@ fn instagram_row<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
-    let on = props.audience.share_instagram;
+    let Some(record) = props.audience else {
+        return div().id("status-instagram-story");
+    };
+    let on = record.share_instagram;
     let label = s("updates.instagram_story", props.locale).to_owned();
+    let focused = register_focus_stop(
+        "status-instagram-story",
+        &label,
+        StatusAction::ToggleCrossPost { facebook: false, on: !on },
+    );
     let node = a11y::switch(label.clone(), on);
     let row = div()
         .id("status-instagram-story")
@@ -6212,6 +7879,7 @@ fn instagram_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .flex_1()
@@ -6242,17 +7910,12 @@ fn composer_picker<T: 'static>(
     let Some(picker) = &props.state.picker else {
         return div();
     };
-    div()
-        .absolute()
-        .top(px(0.0))
-        .left(px(0.0))
-        .size_full()
-        .bg(colors.bg_panel.gpui())
-        .text_color(colors.text_primary.gpui())
-        .flex()
-        .flex_col()
-        .child(
-            div()
+    // Header, search and chips build in painted
+    // order ahead of the rows, so their stops keep
+    // their places; the rows stand direct in the
+    // picker scroll, so a Tab landing reveals the
+    // row it rings below the fold.
+    let header = div()
                 .h(px(theme.layout.header))
                 .px(px(theme.spacing.s2))
                 .flex()
@@ -6274,12 +7937,11 @@ fn composer_picker<T: 'static>(
                         .flex_1()
                         .overflow_hidden()
                         .truncate()
-                        .text_size(px(19.0))
+                        .text_size(px(theme.type_scale.dialog_title))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(s(picker.mode.label_key(), props.locale).to_owned()),
-                ),
-        )
-        .child(search_pill(
+        );
+    let search = search_pill(
             theme,
             props.locale,
             "status-composer-picker-search",
@@ -6288,19 +7950,41 @@ fn composer_picker<T: 'static>(
             Field::PickerSearch,
             cx,
             on_action,
-        ))
-        .child(picker_chips(props, cx, on_action))
+    );
+    let chips = picker_chips(props, cx, on_action);
+    let (rows, focused_child) = picker_rows(props, cx, on_action);
+    let footer = picker_footer(props, cx, on_action);
+    props.state.picker_scroll.reset_for((picker.mode, picker.origin == PickerOrigin::Panel));
+    if focus_collection_active() {
+        props
+            .state
+            .picker_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
+    }
+    div()
+        .absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .size_full()
+        .bg(colors.bg_panel.gpui())
+        .text_color(colors.text_primary.gpui())
+        .flex()
+        .flex_col()
+        .child(header)
+        .child(search)
+        .child(chips)
         .child(
             div()
                 .id("status-composer-picker-scroll")
                 .flex_1()
                 .overflow_y_scroll()
+                .track_scroll(props.state.picker_scroll.handle())
                 .flex()
                 .flex_col()
                 .py(px(theme.spacing.s2))
-                .children(picker_rows(props, cx, on_action)),
+                .children(rows),
         )
-        .child(picker_footer(props, cx, on_action))
+        .child(footer)
 }
 
 // ----------------------------------------------------------------
@@ -6367,6 +8051,20 @@ mod tests {
             plain,
             "the preview wraps with the cycle"
         );
+    }
+
+    #[test]
+    fn staged_chip_stays_inside_the_stage_width() {
+        // The chip insets 20pt at each edge, so its widest
+        // stand is the stage width less both insets; a
+        // stage narrower than the insets clamps to zero
+        // rather than a negative width.
+        assert_eq!(staged_chip_max_w(440.0), 400.0);
+        assert_eq!(staged_chip_max_w(40.0), 0.0);
+        assert_eq!(staged_chip_max_w(0.0), 0.0);
+        // The chip seats just under the 64pt top bar.
+        assert_eq!(STAGED_CHIP_TOP, 68.0);
+        assert_eq!(STAGED_CHIP_H, 32.0);
     }
 
     #[test]
@@ -6498,6 +8196,7 @@ mod tests {
         assert_eq!(three.len(), 3);
         assert!((three[0].0 + 87.0).abs() < 0.01);
         assert!((three[1].0 - three[0].0 - 120.0).abs() < 0.01);
+        assert!(ring_segments(200).iter().all(|segment| segment.1 > 0.0));
         assert_eq!(segment_fill(0, 1, 0.5), 1.0);
         assert_eq!(segment_fill(1, 1, 0.5), 0.5);
         assert_eq!(segment_fill(2, 1, 0.5), 0.0);
@@ -6505,6 +8204,20 @@ mod tests {
         assert_eq!(item_progress(2.5, 5.0), 0.5);
         assert_eq!(item_progress(99.0, 5.0), 1.0);
         assert_eq!(item_progress(1.0, 0.0), 1.0);
+        let (seg_w, gap) = segment_geometry(430.0, 3);
+        assert_eq!(gap, SEGMENT_GAP);
+        assert!((seg_w * 3.0 + gap * 2.0 - 430.0).abs() < 0.01);
+        assert_eq!(segment_geometry(430.0, 1), (430.0, SEGMENT_GAP));
+        for (stage_w, run_len) in [(430.0, 200), (100.0, 100), (328.0, 120)] {
+            let (seg_w, gap) = segment_geometry(stage_w, run_len);
+            assert!(seg_w > 0.0, "long run keeps a paintable segment");
+            assert!(gap < SEGMENT_GAP, "long run shrinks the gap");
+            let total = seg_w * run_len as f32 + gap * (run_len - 1) as f32;
+            assert!((total - stage_w).abs() < 0.01, "segments stay inside the stage");
+        }
+        assert_eq!(segment_geometry(430.0, 0), (0.0, 0.0));
+        assert_eq!(segment_geometry(0.0, 5), (0.0, 0.0));
+        assert_eq!(segment_geometry(f32::NAN, 5), (0.0, 0.0));
     }
 
     #[test]
@@ -6567,6 +8280,24 @@ mod tests {
             .and_then(|rest| rest.split("let subline").next())
             .expect("the disc stands in the row");
         assert!(!disc.contains(".hover("), "the disc carries no hover of its own");
+    }
+
+    #[test]
+    fn empty_state_lines_wrap_centred() {
+        // The native empty label wraps to the surface and
+        // centres every line. Both lines here carry that
+        // shape themselves: a flex row centring the caption
+        // box would leave its wrapped second line at the
+        // left edge while the first line reads centred.
+        let source = include_str!(concat!("status", ".rs"));
+        let empty = source
+            .split("fn empty_state(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn loading_rows").next())
+            .expect("the empty state stands in this file");
+        assert_eq!(empty.matches(".max_w_full()").count(), 2, "both lines wrap to the panel");
+        assert_eq!(empty.matches(".text_center()").count(), 2, "both lines centre every line");
+        assert!(!empty.contains(".justify_center()"), "no box centring beside the text centring");
     }
 
     #[test]
@@ -6707,6 +8438,14 @@ mod tests {
             &StatusAction::OpenAuthor { author_id: "Emma".to_owned(), open_index: 0 },
             Locale::En
         ));
+        // Opening a run and an Escape with nothing open
+        // hand back unsettled too; the shell answers
+        // those arms itself (shown sync, plain notify)
+        // instead of the unavailable catch-all.
+        let mut fresh = StatusState::new();
+        assert!(!fresh.apply(&StatusAction::Escape, Locale::En));
+        assert!(!fresh.apply(&StatusAction::MyStatusRow { has_mine: true }, Locale::En));
+        assert!(fresh.viewer.as_ref().is_some_and(|viewer| viewer.mine));
         assert!(state.apply(&StatusAction::ToggleViewerMenu, Locale::En));
         assert!(state.viewer.as_ref().is_some_and(|viewer| viewer.menu_open));
         assert!(!state.apply(&StatusAction::Forward { id: "1".to_owned() }, Locale::En));
@@ -6714,6 +8453,94 @@ mod tests {
         assert!(state.apply(&StatusAction::ToggleViewerMenu, Locale::En));
         assert!(!state.apply(&StatusAction::Download { id: "1".to_owned() }, Locale::En));
         assert!(state.viewer.as_ref().is_some_and(|viewer| !viewer.menu_open));
+    }
+
+    #[test]
+    fn author_context_menu_is_the_mute_door_and_menus_exclude_each_other() {
+        // The feed row and portrait card right-clicks open
+        // the author context menu, the settled shell's mute
+        // door; it never stacks with the create or kebab
+        // menu, and a second press on the same author
+        // dismisses it.
+        let mut state = StatusState::new();
+        assert!(state.apply(&StatusAction::ToggleKebab, Locale::En));
+        assert!(
+            state.apply(&StatusAction::AuthorContext { author_id: "Emma".to_owned() }, Locale::En)
+        );
+        assert_eq!(state.context_author.as_deref(), Some("Emma"));
+        assert!(!state.kebab_open && !state.create_menu_open);
+        assert!(state.apply(&StatusAction::ToggleCreateMenu, Locale::En));
+        assert!(state.context_author.is_none() && state.create_menu_open);
+        assert!(
+            state.apply(&StatusAction::AuthorContext { author_id: "Emma".to_owned() }, Locale::En)
+        );
+        assert!(
+            state.apply(&StatusAction::AuthorContext { author_id: "Emma".to_owned() }, Locale::En)
+        );
+        assert!(state.context_author.is_none());
+        // The mute pick closes the menu here and hands the
+        // exact value the row promised to the caller.
+        assert!(
+            state.apply(&StatusAction::AuthorContext { author_id: "Emma".to_owned() }, Locale::En)
+        );
+        assert!(!state.apply(
+            &StatusAction::ToggleMuteAuthor { author_id: "Emma".to_owned(), muted: true },
+            Locale::En
+        ));
+        assert!(state.context_author.is_none());
+        // The keyboard door maps only an author stop to
+        // its context menu; other stops menu nothing.
+        assert_eq!(
+            author_context_action(&StatusAction::OpenAuthor {
+                author_id: "Emma".to_owned(),
+                open_index: 2,
+            }),
+            Some(StatusAction::AuthorContext { author_id: "Emma".to_owned() })
+        );
+        assert_eq!(author_context_action(&StatusAction::ToggleKebab), None);
+        assert_eq!(
+            author_context_action(&StatusAction::MyStatusRow { has_mine: true }),
+            None
+        );
+        // Both doors bind the right button and advertise
+        // the menu shortcut, and the portrait section
+        // paints the menu it opens.
+        let source = include_str!(concat!("status", ".rs"));
+        // The patterns ride concat! so the literals in
+        // this test never count themselves.
+        assert_eq!(source.matches(concat!("gpui::MouseButton::", "Right")).count(), 2);
+        assert_eq!(source.matches(concat!("author_context_menu", "(props,")).count(), 2);
+        assert_eq!(
+            source.matches(concat!("with_keyshortcuts(\"Shift", "+F10\")")).count(),
+            2
+        );
+    }
+
+    #[test]
+    fn unobserved_privacy_record_reads_unavailable_never_contacts() {
+        // No record observed yet is not the contacts
+        // default: the privacy block stands down behind
+        // the unavailable line in both locales, and the
+        // composer pill reads the same line.
+        assert_eq!(
+            s("updates.privacy_unavailable", Locale::En),
+            "Status privacy is not available yet. Try again in a moment."
+        );
+        assert_eq!(
+            s("updates.privacy_unavailable", Locale::Id),
+            "Privasi status belum tersedia. Coba lagi sebentar lagi."
+        );
+        let source = include_str!(concat!("status", ".rs"));
+        let controls = source
+            .split("fn privacy_controls<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn audience_rows<").next())
+            .expect("the privacy controls stand in this file");
+        assert!(controls.contains("props.audience.is_none()"));
+        assert!(controls.contains("status-privacy-unavailable"));
+        let gate = controls.find("props.audience.is_none()").expect("the gate");
+        let rows = controls.find("audience_rows(props").expect("the rows");
+        assert!(gate < rows, "the unavailable gate stands before any row");
     }
 
     #[test]
@@ -6767,6 +8594,138 @@ mod tests {
         ] {
             assert!(!state.apply(&action, Locale::En), "{action:?}");
         }
+        // The click and the focus stop dispatch the
+        // one mapping, the seek target whole, and the
+        // stop registers under the bar's painted id.
+        assert_eq!(
+            transport_status_action(crate::video_stage::TransportAction::Seek(3.5)),
+            StatusAction::VideoSeek(3.5)
+        );
+        let (ring, stops) = collect_focus_stops(Some("video-transport-play"), || {
+            register_viewer_transport_stop(
+                "video-transport-play",
+                "Pause",
+                crate::video_stage::TransportAction::TogglePlay,
+            )
+        });
+        assert!(ring, "the ring answers its play toggle");
+        assert_eq!(stops.len(), 1);
+        assert_eq!(stops[0].action, StatusAction::VideoTogglePlay);
+        // The poster disc registers after the tap
+        // zones under the transport toggle name at
+        // the standing playing state, asking the
+        // player owner to toggle; the note line
+        // registers named by its words, its claim
+        // settling in place without stepping the run.
+        let (rings, stops) = collect_focus_stops(Some("video-audio-note"), || {
+            (
+                register_viewer_caption_stop("  harbour lights  ", None),
+                register_viewer_play_disc_stop(Locale::Id, false),
+                register_viewer_audio_note_stop("video-audio-note", "No audio output"),
+                register_viewer_audio_note_stop(
+                    "status-viewer-failure-note",
+                    "This video cannot be played",
+                ),
+            )
+        });
+        assert!(!rings.0, "the ring answers its note line");
+        assert_eq!(rings.1, (false, "Putar".to_owned()));
+        assert!(rings.2, "the ring answers its note line");
+        assert!(!rings.3);
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "status-viewer-caption",
+                "status-viewer-play-disc",
+                "video-audio-note",
+                "status-viewer-failure-note",
+            ]
+        );
+        // The caption band stands ahead of the disc
+        // painted over it, named by the caption
+        // trimmed whole, its claim settling in place
+        // without stepping the run.
+        assert_eq!(&*stops[0].label, "harbour lights");
+        assert_eq!(stops[0].action, StatusAction::ViewerCaption);
+        assert_eq!(stops[1].action, StatusAction::VideoTogglePlay);
+        assert_eq!(&*stops[2].label, "No audio output");
+        assert_eq!(stops[2].action, StatusAction::ViewerAudioNote);
+        assert_eq!(stops[3].action, StatusAction::ViewerAudioNote);
+        assert!(state.apply(&StatusAction::ViewerAudioNote, Locale::En));
+        assert!(state.apply(&StatusAction::ViewerCaption, Locale::En));
+        // Over a failed stage the band's click is
+        // the retry tap whole, the shown item named,
+        // and no caption stop registers beside the
+        // retry door: a ring standing on the caption
+        // answers nothing there and hands to its
+        // successor, and the retry hands back to the
+        // caller instead of settling as a claim.
+        assert_eq!(caption_band_action(None), StatusAction::ViewerCaption);
+        assert_eq!(
+            caption_band_action(Some("7")),
+            StatusAction::RetryMedia { id: "7".to_owned() }
+        );
+        let (ring, stops) = collect_focus_stops(Some("status-viewer-caption"), || {
+            register_viewer_caption_stop("harbour lights", Some("7"))
+        });
+        assert!(!ring, "no caption ring stands over a failed stage");
+        assert!(stops.is_empty(), "the retry door stands alone there");
+        assert!(!state.apply(&caption_band_action(Some("7")), Locale::En));
+        // Parked across a playing player's decode,
+        // the disc names the pause its toggle fires.
+        let (ring, stops) = collect_focus_stops(Some("status-viewer-play-disc"), || {
+            register_viewer_play_disc_stop(Locale::Id, true)
+        });
+        assert_eq!(ring, (true, "Jeda".to_owned()));
+        assert_eq!(&*stops[0].label, "Jeda");
+    }
+
+    #[test]
+    fn play_disc_parks_across_the_first_frame_decode() {
+        // Before the player lands the disc is the
+        // gesture over a fetched poster alone.
+        assert!(viewer_play_disc_stands(true, MediaFetch::Ready, true, None));
+        assert!(!viewer_play_disc_stands(true, MediaFetch::Ready, false, None));
+        assert!(!viewer_play_disc_stands(true, MediaFetch::Loading, true, None));
+        assert!(!viewer_play_disc_stands(false, MediaFetch::Ready, true, None));
+        // A player waiting for its first frame keeps
+        // the disc, poster or none, so the ring parks
+        // on it until the transport registers in the
+        // paint the frame lands.
+        assert!(viewer_play_disc_stands(
+            true,
+            MediaFetch::Ready,
+            true,
+            Some((false, false))
+        ));
+        assert!(viewer_play_disc_stands(
+            true,
+            MediaFetch::Ready,
+            false,
+            Some((false, false))
+        ));
+        // The frame landing hands the stage to the
+        // transport, and a failure to its note: the
+        // disc stands with neither.
+        assert!(!viewer_play_disc_stands(
+            true,
+            MediaFetch::Ready,
+            true,
+            Some((true, false))
+        ));
+        assert!(!viewer_play_disc_stands(
+            true,
+            MediaFetch::Ready,
+            true,
+            Some((false, true))
+        ));
+        assert!(!viewer_play_disc_stands(
+            true,
+            MediaFetch::Failed,
+            true,
+            Some((false, false))
+        ));
     }
 
     #[test]
@@ -6859,6 +8818,12 @@ mod tests {
         state.apply(&StatusAction::MyStatusRow { has_mine: true }, Locale::En);
         assert!(state.apply(&StatusAction::ToggleViewers, Locale::En));
         assert!(state.viewer.as_ref().unwrap().show_viewers);
+        // A viewer row landing settles in place: the
+        // sheet stays standing and the run does not
+        // step, because the row paints no destination.
+        assert!(state.apply(&StatusAction::ViewerRow { index: 3 }, Locale::En));
+        assert!(state.viewer.as_ref().unwrap().show_viewers);
+        assert_eq!(state.viewer.as_ref().unwrap().index, 0);
         assert!(state.apply(&StatusAction::ViewerStep { step: 1, run_len: 2 }, Locale::En));
         assert_eq!(state.viewer.as_ref().unwrap().index, 0);
         assert!(state.viewer.as_ref().unwrap().show_viewers);
@@ -7117,6 +9082,7 @@ mod tests {
         let contacts = vec![StatusContact {
             id: "628111222333@s.whatsapp.net".to_owned(),
             name: "Emma".to_owned(),
+            avatar_seed: crate::avatar::seed_for_identity("628111222333@s.whatsapp.net"),
             photo: None,
         }];
         let draft = vec![
@@ -7172,5 +9138,313 @@ mod tests {
         let row = a11y::list_item("Emma, Today at 14:31, 1 unviewed", true, 2, 5);
         assert_eq!(row.selected, Some(true));
         assert_eq!(row.position_in_set, Some(2));
+    }
+}
+
+#[cfg(test)]
+mod batch11_chip_tests {
+    use super::*;
+
+    #[test]
+    fn stray_stage_rests_empty() {
+        assert_eq!(staged_chip_max_w(f32::INFINITY), 0.0);
+        assert_eq!(staged_chip_max_w(f32::NAN), 0.0);
+        assert_eq!(staged_chip_max_w(400.0), 360.0);
+        assert_eq!(staged_chip_max_w(20.0), 0.0);
+    }
+    #[test]
+    fn feed_harvest_cache_replays_until_the_key_moves() {
+        // The standing feed replays its harvested stops
+        // frame after frame and through the local day,
+        // the items identity answering first and a fresh
+        // allocation over the same legs replaying
+        // through the whole key; the unviewed count
+        // inside the row label, the next local day under
+        // the age subtitle, and the locale each rebuild
+        // once.
+        let builds = std::cell::Cell::new(0usize);
+        let now = 1_796_900_000;
+        let row = |unviewed: usize| FeedItem::Row {
+            row: FeedRow {
+                author_id: "cache-author".to_owned(),
+                name: "Cache Author".to_owned(),
+                segments: vec![false],
+                latest: now - 3_600,
+                count: 1,
+                unviewed,
+                open_index: 0,
+                muted: false,
+            },
+            photo: None,
+            position: 1,
+        };
+        let harvest = |locale: Locale, now_unix: i64, items: &std::rc::Rc<[FeedItem]>| {
+            collect_focus_stops(None, || {
+                harvest_feed_stops(locale, 480, now_unix, items, |index| {
+                    builds.set(builds.get() + 1);
+                    if index == 1 {
+                        let _ = register_focus_stop(
+                            "status-feed-row-1",
+                            "Cache Author",
+                            StatusAction::RetryFeed,
+                        );
+                    }
+                    if index == 2 {
+                        let _ = register_focus_stop(
+                            "status-hidden-toggle",
+                            "Hidden",
+                            StatusAction::ToggleMutedSection,
+                        );
+                    }
+                });
+            })
+            .1
+        };
+        let items: std::rc::Rc<[FeedItem]> =
+            vec![FeedItem::Section("Recent".to_owned()), row(1), FeedItem::Hidden].into();
+        let first = harvest(Locale::En, now, &items);
+        assert_eq!(builds.get(), 3, "one build per item on a miss");
+        assert_eq!(harvest(Locale::En, now + 3_600, &items), first);
+        assert_eq!(builds.get(), 3);
+        let fresh: std::rc::Rc<[FeedItem]> =
+            vec![FeedItem::Section("Recent".to_owned()), row(1), FeedItem::Hidden].into();
+        assert_eq!(harvest(Locale::En, now, &fresh), first);
+        assert_eq!(builds.get(), 3);
+        let items: std::rc::Rc<[FeedItem]> =
+            vec![FeedItem::Section("Recent".to_owned()), row(2), FeedItem::Hidden].into();
+        let _ = harvest(Locale::En, now, &items);
+        assert_eq!(builds.get(), 6);
+        let _ = harvest(Locale::En, now + 86_400, &items);
+        assert_eq!(builds.get(), 9);
+        let _ = harvest(Locale::Id, now + 86_400, &items);
+        assert_eq!(builds.get(), 12);
+    }
+
+    #[test]
+    fn feed_items_match_answers_the_whole_key() {
+        // The cheap pass never stands for the key: a
+        // same length name move, a segment flip at the
+        // same count and a scalar move all miss, the
+        // standing rows alone hit.
+        let row = |name: &str, viewed: bool, unviewed: usize| FeedRow {
+            author_id: "walk-author".to_owned(),
+            name: name.to_owned(),
+            segments: vec![viewed],
+            latest: 1_796_896_400,
+            count: 1,
+            unviewed,
+            open_index: 0,
+            muted: false,
+        };
+        let rows = vec![row("Walk Author", false, 1)];
+        let key = feed_items_key(Locale::En, false, &[], &rows);
+        assert!(feed_items_matches(&key, Locale::En, false, &[], &rows));
+        let moved = vec![row("Walk Authos", false, 1)];
+        assert!(!feed_items_matches(&key, Locale::En, false, &[], &moved));
+        let moved = vec![row("Walk Author", true, 1)];
+        assert!(!feed_items_matches(&key, Locale::En, false, &[], &moved));
+        let moved = vec![row("Walk Author", false, 2)];
+        assert!(!feed_items_matches(&key, Locale::En, false, &[], &moved));
+    }
+
+    #[test]
+    fn feed_items_cache_reuses_until_a_flattening_leg_moves() {
+        // The standing feed reuses its flattened items
+        // frame after frame; a row leg moving (the
+        // unviewed count here) or the Hidden run opening
+        // rebuilds once, and one entry bounds the cache,
+        // so another feed evicts and coming back
+        // rebuilds again.
+        let builds = std::cell::Cell::new(0usize);
+        let row = |unviewed: usize| FeedRow {
+            author_id: "items-author".to_owned(),
+            name: "Items Author".to_owned(),
+            segments: vec![false],
+            latest: 1_796_896_400,
+            count: 1,
+            unviewed,
+            open_index: 0,
+            muted: false,
+        };
+        let flatten = |muted_expanded: bool, rows: &[FeedRow]| {
+            feed_items_cached(Locale::En, muted_expanded, &[], rows, || {
+                builds.set(builds.get() + 1);
+                vec![FeedItem::Hidden]
+            })
+        };
+        let rows = vec![row(1)];
+        let first = flatten(false, &rows);
+        assert_eq!(builds.get(), 1);
+        assert!(std::rc::Rc::ptr_eq(&first, &flatten(false, &rows)));
+        assert_eq!(builds.get(), 1);
+        let rows = vec![row(2)];
+        let _ = flatten(false, &rows);
+        assert_eq!(builds.get(), 2);
+        let _ = flatten(true, &rows);
+        assert_eq!(builds.get(), 3);
+        let _ = flatten(false, &[]);
+        assert_eq!(builds.get(), 4);
+        let _ = flatten(true, &rows);
+        assert_eq!(builds.get(), 5);
+    }
+}
+
+#[cfg(test)]
+mod batch12_status_stage_tests {
+    use super::*;
+
+    #[test]
+    fn stray_stage_reads_rest() {
+        assert_eq!(stage_width(f32::NAN, 32.0, STAGE_MAX_W), 0.0);
+        assert_eq!(stage_width(462.0, 32.0, STAGE_MAX_W), STAGE_MAX_W);
+        assert_eq!(item_progress(1.0, f64::NAN), 1.0);
+        assert_eq!(item_progress(1.0, f64::INFINITY), 0.0);
+        assert_eq!(item_progress(f64::NAN, 10.0), 0.0);
+    }
+
+    #[test]
+    fn standing_child_replays_stops_and_names_the_ring() {
+        // Below the virtualization line each direct
+        // child of the standing scroll builds once in
+        // its own collection: its stops replay into the
+        // standing collection in painted order, a stop
+        // an earlier child already registered keeps its
+        // first place, and the child holding the ring
+        // names itself for the landing reveal. Outside
+        // a collection the child builds directly, opens
+        // no collection and rings nothing.
+        let (built, ring) = standing_child(|| {
+            assert!(!focus_collection_active());
+            register_focus_stop("status-standing-outside", "Outside", StatusAction::RetryFeed)
+        });
+        assert!(!built && !ring);
+        let (children, stops) = collect_focus_stops(Some("status-standing-second"), || {
+            (
+                standing_child(|| {
+                    register_focus_stop("status-standing-first", "First", StatusAction::RetryFeed)
+                }),
+                standing_child(|| {
+                    [
+                        register_focus_stop(
+                            "status-standing-second",
+                            "Second",
+                            StatusAction::ToggleMutedSection,
+                        ),
+                        register_focus_stop(
+                            "status-standing-first",
+                            "Again",
+                            StatusAction::ToggleMutedSection,
+                        ),
+                    ]
+                }),
+            )
+        });
+        assert_eq!(children.0, (false, false));
+        assert_eq!(children.1, ([true, false], true));
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(ids, ["status-standing-first", "status-standing-second"]);
+        assert_eq!(&*stops[0].label, "First");
+    }
+
+
+    #[test]
+    fn standing_piece_names_the_first_ringed_piece() {
+        // A non-list page piece builds in its own
+        // collection and appends direct in the panel
+        // scroll: the first piece holding the ring
+        // names the landing reveal, a later piece
+        // registering the same stop keeps the first
+        // piece's place, and the stops replay in
+        // painted order once each.
+        let (focused, stops) = collect_focus_stops(Some("status-piece-second"), || {
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("status-piece-first", "First", StatusAction::BackToFeed);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("status-piece-second", "Second", StatusAction::PickerBack);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("status-piece-second", "Again", StatusAction::BackToFeed);
+                div().into_any_element()
+            });
+            assert_eq!(children.len(), 3);
+            focused_child
+        });
+        assert_eq!(focused, Some(1));
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(ids, ["status-piece-first", "status-piece-second"]);
+        assert_eq!(&*stops[1].label, "Second");
+    }
+
+    #[test]
+    fn focus_stops_collect_in_painted_order_once() {
+        // Outside a collection registration paints no
+        // ring and records nothing.
+        assert!(!register_focus_stop("status-outside", "Outside", StatusAction::RetryFeed));
+        let (rings, stops) = collect_focus_stops(Some("status-second"), || {
+            [
+                register_focus_stop("status-first", "First", StatusAction::RetryFeed),
+                register_focus_stop("status-second", "Second", StatusAction::ToggleCreateMenu),
+                // A second registration under one id keeps
+                // the first stop and its painted place.
+                register_focus_stop("status-first", "Again", StatusAction::ToggleCreateMenu),
+                register_focus_stop("status-blank", "  ", StatusAction::RetryFeed),
+            ]
+        });
+        assert_eq!(rings, [false, true, false, false]);
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(ids, ["status-first", "status-second", "status-blank"]);
+        assert_eq!(&*stops[0].label, "First");
+        // A blank label falls back to the id, so the
+        // registry never rejects the stop unnamed,
+        // sharing the id allocation it names.
+        assert_eq!(&*stops[2].label, "status-blank");
+        assert!(std::rc::Rc::ptr_eq(&stops[2].id, &stops[2].label));
+        // A replay registers the interned pair whole:
+        // the standing collection shares the harvested
+        // allocations instead of cloning each string.
+        let (_, replay) = collect_focus_stops(None, || {
+            register_interned_stop(
+                stops[0].id.clone(),
+                stops[0].label.clone(),
+                StatusAction::RetryFeed,
+            )
+        });
+        assert!(std::rc::Rc::ptr_eq(&stops[0].id, &replay[0].id));
+        assert!(std::rc::Rc::ptr_eq(&stops[0].label, &replay[0].label));
+    }
+
+    #[test]
+    fn virtual_row_stops_harvest_and_ring_in_the_closure() {
+        // Past the virtualization line the row builds
+        // inside a list closure after the shell
+        // collection closes: the standing collection
+        // harvests its stop in painted order first, and
+        // the closure build answers only the captured
+        // ring, registering nothing that outlives it.
+        assert!(!focus_collection_active());
+        let (focused_stop, stops) = collect_focus_stops(Some("status-feed-row-41"), || {
+            assert!(focus_collection_active());
+            assert!(register_focus_stop("status-feed-row-41", "Row 41", StatusAction::RetryFeed));
+            collecting_focused_stop()
+        });
+        assert_eq!(focused_stop.as_deref(), Some("status-feed-row-41"));
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(ids, ["status-feed-row-41"]);
+        assert!(!focus_collection_active());
+        let ring = collect_closure_ring(focused_stop.as_deref(), || {
+            register_focus_stop("status-feed-row-41", "Row 41", StatusAction::RetryFeed)
+        });
+        assert!(ring);
+        assert!(!focus_collection_active());
+        // A closure paint with no ring captured rests
+        // unringed, the overlay and screenshot rule.
+        assert!(!collect_closure_ring(None, || {
+            register_focus_stop("status-feed-row-41", "Row 41", StatusAction::RetryFeed)
+        }));
     }
 }

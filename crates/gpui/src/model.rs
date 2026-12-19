@@ -12,7 +12,8 @@
 //! message is sent or received, which keeps ordering, previews, and
 //! tests fully deterministic.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::Arc;
 
 pub const MAX_PINNED_CHATS: usize = 3;
@@ -20,10 +21,13 @@ const MINUTES_PER_DAY: i64 = 24 * 60;
 /// Day 3 of the demo epoch, 18:42.
 const DEMO_NOW_MINUTES: i64 = 3 * MINUTES_PER_DAY + 18 * 60 + 42;
 
-/// Demo-only profile photo (a generated 48x48 PNG, not a
-/// real person's picture) so the demo dataset exercises
-/// the same encoded-bytes photo path live `AvatarBytes`
-/// answers take. Never used outside the demo dataset.
+/// Generated 48x48 PNG bytes (not a real person's
+/// picture) for tests and the editor shot, so they can
+/// exercise the same encoded-bytes photo path live
+/// `AvatarBytes` answers take. The image is a coarse
+/// cream disc, so it never stands in for a profile
+/// photo: a photo-less demo contact paints the native
+/// silhouette disc through the avatar fallback instead.
 pub const DEMO_PHOTO_PNG: &[u8] = &[
     137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 48, 0, 0, 0, 48, 8, 6,
     0, 0, 0, 87, 2, 249, 135, 0, 0, 0, 136, 73, 68, 65, 84, 120, 156, 237, 215, 177, 17, 128, 32,
@@ -35,6 +39,30 @@ pub const DEMO_PHOTO_PNG: &[u8] = &[
     0, 0, 0, 0, 0, 48, 63, 160, 2, 123, 2, 86, 19, 214, 225, 31, 188, 0, 0, 0, 0, 73, 69, 78, 68,
     174, 66, 96, 130,
 ];
+
+/// Procedurally generated 600x400 JPEG thumbnail for
+/// the labelled demo photo message: a soft golden-hour
+/// lake scene, no real place and no real person's
+/// picture. It rides the message in the same
+/// `media_bytes` field a live wire thumbnail lands in,
+/// so the demo bubble, drawer gallery and media
+/// gallery paint a photo tile the native way instead
+/// of standing on the undownloaded placeholder. The
+/// softness is deliberate: a wire thumbnail is a small
+/// blurred preview, and the fixture reads as one at
+/// tile measure.
+pub const DEMO_MEDIA_PHOTO_JPEG: &[u8] = include_bytes!("../assets/demo-photo.jpg");
+
+/// Procedurally generated 600x400 JPEG poster for the
+/// labelled demo video message: a soft morning coast
+/// scene, distinct from the demo photo so the two
+/// tiles never read as one picture twice. It rides
+/// the message in the same `media_bytes` poster field
+/// a live wire thumbnail lands in, under the native
+/// play disc and duration chip. No video bytes stand
+/// behind it; the demo fetch still refuses in test
+/// mode instead of faking playback.
+pub const DEMO_MEDIA_VIDEO_POSTER_JPEG: &[u8] = include_bytes!("../assets/demo-video-poster.jpg");
 
 // ---------------------------------------------------------------------------
 // Identifiers
@@ -103,6 +131,17 @@ pub struct Chat {
     /// group preview line and the chat-list search
     /// matches it. `None` for an own or unnamed preview.
     pub preview_sender: Option<String>,
+    /// Delivery rung of the preview message when it is
+    /// this account's own, the egui core
+    /// `Chat.preview_delivery`: the row paints its ticks
+    /// from this when no cached last message stands
+    /// behind the chat (a roster-only row after a
+    /// restart, or a preview the adapter filed from a
+    /// send echo). `None` for an incoming preview or a
+    /// roster preview whose rung the wire never stated;
+    /// a cached last message, when one stands, paints
+    /// through its own status instead.
+    pub preview_delivery: Option<MessageStatus>,
     /// Someone is typing in this chat right now, from the
     /// live typing event. Its own fact, never folded into
     /// `subtitle`: the chat row and the conversation header
@@ -210,6 +249,7 @@ impl Chat {
             subtitle: subtitle.to_owned(),
             preview: String::new(),
             preview_sender: None,
+            preview_delivery: None,
             typing: false,
             about: None,
             username: None,
@@ -372,7 +412,22 @@ pub enum MessageKind {
     /// its fetch lands.
     Video,
     Voice,
+    /// An audio file (a song or a recording sent as a
+    /// file, the wire audio payload without the
+    /// voice-note flag): a file card with a duration,
+    /// never the voice-note bubble, the core `Audio`
+    /// kind whole. The format label rides `body`, a
+    /// known file name rides `document_name`, the
+    /// announced size rides `document_size_bytes` and
+    /// the length rides `voice_secs`.
+    Audio,
     Document,
+    /// A sticker: bare artwork at sticker size, never
+    /// a photo card, the core `Sticker` kind whole.
+    /// Its still or fetched bytes ride `media_bytes`;
+    /// the body stays empty, a sticker carries no
+    /// caption, and previews name it a sticker.
+    Sticker,
     Location,
     /// A shared contact card; the standing rides
     /// [`Message::contact`].
@@ -387,6 +442,27 @@ pub enum MessageKind {
     /// whole. The card opens the order details, the
     /// egui order bubble.
     Order,
+    /// A standalone product message; the standing
+    /// rides [`Message::product`], the core `Product`
+    /// kind whole. The body carries the title for
+    /// previews, quotes and search.
+    Product,
+    /// A quick-reply buttons message; the standing
+    /// rides [`Message::interactive`], the core
+    /// `Buttons` kind whole. A received message's
+    /// plain buttons answer by wire id.
+    Buttons,
+    /// An interactive list message; the standing
+    /// rides [`Message::interactive`], the core
+    /// `ListMsg` kind whole. A received message's
+    /// rows answer by wire id.
+    ListMsg,
+    /// A carousel template message; the standing
+    /// rides [`Message::interactive`], the core
+    /// `Carousel` kind whole. Its card buttons carry
+    /// labels only, no wire id, so a tap falls back
+    /// to sending the label as text.
+    Carousel,
     /// A message whose content this client cannot
     /// render (a live location share above all): one
     /// quiet centered system line carrying the
@@ -408,6 +484,14 @@ pub enum MessageKind {
     /// and the body carries its own text. Never a
     /// participant bubble, the core `Notice` kind whole.
     Notice,
+    /// A typed summary the wire stated instead of
+    /// content (a pin or unpin, an album header, a
+    /// channel comment with no readable inner body, a
+    /// group invite): the body carries its label and
+    /// the stream paints one centered system chip,
+    /// never a participant bubble, the core `System`
+    /// kind whole.
+    System,
 }
 
 /// Which official notice a [`MessageKind::Notice`]
@@ -458,15 +542,45 @@ pub enum EventRsvp {
     NotGoing,
 }
 
+/// One other voter's latest ballot, the row the View
+/// votes expansion paints. The label is resolved where
+/// the ballot lands (the adapter's person label, the
+/// demo fixture's name), never a raw address, and the
+/// wire identity rides beside it: the avatar tint seeds
+/// from the address, the chat list tint for that
+/// identity, and the shell fetches the picture through
+/// the sender-avatar funnel while the expansion stands
+/// open. A voter with no wire identity (the demo
+/// fixture) carries no address, seeds from the name and
+/// claims no fetch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PollVoter {
+    /// Display label, never a raw address.
+    pub label: String,
+    /// Option indices this voter picked.
+    pub picks: Vec<usize>,
+    /// The voter's wire address, when the ballot stated
+    /// one.
+    pub address: Option<String>,
+    /// Avatar tint seed: the identity seed behind
+    /// `address`, the name seed only without one.
+    pub avatar_seed: u8,
+    /// Landed profile photo bytes, stamped by the shell
+    /// from the sender-avatar funnel; the adapter files
+    /// none, so a standing poll never carries a stale
+    /// picture of its own.
+    pub photo: Option<PhotoBytes>,
+    /// The picture fetch stands in flight, stamped with
+    /// `photo` whole.
+    pub photo_loading: bool,
+}
+
 /// A poll message's standing, the wire
 /// `LiveMessageKind::Poll` whole plus the voter rows the
 /// View votes expansion paints. `voters` is every other
-/// voter's latest ballot as a display label with their
-/// picks, in first-seen order; my own ballot lives in
-/// `my_votes` alone, the egui split, and the surface
-/// builds my row from it. Labels are resolved where the
-/// ballot lands (the adapter's person label, the demo
-/// fixture's name), never a raw address.
+/// voter's latest ballot in first-seen order; my own
+/// ballot lives in `my_votes` alone, the egui split,
+/// and the surface builds my row from it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PollMessage {
     pub question: String,
@@ -478,10 +592,10 @@ pub struct PollMessage {
     pub my_votes: Vec<usize>,
     /// Quiz: the correct option index, when known.
     pub correct: Option<usize>,
-    /// Other voters' latest ballots, display label and
-    /// picks; empty when no ballot was exposed, in which
-    /// case the expanded View votes area invents no rows.
-    pub voters: Vec<(String, Vec<usize>)>,
+    /// Other voters' latest ballots; empty when no
+    /// ballot was exposed, in which case the expanded
+    /// View votes area invents no rows.
+    pub voters: Vec<PollVoter>,
 }
 
 impl PollMessage {
@@ -490,7 +604,9 @@ impl PollMessage {
     /// own, so a plain u32 sum could overflow.
     #[must_use]
     pub fn total_votes(&self) -> u64 {
-        self.options.iter().map(|(_, votes)| u64::from(*votes)).sum()
+        self.options
+            .iter()
+            .fold(0_u64, |total, (_, votes)| total.saturating_add(u64::from(*votes)))
     }
 
     /// Whether a quiz's correct answer is revealed to
@@ -589,6 +705,162 @@ pub struct OrderMessage {
     pub status: String,
 }
 
+
+/// A standalone product message's standing, the wire
+/// `LiveMessageKind::Product` whole: the snapshot a
+/// business sent into the chat. The thumbnail is the
+/// picture the sender embedded; a product without one
+/// stands on its labelled tile, nothing is fetched to
+/// fill it. The body carries the title for previews,
+/// quotes and search.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ProductMessage {
+    pub title: String,
+    pub description: String,
+    /// Price in thousandths of the currency unit.
+    pub price_amount_1000: Option<i64>,
+    pub currency: String,
+    pub retailer_id: String,
+    pub url: String,
+    pub catalog_title: String,
+    pub footer: String,
+    pub thumbnail: Option<PhotoBytes>,
+}
+
+/// Which wire family a [`MessageKind::Buttons`]
+/// message arrived as, the core `ButtonsFlavor`
+/// whole: the answer proto differs per family, so
+/// the flavor travels with the message to the send
+/// path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ButtonsFlavor {
+    /// A `buttonsMessage`: answered with a buttons response.
+    #[default]
+    Buttons,
+    /// A hydrated template message: answered with a
+    /// template button reply naming the button index.
+    Template,
+    /// An `interactiveMessage` native-flow button
+    /// set: answered with an interactive response.
+    Interactive,
+}
+
+/// What activating an [`InteractiveButton`] does
+/// when it is more than a quick reply, the core
+/// `ButtonAction` whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ButtonAction {
+    /// Open this URL with the system handler.
+    Url(String),
+    /// Hand this phone number to the system handler.
+    Call(String),
+    /// Copy this code to the clipboard.
+    CopyCode(String),
+}
+
+/// One button of a [`MessageKind::Buttons`]
+/// message, the wire `LiveButton` whole: the id an
+/// answer names, the label, the wire index a
+/// template answer names, and the action payload
+/// when the button carries one instead of a plain
+/// quick reply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractiveButton {
+    pub id: String,
+    pub text: String,
+    pub index: u32,
+    pub action: Option<ButtonAction>,
+}
+
+/// One pickable row of a list section: the wire id
+/// an answer names, its title and description.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractiveListRow {
+    pub id: String,
+    pub title: String,
+    pub description: String,
+}
+
+/// One section of a [`MessageKind::ListMsg`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractiveListSection {
+    pub title: String,
+    pub rows: Vec<InteractiveListRow>,
+}
+
+/// One card of a [`MessageKind::Carousel`]. Its
+/// buttons are labels only: the wire card carries
+/// no button id, so no answer proto can name one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InteractiveCard {
+    pub title: String,
+    pub body: String,
+    pub image: Option<String>,
+    /// The header media's own thumbnail bytes, the
+    /// wire `LiveCard` thumbnail whole: the tile
+    /// paints this picture when it stands, and the
+    /// image label's placeholder when it does not. A
+    /// fetched header picture lands in this same
+    /// field, upgrading the placeholder whole.
+    pub thumbnail: Option<PhotoBytes>,
+    /// The header picture can be fetched: the wire
+    /// card carried a complete download reference, or
+    /// the demo card stands behind the demo fetch.
+    /// A card with neither bytes nor a fetch stands
+    /// on its label alone and is never asked about.
+    pub image_fetchable: bool,
+    pub buttons: Vec<String>,
+}
+
+/// An interactive message's standing, the wire
+/// buttons, list and carousel kinds whole. The
+/// message body carries the buttons body, the list
+/// title or the carousel body, for previews,
+/// quotes and search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InteractiveMessage {
+    Buttons {
+        footer: String,
+        flavor: ButtonsFlavor,
+        buttons: Vec<InteractiveButton>,
+    },
+    List {
+        description: String,
+        button_label: String,
+        footer: String,
+        sections: Vec<InteractiveListSection>,
+    },
+    Carousel {
+        cards: Vec<InteractiveCard>,
+    },
+}
+
+impl InteractiveMessage {
+    /// The choice a tap on button or row `choice`
+    /// (a flat index across buttons, or across list
+    /// rows in section order) names: whether it is a
+    /// list row, its wire id, its label, the buttons
+    /// flavor and the wire button index. `None` when
+    /// the index names no choice, and for a carousel,
+    /// whose labels carry no id to answer with.
+    #[must_use]
+    pub fn choice(&self, choice: usize) -> Option<(bool, &str, &str, ButtonsFlavor, u32)> {
+        match self {
+            Self::Buttons { flavor, buttons, .. } => buttons
+                .get(choice)
+                .map(|button| {
+                    (false, button.id.as_str(), button.text.as_str(), *flavor, button.index)
+                }),
+            Self::List { sections, .. } => sections
+                .iter()
+                .flat_map(|section| &section.rows)
+                .nth(choice)
+                .map(|row| (true, row.id.as_str(), row.title.as_str(), ButtonsFlavor::Buttons, 0)),
+            Self::Carousel { .. } => None,
+        }
+    }
+}
+
 /// One resolved mention standing in a display body: the
 /// exact text and the byte range it occupies there. The
 /// range is what makes the paint occurrence-aware: only
@@ -608,7 +880,10 @@ impl MentionSpan {
     /// prefixed to the body it stands in.
     #[must_use]
     pub fn shifted(&self, offset: usize) -> Self {
-        Self { text: self.text.clone(), range: self.range.start + offset..self.range.end + offset }
+        Self {
+            text: self.text.clone(),
+            range: self.range.start.saturating_add(offset)..self.range.end.saturating_add(offset),
+        }
     }
 }
 
@@ -668,6 +943,17 @@ pub struct Message {
     /// once seen and `Delivered` before that.
     pub status: MessageStatus,
     pub starred: bool,
+    /// Kept in the chat: a disappearing message exempt
+    /// from its chat's timer, the wire keep-in-chat
+    /// standing (core `Message.kept`, the archive
+    /// `FLAG_KEPT` bit). Only meaningful with
+    /// `expires_at` set; the bubble meta carries the
+    /// bookmark mark while it stands.
+    pub kept: bool,
+    /// Unix second at which this message disappears,
+    /// the wire `LiveMessage.expires_at` whole; `0`
+    /// never expires. A kept message stands past it.
+    pub expires_at: i64,
     /// Pinned in the chat by someone, the wire
     /// `LiveMessage.pinned` / core `Message.pinned`.
     pub pinned: bool,
@@ -747,9 +1033,10 @@ pub struct Message {
     /// The sender edited this message; the bubble meta
     /// carries the native edited mark beside the time.
     pub edited: bool,
-    /// Voice-note length in whole seconds; 0 when the
-    /// wire stated none. Only meaningful for
-    /// [`MessageKind::Voice`].
+    /// Voice-note or audio-file length in whole
+    /// seconds; 0 when the wire stated none. Only
+    /// meaningful for [`MessageKind::Voice`] and
+    /// [`MessageKind::Audio`].
     pub voice_secs: u32,
     /// Voice-note waveform preview bytes as the wire
     /// carried them (one level per bar), or the levels a
@@ -765,6 +1052,12 @@ pub struct Message {
     /// stated none. Only meaningful for
     /// [`MessageKind::Video`].
     pub video_secs: u32,
+    /// Video announced size in bytes, the wire media
+    /// size; 0 when the wire stated none. Only
+    /// meaningful for [`MessageKind::Video`]. The tile
+    /// chip states it beside the length, the native
+    /// undownloaded tile.
+    pub video_size_bytes: u64,
     /// The sender marked the clip as a GIF: it loops
     /// and wears the GIF badge, the wire `gifPlayback`.
     pub gif_playback: bool,
@@ -796,6 +1089,13 @@ pub struct Message {
     /// The order standing; `Some` exactly for
     /// [`MessageKind::Order`].
     pub order: Option<OrderMessage>,
+    /// The product standing; `Some` exactly for
+    /// [`MessageKind::Product`].
+    pub product: Option<ProductMessage>,
+    /// The interactive standing; `Some` exactly for
+    /// [`MessageKind::Buttons`], [`MessageKind::ListMsg`]
+    /// and [`MessageKind::Carousel`].
+    pub interactive: Option<InteractiveMessage>,
     /// The link preview the sender attached, when
     /// the wire carried one; `None` paints the body
     /// alone and nothing is fetched to fill it.
@@ -822,6 +1122,8 @@ impl Message {
             sent_at,
             status: MessageStatus::Read,
             starred: false,
+            kept: false,
+            expires_at: 0,
             pinned: false,
             forwarded: false,
             forwarding_score: 0,
@@ -840,6 +1142,7 @@ impl Message {
             voice_waveform: None,
             voice_played: false,
             video_secs: 0,
+            video_size_bytes: 0,
             gif_playback: false,
             video_note: false,
             video_source: None,
@@ -848,6 +1151,8 @@ impl Message {
             contact: None,
             event: None,
             order: None,
+            product: None,
+            interactive: None,
             link_preview: None,
             notice: None,
         }
@@ -863,7 +1168,23 @@ impl Message {
 
     #[must_use]
     pub fn is_outgoing(&self) -> bool {
-        self.sender == Sender::Me
+        // A system row or an official notice is nobody's
+        // outgoing message, even when the pin that
+        // raised it was mine, the core `is_mine` rule.
+        self.sender == Sender::Me && !matches!(self.kind, MessageKind::System | MessageKind::Notice)
+    }
+
+    /// Whether this message's disappearing timer has
+    /// run out at `now` (unix seconds), the core
+    /// `Message::is_expired` rule whole: a kept
+    /// message stands past its timer, and a message
+    /// with no timer (`expires_at` zero or negative,
+    /// the corrupt-row shape) never expires. The
+    /// expiry second itself is due, so a sweep at
+    /// exactly `expires_at` takes the message.
+    #[must_use]
+    pub fn is_expired(&self, now: i64) -> bool {
+        !self.kept && self.expires_at > 0 && self.expires_at <= now
     }
 
     /// The forwarded line the bubble head carries, and
@@ -910,16 +1231,30 @@ impl Message {
             MessageKind::Text
             | MessageKind::Image
             | MessageKind::Video
+            | MessageKind::Buttons
+            | MessageKind::ListMsg
+            | MessageKind::Carousel
+            | MessageKind::Product
             | MessageKind::Unsupported => Some(&self.body),
             MessageKind::Document => self.document_name.as_deref().filter(|name| !name.is_empty()),
+            // An audio file searches by its file name
+            // when one stands, else by the format label
+            // its body carries.
+            MessageKind::Audio => self
+                .document_name
+                .as_deref()
+                .filter(|name| !name.is_empty())
+                .or_else(|| (!self.body.is_empty()).then_some(self.body.as_str())),
             MessageKind::Voice
+            | MessageKind::Sticker
             | MessageKind::Location
             | MessageKind::Contact
             | MessageKind::Poll
             | MessageKind::Event
             | MessageKind::Order
             | MessageKind::Unavailable
-            | MessageKind::Notice => None,
+            | MessageKind::Notice
+            | MessageKind::System => None,
         }
     }
 
@@ -928,7 +1263,7 @@ impl Message {
     #[must_use]
     pub fn matches_search(&self, needle: &str) -> bool {
         !needle.is_empty()
-            && self.search_text().is_some_and(|text| text.to_lowercase().contains(needle))
+            && self.search_text().is_some_and(|text| field_matches_token(text, needle))
     }
 
     /// The media bytes a surface may paint for this
@@ -943,6 +1278,298 @@ impl Message {
         } else {
             self.media_bytes.as_ref()
         }
+    }
+
+    /// The localized system chip label for a typed
+    /// summary whose body is one of the backend
+    /// classifier's fixed English labels, resolved
+    /// through the catalog in `locale`: the batch 138
+    /// pin, unpin, album and channel comment labels and
+    /// every other fixed summary the classifier states
+    /// (poll results, a sticker pack, a channel invite
+    /// or update, the encrypted labels and the rest of
+    /// the unhandled set). `None` for every other
+    /// message and for a summary carrying its own
+    /// words (a group invite's group name above all),
+    /// whose body paints as stated.
+    #[must_use]
+    pub fn system_chip_label(&self, locale: crate::i18n::Locale) -> Option<&'static str> {
+        if self.kind != MessageKind::System {
+            return None;
+        }
+        self.typed_summary_key().map(|key| crate::i18n::t(key, locale))
+    }
+
+    /// The one door every typed summary localizes
+    /// through: when this message's body is only the
+    /// backend classifier's fixed English summary for
+    /// its kind (a product with no title, a poll with
+    /// no question, an event with no name, a GIF, a
+    /// sticker, an audio format label, a carousel,
+    /// buttons or a list with no words of their own, a
+    /// system chip, an unsupported payload's kind
+    /// label, an official notice sentence), the same
+    /// summary in `locale`, resolved through the
+    /// catalog. `None` when the body carries its own
+    /// words (a caption, a question, a title, a group
+    /// name), which paint as stated in every locale;
+    /// the demo fixture's English words are its own and
+    /// stand the same way. Standing fields decide
+    /// where they can, so a poll whose question is
+    /// literally the kind word keeps its question.
+    #[must_use]
+    pub fn typed_summary_label(&self, locale: crate::i18n::Locale) -> Option<String> {
+        // The two summaries carrying a value inside the
+        // label: an audio file's format and a business
+        // notice naming the business.
+        if self.kind == MessageKind::Audio && self.document_name.as_deref().is_none_or(str::is_empty) {
+            if let Some(format) = self.body.strip_suffix(" audio file") {
+                if matches!(format, "MP3" | "M4A" | "OGG" | "WAV" | "FLAC" | "AAC" | "WebM") {
+                    return Some(crate::i18n::tf(
+                        "conversation.summary_audio_format",
+                        locale,
+                        &[("format", format)],
+                    ));
+                }
+            }
+        }
+        if self.kind == MessageKind::Notice {
+            for (prefix, suffix, key) in [
+                (
+                    "This chat is with ",
+                    "'s verified account. Click for more info.",
+                    "conversation.summary_notice_biz_intro_verified",
+                ),
+                (
+                    "",
+                    " is no longer registered as a business account.",
+                    "conversation.summary_notice_biz_no_longer",
+                ),
+                (
+                    "",
+                    " now uses Facebook and other companies to manage its WhatsApp \
+                     conversations. Click to learn how this changes privacy in this chat.",
+                    "conversation.summary_notice_biz_now_fb",
+                ),
+                (
+                    "",
+                    " now uses Facebook to manage its WhatsApp conversations. Click to learn \
+                     how this changes privacy in this chat.",
+                    "conversation.summary_notice_biz_now_self",
+                ),
+            ] {
+                if let Some(name) = self
+                    .body
+                    .strip_prefix(prefix)
+                    .and_then(|rest| rest.strip_suffix(suffix))
+                    .filter(|name| !name.trim().is_empty())
+                {
+                    return Some(crate::i18n::tf(key, locale, &[("name", name)]));
+                }
+            }
+        }
+        // A labelled summary carries its fixed label
+        // beside the words the sender stated (an
+        // invite's name and caption, a live location
+        // share's caption; the backend composition):
+        // the label localizes and the own words stand
+        // as stated, the audio format rule whole.
+        if matches!(self.kind, MessageKind::System | MessageKind::Unsupported) {
+            for (prefix, key) in [
+                ("Group invite: ", "conversation.summary_group_invite"),
+                ("Channel invite: ", "conversation.summary_channel_invite"),
+                ("Live location: ", "conversation.summary_live_location"),
+            ] {
+                if let Some(words) =
+                    self.body.strip_prefix(prefix).filter(|words| !words.trim().is_empty())
+                {
+                    return Some(format!("{}: {words}", crate::i18n::t(key, locale)));
+                }
+            }
+        }
+        self.typed_summary_key().map(|key| crate::i18n::t(key, locale).to_owned())
+    }
+
+    /// The contact card's detail line when it is a
+    /// fixed summary instead of a number: the neutral
+    /// card label, or the count a multi-contact share
+    /// states, in `locale`. A real number stands as
+    /// stated.
+    #[must_use]
+    pub fn contact_detail_label(&self, locale: crate::i18n::Locale) -> Option<String> {
+        let phone = &self.contact.as_ref()?.phone;
+        if phone == "Contact card" {
+            return Some(crate::i18n::t("conversation.summary_contact_card", locale).to_owned());
+        }
+        let count = phone.strip_suffix(" contacts")?;
+        count
+            .parse::<u32>()
+            .ok()
+            .map(|_| crate::i18n::tf("business.contacts_many", locale, &[("count", count)]))
+    }
+
+    /// The catalog key of this message's fixed typed
+    /// summary, the match [`Message::typed_summary_label`]
+    /// and [`Message::system_chip_label`] share.
+    fn typed_summary_key(&self) -> Option<&'static str> {
+        let body = self.body.as_str();
+        let key = match self.kind {
+            // The classifier's fixed labels whole: the
+            // typed summaries, the unhandled set an
+            // unsupported payload names itself by, and
+            // the invite and update fallbacks. A label
+            // carrying its own words (a group or channel
+            // name) matches nothing and stands.
+            MessageKind::System | MessageKind::Unsupported => match body {
+                "Pinned a message" => "conversation.system_pinned_message",
+                "Unpinned a message" => "conversation.system_unpinned_message",
+                "Album" => "conversation.system_album",
+                "Channel comment" => "conversation.system_channel_comment",
+                "Channel invite" => "conversation.summary_channel_invite",
+                "Channel update" => "conversation.summary_channel_update",
+                "Sticker pack" => "conversation.summary_sticker_pack",
+                "Poll results" => "conversation.summary_poll_results",
+                "Poll option added" => "conversation.summary_poll_option_added",
+                "Scheduled call" => "conversation.summary_scheduled_call",
+                "Scheduled call edited" => "conversation.summary_scheduled_call_edited",
+                "Music" => "conversation.summary_music",
+                "Group invite" => "conversation.summary_group_invite",
+                "Deleted update" => "conversation.summary_deleted_update",
+                "Live location" => "conversation.summary_live_location",
+                "Encrypted message" => "conversation.summary_encrypted_message",
+                "Encrypted reaction" => "conversation.summary_encrypted_reaction",
+                "Encrypted response" => "conversation.summary_encrypted_response",
+                "Unavailable message" => "conversation.summary_unavailable_message",
+                "Reply" => "conversation.summary_reply",
+                "Template message" => "conversation.summary_template_message",
+                "Phone number request" => "conversation.summary_phone_number_request",
+                "Location request" => "conversation.summary_location_request",
+                "Payment" => "conversation.summary_payment",
+                "Payment request" => "conversation.summary_payment_request",
+                "Payment request cancelled" => "conversation.summary_payment_request_cancelled",
+                "Payment request declined" => "conversation.summary_payment_request_declined",
+                "Payment invite" => "conversation.summary_payment_invite",
+                "Payment reminder" => "conversation.summary_payment_reminder",
+                "Invoice" => "conversation.summary_invoice",
+                "Conditionally revealed message" => {
+                    "conversation.summary_conditionally_revealed"
+                }
+                "Status mention" => "conversation.summary_status_mention",
+                "Group status" => "conversation.summary_group_status",
+                "Question" => "conversation.summary_question",
+                "Question answer" => "conversation.summary_question_answer",
+                "Shared chat history" => "conversation.summary_shared_chat_history",
+                "AI response" => "conversation.summary_ai_response",
+                "Call" => "conversation.summary_call",
+                "Message" => "conversation.summary_message",
+                _ => return None,
+            },
+            MessageKind::Poll
+                if body.is_empty()
+                    || (body == "Poll"
+                        && self.poll.as_ref().is_none_or(|poll| poll.question.is_empty())) =>
+            {
+                "starred.kind_poll"
+            }
+            MessageKind::Event if body == "Event canceled" => "event.canceled",
+            MessageKind::Event
+                if body.is_empty()
+                    || (body == "Event"
+                        && self.event.as_ref().is_none_or(|event| event.name.is_empty())) =>
+            {
+                "starred.kind_event"
+            }
+            MessageKind::Product
+                if (body.is_empty() || body == "Product")
+                    && self.product.as_ref().is_none_or(|product| product.title.is_empty()) =>
+            {
+                "business.product"
+            }
+            MessageKind::Order if body.is_empty() || body == "Order" => "business.order",
+            MessageKind::Buttons if body.is_empty() || body == "Buttons" => {
+                "conversation.summary_buttons"
+            }
+            MessageKind::ListMsg if body.is_empty() || body == "List" => {
+                "conversation.summary_list"
+            }
+            MessageKind::Carousel if body.is_empty() || body == "Carousel" => "message.carousel",
+            MessageKind::Contact
+                if (body.is_empty() || body == "Contact card")
+                    && self.contact.as_ref().is_none_or(|contact| contact.name.is_empty()) =>
+            {
+                "attach.contact"
+            }
+            MessageKind::Location if body == "Shared location" => {
+                "conversation.summary_shared_location"
+            }
+            MessageKind::Location if body.is_empty() => "attach.location",
+            MessageKind::Audio
+                if self.document_name.as_deref().is_none_or(str::is_empty)
+                    && ((body.is_empty() && self.voice_secs == 0) || body == "Audio" || body == "Audio file") =>
+            {
+                "message.audio_file"
+            }
+            MessageKind::Image if body == "Photo" => "message.photo",
+            MessageKind::Video if body == "GIF" || (body == "Video" && self.gif_playback) => {
+                "message.gif"
+            }
+            MessageKind::Video if body == "Video" && self.video_note => "message.video_note",
+            MessageKind::Video if body == "Video" => "message.video",
+            MessageKind::Voice if body == "Voice message" && self.voice_secs == 0 => {
+                "voice.record_label"
+            }
+            MessageKind::Document
+                if body == "Document"
+                    && self.document_name.as_deref().is_none_or(str::is_empty) =>
+            {
+                "message.document"
+            }
+            MessageKind::Sticker if body.is_empty() || body == "Sticker" => "stickers.sticker",
+            MessageKind::Notice => match body {
+                "Notice" => "conversation.summary_notice",
+                "You received a one-time passcode. For added security, you can only see it \
+                 on your primary device for WhatsApp. Learn more" => {
+                    "conversation.summary_otp_notice"
+                }
+                "Messages and calls are end-to-end encrypted." => {
+                    "conversation.summary_notice_encryption"
+                }
+                "Messages and calls are now end-to-end encrypted." => {
+                    "conversation.summary_notice_encryption_now"
+                }
+                "AI from Meta receives messages to improve AI quality and generate messages \
+                 for this business. Click to learn more" => {
+                    "conversation.summary_notice_meta_ai_1p"
+                }
+                "This AI is from a third-party developer. Meta receives your AI chats to \
+                 improve its AI quality. Tap to learn more" => {
+                    "conversation.summary_notice_meta_ai_3p"
+                }
+                "This business uses a secure service from Meta to manage this chat. Click to \
+                 learn more." => "conversation.summary_notice_biz_platform_fb",
+                "This business works with other companies to manage this chat. Click to learn \
+                 more." => "conversation.summary_notice_biz_platform_bsp",
+                "This business is now using a secure service from Meta to manage this chat. \
+                 Click to learn more." => "conversation.summary_notice_biz_platform_now_fb",
+                "This business is now working with other companies to manage this chat. Click \
+                 to learn more." => "conversation.summary_notice_biz_platform_now_bsp",
+                "This chat is with a business account. Click for more info." => {
+                    "conversation.summary_notice_biz_intro"
+                }
+                "This chat is with a business account that uses Facebook and other companies \
+                 to manage its WhatsApp conversations. Click to learn more about privacy in \
+                 this chat." => "conversation.summary_notice_biz_unverified_fb",
+                "This chat is with a business account. Click to learn more about privacy in \
+                 this chat." => "conversation.summary_notice_biz_unverified",
+                "This chat is with a business account that uses Facebook to manage its \
+                 WhatsApp conversations. Click to learn more about privacy in this chat." => {
+                    "conversation.summary_notice_biz_unverified_self"
+                }
+                _ => return None,
+            },
+            _ => return None,
+        };
+        Some(key)
     }
 
     /// One-line preview used by the chat list, with a media label when the
@@ -969,9 +1596,16 @@ impl Message {
             return match self.kind {
                 MessageKind::Image => label("message.photo").to_owned(),
                 MessageKind::Video if self.video_note => label("message.video_note").to_owned(),
+                // A GIF rides the wire as a video with
+                // gif playback and previews as a GIF,
+                // the gallery kind whole, never as an
+                // ordinary video.
+                MessageKind::Video if self.gif_playback => label("message.gif").to_owned(),
                 MessageKind::Video => label("message.video").to_owned(),
                 MessageKind::Voice => label("voice.record_label").to_owned(),
+                MessageKind::Audio => label("message.audio_file").to_owned(),
                 MessageKind::Document => label("message.document").to_owned(),
+                MessageKind::Sticker => label("stickers.sticker").to_owned(),
                 MessageKind::Text
                 | MessageKind::Location
                 | MessageKind::Contact
@@ -979,9 +1613,23 @@ impl Message {
                 | MessageKind::Poll
                 | MessageKind::Event
                 | MessageKind::Order
+                | MessageKind::Product
+                | MessageKind::Buttons
+                | MessageKind::ListMsg
+                | MessageKind::Carousel
                 | MessageKind::Unavailable
-                | MessageKind::Notice => label("view_once.label").to_owned(),
+                | MessageKind::Notice
+                | MessageKind::System => label("view_once.label").to_owned(),
             };
+        }
+        // A typed summary previews as its localized
+        // label alone, the one door every surface
+        // reads: no kind prefix repeating the label
+        // (Product: Product) and no backend English on
+        // an Indonesian row. A body carrying its own
+        // words falls through to the painted rules.
+        if let Some(summary) = self.typed_summary_label(locale) {
+            return summary;
         }
         // Previews read the painted text: mention display
         // names in place of wire numbers, rich markers
@@ -993,6 +1641,7 @@ impl Message {
             MessageKind::Video if self.video_note => {
                 labelled(label("message.video_note"), &painted)
             }
+            MessageKind::Video if self.gif_playback => labelled(label("message.gif"), &painted),
             MessageKind::Video => labelled(label("message.video"), &painted),
             MessageKind::Voice => {
                 if self.voice_secs > 0 {
@@ -1000,6 +1649,20 @@ impl Message {
                 } else {
                     labelled(label("voice.record_label"), &painted)
                 }
+            }
+            MessageKind::Audio => {
+                let detail = if let Some(name) =
+                    self.document_name.as_deref().filter(|name| !name.is_empty())
+                {
+                    name.to_owned()
+                } else if !painted.is_empty() {
+                    painted.clone()
+                } else if self.voice_secs > 0 {
+                    voice_duration_label(self.voice_secs)
+                } else {
+                    String::new()
+                };
+                labelled(label("message.audio_file"), &detail)
             }
             MessageKind::Document => labelled(
                 label("message.document"),
@@ -1009,16 +1672,40 @@ impl Message {
                     &painted
                 },
             ),
+            // A sticker previews by its kind alone: it
+            // carries no caption for a snippet to state,
+            // the core PreviewMedia sticker label whole.
+            MessageKind::Sticker => label("stickers.sticker").to_owned(),
             MessageKind::Location => labelled(label("attach.location"), &painted),
-            // The body carries the question and the name,
-            // the egui preview for both kinds.
+            // A poll and an event preview under their
+            // kind label beside the question and the
+            // name the body carries, the core
+            // PreviewMedia poll and event labels whole:
+            // bare, the question reads as a text the
+            // sender typed. A canceled event previews
+            // as canceled, the egui body rule, never
+            // under the name of a gathering that will
+            // not happen.
+            MessageKind::Poll => labelled(label("starred.kind_poll"), &painted),
+            MessageKind::Event if self.event.as_ref().is_some_and(|event| event.canceled) => {
+                label("event.canceled").to_owned()
+            }
+            MessageKind::Event => labelled(label("starred.kind_event"), &painted),
+            MessageKind::Product => labelled(label("business.product"), &painted),
             MessageKind::Contact
             | MessageKind::Unsupported
-            | MessageKind::Poll
-            | MessageKind::Event
             | MessageKind::Order
+            | MessageKind::Buttons
+            | MessageKind::ListMsg
+            | MessageKind::Carousel
             | MessageKind::Unavailable
             | MessageKind::Notice => painted,
+            // A typed summary previews under the same
+            // localized label its chip paints; a summary
+            // carrying its own words keeps them.
+            MessageKind::System => self
+                .system_chip_label(locale)
+                .map_or(painted, str::to_owned),
         }
     }
 
@@ -1051,11 +1738,27 @@ pub enum PinDuration {
 pub const QUICK_REACTIONS: [&str; 6] =
     ["\u{1f44d}", "\u{2764}\u{fe0f}", "\u{1f602}", "\u{1f62e}", "\u{1f622}", "\u{1f64f}"];
 
+/// Whether two reaction glyphs are the one reaction:
+/// the variation selector (U+FE0F) is presentation,
+/// not identity, so the bare heart some clients send
+/// (U+2764) and the emoji-presentation heart the quick
+/// strip sends (U+2764 U+FE0F) toggle, highlight and
+/// tally as one, the fold the tally paint already
+/// applies. A glyph of selectors alone names no
+/// reaction and matches nothing.
+#[must_use]
+pub fn same_reaction(a: &str, b: &str) -> bool {
+    a.chars().any(|c| c != '\u{fe0f}')
+        && a.chars()
+            .filter(|c| *c != '\u{fe0f}')
+            .eq(b.chars().filter(|c| *c != '\u{fe0f}'))
+}
+
 fn adjust_tally(out: &mut Vec<(String, u32)>, emoji: &str, delta: i64) {
-    if let Some(entry) = out.iter_mut().find(|(e, _)| e == emoji) {
-        entry.1 = (i64::from(entry.1) + delta).clamp(0, i64::from(u32::MAX)) as u32;
+    if let Some(entry) = out.iter_mut().find(|(e, _)| same_reaction(e, emoji)) {
+        entry.1 = i64::from(entry.1).saturating_add(delta).clamp(0, i64::from(u32::MAX)) as u32;
     } else if delta > 0 {
-        out.push((emoji.to_owned(), delta as u32));
+        out.push((emoji.to_owned(), delta.min(i64::from(u32::MAX)) as u32));
     }
     out.retain(|(_, n)| *n > 0);
 }
@@ -1071,7 +1774,7 @@ pub fn apply_my_reaction(
     tapped: &str,
 ) -> (Vec<(String, u32)>, Option<String>) {
     let mut out: Vec<(String, u32)> = reactions.to_vec();
-    if current_mine == Some(tapped) {
+    if current_mine.is_some_and(|mine| same_reaction(mine, tapped)) {
         adjust_tally(&mut out, tapped, -1);
         return (out, None);
     }
@@ -1097,7 +1800,7 @@ pub fn apply_actor_reaction(
     next: &str,
 ) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = reactions.to_vec();
-    if previous == Some(next) {
+    if previous.is_some_and(|old| same_reaction(old, next)) {
         return out;
     }
     if let Some(old) = previous {
@@ -1187,16 +1890,136 @@ pub(crate) fn search_tokens(query: &str) -> Vec<String> {
     query.split_whitespace().map(str::to_lowercase).collect()
 }
 
-/// Whether every search token stands in at least one
-/// of `fields`, case-insensitively: the token half of
-/// the egui `filter_chats` rule over the fields a
-/// caller can state honestly (title, preview, preview
-/// sender, message bodies). An empty token set matches
-/// everything, the resting list.
+/// Whether `field` contains the already-lowercased
+/// `token`, case-insensitively, with the exact answer
+/// `field.to_lowercase().contains(token)` gives and
+/// none of its allocation on the common paths: an
+/// exact hit answers at once, an ASCII field folds by
+/// byte comparison in place, and only a non-ASCII
+/// field that missed exactly pays for the folded copy.
+/// Search runs this over every cached body on the
+/// render path, so folding each body first stood a
+/// full copy of the message cache in front of every
+/// frame a query was standing.
 #[must_use]
-pub(crate) fn tokens_match_fields(tokens: &[String], fields: &[String]) -> bool {
-    let folded: Vec<String> = fields.iter().map(|field| field.to_lowercase()).collect();
-    tokens.iter().all(|token| folded.iter().any(|field| field.contains(token.as_str())))
+pub(crate) fn field_matches_token(field: &str, token: &str) -> bool {
+    if field.contains(token) {
+        return true;
+    }
+    if field.is_ascii() {
+        if !token.is_ascii() || token.is_empty() || field.len() < token.len() {
+            return false;
+        }
+        // Fold into a stack buffer and let the string
+        // search run its memchr prefilter over the
+        // folded bytes: the heap fold this replaced
+        // measured faster than any per-position walk,
+        // and the buffer keeps its speed without its
+        // allocation. A field past the buffer folds on
+        // the heap, the rare long body.
+        let mut buffer = [0_u8; 512];
+        if field.len() <= buffer.len() {
+            buffer[..field.len()].copy_from_slice(field.as_bytes());
+            buffer[..field.len()].make_ascii_lowercase();
+            return std::str::from_utf8(&buffer[..field.len()])
+                .is_ok_and(|folded| folded.contains(token));
+        }
+        return field.to_ascii_lowercase().contains(token);
+    }
+    field.to_lowercase().contains(token)
+}
+
+/// The mask of `tokens` standing in `text`, folded
+/// into `standing`: bit `i` answers token `i`. Only
+/// the tokens not already standing are searched, so
+/// a chat whose first body carries the whole query
+/// never rescans its remaining bodies for it. Callers
+/// keep `tokens` at 64 or fewer; past that the mask
+/// cannot name every token and the field-list rule
+/// answers instead.
+#[must_use]
+pub(crate) fn token_mask_for_text(text: &str, tokens: &[String], standing: u64) -> u64 {
+    let mut mask = standing;
+    for (index, token) in tokens.iter().enumerate() {
+        if mask & (1_u64 << index) == 0 && field_matches_token(text, token) {
+            mask |= 1_u64 << index;
+        }
+    }
+    mask
+}
+
+/// Every token standing, the full mask for `tokens`
+/// at 64 or fewer.
+#[must_use]
+pub(crate) fn full_token_mask(tokens: &[String]) -> u64 {
+    if tokens.len() >= 64 {
+        u64::MAX
+    } else {
+        (1_u64 << tokens.len()) - 1
+    }
+}
+
+/// Whether one chat answers a tokenised search whose
+/// body half already stands as `body_mask`: the title,
+/// the roster preview and its sender, and the cached
+/// last message's preview in both catalog locales and
+/// its sender answer the rest, the
+/// `DemoModel::chat_matches_search` field rule whole.
+/// The roster preview stands only while it can still
+/// name the newest activity: no cached message behind
+/// it, the cached last message's own preview, or an
+/// activity past the cache. A preview an edit, revoke
+/// or delete left behind matches nothing, so sealed
+/// or gone text never surfaces a row. Fields are read
+/// borrowed and the search stops the moment every
+/// token stands, so the owned previews are built only
+/// for a chat the cheap fields left undecided.
+#[must_use]
+pub(crate) fn chat_matches_search_masked(
+    chat: &Chat,
+    tokens: &[String],
+    last: Option<&Message>,
+    body_mask: u64,
+) -> bool {
+    let full = full_token_mask(tokens);
+    let mut mask = token_mask_for_text(&chat.name, tokens, body_mask);
+    if mask == full {
+        return true;
+    }
+    // The last preview builds once and answers both
+    // the stale-preview gate and its own field: per
+    // chat it stood built three times on the search
+    // path, an allocation each.
+    let last_preview = last.map(Message::preview);
+    let preview_stands = match (last, &last_preview) {
+        (Some(message), Some(preview)) => {
+            chat.preview == *preview || chat.last_activity > message.sent_at
+        }
+        _ => true,
+    };
+    if preview_stands {
+        mask = token_mask_for_text(&chat.preview, tokens, mask);
+        if let Some(sender) = &chat.preview_sender {
+            mask = token_mask_for_text(sender, tokens, mask);
+        }
+        if mask == full {
+            return true;
+        }
+    }
+    if let Some(last) = last {
+        if let Some(preview) = &last_preview {
+            mask = token_mask_for_text(preview, tokens, mask);
+        }
+        if mask != full {
+            mask = token_mask_for_text(&last.preview_in(crate::i18n::Locale::Id), tokens, mask);
+        }
+        if mask != full {
+            if let Sender::Other(sender) = &last.sender {
+                mask = token_mask_for_text(sender, tokens, mask);
+            }
+        }
+    }
+    mask == full
 }
 
 // ---------------------------------------------------------------------------
@@ -1536,6 +2359,9 @@ pub enum ChannelPostKind {
     Video,
     Voice,
     Document,
+    /// A sticker update: bare artwork at sticker
+    /// size, never a photo tile.
+    Sticker,
     Poll,
     Unsupported,
 }
@@ -1607,6 +2433,12 @@ pub struct CommunityOtherGroup {
     pub id: ChatId,
     pub name: String,
     pub member_count: Option<u32>,
+    /// The subgroup's avatar tint seed, derived from
+    /// its wire identity where one stands so the row
+    /// wears the tint its roster chat will wear once
+    /// joined; the seeded demo row, which states no
+    /// identity, keeps its name seed.
+    pub avatar_seed: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1813,7 +2645,7 @@ pub struct Settings {
     /// Whether the silent once-a-day update check runs
     /// on launch (egui `update_auto_check`, default on).
     pub update_auto_check: bool,
-    /// Keep whatNext in the system tray: closing the
+    /// Keep WhatNext in the system tray: closing the
     /// window hides it to the tray instead of quitting,
     /// while a tray host is running (egui
     /// `tray_residence`, on by default). Local preference:
@@ -1897,9 +2729,21 @@ pub struct Settings {
     /// Frame rate cap, 0, 30, 60 or 120 (egui
     /// `advanced_frame_cap`; 0 is unlimited).
     pub advanced_frame_cap: u32,
-    /// Interface motion switch (egui
-    /// `advanced_animations`, default on).
-    pub advanced_animations: bool,
+    /// Interface motion choice (egui
+    /// `advanced_animations`). `None` follows the
+    /// system reduced-motion setting; an explicit
+    /// choice always wins over the system, in both
+    /// directions.
+    pub advanced_animations: Option<bool>,
+    /// Increase contrast choice, the Accessibility
+    /// door's first promise: secondary and faint ink,
+    /// borders and the focus ring step toward primary
+    /// over the native tokens. GPUI-only document key
+    /// `advanced_high_contrast`. `None` follows the
+    /// system high-contrast setting, so the resting
+    /// paint stays the native table until the user or
+    /// the system asks for more.
+    pub advanced_high_contrast: Option<bool>,
     /// Verbose local logs on the next launch (egui
     /// `advanced_debug`, default off).
     pub advanced_debug: bool,
@@ -1909,7 +2753,7 @@ pub struct Settings {
     /// Image cache size percent, 50, 100, 200 or 400
     /// (egui `advanced_cache_scale`).
     pub advanced_cache_scale: u32,
-    /// The whatNext custom theme choice (accent, gradient
+    /// The WhatNext custom theme choice (accent, gradient
     /// stops, radius), the egui `custom_theme` document
     /// value. Local preference: no wire command carries
     /// it, the live adapter persists it beside the
@@ -1979,8 +2823,15 @@ impl MediaAutoDownload {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            profile_name: "You".to_owned(),
-            about: "Hey there! I am using whatNext.".to_owned(),
+            // No identity stands until the own profile
+            // lands: a default taken on the live path (a
+            // fresh backend, an empty stand-in) paints the
+            // honest unnamed placeholders, never a sample
+            // name or About as the account's. The labelled
+            // demo dataset seeds its own identity in
+            // [`DemoModel::demo`].
+            profile_name: String::new(),
+            about: String::new(),
             about_emoji: String::new(),
             about_expiry_secs: None,
             own_photo: None,
@@ -2023,7 +2874,8 @@ impl Default for Settings {
             theme_system: true,
             advanced_render_scale: 100,
             advanced_frame_cap: 0,
-            advanced_animations: true,
+            advanced_animations: None,
+            advanced_high_contrast: None,
             advanced_debug: false,
             advanced_media_cap: 1024,
             advanced_cache_scale: 100,
@@ -2038,34 +2890,197 @@ impl Default for Settings {
 // Model
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct DemoModel {
-    chats: Vec<Chat>,
-    messages: Vec<Message>,
-    statuses: Vec<StatusUpdate>,
-    own_statuses: Vec<StatusUpdate>,
+    /// The roster stamp: minted fresh where a
+    /// model stands up and where a chat edit,
+    /// landing or leaving moves the counts or
+    /// the selection tally eligibility below,
+    /// copied whole where a model clones, so a
+    /// standing tally cache keyed by the stamp
+    /// answers across generations while the
+    /// counts stand, and never answers for counts that
+    /// moved, two clones that move apart
+    /// minting stamps of their own. An edit
+    /// moving no count, a rename, a mute, a
+    /// preview or an unread move inside its
+    /// standing side of zero, mints nothing.
+    /// The stamp names no content, so equality
+    /// leaves it out whole.
+    roster_stamp: u64,
+    /// The four filter chip counts in chip
+    /// order and the Archived count, maintained
+    /// beside the chats: read in the one pass
+    /// where a model stands up, a snapshot
+    /// assembled fresh included, then settled
+    /// by the one chat an edit, landing or
+    /// leaving moves, so no paint or registry
+    /// phase pays a counts pass over the roster
+    /// and a roster edit moving no count pays
+    /// no pass behind it either. Equality
+    /// leaves them out: the chats name them.
+    chip_counts: [usize; 4],
+    archived_total: usize,
+    /// The heavy collections stand behind shared
+    /// ownership: a model clone, the snapshot a
+    /// refresh takes, bumps counts instead of
+    /// deep-copying every chat and cached message
+    /// (53 ms at 2,000 chats and 120,000 messages,
+    /// batch 127 load fixture), and the first edit
+    /// behind a shared collection copies that one
+    /// collection whole through `Rc::make_mut`, so
+    /// a snapshot never moves under the surface
+    /// painting it and an edit never leaks into a
+    /// standing snapshot.
+    chats: Rc<Vec<Chat>>,
+    /// The detached slot: a chat the conversation can
+    /// open while the roster never renders it, the egui
+    /// `detached_chat`. The offered Meta AI chat never
+    /// opened stands here until its first messages land
+    /// it in the roster; the chat list, its counts, the
+    /// badge and search read `chats` alone, so the slot
+    /// paints in none of them.
+    detached_chat: Option<Chat>,
+    /// The Meta AI chat the rail entry opens and reads
+    /// selected against, the egui `meta_ai_chat_id`:
+    /// the bot the directory offered this account, or a
+    /// bot chat already standing in the roster. `None`
+    /// when neither stands, and the flower's click is
+    /// then a no-op.
+    meta_ai_chat_id: Option<ChatId>,
+    messages: Rc<Vec<Message>>,
+    statuses: Rc<Vec<StatusUpdate>>,
+    own_statuses: Rc<Vec<StatusUpdate>>,
     status_audience: StatusAudience,
-    channels: Vec<Channel>,
-    communities: Vec<Community>,
-    calls: Vec<Call>,
-    labels: Vec<Label>,
+    channels: Rc<Vec<Channel>>,
+    communities: Rc<Vec<Community>>,
+    calls: Rc<Vec<Call>>,
+    labels: Rc<Vec<Label>>,
     pub settings: Settings,
     selected_chat: Option<ChatId>,
     search_query: String,
     filter: ChatFilter,
     label_filter: Option<String>,
-    drafts: BTreeMap<ChatId, String>,
+    drafts: Rc<BTreeMap<ChatId, String>>,
     now_minutes: i64,
     next_message_id: u64,
 }
 
-impl Default for DemoModel {
-    fn default() -> Self {
-        Self::demo()
+/// The next roster stamp to mint.
+static ROSTER_STAMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn mint_roster_stamp() -> u64 {
+    ROSTER_STAMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The counts one chat stands in: the four
+/// chips in chip order and the Archived
+/// destination, the [`ChatFilter::matches`]
+/// gates whole. A locked chat stands in
+/// none, an archived chat in the Archived
+/// count alone, a channel among them, and
+/// an unarchived channel in none.
+fn chat_count_seats(chat: &Chat) -> ([bool; 4], bool) {
+    if chat.locked {
+        return ([false; 4], false);
+    }
+    if chat.archived {
+        return ([false; 4], true);
+    }
+    if chat.is_channel() {
+        return ([false; 4], false);
+    }
+    (
+        [true, chat.unread_count > 0, chat.favorite, chat.is_group()],
+        false,
+    )
+}
+
+/// The chip and Archived counts over a
+/// roster whole, the one pass a model
+/// standing up pays beside the rows it
+/// already owns.
+fn roster_counts(chats: &[Chat]) -> ([usize; 4], usize) {
+    let mut counts = [0usize; 4];
+    let mut archived = 0usize;
+    for chat in chats {
+        let (seats, archived_seat) = chat_count_seats(chat);
+        for (count, seat) in counts.iter_mut().zip(seats) {
+            *count += usize::from(seat);
+        }
+        archived += usize::from(archived_seat);
+    }
+    (counts, archived)
+}
+
+impl PartialEq for DemoModel {
+    fn eq(&self, other: &Self) -> bool {
+        (Rc::ptr_eq(&self.chats, &other.chats) || self.chats == other.chats)
+            && (Rc::ptr_eq(&self.messages, &other.messages) || self.messages == other.messages)
+            && self.statuses == other.statuses
+            && self.own_statuses == other.own_statuses
+            && self.status_audience == other.status_audience
+            && self.channels == other.channels
+            && self.communities == other.communities
+            && self.calls == other.calls
+            && self.labels == other.labels
+            && self.detached_chat == other.detached_chat
+            && self.meta_ai_chat_id == other.meta_ai_chat_id
+            && self.settings == other.settings
+            && self.selected_chat == other.selected_chat
+            && self.search_query == other.search_query
+            && self.filter == other.filter
+            && self.label_filter == other.label_filter
+            && self.drafts == other.drafts
+            && self.now_minutes == other.now_minutes
+            && self.next_message_id == other.next_message_id
     }
 }
 
+impl Eq for DemoModel {}
+
+impl Default for DemoModel {
+    /// The empty model, never the demo dataset: a
+    /// default taken on the live path (a stand-in, a
+    /// reset, an `unwrap_or_default`) must paint no
+    /// chats at all rather than sample chats as if
+    /// they were the account. Demo data stands only
+    /// behind the explicit [`DemoModel::demo`].
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
+/// Whether one chat's unread messages count toward the
+/// Chats tab badge, the one predicate the model badge
+/// and the live adapter badge both read, so the two
+/// totals cannot drift apart on archived, muted, locked
+/// or channel rows.
+pub(crate) fn unread_badge_chat(chat: &Chat) -> bool {
+    !chat.archived && !chat.muted && !chat.locked && !chat.is_channel()
+}
+
 impl DemoModel {
+    /// The empty model: no chats, messages, statuses,
+    /// channels, communities, calls or labels, with
+    /// the default settings and no selection.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self::from_parts(
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Settings::default(),
+            BTreeMap::new(),
+            0,
+        )
+    }
+
     /// The fixed demo dataset. Calling this twice yields equal models.
     #[must_use]
     pub fn demo() -> Self {
@@ -2073,30 +3088,34 @@ impl DemoModel {
         let at = |days: i64, hour: i64, minute: i64| days * day + hour * 60 + minute;
 
         let mut emma = Chat::new(1, "Emma Wilson", ChatKind::Direct, "online", at(3, 18, 40));
-        // Demo About lines and one demo photo, labelled as
-        // demo data: they stand in the same fields the live
-        // adapter fills from ContactAbout and AvatarBytes,
-        // so surfaces paint demo and live through one path.
-        emma.about = Some("Slicing interfaces, one panel at a time.".to_owned());
+        // Demo About lines, labelled as demo data: they
+        // stand in the same field the live adapter fills
+        // from ContactAbout, so surfaces paint demo and
+        // live through one path. No demo chat carries
+        // profile photo bytes: a photo-less contact
+        // paints the silhouette disc in the native avatar
+        // tint pair through the existing avatar fallback,
+        // never a generated cream disc standing in as a
+        // profile photo.
+        emma.about = Some("Coffee first, then the garden.".to_owned());
         // One labelled demo username, in the same field the
         // live adapter fills from the public identity, so
         // the contact dock's `@username` line paints
         // through the one path.
         emma.username = Some("emma_wilson".to_owned());
-        emma.photo = Some(Arc::from(DEMO_PHOTO_PNG));
         emma.pinned = true;
         emma.favorite = true;
         emma.unread_count = 2;
 
-        let mut studio =
-            Chat::new(2, "Studio Slicing", ChatKind::Group, "Emma, Liam, Sofia, You", at(3, 17, 5));
-        studio.pinned = true;
-        studio.unread_count = 5;
+        let mut hikers =
+            Chat::new(2, "Weekend Hikers", ChatKind::Group, "Emma, Liam, Sofia, You", at(3, 17, 5));
+        hikers.pinned = true;
+        hikers.unread_count = 5;
         // One of the unread tail mentions the account,
         // the labelled demo share the live adapter
         // derives from the tail, so the @ circle paints
         // through the one row path.
-        studio.mention_count = 1;
+        hikers.mention_count = 1;
 
         let mut liam = Chat::new(
             3,
@@ -2115,7 +3134,7 @@ impl DemoModel {
         liam.saved = true;
 
         let mut sofia = Chat::new(4, "Sofia Reyes", ChatKind::Direct, "online", at(3, 9, 31));
-        sofia.about = Some("New sketchbook, same studio.".to_owned());
+        sofia.about = Some("New sketchbook, same old pencils.".to_owned());
         sofia.unread_count = 1;
         sofia.saved = true;
 
@@ -2152,76 +3171,102 @@ impl DemoModel {
         // reference client, the egui convert rule.
         meta_ai.verified = true;
 
-        let chats = vec![emma, studio, meta_ai, liam, sofia, family, noah, ava];
+        let chats = vec![emma, hikers, meta_ai, liam, sofia, family, noah, ava];
 
-        let mut photo = Message::incoming(4, 1, "Emma Wilson", "the new hero slice", at(3, 18, 39));
+        let mut photo = Message::incoming(
+            4,
+            1,
+            "Emma Wilson",
+            "the table is all set for Saturday",
+            at(3, 18, 39),
+        );
         photo.kind = MessageKind::Image;
-        // Labelled demo bytes in the same field the live
-        // adapter fills from the wire thumbnail, so the
-        // demo tile, drawer gallery, and media gallery
-        // paint through the one live path.
-        photo.media_bytes = Some(Arc::from(DEMO_PHOTO_PNG));
-        // Labelled demo video: the poster rides the
-        // same field the live wire thumbnail fills, and
-        // no source stands behind it, so the viewer
+        // The labelled demo thumbnail rides the message
+        // in the same field a live wire thumbnail lands
+        // in, so the bubble, drawer gallery and media
+        // gallery paint a photo tile the native way: a
+        // soft scenic preview at tile measure, never the
+        // undownloaded placeholder and never the 48x48
+        // cream disc stretched across the tile.
+        photo.media_bytes = Some(Arc::from(DEMO_MEDIA_PHOTO_JPEG));
+        // Labelled demo video: its poster fixture rides
+        // the same field under the play disc, and no
+        // video bytes stand behind it, so the viewer
         // fetch refuses in test mode instead of faking
         // playback.
         let mut video =
-            Message::incoming(13, 1, "Emma Wilson", "the walkthrough clip", at(3, 18, 41));
+            Message::incoming(13, 1, "Emma Wilson", "the garden tour clip", at(3, 18, 41));
         video.kind = MessageKind::Video;
         video.video_secs = 65;
-        video.media_bytes = Some(Arc::from(DEMO_PHOTO_PNG));
+        video.media_bytes = Some(Arc::from(DEMO_MEDIA_VIDEO_POSTER_JPEG));
         let mut voice = Message::incoming(9, 4, "Sofia Reyes", "", at(3, 9, 31));
         voice.kind = MessageKind::Voice;
         voice.voice_secs = 42;
         let mut starred =
-            Message::outgoing(2, 1, "Rail 64, list 440, bubble radius 8.", at(3, 18, 35));
+            Message::outgoing(2, 1, "Dinner at my place on Saturday at seven.", at(3, 18, 35));
         starred.starred = true;
         starred.pinned = true;
         let mut reacted = Message::incoming(
             3,
             1,
             "Emma Wilson",
-            "And the pixel values stay exact.",
+            "And the tomatoes are finally ripe.",
             at(3, 18, 37),
         );
         reacted.reactions = vec![("\u{2764}\u{fe0f}".to_owned(), 2), ("\u{1f44d}".to_owned(), 1)];
         reacted.my_reaction = Some("\u{2764}\u{fe0f}".to_owned());
-        let mut reply = Message::incoming(
-            5,
-            1,
-            "Emma Wilson",
-            "Ship it behind the spike flag first.",
-            at(3, 18, 40),
-        );
+        let mut reply =
+            Message::incoming(5, 1, "Emma Wilson", "Perfect, I will bring dessert.", at(3, 18, 40));
         reply.reply_to = Some(MessageId(2));
         reply.quoted_sender = Some("You".to_owned());
-        reply.quoted_body = Some("Rail 64, list 440, bubble radius 8.".to_owned());
+        reply.quoted_body = Some("Dinner at my place on Saturday at seven.".to_owned());
+        // One disappearing demo message, labelled by
+        // its expiry alone: the Keep row stands on it
+        // in demo exactly as live, and keeping it
+        // paints the bookmark mark.
+        reply.expires_at = 4_102_444_800;
         // Labelled demo poll and event in the same fields
         // the live adapter fills from the wire kinds and
         // their ballots, so the cards, View votes and the
         // RSVP row paint demo and live through one path.
         let mut poll =
-            Message::incoming(14, 2, "Liam Carter", "Ship the poll card this week?", at(3, 17, 3));
+            Message::incoming(14, 2, "Liam Carter", "Hike on Saturday morning?", at(3, 17, 3));
         poll.kind = MessageKind::Poll;
         poll.poll = Some(PollMessage {
-            question: "Ship the poll card this week?".to_owned(),
+            question: "Hike on Saturday morning?".to_owned(),
             options: vec![("Yes".to_owned(), 2), ("Not yet".to_owned(), 1)],
             multiple: false,
             my_votes: vec![0],
             correct: None,
-            voters: vec![("Liam Carter".to_owned(), vec![0]), ("Sofia Reyes".to_owned(), vec![1])],
+            voters: vec![
+                PollVoter {
+                    label: "Liam Carter".to_owned(),
+                    picks: vec![0],
+                    address: None,
+                    avatar_seed: crate::avatar::seed_for("Liam Carter"),
+                    photo: None,
+                    photo_loading: false,
+                },
+                PollVoter {
+                    label: "Sofia Reyes".to_owned(),
+                    picks: vec![1],
+                    address: None,
+                    avatar_seed: crate::avatar::seed_for("Sofia Reyes"),
+                    photo: None,
+                    photo_loading: false,
+                },
+            ],
         });
-        let mut event = Message::outgoing(15, 2, "Slice review", at(3, 17, 4));
+        let mut event = Message::outgoing(15, 2, "Trailhead meetup", at(3, 17, 4));
         event.kind = MessageKind::Event;
         event.event = Some(EventMessage {
-            name: "Slice review".to_owned(),
-            description: "Bring the latest slices.".to_owned(),
+            name: "Trailhead meetup".to_owned(),
+            description: "Bring water and a hat.".to_owned(),
             start_time: at(5, 19, 0) * 60,
             end_time: at(5, 21, 0) * 60,
             start_wall_minutes: at(5, 19, 0),
             end_wall_minutes: at(5, 21, 0),
-            location: "Lab".to_owned(),
+            location: "Trailhead".to_owned(),
             join_link: String::new(),
             scheduled_call: false,
             extra_guests: true,
@@ -2233,12 +3278,154 @@ impl DemoModel {
             not_going: 0,
         });
 
+        // Labelled demo interactive messages in the
+        // same standing the live adapter fills from
+        // the wire kinds, so the button, list and
+        // carousel rows paint and answer demo and
+        // live through one path.
+        let mut buttons = Message::incoming(
+            16,
+            2,
+            "Liam Carter",
+            "Shall I book the trailhead parking?",
+            at(3, 17, 4),
+        );
+        buttons.kind = MessageKind::Buttons;
+        buttons.interactive = Some(InteractiveMessage::Buttons {
+            footer: "Parking fills up by nine.".to_owned(),
+            flavor: ButtonsFlavor::Buttons,
+            buttons: vec![
+                InteractiveButton {
+                    id: "book-parking".to_owned(),
+                    text: "Book it".to_owned(),
+                    index: 0,
+                    action: None,
+                },
+                InteractiveButton {
+                    id: "skip-parking".to_owned(),
+                    text: "Skip it".to_owned(),
+                    index: 1,
+                    action: None,
+                },
+            ],
+        });
+        let mut list = Message::incoming(17, 2, "Liam Carter", "Pick a trail", at(3, 17, 4));
+        list.kind = MessageKind::ListMsg;
+        list.interactive = Some(InteractiveMessage::List {
+            description: "Three loops from the trailhead.".to_owned(),
+            button_label: "View trails".to_owned(),
+            footer: String::new(),
+            sections: vec![InteractiveListSection {
+                title: "Loops".to_owned(),
+                rows: vec![
+                    InteractiveListRow {
+                        id: "ridge-loop".to_owned(),
+                        title: "Ridge loop".to_owned(),
+                        description: "6 km, steady climb".to_owned(),
+                    },
+                    InteractiveListRow {
+                        id: "lake-loop".to_owned(),
+                        title: "Lake loop".to_owned(),
+                        description: "4 km, mostly flat".to_owned(),
+                    },
+                ],
+            }],
+        });
+        let mut carousel =
+            Message::incoming(18, 2, "Liam Carter", "Trail cards", at(3, 17, 4));
+        carousel.kind = MessageKind::Carousel;
+        // The first row's cards carry thumbnail bytes
+        // in the same field a live wire header
+        // thumbnail lands in, so their tiles paint the
+        // picture at once; the second row carries no
+        // bytes and stands fetchable, so its tiles
+        // paint the labelled placeholder until the
+        // card picture fetch lands its picture, the
+        // live byte-less card whole, in English.
+        carousel.interactive = Some(InteractiveMessage::Carousel {
+            cards: vec![
+                InteractiveCard {
+                    title: "Ridge loop".to_owned(),
+                    body: "Views over the valley.".to_owned(),
+                    image: Some("Ridge at sunrise".to_owned()),
+                    thumbnail: Some(Arc::from(DEMO_MEDIA_PHOTO_JPEG)),
+                    image_fetchable: false,
+                    buttons: vec!["Ridge loop".to_owned()],
+                },
+                InteractiveCard {
+                    title: "Lake loop".to_owned(),
+                    body: "Shade most of the way.".to_owned(),
+                    image: Some("Lake in shade".to_owned()),
+                    thumbnail: Some(Arc::from(DEMO_MEDIA_VIDEO_POSTER_JPEG)),
+                    image_fetchable: false,
+                    buttons: vec!["Lake loop".to_owned()],
+                },
+                InteractiveCard {
+                    title: "Forest loop".to_owned(),
+                    body: "Pines and a stream crossing.".to_owned(),
+                    image: Some("Pines by the stream".to_owned()),
+                    thumbnail: None,
+                    image_fetchable: true,
+                    buttons: vec!["Forest loop".to_owned()],
+                },
+                InteractiveCard {
+                    title: "Summit loop".to_owned(),
+                    body: "The long climb to the top.".to_owned(),
+                    image: Some("Summit above the clouds".to_owned()),
+                    thumbnail: None,
+                    image_fetchable: true,
+                    buttons: vec!["Summit loop".to_owned()],
+                },
+            ],
+        });
+
+        // Labelled demo product in the same standing
+        // the live adapter fills from the wire kind, so
+        // the card, preview, quote and search paint
+        // demo and live through one path, in English.
+        let mut product = Message::incoming(
+            20,
+            2,
+            "Liam Carter",
+            "Demo Trail Shoes",
+            at(3, 17, 4),
+        );
+        product.kind = MessageKind::Product;
+        product.product = Some(ProductMessage {
+            title: "Demo Trail Shoes".to_owned(),
+            description: "Lightweight shoes for the ridge loop.".to_owned(),
+            price_amount_1000: Some(450_000),
+            currency: "IDR".to_owned(),
+            retailer_id: "demo-trail-shoes".to_owned(),
+            url: String::new(),
+            catalog_title: "Demo Outdoor Catalog".to_owned(),
+            footer: String::new(),
+            thumbnail: Some(Arc::from(DEMO_MEDIA_PHOTO_JPEG)),
+        });
+
+        // Labelled demo system chip with a long English
+        // typed summary, in the same kind and label field
+        // the live adapter files a pin notice under, so
+        // the centered chip wraps over several lines in
+        // demo exactly as a long live label does, never
+        // truncating on one line. It stands before the
+        // group's last message, so the chat preview keeps
+        // naming that message, the system row rule.
+        let mut pinned_notice = Message::incoming(
+            19,
+            2,
+            "Liam Carter",
+            "Liam Carter pinned a message about the Saturday trailhead meeting point, the parking plan and who brings the trail map for the whole group",
+            at(3, 17, 4),
+        );
+        pinned_notice.kind = MessageKind::System;
+
         let messages = vec![
             Message::incoming(
                 1,
                 1,
                 "Emma Wilson",
-                "Slicing this in GPUI feels like Tailwind.",
+                "The garden looks lovely after the rain.",
                 at(3, 18, 33),
             ),
             starred,
@@ -2250,31 +3437,36 @@ impl DemoModel {
                 6,
                 2,
                 "Liam Carter",
-                "Menu primitive is next on the list.",
+                "I will bring the trail map.",
                 at(3, 16, 58),
             ),
             poll,
             event,
+            buttons,
+            list,
+            carousel,
+            product,
+            pinned_notice,
             Message::incoming(
                 7,
                 2,
                 "Sofia Reyes",
-                "Virtual list holds at ten thousand rows.",
+                "I found a shaded route for Saturday.",
                 at(3, 17, 5),
             ),
             Message::outgoing(8, 3, "That sounds good, thanks.", at(3, 16, 12)),
             voice,
             Message::incoming(10, 5, "Mom", "Do not forget dinner.", at(2, 20, 14)),
-            Message::outgoing(11, 6, "See you at the studio tonight.", at(2, 21, 3)),
+            Message::outgoing(11, 6, "See you at the market tonight.", at(2, 21, 3)),
             Message::incoming(
                 12,
                 7,
                 "Ava Thompson",
-                "The mock is in the shared drive.",
+                "I sent the photos to the album.",
                 at(1, 13, 48),
             ),
         ];
-        let next_message_id = messages.iter().map(|m| m.id.0).max().unwrap_or(0) + 1;
+        let next_message_id = messages.iter().map(|m| m.id.0).max().unwrap_or(0).saturating_add(1);
 
         let statuses = vec![
             StatusUpdate {
@@ -2288,7 +3480,7 @@ impl DemoModel {
                 video_source: None,
                 reactions: Vec::new(),
                 viewers: Vec::new(),
-                caption: "Studio light, no filter".to_owned(),
+                caption: "Morning light, no filter".to_owned(),
                 posted_at: at(3, 17, 50),
                 seen: false,
                 author_muted: false,
@@ -2342,7 +3534,7 @@ impl DemoModel {
                 video_source: None,
                 reactions: Vec::new(),
                 viewers: Vec::new(),
-                caption: "Promo of the week".to_owned(),
+                caption: "Market finds".to_owned(),
                 posted_at: at(2, 19, 0),
                 seen: false,
                 author_muted: true,
@@ -2373,7 +3565,7 @@ impl DemoModel {
                 StatusViewer { address: "Emma Wilson".to_owned(), viewed_at: at(3, 16, 20) },
                 StatusViewer { address: "Liam Carter".to_owned(), viewed_at: at(3, 16, 45) },
             ],
-            caption: "GPUI vocabulary, one rung at a time".to_owned(),
+            caption: "Weekend plans are coming together".to_owned(),
             posted_at: at(3, 16, 0),
             seen: true,
             author_muted: false,
@@ -2384,7 +3576,7 @@ impl DemoModel {
         let channels = vec![
             Channel {
                 id: ChannelId(1),
-                name: "whatNext Updates".to_owned(),
+                name: "WhatNext Updates".to_owned(),
                 description: String::new(),
                 following: true,
                 role: ChannelRole::Follower,
@@ -2399,12 +3591,12 @@ impl DemoModel {
                 invite_code: None,
                 chat_id: None,
                 created_at: 0,
-                last_post: "GPUI spike: shell measurements are in.".to_owned(),
+                last_post: "New stickers and reactions are here.".to_owned(),
                 last_activity: at(3, 12, 0),
             },
             Channel {
                 id: ChannelId(2),
-                name: "Rust Weekly".to_owned(),
+                name: "Morning News".to_owned(),
                 description: String::new(),
                 following: true,
                 role: ChannelRole::Follower,
@@ -2419,29 +3611,54 @@ impl DemoModel {
                 invite_code: None,
                 chat_id: None,
                 created_at: 0,
-                last_post: "This week in Rust, issue 612.".to_owned(),
+                last_post: "Your morning briefing is ready.".to_owned(),
                 last_activity: at(2, 7, 30),
+            },
+            // A guest channel the account does not follow:
+            // the directory's demo row, so Find channels
+            // paints a Follow pill in demo and the followed
+            // list leaves it off until followed.
+            Channel {
+                id: ChannelId(3),
+                name: "Harbor Weather".to_owned(),
+                description: "Harbor forecasts and tide tables, twice a day.".to_owned(),
+                following: false,
+                role: ChannelRole::Guest,
+                followers: 3_208,
+                verified: false,
+                unread_count: 0,
+                muted: false,
+                follower_muted: false,
+                favorite: false,
+                blocked: false,
+                archived: false,
+                invite_code: None,
+                chat_id: None,
+                created_at: 0,
+                last_post: String::new(),
+                last_activity: at(2, 6, 0),
             },
         ];
 
         // Labelled demo fixtures in the same shape the live
-        // adapter derives: Computer Science 26 is admined by this
-        // account with Studio Slicing linked in, a joinable
+        // adapter derives: Outdoor Club is admined by this
+        // account with Weekend Hikers linked in, a joinable
         // subgroup and a member list, so the management
-        // surface paints in demo; Rust Community is a plain
+        // surface paints in demo; Book Club is a plain
         // membership. The invite link starts unfetched, the
         // native order.
         let communities = vec![
             Community {
-                description: Some("Computer science class of 26 community.".to_owned()),
+                description: Some("Weekend walks, trail days and picnics.".to_owned()),
                 member_count: 114,
                 unread_count: 4,
-                announcement: "This week lab session moves to lab 3.".to_owned(),
+                announcement: "Trailhead parking opens at seven on Saturday.".to_owned(),
                 groups: vec![ChatId(2)],
                 other_groups: vec![CommunityOtherGroup {
                     id: ChatId(201),
-                    name: "Physics Lab".to_owned(),
+                    name: "Trail Runners".to_owned(),
                     member_count: Some(38),
+                    avatar_seed: crate::avatar::seed_for("Trail Runners"),
                 }],
                 members: vec![
                     CommunityMember {
@@ -2472,14 +3689,14 @@ impl DemoModel {
                 own_admin: true,
                 link_candidates: vec![ChatId(5)],
                 last_activity: at(3, 10, 15),
-                ..Community::bare(CommunityId(1), "Computer Science 26".to_owned())
+                ..Community::bare(CommunityId(1), "Outdoor Club".to_owned())
             },
             Community {
-                description: Some("A community for Rust developers.".to_owned()),
+                description: Some("A community for book lovers.".to_owned()),
                 member_count: 2_340,
-                announcement: "Meetup next month downtown.".to_owned(),
+                announcement: "Next meetup is at the library on Friday.".to_owned(),
                 last_activity: at(1, 19, 45),
-                ..Community::bare(CommunityId(2), "Rust Community".to_owned())
+                ..Community::bare(CommunityId(2), "Book Club".to_owned())
             },
         ];
 
@@ -2538,22 +3755,45 @@ impl DemoModel {
             },
         ];
 
+        let (chip_counts, archived_total) = roster_counts(&chats);
         Self {
-            chats,
-            messages,
-            statuses,
-            own_statuses,
+            roster_stamp: mint_roster_stamp(),
+            chip_counts,
+            archived_total,
+            chats: Rc::new(chats),
+            // The demo bot stands in the roster, so no
+            // detached slot stands and the rail entry
+            // names the roster fixture.
+            detached_chat: None,
+            meta_ai_chat_id: Some(ChatId(8)),
+            messages: Rc::new(messages),
+            statuses: Rc::new(statuses),
+            own_statuses: Rc::new(own_statuses),
             status_audience: StatusAudience::default(),
-            channels,
-            communities,
-            calls,
-            labels,
-            settings: Settings::default(),
+            channels: Rc::new(channels),
+            communities: Rc::new(communities),
+            calls: Rc::new(calls),
+            labels: Rc::new(labels),
+            // The labelled demo identity, seeded here and
+            // nowhere else: the settings default carries
+            // no name or About, so only this explicit
+            // dataset paints one.
+            settings: Settings {
+                profile_name: "You".to_owned(),
+                about: "Hey there! I am using WhatNext.".to_owned(),
+                // The labelled demo reserved username, in
+                // the same field the backend read-back
+                // fills, so the mobile root username line
+                // and the profile editor row paint through
+                // the one path.
+                username: Some("whatnext".to_owned()),
+                ..Settings::default()
+            },
             selected_chat: Some(ChatId(1)),
             search_query: String::new(),
             filter: ChatFilter::All,
             label_filter: None,
-            drafts: BTreeMap::new(),
+            drafts: Rc::new(BTreeMap::new()),
             now_minutes: DEMO_NOW_MINUTES,
             next_message_id,
         }
@@ -2582,26 +3822,68 @@ impl DemoModel {
         drafts: BTreeMap<ChatId, String>,
         now_minutes: i64,
     ) -> Self {
-        let next_message_id = messages.iter().map(|m| m.id.0).max().unwrap_or(0) + 1;
+        let next_message_id = messages.iter().map(|m| m.id.0).max().unwrap_or(0).saturating_add(1);
+        let (chip_counts, archived_total) = roster_counts(&chats);
         Self {
-            chats,
-            messages,
-            statuses,
-            own_statuses,
+            roster_stamp: mint_roster_stamp(),
+            chip_counts,
+            archived_total,
+            chats: Rc::new(chats),
+            detached_chat: None,
+            meta_ai_chat_id: None,
+            messages: Rc::new(messages),
+            statuses: Rc::new(statuses),
+            own_statuses: Rc::new(own_statuses),
             status_audience: StatusAudience::default(),
-            channels,
-            communities,
-            calls,
-            labels,
+            channels: Rc::new(channels),
+            communities: Rc::new(communities),
+            calls: Rc::new(calls),
+            labels: Rc::new(labels),
             settings,
             selected_chat: None,
             search_query: String::new(),
             filter: ChatFilter::All,
             label_filter: None,
-            drafts: drafts.into_iter().filter(|(_, draft)| !draft.is_empty()).collect(),
+            drafts: Rc::new(drafts.into_iter().filter(|(_, draft)| !draft.is_empty()).collect()),
             now_minutes,
             next_message_id,
         }
+    }
+
+    // -- shared collections --------------------------------------------
+    //
+    // The one write door per heavy collection:
+    // `Rc::make_mut` copies the collection only
+    // while a snapshot still shares it, so reads
+    // and clones stay count bumps and the copy
+    // lands on the first edit that needs it.
+
+    fn chats_mut(&mut self) -> &mut Vec<Chat> {
+        Rc::make_mut(&mut self.chats)
+    }
+
+    fn messages_mut(&mut self) -> &mut Vec<Message> {
+        Rc::make_mut(&mut self.messages)
+    }
+
+    fn statuses_mut(&mut self) -> &mut Vec<StatusUpdate> {
+        Rc::make_mut(&mut self.statuses)
+    }
+
+    fn own_statuses_mut(&mut self) -> &mut Vec<StatusUpdate> {
+        Rc::make_mut(&mut self.own_statuses)
+    }
+
+    fn communities_mut(&mut self) -> &mut Vec<Community> {
+        Rc::make_mut(&mut self.communities)
+    }
+
+    fn labels_mut(&mut self) -> &mut Vec<Label> {
+        Rc::make_mut(&mut self.labels)
+    }
+
+    fn drafts_mut(&mut self) -> &mut BTreeMap<ChatId, String> {
+        Rc::make_mut(&mut self.drafts)
     }
 
     // -- clock -------------------------------------------------------------
@@ -2615,12 +3897,12 @@ impl DemoModel {
     /// ordering can never go backwards.
     pub fn advance_minutes(&mut self, minutes: i64) {
         if minutes > 0 {
-            self.now_minutes += minutes;
+            self.now_minutes = self.now_minutes.saturating_add(minutes);
         }
     }
 
     fn tick(&mut self) -> i64 {
-        self.now_minutes += 1;
+        self.now_minutes = self.now_minutes.saturating_add(1);
         self.now_minutes
     }
 
@@ -2631,13 +3913,196 @@ impl DemoModel {
         &self.chats
     }
 
+    /// The detached slot standing, when one does: the
+    /// offered Meta AI chat never opened, opened from
+    /// the rail into the slot the list never renders.
     #[must_use]
-    pub fn chat(&self, id: ChatId) -> Option<&Chat> {
-        self.chats.iter().find(|chat| chat.id == id)
+    pub fn detached_chat(&self) -> Option<&Chat> {
+        self.detached_chat.as_ref()
     }
 
-    fn chat_mut(&mut self, id: ChatId) -> Option<&mut Chat> {
-        self.chats.iter_mut().find(|chat| chat.id == id)
+    /// The Meta AI chat the rail entry opens, when one
+    /// stands offered or in the roster.
+    #[must_use]
+    pub fn meta_ai_chat_id(&self) -> Option<ChatId> {
+        self.meta_ai_chat_id
+    }
+
+    /// Stamps the port's detached slot and Meta AI
+    /// standing onto a snapshot assembled from its
+    /// rows, the one door beside `from_parts`.
+    pub fn set_detached_chat(&mut self, detached_chat: Option<Chat>) {
+        self.detached_chat = detached_chat;
+    }
+
+    pub fn set_meta_ai_chat_id(&mut self, meta_ai_chat_id: Option<ChatId>) {
+        self.meta_ai_chat_id = meta_ai_chat_id;
+    }
+
+    /// The roster stamp standing, minted fresh
+    /// where the counts or the tally
+    /// eligibility move, so a tally cache
+    /// keyed by it answers while it stands.
+    #[must_use]
+    pub(crate) fn roster_stamp(&self) -> u64 {
+        self.roster_stamp
+    }
+
+    /// The chip counts in chip order and the
+    /// Archived count standing beside the
+    /// chats, read whole with no roster pass.
+    #[must_use]
+    pub(crate) fn roster_counts(&self) -> ([usize; 4], usize) {
+        (self.chip_counts, self.archived_total)
+    }
+
+    /// One chat's seats settled into the
+    /// standing counts, in or out, and a fresh
+    /// stamp minted where the seats move a
+    /// count or the tally eligibility: a seat
+    /// standing in no count and naming no
+    /// eligible pick, a locked chat or an
+    /// unarchived channel, moves neither.
+    fn settle_count_seats(&mut self, seats: ([bool; 4], bool), eligible: bool, landing: bool) {
+        let (seats, archived_seat) = seats;
+        let mut moved = eligible;
+        for (count, seat) in self.chip_counts.iter_mut().zip(seats) {
+            if seat {
+                moved = true;
+                if landing {
+                    *count = count.saturating_add(1);
+                } else {
+                    *count = count.saturating_sub(1);
+                }
+            }
+        }
+        if archived_seat {
+            moved = true;
+            if landing {
+                self.archived_total = self.archived_total.saturating_add(1);
+            } else {
+                self.archived_total = self.archived_total.saturating_sub(1);
+            }
+        }
+        if moved {
+            self.roster_stamp = mint_roster_stamp();
+        }
+    }
+
+    /// A chat landing on the roster, its seats
+    /// settled beside the push.
+    fn push_chat(&mut self, chat: Chat) {
+        let seats = chat_count_seats(&chat);
+        let eligible = !chat.locked && !chat.is_channel();
+        self.chats_mut().push(chat);
+        self.settle_count_seats(seats, eligible, true);
+    }
+
+    /// Every row naming `id` leaving the
+    /// roster, each row's seats settled out
+    /// beside the retain, so a locked row
+    /// leaving moves no count and mints no
+    /// stamp where a counted row does.
+    fn remove_chats(&mut self, id: ChatId) {
+        let mut leaving: Vec<(([bool; 4], bool), bool)> = Vec::new();
+        self.chats_mut().retain(|chat| {
+            if chat.id == id {
+                leaving.push((
+                    chat_count_seats(chat),
+                    !chat.locked && !chat.is_channel(),
+                ));
+                false
+            } else {
+                true
+            }
+        });
+        for (seats, eligible) in leaving {
+            self.settle_count_seats(seats, eligible, false);
+        }
+    }
+
+    /// One chat by id: the roster first, then the
+    /// detached slot, so the conversation, header and
+    /// dock open the offered Meta AI chat exactly as a
+    /// listed chat while the list itself never sees it,
+    /// the egui detached lookup whole.
+    #[must_use]
+    pub fn chat(&self, id: ChatId) -> Option<&Chat> {
+        self.chats
+            .iter()
+            .find(|chat| chat.id == id)
+            .or_else(|| self.detached_chat.as_ref().filter(|chat| chat.id == id))
+    }
+
+    /// One chat edited in place, the counts
+    /// settled by the seats the edit moved:
+    /// the seats standing before the edit and
+    /// behind it answer the delta whole, so
+    /// an edit moving no seat, a rename, a
+    /// mute, a preview, an unread move inside
+    /// its side of zero or a favorite flip on
+    /// an archived chat, leaves the counts and
+    /// the stamp standing, and an edit moving
+    /// a seat settles that one delta and mints
+    /// the fresh stamp. Panic safe: an edit
+    /// panicking mid-write settles the seats
+    /// as they stand behind the panic before
+    /// the panic resumes, so a caller catching
+    /// it reads counts naming the roster it
+    /// holds, never the roster before it.
+    fn edit_chat<T>(&mut self, id: ChatId, edit: impl FnOnce(&mut Chat) -> T) -> Option<T> {
+        let at = self.chats.iter().position(|chat| chat.id == id)?;
+        let standing_id = self.chats[at].id;
+        let before = chat_count_seats(&self.chats[at]);
+        let eligible_before = !self.chats[at].locked && !self.chats[at].is_channel();
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            edit(&mut self.chats_mut()[at])
+        }));
+        let after = chat_count_seats(&self.chats[at]);
+        let eligible_after = !self.chats[at].locked && !self.chats[at].is_channel();
+        if self.chats[at].id != standing_id {
+            self.roster_stamp = mint_roster_stamp();
+        }
+        if before != after || eligible_before != eligible_after {
+            // The delta settles seat by seat: a
+            // seat the edit left leaves the count
+            // and a seat it took joins it, a seat
+            // standing both sides untouched.
+            let mut moved = eligible_before != eligible_after;
+            for index in 0..4 {
+                match (before.0[index], after.0[index]) {
+                    (true, false) => {
+                        self.chip_counts[index] =
+                            self.chip_counts[index].saturating_sub(1);
+                        moved = true;
+                    }
+                    (false, true) => {
+                        self.chip_counts[index] =
+                            self.chip_counts[index].saturating_add(1);
+                        moved = true;
+                    }
+                    _ => {}
+                }
+            }
+            match (before.1, after.1) {
+                (true, false) => {
+                    self.archived_total = self.archived_total.saturating_sub(1);
+                    moved = true;
+                }
+                (false, true) => {
+                    self.archived_total = self.archived_total.saturating_add(1);
+                    moved = true;
+                }
+                _ => {}
+            }
+            if moved {
+                self.roster_stamp = mint_roster_stamp();
+            }
+        }
+        match outcome {
+            Ok(value) => Some(value),
+            Err(payload) => std::panic::resume_unwind(payload),
+        }
     }
 
     /// Files picture bytes on one chat row, the demo
@@ -2646,25 +4111,19 @@ impl DemoModel {
     /// Clears one chat row's picture, the demo
     /// counterpart of a confirmed picture removal.
     pub fn clear_chat_photo(&mut self, id: ChatId) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.photo = None;
-                chat.photo_loading = false;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| {
+            chat.photo = None;
+            chat.photo_loading = false;
+        })
+        .is_some()
     }
 
     pub fn set_chat_photo(&mut self, id: ChatId, photo: PhotoBytes) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.photo = Some(photo);
-                chat.photo_loading = false;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| {
+            chat.photo = Some(photo);
+            chat.photo_loading = false;
+        })
+        .is_some()
     }
 
     #[must_use]
@@ -2697,17 +4156,6 @@ impl DemoModel {
     pub fn label_filter_label(&self) -> Option<&Label> {
         let id = self.label_filter.as_deref()?;
         self.labels.iter().find(|label| label.id == id)
-    }
-
-    /// Up to two tags for one chat, in label-name order,
-    /// for the chat row's snippet line (the egui
-    /// `chat_tags` rule).
-    #[must_use]
-    pub fn chat_tags(&self, chat_id: ChatId) -> Vec<&Label> {
-        let mut tags: Vec<&Label> =
-            self.labels().into_iter().filter(|label| label.chat_ids.contains(&chat_id)).collect();
-        tags.truncate(2);
-        tags
     }
 
     /// Every tag for one message, in label-name order,
@@ -2757,10 +4205,22 @@ impl DemoModel {
     #[must_use]
     pub fn visible_chats(&self) -> Vec<&Chat> {
         let tokens = search_tokens(&self.search_query);
+        // The phantom gate and the search matcher both
+        // read the message cache, and this list rebuilds
+        // on the render path: one pass over the cache
+        // answers both for the whole roster. Per chat,
+        // each stood a full cache scan, so a roster of
+        // thousands over a six-figure cache paid
+        // chats-times-messages before the first row
+        // painted, every frame a query stood.
+        let phantom_messaged = self.phantom_messaged_ids();
+        let masked = (!tokens.is_empty() && tokens.len() <= 64).then(|| {
+            (self.body_token_masks(&tokens), self.last_messages_by_chat())
+        });
         let mut visible: Vec<&Chat> = self
             .chats
             .iter()
-            .filter(|chat| !self.is_phantom_chat(chat))
+            .filter(|chat| !chat.is_phantom() || phantom_messaged.contains(&chat.id))
             .filter(|chat| self.filter.matches_search(chat, !tokens.is_empty()))
             .filter(|chat| match self.label_filter_label() {
                 Some(label) => label.chat_ids.contains(&chat.id),
@@ -2769,7 +4229,15 @@ impl DemoModel {
                 // until the caller clears the stale id.
                 None => true,
             })
-            .filter(|chat| tokens.is_empty() || self.chat_matches_search(chat, &tokens))
+            .filter(|chat| match &masked {
+                Some((masks, lasts)) => chat_matches_search_masked(
+                    chat,
+                    &tokens,
+                    lasts.get(&chat.id).copied(),
+                    masks.get(&chat.id).copied().unwrap_or(0),
+                ),
+                None => tokens.is_empty() || self.chat_matches_search(chat, &tokens),
+            })
             .collect();
         visible.sort_by(|a, b| {
             b.pinned
@@ -2794,41 +4262,117 @@ impl DemoModel {
     /// every other kind, the mention rule search
     /// already reads by.
     pub(crate) fn chat_matches_search(&self, chat: &Chat, tokens: &[String]) -> bool {
-        let last = self.last_message(chat.id);
-        // The roster preview stands as a search field
-        // only while it can still name the newest
-        // activity: no cached message behind it, the
-        // cached last message's own preview, or an
-        // activity past the cache (history not filled
-        // yet). A preview an edit, revoke or delete
-        // left behind matches nothing, so sealed or
-        // gone text never surfaces a row.
-        let preview_stands = last.is_none_or(|message| {
-            chat.preview == message.preview() || chat.last_activity > message.sent_at
-        });
-        let mut fields = vec![chat.name.clone()];
-        if preview_stands {
-            fields.push(chat.preview.clone());
-            if let Some(sender) = &chat.preview_sender {
-                fields.push(sender.clone());
+        if tokens.len() > 64 {
+            // Past the mask's width the field-list rule
+            // answers, over borrowed fields: no body is
+            // cloned to be searched.
+            let last = self.last_message(chat.id);
+            let preview_stands = last.is_none_or(|message| {
+                chat.preview == message.preview() || chat.last_activity > message.sent_at
+            });
+            let mut fields: Vec<String> = vec![chat.name.clone()];
+            if preview_stands {
+                fields.push(chat.preview.clone());
+                if let Some(sender) = &chat.preview_sender {
+                    fields.push(sender.clone());
+                }
+            }
+            if let Some(last) = last {
+                fields.push(last.preview());
+                fields.push(last.preview_in(crate::i18n::Locale::Id));
+                if let Sender::Other(sender) = &last.sender {
+                    fields.push(sender.clone());
+                }
+            }
+            return tokens.iter().all(|token| {
+                fields.iter().any(|field| field_matches_token(field, token))
+                    || self.messages.iter().any(|message| {
+                        message.chat_id == chat.id
+                            && !message.deleted
+                            && !message.view_once
+                            && field_matches_token(&message.body, token)
+                    })
+            });
+        }
+        let mut body_mask = 0_u64;
+        for message in self.messages.iter().filter(|message| {
+            message.chat_id == chat.id && !message.deleted && !message.view_once
+        }) {
+            body_mask = token_mask_for_text(&message.body, tokens, body_mask);
+            if body_mask == full_token_mask(tokens) {
+                break;
             }
         }
-        if let Some(last) = last {
-            fields.push(last.preview());
-            fields.push(last.preview_in(crate::i18n::Locale::Id));
-            if let Sender::Other(sender) = &last.sender {
-                fields.push(sender.clone());
+        chat_matches_search_masked(chat, tokens, self.last_message(chat.id), body_mask)
+    }
+
+    /// The phantom chats a cached message stands
+    /// behind, answered in one pass over the cache
+    /// instead of one scan per phantom row. Empty
+    /// when no phantom row stands, the resting roster
+    /// paying nothing for the gate.
+    #[must_use]
+    pub(crate) fn phantom_messaged_ids(&self) -> HashSet<ChatId> {
+        let mut waiting: HashSet<ChatId> =
+            self.chats.iter().filter(|chat| chat.is_phantom()).map(|chat| chat.id).collect();
+        if waiting.is_empty() {
+            return waiting;
+        }
+        let mut messaged = HashSet::new();
+        for message in self.messages.iter() {
+            if waiting.remove(&message.chat_id) {
+                messaged.insert(message.chat_id);
+                if waiting.is_empty() {
+                    break;
+                }
             }
         }
-        fields.extend(
-            self.messages
-                .iter()
-                .filter(|message| {
-                    message.chat_id == chat.id && !message.deleted && !message.view_once
-                })
-                .map(|message| message.body.clone()),
-        );
-        tokens_match_fields(tokens, &fields)
+        messaged
+    }
+
+    /// Every chat's body token mask in one pass over
+    /// the cache, the [`Self::chat_matches_search`]
+    /// body rule answered for the whole roster at
+    /// once. A chat whose mask fills stops being
+    /// searched; its remaining bodies cost one map
+    /// read each, never a fold or a clone.
+    #[must_use]
+    pub(crate) fn body_token_masks(&self, tokens: &[String]) -> HashMap<ChatId, u64> {
+        let full = full_token_mask(tokens);
+        let mut masks: HashMap<ChatId, u64> = HashMap::new();
+        // The cache loads chat by chat, so a run of one
+        // chat's messages answers from the standing
+        // mask in hand; the map is touched only when
+        // the run changes, never per message.
+        let mut run: Option<(ChatId, u64)> = None;
+        for message in self.messages.iter() {
+            if message.deleted || message.view_once {
+                continue;
+            }
+            let standing = match run {
+                Some((chat_id, mask)) if chat_id == message.chat_id => mask,
+                _ => {
+                    if let Some((chat_id, mask)) = run.take() {
+                        if mask != 0 {
+                            masks.insert(chat_id, mask);
+                        }
+                    }
+                    masks.get(&message.chat_id).copied().unwrap_or(0)
+                }
+            };
+            let mask = if standing == full {
+                standing
+            } else {
+                token_mask_for_text(&message.body, tokens, standing)
+            };
+            run = Some((message.chat_id, mask));
+        }
+        if let Some((chat_id, mask)) = run {
+            if mask != 0 {
+                masks.insert(chat_id, mask);
+            }
+        }
+        masks
     }
 
     /// Messages matching `query` across every chat, oldest first.
@@ -2844,19 +4388,26 @@ impl DemoModel {
         hits
     }
 
-    /// Badge count: unread messages outside the archive, muted chats,
-    /// locked chats and channels excluded, matching the native rail
-    /// badge: channel unread posts belong to the Channels surface,
-    /// and a locked chat's unread stays behind the folder gate
-    /// instead of leaking its count onto the rail, the egui
-    /// roster-total rule.
+    /// Badge count: unread messages, not unread chats,
+    /// matching the native Chats tab badge and its
+    /// accessible wording. The Unread filter chip counts
+    /// chats instead, so the two numbers name different
+    /// units and need not agree. Archived, muted and
+    /// locked chats and channels stay out: channel unread
+    /// posts belong to the Channels surface, and a locked
+    /// chat's unread stays behind the folder gate instead
+    /// of leaking its count onto the rail, the egui
+    /// roster-total rule. Every surface that paints this
+    /// count reads it from the one render snapshot, so
+    /// the rail, the bottom bar, the tray and the account
+    /// switcher can never name different totals in one
+    /// frame.
     #[must_use]
     pub fn unread_badge_count(&self) -> u32 {
         self.chats
             .iter()
-            .filter(|chat| !chat.archived && !chat.muted && !chat.locked && !chat.is_channel())
-            .map(|chat| chat.unread_count)
-            .sum()
+            .filter(|chat| unread_badge_chat(chat))
+            .fold(0_u32, |total, chat| total.saturating_add(chat.unread_count))
     }
 
     /// Chats the Archived destination lists, counted by
@@ -2866,7 +4417,23 @@ impl DemoModel {
     /// empty destination, the egui roster-count rule.
     #[must_use]
     pub fn archived_count(&self) -> usize {
-        self.chats.iter().filter(|chat| ChatFilter::Archived.matches(chat)).count()
+        self.archived_total
+    }
+
+    /// The chats the Archived destination lists, in
+    /// roster order, decided by that destination's own
+    /// filter whole: a chat both archived and locked
+    /// belongs to the locked folder and never stands
+    /// here, while an archived channel lands in its
+    /// state folder. The entry row's count is the size
+    /// of this list, so the count and the rows it opens
+    /// cannot disagree.
+    #[must_use]
+    pub fn archived_chats(&self) -> Vec<&Chat> {
+        self.chats
+            .iter()
+            .filter(|chat| ChatFilter::Archived.matches(chat))
+            .collect()
     }
 
     // -- selection and per-chat transitions --------------------------------
@@ -2894,12 +4461,11 @@ impl DemoModel {
     }
 
     pub fn mark_read(&mut self, id: ChatId) -> bool {
-        let Some(chat) = self.chat_mut(id) else {
+        if self.edit_chat(id, |chat| chat.set_unread_count(0)).is_none() {
             return false;
-        };
-        chat.set_unread_count(0);
+        }
         for message in self
-            .messages
+            .messages_mut()
             .iter_mut()
             .filter(|message| message.chat_id == id && !message.is_outgoing())
         {
@@ -2911,20 +4477,21 @@ impl DemoModel {
     /// Marks a chat unread with at least one unread message, without
     /// inventing a count the user never saw.
     pub fn mark_unread(&mut self, id: ChatId) -> bool {
-        let Some(chat) = self.chat_mut(id) else {
-            return false;
-        };
-        chat.set_unread_count(chat.unread_count.max(1));
-        true
+        self.edit_chat(id, |chat| {
+            chat.set_unread_count(chat.unread_count.max(1));
+        })
+        .is_some()
     }
 
     /// Archiving the open chat clears the selection so the conversation
     /// pane never points at a row the list no longer shows.
     pub fn set_archived(&mut self, id: ChatId, archived: bool) -> bool {
-        let Some(chat) = self.chat_mut(id) else {
+        if self
+            .edit_chat(id, |chat| chat.archived = archived)
+            .is_none()
+        {
             return false;
-        };
-        chat.archived = archived;
+        }
         if archived && self.selected_chat == Some(id) {
             self.selected_chat = None;
         }
@@ -2939,53 +4506,23 @@ impl DemoModel {
     }
 
     pub fn set_muted(&mut self, id: ChatId, muted: bool) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.muted = muted;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| chat.muted = muted).is_some()
     }
 
     pub fn set_locked(&mut self, id: ChatId, locked: bool) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.locked = locked;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| chat.locked = locked).is_some()
     }
 
     pub fn set_blocked(&mut self, id: ChatId, blocked: bool) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.blocked = blocked;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| chat.blocked = blocked).is_some()
     }
 
     pub fn set_saved(&mut self, id: ChatId, saved: bool) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.saved = saved;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| chat.saved = saved).is_some()
     }
 
     pub fn set_disappearing_secs(&mut self, id: ChatId, secs: u32) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.disappearing_secs = secs;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| chat.disappearing_secs = secs).is_some()
     }
 
     pub fn toggle_muted(&mut self, id: ChatId) -> bool {
@@ -2996,13 +4533,8 @@ impl DemoModel {
     }
 
     pub fn toggle_favorite(&mut self, id: ChatId) -> bool {
-        match self.chat_mut(id) {
-            Some(chat) => {
-                chat.favorite = !chat.favorite;
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| chat.favorite = !chat.favorite)
+            .is_some()
     }
 
     /// Pins or unpins a chat. Pinning beyond [`MAX_PINNED_CHATS`] is
@@ -3014,9 +4546,7 @@ impl DemoModel {
         if !chat.pinned && self.chats.iter().filter(|c| c.pinned).count() >= MAX_PINNED_CHATS {
             return false;
         }
-        if let Some(chat) = self.chat_mut(id) {
-            chat.pinned = !chat.pinned;
-        }
+        self.edit_chat(id, |chat| chat.pinned = !chat.pinned);
         true
     }
 
@@ -3047,6 +4577,47 @@ impl DemoModel {
             .iter()
             .filter(|message| message.chat_id == chat_id)
             .max_by_key(|message| (message.sent_at, message.id))
+    }
+
+    /// Every chat's last message in one pass, the
+    /// [`Self::last_message`] rule answered for the
+    /// whole roster at once: the chat list snapshot
+    /// front reads a last message per visible row, so
+    /// the per-row scan stood rows-times-messages in
+    /// front of its cache key. A tie on the sent
+    /// minute and id keeps the later message in the
+    /// run, exactly `max_by_key`'s answer.
+    #[must_use]
+    pub fn last_messages_by_chat(&self) -> HashMap<ChatId, &Message> {
+        let mut last: HashMap<ChatId, &Message> = HashMap::new();
+        // A run of one chat's messages, the shape the
+        // cache loads in, answers from the standing
+        // message in hand; the map is touched only
+        // when the run changes.
+        let mut run: Option<&Message> = None;
+        for message in self.messages.iter() {
+            let standing = match run {
+                Some(standing) if standing.chat_id == message.chat_id => Some(standing),
+                _ => {
+                    if let Some(standing) = run.take() {
+                        last.insert(standing.chat_id, standing);
+                    }
+                    last.get(&message.chat_id).copied()
+                }
+            };
+            run = Some(match standing {
+                Some(standing)
+                    if (standing.sent_at, standing.id) > (message.sent_at, message.id) =>
+                {
+                    standing
+                }
+                _ => message,
+            });
+        }
+        if let Some(standing) = run {
+            last.insert(standing.chat_id, standing);
+        }
+        last
     }
 
     #[must_use]
@@ -3088,9 +4659,9 @@ impl DemoModel {
     /// map only ever holds real text.
     pub fn set_draft(&mut self, chat_id: ChatId, draft: &str) {
         if draft.is_empty() {
-            self.drafts.remove(&chat_id);
+            self.drafts_mut().remove(&chat_id);
         } else {
-            self.drafts.insert(chat_id, draft.to_owned());
+            self.drafts_mut().insert(chat_id, draft.to_owned());
         }
     }
 
@@ -3150,7 +4721,7 @@ impl DemoModel {
         };
         let id = self.send_typed_to(chat_id, MessageKind::Text, body, None, false)?;
         if let (Some((target, sender, excerpt)), Some(message)) =
-            (quote, self.messages.iter_mut().find(|m| m.id == id))
+            (quote, self.messages_mut().iter_mut().find(|m| m.id == id))
         {
             message.reply_to = Some(target);
             message.quoted_sender = Some(sender);
@@ -3191,7 +4762,7 @@ impl DemoModel {
             return None;
         }
         let id = self.send_typed_to(chat_id, MessageKind::Text, body, None, false)?;
-        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+        if let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) {
             message.comment_parent = Some(parent);
         }
         Some(id)
@@ -3217,7 +4788,7 @@ impl DemoModel {
         self.chat(chat_id)?;
         let sent_at = self.tick();
         let id = MessageId(self.next_message_id);
-        self.next_message_id += 1;
+        self.next_message_id = self.next_message_id.saturating_add(1);
         let mut message = Message::outgoing(id.0, chat_id.0, body, sent_at);
         message.kind = kind;
         message.status = MessageStatus::Sent;
@@ -3228,15 +4799,15 @@ impl DemoModel {
         // own preview names no sender, the egui send
         // settlement.
         let preview = message.preview();
-        self.messages.push(message);
-        self.drafts.remove(&chat_id);
-        if let Some(chat) = self.chat_mut(chat_id) {
+        self.messages_mut().push(message);
+        self.drafts_mut().remove(&chat_id);
+        self.edit_chat(chat_id, |chat| {
             chat.last_activity = sent_at;
             chat.set_unread_count(0);
             chat.archived = false;
             chat.preview = preview;
             chat.preview_sender = None;
-        }
+        });
         Some(id)
     }
 
@@ -3256,7 +4827,12 @@ impl DemoModel {
             original.media_bytes.clone(),
             original.voice_secs,
             original.voice_waveform.clone(),
-            (original.video_secs, original.gif_playback, original.video_source.clone()),
+            (
+                original.video_secs,
+                original.video_size_bytes,
+                original.gif_playback,
+                original.video_source.clone(),
+            ),
         );
         // The copy joins the forwarding chain: marked
         // forwarded, one more hop when the original was
@@ -3278,6 +4854,7 @@ impl DemoModel {
             voters: Vec::new(),
         });
         let contact = original.contact.clone();
+        let interactive = original.interactive.clone();
         let event = original.event.as_ref().map(|event| EventMessage {
             canceled: false,
             my_rsvp: None,
@@ -3288,15 +4865,17 @@ impl DemoModel {
             ..event.clone()
         });
         let id = self.send_typed_to(target, kind, &body, bytes, false)?;
-        if let Some(copy) = self.messages.iter_mut().find(|m| m.id == id) {
+        if let Some(copy) = self.messages_mut().iter_mut().find(|m| m.id == id) {
             copy.voice_secs = secs;
             copy.voice_waveform = waveform;
             copy.video_secs = video.0;
-            copy.gif_playback = video.1;
-            copy.video_source = video.2;
+            copy.video_size_bytes = video.1;
+            copy.gif_playback = video.2;
+            copy.video_source = video.3;
             copy.poll = poll;
             copy.contact = contact;
             copy.event = event;
+            copy.interactive = interactive;
             copy.forwarded = true;
             copy.forwarding_score = forwarding_score;
         }
@@ -3313,7 +4892,7 @@ impl DemoModel {
     pub fn forward_status_to(&mut self, id: StatusId, target: ChatId) -> Option<MessageId> {
         self.chat(target)?;
         let status =
-            self.statuses.iter().chain(&self.own_statuses).find(|status| status.id == id)?;
+            self.statuses.iter().chain(self.own_statuses.iter()).find(|status| status.id == id)?;
         let (kind, secs) = match status.kind {
             StatusKind::Text { .. } => (MessageKind::Text, 0),
             StatusKind::Photo => (MessageKind::Image, 0),
@@ -3325,7 +4904,7 @@ impl DemoModel {
         let bytes = status.media_bytes.clone().or_else(|| status.thumbnail.clone());
         let source = status.video_source.clone();
         let id = self.send_typed_to(target, kind, &body, bytes, false)?;
-        if let Some(copy) = self.messages.iter_mut().find(|m| m.id == id) {
+        if let Some(copy) = self.messages_mut().iter_mut().find(|m| m.id == id) {
             copy.voice_secs = secs;
             copy.video_secs = secs;
             copy.video_source = source;
@@ -3348,16 +4927,16 @@ impl DemoModel {
         }
         let sent_at = self.tick();
         let id = MessageId(self.next_message_id);
-        self.next_message_id += 1;
+        self.next_message_id = self.next_message_id.saturating_add(1);
         let mut message = Message::incoming(id.0, chat_id.0, sender, body, sent_at);
         let is_open = self.selected_chat == Some(chat_id);
         if is_open {
             message.status = MessageStatus::Read;
         }
         let preview = message.preview();
-        self.messages.push(message);
+        self.messages_mut().push(message);
         let keep_archived = self.settings.keep_chats_archived;
-        if let Some(chat) = self.chat_mut(chat_id) {
+        self.edit_chat(chat_id, |chat| {
             chat.last_activity = sent_at;
             chat.preview = preview;
             chat.preview_sender = Some(sender.to_owned());
@@ -3367,7 +4946,7 @@ impl DemoModel {
             if !keep_archived {
                 chat.archived = false;
             }
-        }
+        });
         Some(id)
     }
 
@@ -3381,14 +4960,14 @@ impl DemoModel {
     /// facts onto a filed message (a sent video's local
     /// source and length).
     pub fn message_mut(&mut self, id: MessageId) -> Option<&mut Message> {
-        self.messages.iter_mut().find(|message| message.id == id)
+        self.messages_mut().iter_mut().find(|message| message.id == id)
     }
 
     /// Stars or unstars a message, the write the port's
     /// star vocabulary carries. Returns `false` for an
     /// unknown id and leaves state untouched.
     pub fn set_starred(&mut self, id: MessageId, starred: bool) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
             Some(message) => {
                 message.starred = starred;
                 true
@@ -3404,18 +4983,36 @@ impl DemoModel {
         }
     }
 
+    /// Keeps or un-keeps a disappearing message, the
+    /// write the port's keep vocabulary carries.
+    /// Returns `false` for an unknown id.
+    pub fn set_kept(&mut self, id: MessageId, kept: bool) -> bool {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
+            Some(message) => {
+                message.kept = kept;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Sets my reaction on a message, or clears it with
     /// `None`, the write the port's reaction vocabulary
     /// carries (the wire `React` command's empty emoji).
     /// Returns `false` for an unknown id.
     pub fn set_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
             Some(message) => {
                 // The tally moves with my standing, never
                 // beside it: clear, set and move all run
                 // through the one accounting.
                 let (tally, mine) = match reaction {
-                    Some(emoji) if message.my_reaction.as_deref() != Some(emoji) => {
+                    Some(emoji)
+                        if !message
+                            .my_reaction
+                            .as_deref()
+                            .is_some_and(|mine| same_reaction(mine, emoji)) =>
+                    {
                         apply_my_reaction(&message.reactions, message.my_reaction.as_deref(), emoji)
                     }
                     Some(emoji) => (message.reactions.clone(), Some(emoji.to_owned())),
@@ -3434,7 +5031,7 @@ impl DemoModel {
 
     /// Sets a reaction, or clears it when the same one is chosen again.
     pub fn toggle_reaction(&mut self, id: MessageId, reaction: &str) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
             Some(message) => {
                 let (tally, mine) =
                     apply_my_reaction(&message.reactions, message.my_reaction.as_deref(), reaction);
@@ -3449,7 +5046,7 @@ impl DemoModel {
     /// Pins or unpins a message in its chat. Returns
     /// `false` for an unknown id.
     pub fn set_pinned(&mut self, id: MessageId, pinned: bool) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
             Some(message) => {
                 message.pinned = pinned;
                 true
@@ -3462,11 +5059,12 @@ impl DemoModel {
     /// stands with body, media and reactions gone, the
     /// egui local apply. `false` for an unknown id.
     pub fn delete_for_everyone(&mut self, id: MessageId) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
             Some(message) => {
                 message.deleted = true;
                 message.body.clear();
                 message.contact = None;
+                message.interactive = None;
                 message.media_bytes = None;
                 message.video_source = None;
                 message.reactions.clear();
@@ -3481,7 +5079,7 @@ impl DemoModel {
     /// the edited mark land together, the egui local
     /// apply. `false` for an unknown id.
     pub fn edit_message(&mut self, id: MessageId, new_body: &str) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
             Some(message) => {
                 message.body = new_body.to_owned();
                 message.edited = true;
@@ -3501,7 +5099,7 @@ impl DemoModel {
         phone: &str,
     ) -> Option<MessageId> {
         let id = self.send_typed_to(chat_id, MessageKind::Contact, name.trim(), None, false)?;
-        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+        if let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) {
             message.contact =
                 Some(ContactMessage { name: name.trim().to_owned(), phone: phone.to_owned() });
         }
@@ -3518,7 +5116,7 @@ impl DemoModel {
         multiple: bool,
     ) -> Option<MessageId> {
         let id = self.send_typed_to(chat_id, MessageKind::Poll, question.trim(), None, false)?;
-        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+        if let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) {
             message.poll = Some(PollMessage {
                 question: question.trim().to_owned(),
                 options: options.iter().map(|label| (label.clone(), 0)).collect(),
@@ -3535,7 +5133,7 @@ impl DemoModel {
     /// demo send; the body carries the name.
     pub fn send_event_to(&mut self, chat_id: ChatId, event: EventMessage) -> Option<MessageId> {
         let id = self.send_typed_to(chat_id, MessageKind::Event, &event.name, None, false)?;
-        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+        if let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) {
             message.event = Some(event);
         }
         Some(id)
@@ -3547,7 +5145,7 @@ impl DemoModel {
     /// unknown id, a non-poll, or an option the poll
     /// does not carry.
     pub fn vote_poll(&mut self, id: MessageId, option: usize) -> bool {
-        let Some(message) = self.messages.iter_mut().find(|m| m.id == id) else {
+        let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) else {
             return false;
         };
         let Some(poll) = &mut message.poll else {
@@ -3568,7 +5166,7 @@ impl DemoModel {
     /// the new one joins, the egui local apply. `false`
     /// for an unknown id or a non-event.
     pub fn respond_event(&mut self, id: MessageId, response: EventRsvp, guests: i32) -> bool {
-        let Some(message) = self.messages.iter_mut().find(|m| m.id == id) else {
+        let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) else {
             return false;
         };
         let Some(event) = &mut message.event else {
@@ -3586,9 +5184,9 @@ impl DemoModel {
             None => {}
         }
         match response {
-            EventRsvp::Going => event.going += 1,
-            EventRsvp::Maybe => event.maybe += 1,
-            EventRsvp::NotGoing => event.not_going += 1,
+            EventRsvp::Going => event.going = event.going.saturating_add(1),
+            EventRsvp::Maybe => event.maybe = event.maybe.saturating_add(1),
+            EventRsvp::NotGoing => event.not_going = event.not_going.saturating_add(1),
         }
         event.my_rsvp = Some(response);
         event.my_guests = guests.max(0);
@@ -3601,7 +5199,7 @@ impl DemoModel {
     /// `apply_event_edit` keep rule. `false` for an
     /// unknown id or a non-event.
     pub fn edit_event(&mut self, id: MessageId, fields: EventMessage) -> bool {
-        let Some(message) = self.messages.iter_mut().find(|m| m.id == id) else {
+        let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) else {
             return false;
         };
         let Some(event) = &mut message.event else {
@@ -3617,7 +5215,7 @@ impl DemoModel {
     /// Records an incoming voice note as played here.
     /// `false` for an unknown id.
     pub fn mark_voice_played(&mut self, id: MessageId) -> bool {
-        match self.messages.iter_mut().find(|m| m.id == id) {
+        match self.messages_mut().iter_mut().find(|m| m.id == id) {
             Some(message) => {
                 message.voice_played = true;
                 true
@@ -3635,7 +5233,7 @@ impl DemoModel {
         waveform: Option<Arc<[u8]>>,
     ) -> Option<MessageId> {
         let id = self.send_typed_to(chat_id, MessageKind::Voice, "", None, false)?;
-        if let Some(message) = self.messages.iter_mut().find(|m| m.id == id) {
+        if let Some(message) = self.messages_mut().iter_mut().find(|m| m.id == id) {
             message.voice_secs = secs;
             message.voice_waveform = waveform;
         }
@@ -3649,7 +5247,7 @@ impl DemoModel {
             return false;
         };
         let chat_id = self.messages[position].chat_id;
-        self.messages.remove(position);
+        self.messages_mut().remove(position);
         // Activity and the roster preview recompute
         // from what remains, so neither points at the
         // deleted ghost; nothing remaining clears the
@@ -3664,20 +5262,96 @@ impl DemoModel {
                 },
             )
         });
-        if let Some(chat) = self.chat_mut(chat_id) {
-            match last {
-                Some((sent_at, preview, sender)) => {
+        self.edit_chat(chat_id, |chat| match last {
+            Some((sent_at, preview, sender)) => {
+                chat.last_activity = sent_at;
+                chat.preview = preview;
+                chat.preview_sender = sender;
+            }
+            None => {
+                chat.preview.clear();
+                chat.preview_sender = None;
+            }
+        });
+        true
+    }
+
+    /// The next second an unkept message in this model
+    /// expires, or `None` when no disappearing timer
+    /// stands: the sweep gate's deadline, so a caller
+    /// on a frame or poll cadence pays one comparison
+    /// while the deadline stands in the future and
+    /// scans only once it falls due. A kept message
+    /// names no deadline, the [`Message::is_expired`]
+    /// exemption whole.
+    #[must_use]
+    pub fn next_message_expiry(&self) -> Option<i64> {
+        self.messages
+            .iter()
+            .filter(|message| !message.kept && message.expires_at > 0)
+            .map(|message| message.expires_at)
+            .min()
+    }
+
+    /// The in-session disappearing-messages sweep:
+    /// every message whose timer has run out at `now`
+    /// (unix seconds) leaves the model whole, kept
+    /// messages standing past their timers, and each
+    /// touched chat's activity and roster preview
+    /// recompute from what remains, so neither points
+    /// at an expired ghost. Label associations naming
+    /// a swept message leave with it. Answers the
+    /// swept `(chat, message)` pairs in model order,
+    /// empty when nothing was due; the caller supplies
+    /// the clock, so the pass is testable without
+    /// sleeping, the core expiry rule.
+    pub fn expire_messages(&mut self, now: i64) -> Vec<(ChatId, MessageId)> {
+        let swept: Vec<(ChatId, MessageId)> = self
+            .messages
+            .iter()
+            .filter(|message| message.is_expired(now))
+            .map(|message| (message.chat_id, message.id))
+            .collect();
+        if swept.is_empty() {
+            return swept;
+        }
+        self.messages_mut().retain(|message| !message.is_expired(now));
+        for label in self.labels_mut() {
+            label.message_ids.retain(|id| !swept.iter().any(|(_, swept_id)| swept_id == id));
+        }
+        let mut touched: Vec<ChatId> = Vec::new();
+        for (chat_id, _) in &swept {
+            if !touched.contains(chat_id) {
+                touched.push(*chat_id);
+            }
+        }
+        for chat_id in touched {
+            let last = self.last_message(chat_id).map(|message| {
+                (
+                    message.sent_at,
+                    message.preview(),
+                    match &message.sender {
+                        Sender::Other(sender) => Some(sender.clone()),
+                        Sender::Me => None,
+                    },
+                    message.is_outgoing().then_some(message.status),
+                )
+            });
+            self.edit_chat(chat_id, |chat| match last {
+                Some((sent_at, preview, sender, delivery)) => {
                     chat.last_activity = sent_at;
                     chat.preview = preview;
                     chat.preview_sender = sender;
+                    chat.preview_delivery = delivery;
                 }
                 None => {
                     chat.preview.clear();
                     chat.preview_sender = None;
+                    chat.preview_delivery = None;
                 }
-            }
+            });
         }
-        true
+        swept
     }
 
     /// Clears one chat's messages, keeping starred ones
@@ -3688,14 +5362,14 @@ impl DemoModel {
         if self.chat(id).is_none() {
             return false;
         }
-        self.messages.retain(|m| m.chat_id != id || (keep_starred && m.starred));
+        self.messages_mut().retain(|m| m.chat_id != id || (keep_starred && m.starred));
         // The roster preview leaves with the cleared
         // messages, the egui demo clear settlement,
         // even when a starred survivor stays.
-        if let Some(chat) = self.chat_mut(id) {
+        self.edit_chat(id, |chat| {
             chat.preview.clear();
             chat.preview_sender = None;
-        }
+        });
         true
     }
 
@@ -3707,10 +5381,19 @@ impl DemoModel {
         }
         let gone: Vec<MessageId> =
             self.messages.iter().filter(|m| m.chat_id == id).map(|m| m.id).collect();
-        self.chats.retain(|chat| chat.id != id);
-        self.messages.retain(|m| m.chat_id != id);
-        self.drafts.remove(&id);
-        for label in &mut self.labels {
+        self.remove_chats(id);
+        // The detached slot leaves with its chat, the
+        // egui deletion rule, and a Meta AI standing
+        // naming the gone chat clears with it.
+        if self.detached_chat.as_ref().is_some_and(|chat| chat.id == id) {
+            self.detached_chat = None;
+        }
+        if self.meta_ai_chat_id == Some(id) {
+            self.meta_ai_chat_id = None;
+        }
+        self.messages_mut().retain(|m| m.chat_id != id);
+        self.drafts_mut().remove(&id);
+        for label in self.labels_mut() {
             label.chat_ids.retain(|chat_id| *chat_id != id);
             label.message_ids.retain(|message_id| !gone.contains(message_id));
         }
@@ -3730,7 +5413,7 @@ impl DemoModel {
         }
         let id = ChatId(self.chats.iter().map(|chat| chat.id.0).max().unwrap_or(0) + 1);
         let at = self.tick();
-        self.chats.push(Chat::new(id.0, name, ChatKind::Broadcast, "", at));
+        self.push_chat(Chat::new(id.0, name, ChatKind::Broadcast, "", at));
         Some(id)
     }
 
@@ -3741,13 +5424,8 @@ impl DemoModel {
         if name.is_empty() {
             return false;
         }
-        match self.chats.iter_mut().find(|chat| chat.id == id) {
-            Some(chat) => {
-                chat.name = name.to_owned();
-                true
-            }
-            None => false,
-        }
+        self.edit_chat(id, |chat| chat.name = name.to_owned())
+            .is_some()
     }
 
     /// Every message sent on one epoch day, oldest first:
@@ -3795,7 +5473,7 @@ impl DemoModel {
     }
 
     pub fn mark_status_seen(&mut self, id: StatusId) -> bool {
-        match self.statuses.iter_mut().find(|s| s.id == id) {
+        match self.statuses_mut().iter_mut().find(|s| s.id == id) {
             Some(status) => {
                 status.seen = true;
                 true
@@ -3811,7 +5489,7 @@ impl DemoModel {
     /// `false` for an unknown id or an own update, which
     /// native never reacts to.
     pub fn set_status_reaction(&mut self, id: StatusId, reaction: Option<char>) -> bool {
-        match self.statuses.iter_mut().find(|status| status.id == id) {
+        match self.statuses_mut().iter_mut().find(|status| status.id == id) {
             Some(status) => {
                 status.my_reaction = reaction;
                 true
@@ -3845,7 +5523,7 @@ impl DemoModel {
             None => {
                 let chat_id = self.next_chat_id();
                 let at = self.tick();
-                self.chats.push(Chat::new(chat_id.0, &author, ChatKind::Direct, "", at));
+                self.push_chat(Chat::new(chat_id.0, &author, ChatKind::Direct, "", at));
                 chat_id
             }
         };
@@ -3885,7 +5563,7 @@ impl DemoModel {
     /// mute nobody stands behind.
     pub fn set_status_author_muted(&mut self, author_address: &str, muted: bool) -> bool {
         let mut known = false;
-        for status in &mut self.statuses {
+        for status in self.statuses_mut() {
             if status.author_address == author_address {
                 status.author_muted = muted;
                 known = true;
@@ -3908,7 +5586,7 @@ impl DemoModel {
         let id = self
             .statuses
             .iter()
-            .chain(&self.own_statuses)
+            .chain(self.own_statuses.iter())
             .map(|status| status.id.0)
             .max()
             .unwrap_or(0)
@@ -3938,7 +5616,7 @@ impl DemoModel {
             own: true,
             my_reaction: None,
         };
-        self.own_statuses.push(status.clone());
+        self.own_statuses_mut().push(status.clone());
         status
     }
 
@@ -3947,7 +5625,7 @@ impl DemoModel {
     /// never deletable here.
     pub fn delete_own_status(&mut self, id: StatusId) -> bool {
         let before = self.own_statuses.len();
-        self.own_statuses.retain(|status| status.id != id);
+        self.own_statuses_mut().retain(|status| status.id != id);
         self.own_statuses.len() != before
     }
 
@@ -3970,7 +5648,7 @@ impl DemoModel {
     }
 
     pub fn mark_channel_read(&mut self, id: ChannelId) -> bool {
-        match self.channels.iter_mut().find(|c| c.id == id) {
+        match self.channels_mut().iter_mut().find(|c| c.id == id) {
             Some(channel) => {
                 channel.unread_count = 0;
                 true
@@ -3980,7 +5658,7 @@ impl DemoModel {
     }
 
     pub fn toggle_channel_muted(&mut self, id: ChannelId) -> bool {
-        match self.channels.iter_mut().find(|c| c.id == id) {
+        match self.channels_mut().iter_mut().find(|c| c.id == id) {
             Some(channel) => {
                 channel.muted = !channel.muted;
                 true
@@ -3993,7 +5671,7 @@ impl DemoModel {
     /// Follows or unfollows one channel. `false` for an
     /// unknown id.
     pub fn set_channel_following(&mut self, id: ChannelId, following: bool) -> bool {
-        match self.channels.iter_mut().find(|channel| channel.id == id) {
+        match self.channels_mut().iter_mut().find(|channel| channel.id == id) {
             Some(channel) => {
                 channel.following = following;
                 // Admin and owner standings survive a follow
@@ -4010,8 +5688,8 @@ impl DemoModel {
 
     /// Mutable channel rows, for the backend adapter
     /// applying a confirmed channel write to its model.
-    pub fn channels_mut(&mut self) -> &mut [Channel] {
-        &mut self.channels
+    pub fn channels_mut(&mut self) -> &mut Vec<Channel> {
+        Rc::make_mut(&mut self.channels)
     }
 
     /// The channel's standing posts. The demo model
@@ -4049,15 +5727,23 @@ impl DemoModel {
     /// the wire `CreateChannel`: this account owns it, the
     /// row lands at the head of the list muted like the
     /// egui demo create files it, and no post stands behind
-    /// it yet. `None` for a blank name.
+    /// it yet. The roster chat files beside it, the live
+    /// create's `fresh_channel_chat` rule, so the channel
+    /// view's composer door opens a real conversation the
+    /// owner posts from instead of answering unavailable
+    /// forever. `None` for a blank name.
     pub fn create_channel(&mut self, name: &str, description: &str) -> Option<ChannelId> {
         let name = name.trim();
         if name.is_empty() {
             return None;
         }
         let id = ChannelId(self.channels.iter().map(|channel| channel.id.0).max().unwrap_or(0) + 1);
+        let chat_id = self.next_chat_id();
         let at = self.tick();
-        self.channels.insert(
+        let mut roster = Chat::new(chat_id.0, name, ChatKind::Channel, "", at);
+        roster.muted = true;
+        self.push_chat(roster);
+        self.channels_mut().insert(
             0,
             Channel {
                 id,
@@ -4074,7 +5760,7 @@ impl DemoModel {
                 blocked: false,
                 archived: false,
                 invite_code: None,
-                chat_id: None,
+                chat_id: Some(chat_id),
                 created_at: at,
                 last_post: String::new(),
                 last_activity: at,
@@ -4087,7 +5773,7 @@ impl DemoModel {
     /// demo counterpart of the wire `EditChannelUpdate`.
     /// `false` for an unknown channel or post.
     pub fn edit_channel_post(&mut self, id: ChannelId, post_id: &str, text: &str) -> bool {
-        match self.channels.iter_mut().find(|channel| channel.id == id) {
+        match self.channels_mut().iter_mut().find(|channel| channel.id == id) {
             Some(channel)
                 if !channel.last_post.is_empty() && post_id == format!("{}-post", channel.id.0) =>
             {
@@ -4102,7 +5788,7 @@ impl DemoModel {
     /// (the id [`DemoModel::channel_posts`] minted).
     /// `false` for an unknown channel or post.
     pub fn delete_channel_post(&mut self, id: ChannelId, post_id: &str) -> bool {
-        match self.channels.iter_mut().find(|channel| channel.id == id) {
+        match self.channels_mut().iter_mut().find(|channel| channel.id == id) {
             Some(channel)
                 if !channel.last_post.is_empty() && post_id == format!("{}-post", channel.id.0) =>
             {
@@ -4118,7 +5804,7 @@ impl DemoModel {
     }
 
     pub fn mark_community_read(&mut self, id: CommunityId) -> bool {
-        match self.communities.iter_mut().find(|c| c.id == id) {
+        match self.communities_mut().iter_mut().find(|c| c.id == id) {
             Some(community) => {
                 community.unread_count = 0;
                 true
@@ -4128,7 +5814,7 @@ impl DemoModel {
     }
 
     fn community_mut(&mut self, id: CommunityId) -> Option<&mut Community> {
-        self.communities.iter_mut().find(|c| c.id == id)
+        self.communities_mut().iter_mut().find(|c| c.id == id)
     }
 
     fn next_chat_id(&self) -> ChatId {
@@ -4160,7 +5846,7 @@ impl DemoModel {
         let at = self.tick();
         let mut announcement = Chat::new(chat_id.0, name, ChatKind::Group, "", at);
         announcement.subtitle = "Announcements".to_owned();
-        self.chats.push(announcement);
+        self.push_chat(announcement);
         let id = CommunityId(
             self.communities.iter().map(|community| community.id.0).max().unwrap_or(0) + 1,
         );
@@ -4171,7 +5857,7 @@ impl DemoModel {
         community.announcement_chat = Some(chat_id);
         community.own_admin = true;
         community.last_activity = at;
-        self.communities.insert(0, community);
+        self.communities_mut().insert(0, community);
         Some(id)
     }
 
@@ -4185,7 +5871,7 @@ impl DemoModel {
         }
         let chat_id = self.next_chat_id();
         let at = self.tick();
-        self.chats.push(Chat::new(chat_id.0, name, ChatKind::Group, "", at));
+        self.push_chat(Chat::new(chat_id.0, name, ChatKind::Group, "", at));
         if let Some(community) = self.community_mut(id) {
             community.groups.push(chat_id);
             community.last_activity = at;
@@ -4215,7 +5901,7 @@ impl DemoModel {
         let at = self.tick();
         let mut chat = Chat::new(chat_id.0, name, ChatKind::Group, &names.join(", "), at);
         chat.last_activity = at;
-        self.chats.push(chat);
+        self.push_chat(chat);
         Some(chat_id)
     }
 
@@ -4234,7 +5920,7 @@ impl DemoModel {
         let at = self.tick();
         let mut chat = Chat::new(group.0, &other.name, ChatKind::Group, "", at);
         chat.last_activity = at;
-        self.chats.push(chat);
+        self.push_chat(chat);
         true
     }
 
@@ -4317,7 +6003,7 @@ impl DemoModel {
                 .as_deref()
                 .and_then(|link| link.rsplit('-').next())
                 .and_then(|tail| tail.parse::<u32>().ok())
-                .map_or(1, |generation| generation + 1);
+                .map_or(1, |generation| generation.saturating_add(1));
             community.invite_link =
                 Some(format!("https://chat.whatsapp.com/demo-community-{}-{generation}", id.0));
         }
@@ -4330,10 +6016,10 @@ impl DemoModel {
         let Some(at) = self.communities.iter().position(|community| community.id == id) else {
             return false;
         };
-        let community = self.communities.remove(at);
+        let community = self.communities_mut().remove(at);
         if let Some(chat_id) = community.announcement_chat {
-            self.chats.retain(|chat| chat.id != chat_id);
-            self.messages.retain(|message| message.chat_id != chat_id);
+            self.remove_chats(chat_id);
+            self.messages_mut().retain(|message| message.chat_id != chat_id);
             if self.selected_chat == Some(chat_id) {
                 self.selected_chat = None;
             }
@@ -4348,7 +6034,7 @@ impl DemoModel {
         let Some(at) = self.communities.iter().position(|community| community.id == id) else {
             return false;
         };
-        let community = self.communities.remove(at);
+        let community = self.communities_mut().remove(at);
         if let Some(chat_id) = community.announcement_chat {
             let _ = self.set_archived(chat_id, true);
         }
@@ -4377,9 +6063,11 @@ impl DemoModel {
     #[must_use]
     pub fn labels(&self) -> Vec<&Label> {
         let mut labels: Vec<&Label> = self.labels.iter().collect();
-        labels.sort_by(|a, b| {
-            a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name))
-        });
+        // The folded name stands once per label, not
+        // once per comparison: the tag walk in front
+        // of the chat list snapshot reads this order
+        // every frame.
+        labels.sort_by_cached_key(|label| (label.name.to_lowercase(), label.name.clone()));
         labels
     }
 
@@ -4387,12 +6075,12 @@ impl DemoModel {
     /// untouched. An existing id edits in place; a new id
     /// files with no chats yet.
     pub fn save_label(&mut self, id: &str, name: &str, color: i32) {
-        match self.labels.iter_mut().find(|label| label.id == id) {
+        match self.labels_mut().iter_mut().find(|label| label.id == id) {
             Some(label) => {
                 label.name = name.to_owned();
                 label.color = color;
             }
-            None => self.labels.push(Label {
+            None => self.labels_mut().push(Label {
                 id: id.to_owned(),
                 name: name.to_owned(),
                 color,
@@ -4409,7 +6097,7 @@ impl DemoModel {
     /// carries no kind, so the created entry says so
     /// itself until a sync echo classifies it.
     pub fn stamp_custom_list(&mut self, id: &str) {
-        if let Some(label) = self.labels.iter_mut().find(|label| label.id == id) {
+        if let Some(label) = self.labels_mut().iter_mut().find(|label| label.id == id) {
             label.list_type = Some(5);
         }
     }
@@ -4418,7 +6106,7 @@ impl DemoModel {
     /// keep existing. `false` for an unknown id.
     pub fn delete_label(&mut self, id: &str) -> bool {
         let before = self.labels.len();
-        self.labels.retain(|label| label.id != id);
+        self.labels_mut().retain(|label| label.id != id);
         if self.label_filter.as_deref() == Some(id) {
             self.label_filter = None;
         }
@@ -4432,7 +6120,7 @@ impl DemoModel {
         if self.chat(chat_id).is_none() {
             return false;
         }
-        let Some(label) = self.labels.iter_mut().find(|label| label.id == label_id) else {
+        let Some(label) = self.labels_mut().iter_mut().find(|label| label.id == label_id) else {
             return false;
         };
         if labeled {
@@ -4457,7 +6145,7 @@ impl DemoModel {
         if self.message(message_id).is_none() {
             return false;
         }
-        let Some(label) = self.labels.iter_mut().find(|label| label.id == label_id) else {
+        let Some(label) = self.labels_mut().iter_mut().find(|label| label.id == label_id) else {
             return false;
         };
         if labeled {
@@ -4493,16 +6181,16 @@ pub fn format_clock(minutes: i64) -> String {
 /// line and the edit form's date fields read it.
 #[must_use]
 pub fn civil_from_wall_minutes(minutes: i64) -> (i64, u32, u32) {
-    let z = minutes.div_euclid(MINUTES_PER_DAY) + 719_468;
+    let z = minutes.div_euclid(MINUTES_PER_DAY).saturating_add(719_468);
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
+    let y = yoe.saturating_add(era.saturating_mul(400));
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
+    (if m <= 2 { y.saturating_add(1) } else { y }, m, d)
 }
 
 /// The event form's strict text fields for one
@@ -4533,10 +6221,330 @@ mod tests {
         model.visible_chats().iter().map(|chat| chat.id.0).collect()
     }
 
+    /// Brutal load fixture, run by hand in release:
+    /// `cargo test --release -p gpui-app load_127 -- --ignored --nocapture`.
+    /// 2,000 chats with 50 cached messages each, one
+    /// 20,000-message chat, media bytes shared by Arc.
+    /// Every phase prints its median wall time against
+    /// the 8.33 ms frame budget; nothing here asserts
+    /// a time, the numbers are the evidence.
+    #[test]
+    #[ignore = "load measurement, run in release by hand"]
+    fn load_127_roster_search_and_long_chat() {
+        use std::time::Instant;
+        let mut model = DemoModel::empty();
+        let photo: PhotoBytes = Arc::from(vec![7_u8; 50_000].into_boxed_slice());
+        let mut next_id = 1_u64;
+        for chat in 1..=2_000_u32 {
+            let mut row = Chat::new(
+                chat,
+                &format!("Contact {chat}"),
+                ChatKind::Direct,
+                "online",
+                i64::from(chat),
+            );
+            row.preview = "See you at the garden market".to_owned();
+            row.unread_count = chat % 3;
+            model.chats_mut().push(row);
+            for index in 0..50 {
+                let needle = if chat % 500 == 0 && index == 25 { " needleword" } else { "" };
+                let mut message = Message::outgoing(
+                    next_id,
+                    chat,
+                    &format!(
+                        "Message {index} about the garden market and the \
+                         weekend plan with everyone from the office{needle}"
+                    ),
+                    i64::from(chat) * 100 + index,
+                );
+                if index % 10 == 0 {
+                    message.kind = MessageKind::Image;
+                    message.media_bytes = Some(photo.clone());
+                }
+                next_id += 1;
+                model.messages_mut().push(message);
+            }
+        }
+        model.chats_mut().push(Chat::new(9_999, "Long Chat", ChatKind::Group, "many", 999_999));
+        for index in 0..20_000_i64 {
+            model.messages_mut().push(Message::outgoing(
+                next_id,
+                9_999,
+                "A long conversation line about the garden market plan",
+                1_000_000 + index,
+            ));
+            next_id += 1;
+        }
+        assert_eq!(model.chats.len(), 2_001);
+        assert_eq!(model.messages.len(), 120_000);
+
+        fn median_ms(label: &str, runs: usize, mut phase: impl FnMut() -> usize) {
+            let mut samples = Vec::with_capacity(runs);
+            let mut checksum = 0_usize;
+            for _ in 0..runs {
+                let start = Instant::now();
+                checksum = checksum.wrapping_add(phase());
+                samples.push(start.elapsed().as_secs_f64() * 1_000.0);
+            }
+            samples.sort_by(f64::total_cmp);
+            println!(
+                "load127 {label}: median {:.3} ms min {:.3} max {:.3} \
+                 budget8.33 x{:.2} checksum {checksum}",
+                samples[runs / 2],
+                samples[0],
+                samples[runs - 1],
+                samples[runs / 2] / 8.33,
+            );
+        }
+
+        median_ms("visible_chats resting roster", 30, || model.visible_chats().len());
+        model.set_search_query("needleword");
+        median_ms("visible_chats search rare token", 30, || model.visible_chats().len());
+        assert_eq!(model.visible_chats().len(), 4);
+        model.set_search_query("garden market");
+        median_ms("visible_chats search common tokens", 30, || model.visible_chats().len());
+        model.clear_search();
+        median_ms("search_messages rare token", 30, || model.search_messages("needleword").len());
+        median_ms("search_messages common token", 30, || {
+            model.search_messages("garden").len()
+        });
+        median_ms("messages_for long chat 20k", 30, || model.messages_for(ChatId(9_999)).len());
+        median_ms("last_messages_by_chat roster", 30, || model.last_messages_by_chat().len());
+        median_ms("model clone snapshot", 30, || model.clone().messages.len());
+        median_ms("media preview and paintable scan", 30, || {
+            model
+                .messages
+                .iter()
+                .filter(|message| message.paintable_media_bytes().is_some())
+                .map(|message| message.preview().len())
+                .sum()
+        });
+        median_ms("unread badge count", 30, || model.unread_badge_count() as usize);
+    }
+
+
+    #[test]
+    fn model_clone_shares_collections_until_an_edit() {
+        // The snapshot contract behind the shared
+        // collections: a clone stands on the same
+        // chats, messages and drafts, an edit on
+        // either side copies only its collection,
+        // and neither side ever sees the other move.
+        let mut model = DemoModel::demo();
+        let chat_id = model.chats()[0].id;
+        let mut snapshot = model.clone();
+        assert!(Rc::ptr_eq(&model.chats, &snapshot.chats));
+        assert!(Rc::ptr_eq(&model.messages, &snapshot.messages));
+        assert!(Rc::ptr_eq(&model.drafts, &snapshot.drafts));
+        assert_eq!(model, snapshot);
+
+        let sent = snapshot.send_message_to(chat_id, "snapshot only").unwrap();
+        assert!(snapshot.message(sent).is_some());
+        assert!(model.message(sent).is_none(), "the edit stays on its side");
+        assert!(!Rc::ptr_eq(&model.messages, &snapshot.messages));
+        assert!(!Rc::ptr_eq(&model.chats, &snapshot.chats), "send edits the row too");
+
+        model.set_draft(chat_id, "original only");
+        assert_eq!(model.draft(chat_id), "original only");
+        assert_eq!(snapshot.draft(chat_id), "", "the draft stays on its side");
+        assert!(!Rc::ptr_eq(&model.drafts, &snapshot.drafts));
+    }
+
+    #[test]
+    fn field_matches_token_answers_the_folded_rule() {
+        // The oracle is the rule this matcher replaced:
+        // fold the whole field, then substring. Tokens
+        // stand lowercased, as search_tokens leaves them.
+        for (field, token) in [
+            ("Emma Wilson", "emma"),
+            ("Emma Wilson", "wilson"),
+            ("Garden MARKET", "market"),
+            ("marketplace", "market"),
+            ("CAFÉ", "café"),
+            ("İstanbul", "i̇stanbul"),
+            ("ΟΣ", "ος"),
+            ("Straße", "straße"),
+            ("plain words", "absent"),
+            ("plain words", ""),
+            ("", "word"),
+            ("ÜMLÄUT", "ümläut"),
+        ] {
+            assert_eq!(
+                field_matches_token(field, token),
+                field.to_lowercase().contains(token),
+                "{field:?} / {token:?}",
+            );
+        }
+    }
+
+    #[test]
+    fn masked_search_answers_the_field_list_rule() {
+        // The oracle rebuilds the field list the old
+        // matcher cloned per chat and folds it whole;
+        // the masked path must name the same chats.
+        let mut model = DemoModel::demo();
+        for query in ["emma", "garden market", "photo", "the", "absentword", "emma garden"] {
+            model.set_search_query(query);
+            let tokens = search_tokens(query);
+            let oracle: Vec<u32> = model
+                .chats
+                .iter()
+                .filter(|chat| !model.is_phantom_chat(chat))
+                .filter(|chat| {
+                    let last = model.last_message(chat.id);
+                    let preview_stands = last.is_none_or(|message| {
+                        chat.preview == message.preview()
+                            || chat.last_activity > message.sent_at
+                    });
+                    let mut fields = vec![chat.name.clone()];
+                    if preview_stands {
+                        fields.push(chat.preview.clone());
+                        if let Some(sender) = &chat.preview_sender {
+                            fields.push(sender.clone());
+                        }
+                    }
+                    if let Some(last) = last {
+                        fields.push(last.preview());
+                        fields.push(last.preview_in(crate::i18n::Locale::Id));
+                        if let Sender::Other(sender) = &last.sender {
+                            fields.push(sender.clone());
+                        }
+                    }
+                    fields.extend(
+                        model
+                            .messages
+                            .iter()
+                            .filter(|message| {
+                                message.chat_id == chat.id
+                                    && !message.deleted
+                                    && !message.view_once
+                            })
+                            .map(|message| message.body.clone()),
+                    );
+                    let folded: Vec<String> =
+                        fields.iter().map(|field| field.to_lowercase()).collect();
+                    tokens
+                        .iter()
+                        .all(|token| folded.iter().any(|field| field.contains(token.as_str())))
+                })
+                .map(|chat| chat.id.0)
+                .collect();
+            let mut visible = visible_ids(&model);
+            visible.sort_unstable();
+            let mut oracle = oracle;
+            oracle.sort_unstable();
+            assert_eq!(visible, oracle, "query {query:?}");
+        }
+    }
+
+    #[test]
+    fn search_past_the_mask_width_still_answers() {
+        let mut model = DemoModel::empty();
+        model.chats_mut().push(Chat::new(1, "Contact", ChatKind::Direct, "online", 10));
+        model.messages_mut().push(Message::outgoing(1, 1, "the garden plan", 10));
+        model.set_search_query(&"garden ".repeat(65));
+        assert_eq!(visible_ids(&model), vec![1]);
+        model.set_search_query(&format!("{} absentword", "garden ".repeat(64)));
+        assert!(visible_ids(&model).is_empty());
+    }
+
     #[test]
     fn demo_is_deterministic() {
         assert_eq!(DemoModel::demo(), DemoModel::demo());
-        assert_eq!(DemoModel::default(), DemoModel::demo());
+        // The default is empty, never the demo
+        // dataset, so a default taken on the live
+        // path paints no sample chats as the account.
+        assert_eq!(DemoModel::default(), DemoModel::empty());
+        assert!(DemoModel::default().chats().is_empty());
+        assert_ne!(DemoModel::default(), DemoModel::demo());
+        // The default identity is empty too: no sample
+        // name or About paints as the account before
+        // the own profile lands, while the labelled
+        // demo dataset keeps its seeded identity.
+        assert!(Settings::default().profile_name.is_empty());
+        assert!(Settings::default().about.is_empty());
+        assert!(DemoModel::default().settings.profile_name.is_empty());
+        assert!(DemoModel::default().settings.about.is_empty());
+        assert_eq!(DemoModel::demo().settings.profile_name, "You");
+        assert_eq!(
+            DemoModel::demo().settings.about,
+            "Hey there! I am using WhatNext."
+        );
+    }
+
+    #[test]
+    fn roster_counts_settle_by_delta_and_no_count_edit_mints_no_stamp() {
+        // The counts standing beside the chats
+        // answer the filter gates whole at
+        // assembly, an edit moving no seat keeps
+        // the stamp standing, an edit moving a
+        // seat settles that delta alone, and a
+        // snapshot assembled fresh from the same
+        // rows carries the same counts whole.
+        let mut model = DemoModel::demo();
+        let oracle = |model: &DemoModel| {
+            (
+                [
+                    ChatFilter::All,
+                    ChatFilter::Unread,
+                    ChatFilter::Favorites,
+                    ChatFilter::Groups,
+                ]
+                .map(|filter| {
+                    model
+                        .chats()
+                        .iter()
+                        .filter(|chat| filter.matches(chat))
+                        .count()
+                }),
+                model
+                    .chats()
+                    .iter()
+                    .filter(|chat| ChatFilter::Archived.matches(chat))
+                    .count(),
+            )
+        };
+        assert_eq!(model.roster_counts(), oracle(&model));
+        let stamp = model.roster_stamp();
+        assert!(model.rename_chat(ChatId(1), "Emma renamed"));
+        assert!(model.set_muted(ChatId(1), true));
+        assert_eq!(model.roster_stamp(), stamp, "no count moved, no stamp minted");
+        assert_eq!(model.roster_counts(), oracle(&model));
+        assert!(model.mark_read(ChatId(1)));
+        assert_ne!(model.roster_stamp(), stamp, "the unread seat left");
+        assert_eq!(model.roster_counts(), oracle(&model));
+        let stamp = model.roster_stamp();
+        assert!(model.set_archived(ChatId(1), true));
+        assert_ne!(model.roster_stamp(), stamp);
+        assert_eq!(model.roster_counts(), oracle(&model));
+        assert_eq!(model.archived_count(), oracle(&model).1);
+        let fresh = DemoModel::from_parts(
+            model.chats().to_vec(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Settings::default(),
+            BTreeMap::new(),
+            0,
+        );
+        assert_eq!(fresh.roster_counts(), model.roster_counts());
+        // A panicking edit settles the seats as
+        // they stand behind the panic: the
+        // archive flip landed before it, and
+        // the counts name the roster held.
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            model.edit_chat(ChatId(2), |chat| {
+                chat.archived = true;
+                panic!("edit panic probe");
+            })
+        }));
+        assert!(outcome.is_err());
+        assert!(model.chat(ChatId(2)).expect("chat stands").archived);
+        assert_eq!(model.roster_counts(), oracle(&model));
     }
 
     #[test]
@@ -4599,11 +6607,22 @@ mod tests {
         let mut model = DemoModel::demo();
         model.set_filter(ChatFilter::Archived);
         assert_eq!(model.archived_count(), model.visible_chats().len());
+        // The destination list the Archived page paints
+        // stands the same rows the count names.
+        assert_eq!(
+            model.archived_chats().iter().map(|chat| chat.id).collect::<Vec<_>>(),
+            vec![ChatId(6)]
+        );
         assert!(model.set_locked(ChatId(6), true));
         assert_eq!(model.archived_count(), 0);
         assert!(model.visible_chats().is_empty());
+        // Locked and archived at once, the chat leaves
+        // the destination list whole: the page is no
+        // door around the locked folder gate.
+        assert!(model.archived_chats().is_empty());
         assert!(model.set_locked(ChatId(6), false));
         assert_eq!(model.archived_count(), 1);
+        assert_eq!(model.archived_chats().len(), model.archived_count());
     }
 
     #[test]
@@ -4624,7 +6643,7 @@ mod tests {
         let mut model = DemoModel::demo();
         model.set_search_query("  EMMA ");
         assert_eq!(visible_ids(&model), vec![1]);
-        model.set_search_query("virtual list");
+        model.set_search_query("shaded route");
         assert_eq!(visible_ids(&model), vec![2]);
         model.set_search_query("no such text");
         assert!(model.visible_chats().is_empty());
@@ -4645,7 +6664,7 @@ mod tests {
         let mut model = DemoModel::demo();
         model.set_search_query("brooks noah");
         assert_eq!(visible_ids(&model), vec![6], "archived title, reversed words");
-        model.set_search_query("noah studio");
+        model.set_search_query("noah market");
         assert_eq!(visible_ids(&model), vec![6], "title plus preview word");
         model.set_filter(ChatFilter::Unread);
         model.set_search_query("noah");
@@ -4660,20 +6679,20 @@ mod tests {
         // The preview sender is a search field: the
         // group preview names Sofia, and a name plus a
         // preview word narrows to the one row.
-        model.set_search_query("sofia virtual");
+        model.set_search_query("sofia shaded");
         assert_eq!(visible_ids(&model), vec![2]);
-        model.set_search_query("sofia slicing");
+        model.set_search_query("sofia hikers");
         assert_eq!(visible_ids(&model), vec![2], "sender plus title word");
         // Sealed content never matches: a deleted or
         // view-once body is not a search field.
         let mut sealed = DemoModel::demo();
-        let photo = sealed.messages.iter_mut().find(|m| m.id == MessageId(4)).unwrap();
+        let photo = sealed.messages_mut().iter_mut().find(|m| m.id == MessageId(4)).unwrap();
         photo.view_once = true;
-        sealed.set_search_query("hero slice");
+        sealed.set_search_query("table is all set");
         assert!(sealed.visible_chats().is_empty(), "view-once caption stays sealed");
-        let reply = sealed.messages.iter_mut().find(|m| m.id == MessageId(5)).unwrap();
+        let reply = sealed.messages_mut().iter_mut().find(|m| m.id == MessageId(5)).unwrap();
         reply.deleted = true;
-        sealed.set_search_query("spike flag");
+        sealed.set_search_query("bring dessert");
         assert!(sealed.visible_chats().is_empty(), "deleted body never matches");
     }
 
@@ -4690,10 +6709,10 @@ mod tests {
         let mut model = DemoModel::demo();
         let mut phantom = Chat::new(40, "Never Messaged", ChatKind::Direct, "", 9_999);
         phantom.preview = "Messages and calls are end-to-end encrypted.".to_owned();
-        model.chats.push(phantom);
+        model.push_chat(phantom);
         let mut blank = Chat::new(41, "Blank Preview", ChatKind::Direct, "", 9_998);
         blank.preview = "  ".to_owned();
-        model.chats.push(blank);
+        model.push_chat(blank);
         assert!(!visible_ids(&model).contains(&40));
         assert!(!visible_ids(&model).contains(&41));
         model.set_search_query("never messaged");
@@ -4702,28 +6721,29 @@ mod tests {
         // Each real signal returns its row on its own.
         for signal in ["unread", "pinned", "favorite", "meta", "preview", "message"] {
             let mut model = model.clone();
-            let chat = model.chats.iter_mut().find(|chat| chat.id == ChatId(40)).unwrap();
-            match signal {
-                "unread" => chat.unread_count = 1,
-                "pinned" => chat.pinned = true,
-                "favorite" => chat.favorite = true,
-                "meta" => chat.meta_ai = true,
-                "preview" => chat.preview = "see you".to_owned(),
-                _ => model.messages.push(Message::incoming(
+            if signal == "message" {
+                model.messages_mut().push(Message::incoming(
                     900,
                     40,
                     "Never Messaged",
                     "hello",
                     9_999,
-                )),
+                ));
+            } else {
+                model.edit_chat(ChatId(40), |chat| match signal {
+                    "unread" => chat.unread_count = 1,
+                    "pinned" => chat.pinned = true,
+                    "favorite" => chat.favorite = true,
+                    "meta" => chat.meta_ai = true,
+                    _ => chat.preview = "see you".to_owned(),
+                });
             }
             assert!(visible_ids(&model).contains(&40), "{signal} returns the row");
         }
         // Archived and locked phantoms keep their
         // folders: the Archived destination and the
         // plain-list search still find the archived one.
-        let chat = model.chats.iter_mut().find(|chat| chat.id == ChatId(40)).unwrap();
-        chat.archived = true;
+        model.edit_chat(ChatId(40), |chat| chat.archived = true);
         model.set_filter(ChatFilter::Archived);
         assert!(visible_ids(&model).contains(&40));
         model.set_filter(ChatFilter::All);
@@ -4743,7 +6763,7 @@ mod tests {
     #[test]
     fn search_messages_spans_chats_oldest_first() {
         let model = DemoModel::demo();
-        let hits = model.search_messages("studio");
+        let hits = model.search_messages("market");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].chat_id, ChatId(6));
         assert!(model.search_messages("  ").is_empty());
@@ -4816,7 +6836,7 @@ mod tests {
     #[test]
     fn badge_excludes_archived_muted_and_locked() {
         let mut model = DemoModel::demo();
-        // Emma 2 + Studio 5 + Sofia 1; Family and Ava are muted.
+        // Emma 2 + Weekend Hikers 5 + Sofia 1; Family and Ava are muted.
         assert_eq!(model.unread_badge_count(), 8);
         assert!(model.set_muted(ChatId(1), true));
         assert_eq!(model.unread_badge_count(), 6);
@@ -4827,6 +6847,18 @@ mod tests {
         // gate instead of leaking onto the rail badge.
         assert!(model.set_locked(ChatId(2), true));
         assert_eq!(model.unread_badge_count(), 3);
+        // Wire-maximum counts saturate the badge
+        // instead of overflowing the sum.
+        let ids: Vec<ChatId> = model.chats.iter().map(|chat| chat.id).collect();
+        for id in ids {
+            model.edit_chat(id, |chat| {
+                chat.archived = false;
+                chat.muted = false;
+                chat.locked = false;
+                chat.unread_count = u32::MAX;
+            });
+        }
+        assert_eq!(model.unread_badge_count(), u32::MAX);
     }
 
     #[test]
@@ -4863,6 +6895,27 @@ mod tests {
         // Ava is muted but not pinned, so she leads the unpinned rows.
         assert_eq!(visible_ids(&model), vec![1, 2, 7, 8, 3, 4, 5]);
         assert_eq!(model.chat(ChatId(7)).unwrap().unread_count, 0);
+    }
+
+    #[test]
+    fn last_messages_by_chat_answers_the_per_chat_rule() {
+        // The one-pass index stands for the per-chat
+        // scan whole: every chat with a message maps
+        // to the same message, and a chat with none
+        // maps to nothing.
+        let mut model = DemoModel::demo();
+        assert!(model.receive_message(ChatId(3), "Liam Carter", "Ping.").is_some());
+        assert!(model.send_message_to(ChatId(7), "On my way.").is_some());
+        let last = model.last_messages_by_chat();
+        for chat in model.chats() {
+            assert_eq!(
+                last.get(&chat.id).map(|message| message.id),
+                model.last_message(chat.id).map(|message| message.id),
+                "chat {}",
+                chat.id.0
+            );
+        }
+        assert!(last.get(&ChatId(99)).is_none());
     }
 
     #[test]
@@ -4925,6 +6978,12 @@ mod tests {
         assert_eq!(model.now_minutes(), now);
         model.advance_minutes(15);
         assert_eq!(model.now_minutes(), now + 15);
+        model.now_minutes = i64::MAX;
+        model.advance_minutes(15);
+        assert_eq!(model.now_minutes(), i64::MAX);
+        model.next_message_id = u64::MAX;
+        assert_eq!(model.send_message("ceiling"), Some(MessageId(u64::MAX)));
+        assert_eq!(model.next_message_id, u64::MAX);
     }
 
     #[test]
@@ -4951,15 +7010,56 @@ mod tests {
         );
         assert!(!model.toggle_starred(MessageId(99)));
 
-        assert_eq!(model.chat_preview(ChatId(1)).as_deref(), Some("Video: the walkthrough clip"));
+        assert_eq!(model.chat_preview(ChatId(1)).as_deref(), Some("Video: the garden tour clip"));
         assert!(model.delete_message(MessageId(13)));
         assert_eq!(
             model.chat_preview(ChatId(1)).as_deref(),
-            Some("Ship it behind the spike flag first.")
+            Some("Perfect, I will bring dessert.")
         );
         assert!(model.delete_message(MessageId(5)));
-        assert_eq!(model.chat_preview(ChatId(1)).as_deref(), Some("Photo: the new hero slice"));
+        assert_eq!(
+            model.chat_preview(ChatId(1)).as_deref(),
+            Some("Photo: the table is all set for Saturday")
+        );
         assert!(!model.delete_message(MessageId(5)));
+    }
+
+    #[test]
+    fn expiry_sweep_takes_due_unkept_and_spares_kept() {
+        let mut model = DemoModel::demo();
+        // Message 5 is the demo disappearing message;
+        // message 13 stands newer in the same chat, so
+        // its expiry moves the roster preview back.
+        model.message_mut(MessageId(5)).unwrap().expires_at = 1_000;
+        model.message_mut(MessageId(13)).unwrap().expires_at = 2_000;
+        assert_eq!(model.next_message_expiry(), Some(1_000));
+        // Before the deadline nothing is due.
+        assert!(model.expire_messages(999).is_empty());
+        assert!(model.message(MessageId(5)).is_some());
+        // The expiry second itself is due.
+        assert_eq!(model.expire_messages(1_000), vec![(ChatId(1), MessageId(5))]);
+        assert!(model.message(MessageId(5)).is_none(), "the due message leaves the model");
+        assert_eq!(model.next_message_expiry(), Some(2_000));
+        // A kept message stands past its timer whole,
+        // and names no deadline while kept.
+        assert!(model.set_kept(MessageId(13), true));
+        assert_eq!(model.next_message_expiry(), None);
+        assert!(model.expire_messages(9_999).is_empty());
+        assert!(model.message(MessageId(13)).is_some(), "the kept message survives");
+        // Unkeeping re-arms the same timer: the next
+        // sweep at its second takes it and the preview
+        // recomputes from what remains.
+        assert!(model.set_kept(MessageId(13), false));
+        assert_eq!(model.next_message_expiry(), Some(2_000));
+        assert_eq!(model.expire_messages(2_000), vec![(ChatId(1), MessageId(13))]);
+        assert_eq!(
+            model.chat(ChatId(1)).unwrap().preview,
+            "Photo: the table is all set for Saturday"
+        );
+        // No timer and a corrupt negative stamp never expire.
+        model.message_mut(MessageId(4)).unwrap().expires_at = -5;
+        assert!(model.expire_messages(i64::MAX).is_empty());
+        assert!(model.message(MessageId(4)).is_some());
     }
 
     #[test]
@@ -4969,7 +7069,7 @@ mod tests {
         let sent = model.message(id).unwrap();
         assert_eq!(sent.reply_to, Some(MessageId(3)));
         assert_eq!(sent.quoted_sender.as_deref(), Some("Emma Wilson"));
-        assert_eq!(sent.quoted_body.as_deref(), Some("And the pixel values stay exact."));
+        assert_eq!(sent.quoted_body.as_deref(), Some("And the tomatoes are finally ripe."));
         // A target in another chat never rides, and the
         // refusal files nothing.
         let before = model.messages_for(ChatId(1)).len();
@@ -5050,27 +7150,91 @@ mod tests {
     }
 
     #[test]
-    fn media_bytes_ride_the_message_and_view_once_never_paints() {
+    fn heart_presentation_forms_are_one_reaction() {
+        // The bare heart some clients send and the
+        // emoji-presentation heart the quick strip sends
+        // are one reaction: tapping the strip heart over
+        // a standing bare heart clears it instead of
+        // re-setting it, and the tally never splits into
+        // two heart entries.
+        assert!(same_reaction("\u{2764}", "\u{2764}\u{fe0f}"));
+        assert!(!same_reaction("\u{2764}", "\u{1f44d}"));
+        assert!(!same_reaction("\u{fe0f}", ""));
+        let tally = vec![("\u{2764}".to_owned(), 2)];
+        let (cleared, mine) = apply_my_reaction(&tally, Some("\u{2764}"), "\u{2764}\u{fe0f}");
+        assert_eq!(cleared, vec![("\u{2764}".to_owned(), 1)]);
+        assert_eq!(mine, None);
+        let (joined, mine) = apply_my_reaction(&tally, None, "\u{2764}\u{fe0f}");
+        assert_eq!(joined, vec![("\u{2764}".to_owned(), 3)]);
+        assert_eq!(mine.as_deref(), Some("\u{2764}\u{fe0f}"));
+        assert_eq!(
+            apply_actor_reaction(&tally, Some("\u{2764}\u{fe0f}"), "\u{2764}"),
+            tally
+        );
+    }
+
+    #[test]
+    fn demo_media_carries_its_thumbnail_fixture_and_view_once_never_paints() {
         let model = DemoModel::demo();
         let photo = model
             .messages_for(ChatId(1))
             .into_iter()
             .find(|message| message.kind == MessageKind::Image)
             .expect("demo dataset carries a photo");
-        // The labelled demo bytes stand in the field the
-        // live adapter fills from the wire thumbnail.
-        assert_eq!(photo.paintable_media_bytes().map(|bytes| &bytes[..]), Some(DEMO_PHOTO_PNG));
+        // The labelled thumbnail fixtures ride the media
+        // messages in the wire thumbnail field, so the
+        // demo photo and video paint scenic tiles the
+        // native way instead of the undownloaded
+        // placeholder, each its own picture.
+        assert_eq!(photo.media_bytes.as_deref(), Some(DEMO_MEDIA_PHOTO_JPEG));
+        assert_eq!(
+            photo.paintable_media_bytes().map(|bytes| &bytes[..]),
+            Some(DEMO_MEDIA_PHOTO_JPEG)
+        );
         assert!(!photo.view_once);
+        let video = model
+            .messages_for(ChatId(1))
+            .into_iter()
+            .find(|message| message.kind == MessageKind::Video)
+            .expect("demo dataset carries a video");
+        assert_eq!(video.media_bytes.as_deref(), Some(DEMO_MEDIA_VIDEO_POSTER_JPEG));
+        assert_eq!(
+            video.paintable_media_bytes().map(|bytes| &bytes[..]),
+            Some(DEMO_MEDIA_VIDEO_POSTER_JPEG)
+        );
+        assert_ne!(DEMO_MEDIA_PHOTO_JPEG, DEMO_MEDIA_VIDEO_POSTER_JPEG);
+        // Bytes the live adapter lands in the same field
+        // paint through the one path.
+        let mut landed = photo.clone();
+        landed.media_bytes = Some(Arc::from(DEMO_PHOTO_PNG));
+        assert_eq!(landed.paintable_media_bytes().map(|bytes| &bytes[..]), Some(DEMO_PHOTO_PNG));
         // Text carries no media bytes.
         let text = model.messages_for(ChatId(1))[0];
         assert!(text.media_bytes.is_none());
         assert!(text.paintable_media_bytes().is_none());
         // View-once never paints, even with bytes attached
         // by mistake: the gate, not the caller, decides.
-        let mut once = photo.clone();
+        let mut once = landed;
         once.view_once = true;
         assert!(once.media_bytes.is_some());
         assert!(once.paintable_media_bytes().is_none());
+    }
+
+    #[test]
+    fn demo_contacts_carry_no_profile_photo_fixture() {
+        // No demo chat stands on generated photo bytes:
+        // every photo-less contact paints the silhouette
+        // disc in the native avatar tint pair through the
+        // avatar fallback, and the coarse cream disc
+        // fixture never poses as a profile photo. Nothing
+        // is left loading either, so the fallback paints
+        // at once instead of the plain loading disc.
+        let model = DemoModel::demo();
+        assert!(model.chats().iter().all(|chat| chat.photo.is_none()));
+        assert!(model.chats().iter().all(|chat| !chat.photo_loading));
+        assert!(model.settings.own_photo.is_none());
+        let emma = model.chat(ChatId(1)).expect("demo dataset carries Emma");
+        assert_eq!(crate::avatar::AvatarKind::for_chat(emma), crate::avatar::AvatarKind::Person);
     }
 
     #[test]
@@ -5078,6 +7242,51 @@ mod tests {
         let model = DemoModel::demo();
         assert_eq!(model.chat_preview(ChatId(4)).as_deref(), Some("Voice message: 0:42"));
         assert_eq!(model.chat_preview(ChatId(99)), None);
+        // An audio file previews as a file, never as a
+        // voice message: its name when one stands, else
+        // its format label, else its length.
+        let mut audio = model.messages_for(ChatId(4)).pop().unwrap().clone();
+        audio.kind = MessageKind::Audio;
+        audio.body = "MP3".to_owned();
+        audio.document_name = Some("Blue in Green.mp3".to_owned());
+        audio.voice_secs = 327;
+        assert_eq!(audio.preview(), "Audio file: Blue in Green.mp3");
+        assert!(audio.matches_search("blue"));
+        audio.document_name = None;
+        assert_eq!(audio.preview(), "Audio file: MP3");
+        audio.body = String::new();
+        assert_eq!(audio.preview(), "Audio file: 5:27");
+        // A GIF previews as a GIF beside its caption,
+        // never as an ordinary video, sealed or not.
+        let mut gif = Message::incoming(20, 1, "Emma", "the loop", 20);
+        gif.kind = MessageKind::Video;
+        gif.gif_playback = true;
+        assert_eq!(gif.preview(), "GIF: the loop");
+        gif.view_once = true;
+        assert_eq!(gif.preview(), "GIF");
+        // A poll and an event preview under their kind
+        // label beside the question and the name, and
+        // a canceled event previews as canceled.
+        let mut poll = Message::incoming(21, 1, "Emma", "Lunch where?", 21);
+        poll.kind = MessageKind::Poll;
+        assert_eq!(poll.preview(), "Poll: Lunch where?");
+        let mut event = Message::incoming(22, 1, "Emma", "Trail day", 22);
+        event.kind = MessageKind::Event;
+        assert_eq!(event.preview(), "Event: Trail day");
+        event.event = Some(EventMessage { canceled: true, ..EventMessage::default() });
+        assert_eq!(event.preview(), "Event canceled");
+        // A product previews under its kind label
+        // beside its title and searches by that title,
+        // never as plain text the sender typed.
+        let product = DemoModel::demo()
+            .messages_for(ChatId(2))
+            .into_iter()
+            .find(|message| message.kind == MessageKind::Product)
+            .expect("demo dataset carries a product")
+            .clone();
+        assert_eq!(product.preview(), "Product: Demo Trail Shoes");
+        assert!(product.matches_search("trail"));
+        assert!(product.product.is_some());
     }
 
     #[test]
@@ -5099,18 +7308,18 @@ mod tests {
         assert_eq!(model.channel_unread_count(), 2);
         // An archived channel keeps its unread out of
         // the badge the shell paints, the egui rule.
-        model.channels[0].archived = true;
+        model.channels_mut()[0].archived = true;
         assert_eq!(model.channel_unread_count(), 0);
-        model.channels[0].archived = false;
+        model.channels_mut()[0].archived = false;
         // Wire counts saturate the badge instead of
         // overflowing it, the core total rule.
-        model.channels[0].unread_count = u32::MAX;
-        model.channels[1].muted = false;
-        model.channels[1].unread_count = 1;
+        model.channels_mut()[0].unread_count = u32::MAX;
+        model.channels_mut()[1].muted = false;
+        model.channels_mut()[1].unread_count = 1;
         assert_eq!(model.channel_unread_count(), u32::MAX);
-        model.channels[0].unread_count = 2;
-        model.channels[1].muted = true;
-        model.channels[1].unread_count = 0;
+        model.channels_mut()[0].unread_count = 2;
+        model.channels_mut()[1].muted = true;
+        model.channels_mut()[1].unread_count = 0;
         assert!(model.toggle_channel_muted(ChannelId(1)));
         assert_eq!(model.channel_unread_count(), 0);
         assert!(model.mark_channel_read(ChannelId(1)));
@@ -5180,6 +7389,14 @@ mod tests {
         assert_eq!(model.fetch_community_invite(CommunityId(1), false).unwrap(), first);
         let reset = model.fetch_community_invite(CommunityId(1), true).unwrap();
         assert_ne!(reset, first);
+        model
+            .communities_mut()
+            .iter_mut()
+            .find(|community| community.id == CommunityId(1))
+            .unwrap()
+            .invite_link = Some(format!("https://chat.whatsapp.com/demo-community-1-{}", u32::MAX));
+        let ceiling = model.fetch_community_invite(CommunityId(1), true).unwrap();
+        assert!(ceiling.ends_with(&u32::MAX.to_string()));
 
         // Deactivate drops the community and its
         // announcement chat; subgroups survive.
@@ -5278,14 +7495,27 @@ mod tests {
     }
 
     #[test]
-    fn label_filter_narrows_the_list_and_tags_lead_in_name_order() {
+    fn label_filter_narrows_the_list() {
         let mut model = DemoModel::demo();
         // Work tags chats 1 and 2; Family tags chat 5.
-        let tags: Vec<&str> = model.chat_tags(ChatId(1)).iter().map(|l| l.name.as_str()).collect();
-        assert_eq!(tags, vec!["Work"]);
+        // Membership stays model state whole even though
+        // the chat row paints no label pill: the filter
+        // chip and the labels pages read it from here.
+        let names: Vec<&str> = model
+            .labels()
+            .into_iter()
+            .filter(|label| label.chat_ids.contains(&ChatId(1)))
+            .map(|label| label.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["Work"]);
         assert!(model.set_chat_label("demo-label-family", ChatId(1), true));
-        let tags: Vec<&str> = model.chat_tags(ChatId(1)).iter().map(|l| l.name.as_str()).collect();
-        assert_eq!(tags, vec!["Family", "Work"], "name order, capped at two");
+        let names: Vec<&str> = model
+            .labels()
+            .into_iter()
+            .filter(|label| label.chat_ids.contains(&ChatId(1)))
+            .map(|label| label.name.as_str())
+            .collect();
+        assert_eq!(names, vec!["Family", "Work"], "name order");
         model.set_label_filter(Some("demo-label-work".to_owned()));
         let visible: Vec<u32> = model.visible_chats().iter().map(|chat| chat.id.0).collect();
         assert_eq!(visible.len(), 2);
@@ -5343,16 +7573,32 @@ mod tests {
         assert!(!event.shows_guests());
         // Edit keeps the answers standing.
         let mut fields = event.clone();
-        fields.name = "Slice review moved".to_owned();
+        fields.name = "Trailhead meetup moved".to_owned();
         fields.canceled = true;
         assert!(model.edit_event(MessageId(15), fields));
         let message = model.message(MessageId(15)).unwrap();
-        assert_eq!(message.body, "Slice review moved");
+        assert_eq!(message.body, "Trailhead meetup moved");
         let event = message.event.clone().unwrap();
         assert!(event.canceled);
         assert_eq!((event.going, event.maybe), (1, 2));
         // A canceled event takes no answer.
         assert!(!model.respond_event(MessageId(15), EventRsvp::Going, 0));
+    }
+
+    #[test]
+    fn event_rsvp_tally_saturates_at_the_ceiling() {
+        let mut model = DemoModel::demo();
+        let event = model
+            .messages_mut()
+            .iter_mut()
+            .find(|message| message.id == MessageId(15))
+            .and_then(|message| message.event.as_mut())
+            .unwrap();
+        event.my_rsvp = None;
+        event.maybe = u32::MAX;
+        assert!(model.respond_event(MessageId(15), EventRsvp::Maybe, 0));
+        let event = model.message(MessageId(15)).unwrap().event.clone().unwrap();
+        assert_eq!(event.maybe, u32::MAX);
     }
 
     #[test]
@@ -5376,7 +7622,7 @@ mod tests {
         // uncanceled event: the copy is a new event,
         // not the canceled one reposted.
         if let Some(original) =
-            model.messages.iter_mut().find(|m| m.id == MessageId(15)).and_then(|m| m.event.as_mut())
+            model.messages_mut().iter_mut().find(|m| m.id == MessageId(15)).and_then(|m| m.event.as_mut())
         {
             original.canceled = true;
         }
@@ -5402,7 +7648,7 @@ mod tests {
         // The demo forward joins the chain: the copy is
         // marked forwarded and counts one more hop.
         let mut model = DemoModel::demo();
-        if let Some(original) = model.messages.iter_mut().find(|m| m.id == MessageId(14)) {
+        if let Some(original) = model.messages_mut().iter_mut().find(|m| m.id == MessageId(14)) {
             original.forwarded = true;
             original.forwarding_score = FORWARDED_MANY_TIMES_THRESHOLD - 1;
         }
@@ -5459,5 +7705,157 @@ mod tests {
         };
         assert_eq!(document.preview(), "Document: the caption");
         assert_eq!(document.preview_in(crate::i18n::Locale::Id), "Dokumen: the caption");
+    }
+
+    #[test]
+    fn system_chip_labels_localize_and_own_words_stand() {
+        // The backend classifier's fixed typed summaries
+        // read through the catalog in both locales, on
+        // the chip and in the preview alike; a summary
+        // carrying its own words (a group invite's group
+        // name) and a text message that merely states a
+        // label keep their body as stated.
+        let summary = |id: u64, body: &str| Message {
+            kind: MessageKind::System,
+            body: body.to_owned(),
+            ..Message::outgoing(id, 1, "", 0)
+        };
+        for (body, en, id) in [
+            ("Pinned a message", "Pinned a message", "Pesan disematkan"),
+            ("Unpinned a message", "Unpinned a message", "Pesan tidak lagi disematkan"),
+            ("Album", "Album", "Album"),
+            ("Channel comment", "Channel comment", "Komentar saluran"),
+        ] {
+            let row = summary(1, body);
+            assert_eq!(row.system_chip_label(crate::i18n::Locale::En), Some(en), "{body}");
+            assert_eq!(row.system_chip_label(crate::i18n::Locale::Id), Some(id), "{body}");
+            assert_eq!(row.preview(), en, "{body}");
+            assert_eq!(row.preview_in(crate::i18n::Locale::Id), id, "{body}");
+        }
+        let invite = summary(2, "Trail Crew");
+        assert_eq!(invite.system_chip_label(crate::i18n::Locale::Id), None);
+        assert_eq!(invite.preview_in(crate::i18n::Locale::Id), "Trail Crew");
+        let typed = Message::outgoing(3, 1, "Album", 0);
+        assert_eq!(typed.system_chip_label(crate::i18n::Locale::Id), None);
+        assert_eq!(typed.preview_in(crate::i18n::Locale::Id), "Album");
+    }
+
+    #[test]
+    fn typed_summaries_localize_and_own_words_stand() {
+        // Every fixed typed summary the backend states
+        // in English previews through the one summary
+        // door in both locales, with no kind prefix
+        // repeating it; a body carrying its own words
+        // (a question, a title, a caption) stands as
+        // stated beside its localized kind label.
+        let row = |kind: MessageKind, body: &str| Message {
+            kind,
+            body: body.to_owned(),
+            ..Message::outgoing(1, 1, "", 0)
+        };
+        for (kind, body, en, id) in [
+            (MessageKind::Product, "Product", "Product", "Produk"),
+            (MessageKind::Poll, "Poll", "Poll", "Jajak pendapat"),
+            (MessageKind::Poll, "", "Poll", "Jajak pendapat"),
+            (MessageKind::Event, "Event", "Event", "Acara"),
+            (MessageKind::Event, "Event canceled", "Event canceled", "Acara dibatalkan"),
+            (MessageKind::Order, "Order", "Order", "Pesanan"),
+            (MessageKind::Buttons, "Buttons", "Buttons", "Tombol"),
+            (MessageKind::ListMsg, "List", "List", "Daftar"),
+            (MessageKind::Carousel, "", "Carousel", "Karosel"),
+            (MessageKind::Contact, "", "Contact", "Kontak"),
+            (MessageKind::Location, "Shared location", "Shared location", "Lokasi bersama"),
+            (MessageKind::Audio, "MP3 audio file", "MP3 audio file", "File audio MP3"),
+            (MessageKind::Audio, "Audio file", "Audio file", "File audio"),
+            (MessageKind::Image, "Photo", "Photo", "Foto"),
+            (MessageKind::Video, "Video", "Video", "Video"),
+            (MessageKind::Sticker, "Sticker", "Sticker", "Stiker"),
+            (MessageKind::Document, "Document", "Document", "Dokumen"),
+            (MessageKind::System, "Poll results", "Poll results", "Hasil jajak pendapat"),
+            (MessageKind::System, "Sticker pack", "Sticker pack", "Paket stiker"),
+            (MessageKind::System, "Channel invite", "Channel invite", "Undangan saluran"),
+            (MessageKind::System, "Channel update", "Channel update", "Pembaruan saluran"),
+            (MessageKind::System, "Group invite", "Group invite", "Undangan grup"),
+            (
+                MessageKind::System,
+                "Group invite: Weekend Hikers\nBring water",
+                "Group invite: Weekend Hikers\nBring water",
+                "Undangan grup: Weekend Hikers\nBring water",
+            ),
+            (
+                MessageKind::System,
+                "Channel invite: City News",
+                "Channel invite: City News",
+                "Undangan saluran: City News",
+            ),
+            (MessageKind::Unsupported, "Live location", "Live location", "Lokasi langsung"),
+            (
+                MessageKind::Unsupported,
+                "Live location: On my way",
+                "Live location: On my way",
+                "Lokasi langsung: On my way",
+            ),
+            (
+                MessageKind::Unsupported,
+                "Encrypted message",
+                "Encrypted message",
+                "Pesan terenkripsi",
+            ),
+            (MessageKind::Notice, "Notice", "Notice", "Pemberitahuan"),
+            (
+                MessageKind::Notice,
+                "Messages and calls are end-to-end encrypted.",
+                "Messages and calls are end-to-end encrypted.",
+                "Pesan dan panggilan terenkripsi end-to-end.",
+            ),
+        ] {
+            let message = row(kind, body);
+            assert_eq!(message.preview(), en, "{kind:?} {body}");
+            assert_eq!(message.preview_in(crate::i18n::Locale::Id), id, "{kind:?} {body}");
+        }
+        // A GIF summary and a voice summary name their
+        // kind, never the video or text they ride as.
+        let mut gif = row(MessageKind::Video, "Video");
+        gif.gif_playback = true;
+        assert_eq!(gif.preview(), "GIF");
+        assert_eq!(gif.preview_in(crate::i18n::Locale::Id), "GIF");
+        let voice = row(MessageKind::Voice, "Voice message");
+        assert_eq!(voice.preview_in(crate::i18n::Locale::Id), "Pesan suara");
+        // A business notice naming the business keeps
+        // the name inside its localized sentence.
+        let notice = row(
+            MessageKind::Notice,
+            "Trail Shop is no longer registered as a business account.",
+        );
+        assert_eq!(
+            notice.preview_in(crate::i18n::Locale::Id),
+            "Trail Shop tidak lagi terdaftar sebagai akun bisnis."
+        );
+        // The contact detail line localizes its fixed
+        // forms and leaves a real number alone.
+        let mut contact = row(MessageKind::Contact, "");
+        contact.contact = Some(ContactMessage {
+            name: String::new(),
+            phone: "3 contacts".to_owned(),
+        });
+        assert_eq!(
+            contact.contact_detail_label(crate::i18n::Locale::Id).as_deref(),
+            Some("3 kontak")
+        );
+        contact.contact.as_mut().unwrap().phone = "+62 812 3456".to_owned();
+        assert_eq!(contact.contact_detail_label(crate::i18n::Locale::Id), None);
+        // Own words stand: a question, a title and a
+        // caption that merely read like a kind word
+        // keep their text beside the localized label.
+        let mut poll = row(MessageKind::Poll, "Poll");
+        poll.poll = Some(PollMessage { question: "Poll".to_owned(), ..PollMessage::default() });
+        assert_eq!(poll.typed_summary_label(crate::i18n::Locale::Id), None);
+        assert_eq!(poll.preview_in(crate::i18n::Locale::Id), "Jajak pendapat: Poll");
+        let mut product = row(MessageKind::Product, "Product");
+        product.product =
+            Some(ProductMessage { title: "Product".to_owned(), ..ProductMessage::default() });
+        assert_eq!(product.preview_in(crate::i18n::Locale::Id), "Produk: Product");
+        let caption = row(MessageKind::Image, "Trail Crew at dawn");
+        assert_eq!(caption.preview_in(crate::i18n::Locale::Id), "Foto: Trail Crew at dawn");
     }
 }

@@ -1,6 +1,6 @@
-# Contributing to whatNext
+# Contributing to WhatNext
 
-Thank you for helping build whatNext. This guide explains how to set up
+Thank you for helping build WhatNext. This guide explains how to set up
 the project, run the checks, and open a pull request that is easy to
 review.
 
@@ -22,6 +22,7 @@ and the client crates never draw anything.
 | `crates/core` | Pure logic, no GUI: data model, theme tokens, credentials, crash reports, rich-message reducers, update logic, debug redaction. |
 | `crates/backend` | The `Backend` trait plus the event/command protocol, the real WhatsApp backend, a deterministic fake backend for tests and screenshots, QR encoding, audio, and the panic-containing supervisor. |
 | `crates/store` | The app's own chat archive on SQLite, with versioned migrations. |
+| `crates/passkey` | The passkey link ceremony shared by both shells: WebAuthn request parsing, the authenticator engine, and assertion assembly. |
 | `crates/spell` | Composer spell checking shared by both shells: the Hunspell engine wrapper plus the bundled English and Indonesian dictionaries. |
 | `crates/video` | Received-video playback shared by both shells: the MP4 demuxer, OpenH264 decode and the worker player. |
 | `crates/camera` | Camera capture for video calls, one module per platform behind a single `Camera` API. |
@@ -32,9 +33,9 @@ and the client crates never draw anything.
 
 | Path | Role |
 |---|---|
-| `crates/app` | The egui application; ships the `whatNext` binary. A thin shell over `core`: screens, live session wiring, demo data. |
+| `crates/app` | The retired egui shell (binary `whatnext-egui`), kept for reference since the interface migrated to GPUI in 0.3.0. Not a default member and not shipped. |
 | `crates/ui-kit` | Pure drawing: widgets, icons, fonts, and theme helpers shared by the app's surfaces, plus the vendored chat doodle tiles both shells paint. It never sees app state or the backend. |
-| `crates/gpui` | The GPUI rewrite of the interface, surface by surface behind the same backend and store contracts; parity standing lives in `crates/gpui/PARITY.md`. |
+| `crates/gpui` | The shipped application (package `gpui-app`, binary `whatnext`): the interface on GPUI, surface by surface behind the same backend and store contracts, built for release with the `whatsapp` feature. Parity standing lives in `crates/gpui/PARITY.md`, the release contract in `crates/gpui/RELEASE.md`. |
 | `crates/app/src/conversation/` | The open conversation: `composer.rs` (input row, send path) and `stream.rs` (day chips, unread divider, scrolling). |
 | `crates/app/src/rich_ui/` | Rich message surfaces: `pickers.rs`, `menus.rs`, `poll.rs`. |
 | `crates/app/src/settings/` | One module per Settings category; the panel search filters the panel rows only. |
@@ -65,12 +66,11 @@ checklist for one domain.
 One command sets up the environment on each platform:
 
 ```bash
-git clone https://github.com/t3z4/whatNext
-cd whatNext
+git clone https://github.com/t3z4/WhatNext
+cd WhatNext
 scripts/setup.sh                   # Linux and macOS (setup.ps1 on Windows)
-cargo run -p app                   # the real client (live; links or reconnects an account)
-cargo run -p app -- --demo         # offline demo mode with sample data
-cargo run -p app -- --live --fake-backend --fake-linked   # scripted live mode
+cargo run -p gpui-app --features whatsapp   # the real client (live; links or reconnects an account)
+cargo run -p gpui-app -- --demo             # offline demo mode with sample data
 ```
 
 Setup installs the system packages below, adds the rustfmt and
@@ -82,9 +82,9 @@ Arch, the fast iteration loop, and the toolchain notes) is
 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
 Rust: stable via rustup. The workspace MSRV is 1.85 (declared in the
-workspace `Cargo.toml`), but the `app` crate's floor is 1.89
-(`crates/app/Cargo.toml`, for `File::try_lock`): on Rust 1.85 to
-1.88 the library crates build and the app does not. Development
+workspace `Cargo.toml`), but the shipped `gpui-app` crate's
+floor is 1.89 (`crates/gpui/Cargo.toml`): on Rust 1.85 to 1.88
+the library crates build and the app does not. Development
 happens on the current stable.
 System packages per OS:
 
@@ -99,7 +99,7 @@ sudo apt-get install -y build-essential cmake perl clang \
 ```
 
 (The `libclang`/`cmake`/`perl` set is for the protocol library's
-native dependencies; the rest is the usual egui/winit set, and
+native dependencies; the rest is the usual windowing set, and
 `libopus` encodes voice notes. `libssl-dev` is for SQLCipher and
 `libudev-dev` for the hidapi build script; the workflow runner
 images preinstall both, a bare machine does not have them.)
@@ -110,7 +110,7 @@ images preinstall both, a bare machine does not have them.)
 - CMake and Perl (e.g. via `winget install Kitware.CMake` and
   Strawberry Perl) on PATH, the protocol library's native deps need
   them.
-- Then `cargo run -p app` from a developer prompt.
+- Then `cargo run -p gpui-app --features whatsapp` from a developer prompt.
 
 The MSVC build above is the release path; its OpenSSL comes from
 vcpkg (see the release workflow). A compile-only cross-check of
@@ -135,11 +135,12 @@ the MSVC release build are unaffected.
 ```bash
 xcode-select --install
 brew install cmake perl
-cargo run -p app
+cargo run -p gpui-app --features whatsapp
 ```
 
 Crate names in this repo are short on purpose:
-`core`, `backend`, `store`, `app` (the binary is `whatNext`).
+`core`, `backend`, `store`, `gpui-app` (the binary is
+`whatnext`); `app` is the retired egui shell.
 
 ## 4. The checks
 
@@ -186,6 +187,7 @@ scripts/ci/gate.sh --with-check --skip-release
                                       # format, check, clippy, tests
 scripts/ci/feature-matrix.sh          # standalone feature combinations
 scripts/check-ci-parity.sh            # workflows and local scripts still agree
+scripts/check-gpui-promotion.sh       # GPUI shipped contract: binary, packaging, assets, one lane
 ```
 
 The local gate legs are workspace-wide and `--locked`, so a
@@ -202,7 +204,7 @@ cargo test --locked --workspace
 ```
 
 Running `scripts/ci/gate.sh` with no flags also builds the release
-app (`cargo build --release -p app`) after the tests, as a local
+app (`cargo build --locked --release -p gpui-app --features whatsapp`) after the tests, as a local
 proof. That build is optional before a pull request; CI never runs
 it.
 
@@ -324,7 +326,7 @@ on the branch before merging.
 
 ## 6. Code standards
 
-### The whatNext house style
+### The WhatNext house style
 
 The project writes code in one voice. The rules below are the
 style; the subsections after them are the enforcement details.
@@ -333,12 +335,18 @@ style; the subsections after them are the enforcement details.
   (edition 2021, `max_width = 100`, `use_small_heuristics =
   "Max"`) is the whole formatting contract. Nobody hand-formats.
 - **Naming.** Crates are named by role (`core`, `backend`,
-  `store`, `app`, feature crates by feature). Product-scoped
-  identifiers carry the product prefix in lowercase:
-  `whatNext` for the binary, the app id, file names, and temp
-  directories; `WHATNEXT_` for environment variables;
-  `whatNext_` for cfg flags and font family names. Types are
-  named for the domain thing, never for the layer they sit in.
+  `store`, `app`, feature crates by feature). The product
+  display name is `WhatNext`; the binary, packages, and
+  release files are lowercase `whatnext`; environment
+  variables carry the `WHATNEXT_` prefix. Identifiers that
+  existing installs already carry (the app id, the installed
+  desktop entry basename `whatNext.desktop`, the installed
+  themed icon name `whatNext` the tray also reports, the
+  deep-link scheme, the data directory, keyring services, the
+  `whatNext_perf_bench` cfg, and the icon font family names)
+  keep their `whatNext` spelling for compatibility. Types
+  are named for the domain thing, never for the layer they
+  sit in.
 - **Modules.** One module, one job. A crate's root doc comment
   opens with the crate's one-line job, then the rules a reader
   needs before touching anything. A file that grows a second
@@ -364,8 +372,9 @@ style; the subsections after them are the enforcement details.
   (`rust-toolchain.toml` tracks the stable channel, and CI installs
   stable the same way); docs/DEVELOPMENT.md explains why it is not
   pinned. The floor is MSRV 1.85, declared in the workspace
-  `Cargo.toml` and inherited by every crate except `app`,
-  whose floor is 1.89 (`crates/app/Cargo.toml`); do not rely
+  `Cargo.toml` and inherited by every crate except
+  `gpui-app` and the retired `app`, whose floor is 1.89;
+  do not rely
   on language or std features newer than the floor of the crate
   you are editing.
 - `rustfmt` output is the only acceptable formatting. No manual exceptions.
@@ -386,21 +395,21 @@ style; the subsections after them are the enforcement details.
   or phone numbers, at any level.
 - No global mutable state. State is owned by an explicit struct.
 
-### egui / UI
+### GPUI / UI
 
-- `update()` functions only: read state, draw, emit an intent
-  (command/event). Business logic lives in `core`, never in a
-  draw function.
-- Colors, fonts, and spacing come **only** from theme tokens
-  (`core::theme`). A literal `Color32::from_rgb(...)` outside the
-  theme module fails review.
-- Durations and easings come only from `app::motion`; no ad-hoc
-  animation constants.
-- Repeated widgets (chat row, message bubble) are pure functions of
-  `(model, theme)`.
-- egui widget IDs must be derived from stable data IDs, not loop indices.
-- Every new screen must be reachable in demo mode and selectable via
-  `--screen <name>` so screenshots stay reproducible.
+- The shipped interface is GPUI (`crates/gpui`); the egui
+  shell in `crates/app` is retired and takes no new
+  surfaces. Business logic lives in `core` and the backend
+  contract, never in a render function.
+- Colors, fonts, and spacing come from the design tokens,
+  never from literals scattered through a surface.
+- Surfaces match the native WhatsApp reference at the same
+  framing; `crates/gpui/PARITY.md` is the ledger, and a
+  surface is not done because it renders, it is done when
+  its parity item carries evidence.
+- Every new screen must be reachable in demo mode so
+  screenshots stay reproducible, and demo data never paints
+  on a plain launch.
 
 ### Tests
 
@@ -477,13 +486,20 @@ are the long-lived branches. There is no automatic promotion.
   commits onto `staging` or `main`, and never replay commits selectively:
   cherry-picking silently drops commits.
 - Releases are tags on `main`, named `v<version>`. Pushing a
-  tag runs the Build workflow, which builds all three platforms
-  (`linux-x86_64`, `windows-x86_64`, `macos-arm64`) and publishes
+  tag runs the Build workflow, which builds all four platforms
+  (`linux-x86_64`, `linux-arm64`, `windows-x86_64`,
+  `macos-arm64`) with the GPUI app and the `whatsapp`
+  feature, and publishes
   the GitHub Release with the staged assets and signed
   checksums. The same workflow can be run manually from the
   Actions tab with an existing tag as input, for example to
   rebuild a failed release. The version of each release is
   decided at release time by the scope of its changes.
+  Releases also publish legacy `whatNext-*` aliases,
+  byte-identical duplicates of the `whatnext-*` assets in
+  `SHA256SUMS`, so clients on the previous release and
+  older keep updating through the rename and the GPUI
+  migration.
 - That is the whole flow: branch off `staging`, pull request
   to `staging`, required CI green, review, merge, delete the
   branch; promote `staging` to `main` by pull request; tag
@@ -512,10 +528,10 @@ are the long-lived branches. There is no automatic promotion.
 ## 9. Running the app and test tools
 
 ```sh
-whatNext                 # the real client: link an account (QR or pairing code)
-whatNext --demo          # offline demo mode with sample data
-whatNext --debug         # structured logs (banner and inspector are debug-build only)
-whatNext --theme dark    # color scheme: dark, light, or auto
+whatnext                 # the real client: link an account (QR or pairing code)
+whatnext --demo          # offline demo mode with sample data
+whatnext --debug         # structured logs (banner and inspector are debug-build only)
+whatnext --theme dark    # color scheme: dark, light, or auto
 ```
 
 The retired `--seed <value>` flag is still accepted and ignored,

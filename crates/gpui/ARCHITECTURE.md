@@ -19,11 +19,14 @@ varying rows, `anchored` and `deferred` for popovers and overlays.
   events into a snapshot cache, interns wire identities to port
   ids, translates mutations into wire commands, and takes
   the archive reads (global search, jump to date, starred
-  rows, the history page) as injected closures (a real store behind the
-  `archive` feature; without them the reads cover the
-  session cache and the shell labels that scope, and a
-  failed archive read paints a failed state, never no
-  results). Surfaces never name wire types.
+  rows, the history page, the roster and favorite seed)
+  and writes (chat rows, messages, delivery rungs,
+  favorite flags) as injected closures (a real store
+  behind the `archive` feature; without them the reads
+  cover the session cache and the shell labels that
+  scope, and a failed archive read paints a failed
+  state, never no results). Surfaces never name wire
+  types.
 - `composer` pure text state: selection, undo, IME marked text,
   mentions, formatting, bidi. Platform glue implements
   `EntityInputHandler` in one small adapter.
@@ -62,6 +65,18 @@ varying rows, `anchored` and `deferred` for popovers and overlays.
   `--dev-protocol` file channel the shell polls at the
   egui cadence, debug and test builds only, inert in
   release like the egui stubs.
+- `text_font` registration of the bundled Roboto faces at
+  the four interface weights plus the Arabic and Hebrew
+  fallback faces, before the first window lays out text, in
+  the real window and the headless capture alike. The
+  device color emoji face is `emoji_font`, registered
+  beside it; the explicit fallback list stays the emoji
+  list. Emoji clusters in message text and reaction
+  tallies shape against that face whole, never the text
+  face that happens to carry the codepoint. The list
+  panel stands at the fixed native 440 pt at every
+  desktop and medium width, yielding only in the narrow
+  two-pane band.
 - `shell` the shell entity: navigation, theme, selection,
   overlay state. `main` is the thin entry point over it. No
   business logic in render.

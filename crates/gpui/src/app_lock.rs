@@ -189,6 +189,9 @@ impl GateState {
     pub fn submit(&mut self, verifier: Option<&core::lockcode::LockCode>) -> bool {
         let ok = verifier.is_some_and(|code| code.verify(&self.entry));
         self.wipe_entry();
+        // The reveal ends with the entry it showed: the
+        // next attempt starts masked, never plain.
+        self.reveal = false;
         if ok {
             self.error = false;
             self.attempts = 0;
@@ -204,6 +207,7 @@ impl GateState {
     /// copy. The caller wipes the taken string the same
     /// way once the stage settles.
     pub fn take_entry(&mut self) -> String {
+        self.reveal = false;
         std::mem::take(&mut self.entry)
     }
 }
@@ -222,12 +226,17 @@ pub fn wipe(text: &mut String) {
 /// The angle of dial digit `index` (0 is "1", 9 is "0"):
 /// reading order clockwise from the top of the ring.
 fn dial_angle(index: usize) -> f32 {
-    -std::f32::consts::FRAC_PI_2 + index as f32 * std::f32::consts::TAU / 10.0
+    -std::f32::consts::FRAC_PI_2 + (index % 10) as f32 * std::f32::consts::TAU / 10.0
 }
 
 /// The centre of dial digit `index` on a ring of `radius`
 /// around a centre at (`cx`, `cy`).
 fn dial_key_center(cx: f32, cy: f32, radius: f32, index: usize) -> (f32, f32) {
+    // A stray centre or radius rests at the
+    // origin instead of NaN key geometry.
+    let clean = |value: f32| if value.is_finite() { value.clamp(-16_384.0, 16_384.0) } else { 0.0 };
+    let (cx, cy) = (clean(cx), clean(cy));
+    let radius = clean(radius).max(0.0);
     let angle = dial_angle(index);
     (cx + angle.cos() * radius, cy + angle.sin() * radius)
 }
@@ -237,7 +246,10 @@ fn dial_key_center(cx: f32, cy: f32, radius: f32, index: usize) -> (f32, f32) {
 /// visibly has more seats and the model never implies a
 /// fixed four-digit code.
 fn pin_arc_seats(entry_len: usize) -> usize {
-    entry_len.max(MIN_CODE_LEN)
+    // The arc paints one seat per expected digit; a
+    // stray huge entry rests capped instead of looping
+    // an unbounded seat row.
+    entry_len.max(MIN_CODE_LEN).min(64)
 }
 
 /// The rotary PIN dial at `diameter`: tick marks on the
@@ -247,6 +259,13 @@ fn pin_arc_seats(entry_len: usize) -> usize {
 /// quiet controls under the dial. No digit is filled by
 /// default: hover lifts the fill one step. The entry
 /// itself never reaches the paint, only its length.
+/// The dial diameter for a requested size: a stray
+/// non-finite read rests at the measured floor instead
+/// of painting the dial at NaN geometry.
+fn dial_diameter(diameter: f32) -> f32 {
+    if diameter.is_finite() { diameter.clamp(220.0, 312.0) } else { 220.0 }
+}
+
 pub fn render_dial<T: 'static>(
     theme: Theme,
     entry_len: usize,
@@ -256,7 +275,7 @@ pub fn render_dial<T: 'static>(
     cx: &mut Context<T>,
     on_action: impl Fn(&mut T, LockAction, &mut Context<T>) + Clone + 'static,
 ) -> Div {
-    let diameter = diameter.clamp(220.0, 312.0);
+    let diameter = dial_diameter(diameter);
     let key_r = (diameter * 0.105).clamp(26.0, 34.0);
     let ring_r = diameter / 2.0 - key_r - 10.0;
     let colors = theme.colors;
@@ -509,6 +528,9 @@ pub fn render_primary<T: 'static>(
     on_action: impl Fn(&mut T, LockAction, &mut Context<T>) + Clone + 'static,
 ) -> AnyElement {
     let colors = theme.colors;
+    // A stray pill width rests finite instead of
+    // painting the action without bound.
+    let width = if width.is_finite() { width.clamp(0.0, 16_384.0) } else { 0.0 };
     let fill = if ready {
         colors.accent
     } else if theme.is_dark() {
@@ -647,11 +669,11 @@ fn gate_copy(
     match (purpose, password_mode) {
         (GatePurpose::App, false) => (
             row("app_lock.title", "App lock"),
-            row("app_lock.enter_pin", "Enter your PIN to open whatNext"),
+            row("app_lock.enter_pin", "Enter your PIN to open WhatNext"),
         ),
         (GatePurpose::App, true) => (
             row("app_lock.title", "App lock"),
-            row("app_lock.enter_password", "Enter your password to open whatNext"),
+            row("app_lock.enter_password", "Enter your password to open WhatNext"),
         ),
         (GatePurpose::Folder, _) => (
             row("nav.locked", "Locked chats"),
@@ -835,15 +857,15 @@ mod tests {
         // English keeps its standing words.
         assert_eq!(
             gate_copy(GatePurpose::App, false, Locale::En),
-            ("App lock", "Enter your PIN to open whatNext")
+            ("App lock", "Enter your PIN to open WhatNext")
         );
         assert_eq!(
             gate_copy(GatePurpose::App, false, Locale::Id),
-            ("Kunci aplikasi", "Masukkan PIN untuk membuka whatNext")
+            ("Kunci aplikasi", "Masukkan PIN untuk membuka WhatNext")
         );
         assert_eq!(
             gate_copy(GatePurpose::App, true, Locale::Id).1,
-            "Masukkan kata sandi untuk membuka whatNext"
+            "Masukkan kata sandi untuk membuka WhatNext"
         );
         assert_eq!(
             gate_copy(GatePurpose::Folder, true, Locale::Id),
@@ -940,5 +962,18 @@ mod tests {
         let empty = password_field_a11y("Password", 0);
         assert_eq!(empty.value.as_deref(), Some(""));
         assert!(empty.validate().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod batch11_dial_tests {
+    use super::*;
+
+    #[test]
+    fn stray_diameter_rests_at_the_floor() {
+        assert_eq!(dial_diameter(f32::NAN), 220.0);
+        assert_eq!(dial_diameter(f32::INFINITY), 220.0);
+        assert_eq!(dial_diameter(260.0), 260.0);
+        assert_eq!(dial_diameter(999.0), 312.0);
     }
 }

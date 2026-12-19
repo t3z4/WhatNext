@@ -10,7 +10,7 @@
 //! launch refuses on the failed-start panel with the reason
 //! (see `backend::live_launch_decision`), because no fake
 //! session ever stands in for a linked account. The demo shell
-//! stands behind an explicit `--demo` flag (or `WHATNEXT_GPUI_DEMO=1`) for
+//! stands behind the explicit `--demo` flag alone for
 //! shots and surface work; `--live` stays accepted as the
 //! explicit spelling of the default.
 //!
@@ -39,7 +39,7 @@ use std::time::Instant;
 use gpui::{prelude::*, App, QuitMode};
 use gpui_app::{
     backend::BackendPort, desktop, diagnostics::LaunchDiagnostics, emoji_font, live::LiveBackend,
-    platform, r#virtual, shell, storage::StorageRoots,
+    platform, r#virtual, shell, storage::StorageRoots, text_font,
 };
 
 /// Resident set size of this process from `/proc`, Linux
@@ -131,7 +131,7 @@ fn bench() {
     let mut cloned = 0usize;
     for _ in 0..100 {
         let snapshot: std::rc::Rc<[gpui_app::channels::ChannelEntry]> = entries.to_vec().into();
-        cloned += snapshot.len();
+        cloned = cloned.saturating_add(snapshot.len());
     }
     println!(
         "channel_snapshot_clone_100x10000_ms={:.3} cloned={cloned}",
@@ -151,7 +151,7 @@ fn bench() {
             }
             flat.push(name.clone());
         }
-        items += std::hint::black_box(flat.len());
+        items = items.saturating_add(std::hint::black_box(flat.len()));
     }
     println!(
         "mixed_flatten_100x10000_ms={:.3} items={items}",
@@ -165,7 +165,7 @@ fn bench() {
     for step in 0..10_000usize {
         let first = step % (chats.len() - 20);
         let window: Vec<String> = chats[first..first + 20].to_vec();
-        window_rows += std::hint::black_box(window.len());
+        window_rows = window_rows.saturating_add(std::hint::black_box(window.len()));
     }
     println!(
         "window_clone_10000x20_ms={:.3} rows={window_rows}",
@@ -181,8 +181,16 @@ fn bench() {
 /// is opt-in now: anything else, `--live` included, is the
 /// live adapter.
 fn demo_requested() -> bool {
-    std::env::args().any(|arg| arg == "--demo")
-        || std::env::var("WHATNEXT_GPUI_DEMO").is_ok_and(|value| value == "1")
+    demo_requested_from(std::env::args())
+}
+
+/// The pure demo decision: only the exact `--demo` flag
+/// opens the demo shell. No environment variable spells
+/// the same choice, so a stray argument or an inherited
+/// environment never paints demo data on the default
+/// live launch (batch 122 audit, item 108).
+fn demo_requested_from(mut args: impl Iterator<Item = String>) -> bool {
+    args.any(|arg| arg == "--demo")
 }
 
 /// The account slot this binary owns, separate from the egui
@@ -214,7 +222,9 @@ type OpenedArchive = (
     Option<gpui_app::live::ArchiveAccess>,
     Option<gpui_app::live::AccountSetsStore>,
     Option<gpui_app::live::LabelArchiveStore>,
+    Option<gpui_app::live::SyncedStickerStore>,
     Option<gpui_app::live::QuickReplyArchiveStore>,
+    Option<gpui_app::live::ArchiveExpirySweeper>,
 );
 
 #[cfg(feature = "archive")]
@@ -241,15 +251,17 @@ fn open_archive(data_dir: &std::path::Path, slot: &str) -> Result<OpenedArchive,
                 Some(gpui_app::live::store_archive(shared.clone())),
                 Some(gpui_app::live::store_account_sets(shared.clone())),
                 Some(gpui_app::live::store_labels(shared.clone())),
-                Some(gpui_app::live::store_quick_replies(shared)),
+                Some(gpui_app::live::store_synced_stickers(shared.clone())),
+                Some(gpui_app::live::store_quick_replies(shared.clone())),
+                Some(gpui_app::live::store_expiry_sweeper(shared)),
             ))
         }
         Err(error) => {
             eprintln!(
-                "whatNext-gpui: chat archive unavailable ({error}); archive search off, \
+                "whatnext: chat archive unavailable ({error}); archive search off, \
                  session-cache search only"
             );
-            Ok((key, None, None, None, None))
+            Ok((key, None, None, None, None, None, None))
         }
     }
 }
@@ -289,7 +301,7 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     // factory calls this same function, so a relink, slot
     // switch, or start fresh refuses the same way.
     if let Err(message) = gpui_app::backend::live_launch_decision(cfg!(feature = "whatsapp")) {
-        eprintln!("whatNext-gpui: live start refused: {message}");
+        eprintln!("whatnext: live start refused: {message}");
         return LiveBackend::failed_start(message)
             .with_settings_file(settings_path)
             .with_storage_roots(storage_roots);
@@ -300,9 +312,9 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
         // slot and the failed-start panel says so, the
         // egui `start_fresh` rule.
         if let Err(error) = gpui_app::backend::move_stranded_gpui_slot(&data_dir, slot) {
-            eprintln!("whatNext-gpui: start fresh could not set the old data aside: {error}");
+            eprintln!("whatnext: start fresh could not set the old data aside: {error}");
             return LiveBackend::failed_start(format!(
-                "whatNext could not set the old data aside, so nothing was changed. {error}"
+                "WhatNext could not set the old data aside, so nothing was changed. {error}"
             ))
             .with_settings_file(settings_path)
             .with_storage_roots(storage_roots);
@@ -329,11 +341,19 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     // the real session, so no placeholder key ever
     // encrypts a live start.
     #[cfg(feature = "archive")]
-    let (db_key, archive_search, account_sets, label_archive, quick_reply_archive) =
+    let (
+        db_key,
+        archive_search,
+        account_sets,
+        label_archive,
+        synced_stickers,
+        quick_reply_archive,
+        expiry_archive,
+    ) =
         match open_archive(&data_dir, slot) {
             Ok(opened) => opened,
             Err(message) => {
-                eprintln!("whatNext-gpui: live start aborted: {message}");
+                eprintln!("whatnext: live start aborted: {message}");
                 return LiveBackend::failed_start(message)
                     .with_settings_file(settings_path)
                     .with_storage_roots(storage_roots);
@@ -345,7 +365,7 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     #[cfg(feature = "whatsapp")]
     let channels = {
         eprintln!(
-            "whatNext-gpui: live shell with the real WhatsApp session on the {slot} \
+            "whatnext: live shell with the real WhatsApp session on the {slot} \
              account slot; a stored session restores, otherwise the connect screen \
              pairs by QR or code"
         );
@@ -371,7 +391,7 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
     #[cfg(feature = "archive")]
     let live = match archive_search {
         Some(access) => {
-            eprintln!("whatNext-gpui: archive search attached to the slot archive");
+            eprintln!("whatnext: archive search attached to the slot archive");
             live.with_archive(access)
         }
         None => live,
@@ -391,11 +411,28 @@ fn spawn_live(slot: &str, fresh: bool, start_fresh: bool) -> LiveBackend {
         Some(labels) => live.with_label_archive(labels),
         None => live,
     };
+    // The synced sticker tiles resolve against the
+    // archive's by-hash references, and the recent
+    // removals seed from its encrypted meta.
+    #[cfg(feature = "archive")]
+    let live = match synced_stickers {
+        Some(stickers) => live.with_synced_stickers(stickers),
+        None => live,
+    };
     // The quick reply set seeds from the archive the
     // same way, so shortcuts stand before sync replay.
     #[cfg(feature = "archive")]
     let live = match quick_reply_archive {
         Some(replies) => live.with_quick_reply_archive(replies),
+        None => live,
+    };
+    // The archive-side expiry pass: rows the cache
+    // no longer retains leave the archive in-session
+    // on the sweep's minute cadence, kept rows
+    // standing.
+    #[cfg(feature = "archive")]
+    let live = match expiry_archive {
+        Some(sweeper) => live.with_expiry_archive(sweeper),
         None => live,
     };
     live
@@ -509,7 +546,7 @@ fn init_logging() {
     let dir = backend::data_dir().join("debug");
     let _ = std::fs::create_dir_all(&dir);
     platform::prune_debug_logs(&dir);
-    let appender = tracing_appender::rolling::daily(&dir, "whatNext-debug.log");
+    let appender = tracing_appender::rolling::daily(&dir, "whatnext-debug.log");
     // The appender creates today's file eagerly, so
     // tighten the debug folder now that the fresh file
     // exists. A file created by a midnight rotation
@@ -585,18 +622,18 @@ fn install_panic_hook() {
                 match report.clone().write_to(&crash_dir, home.as_deref()) {
                     Ok(path) => {
                         eprintln!(
-                            "whatNext: panic captured, crash report written to {}",
+                            "WhatNext: panic captured, crash report written to {}",
                             path.display()
                         );
                     }
                     Err(e) => {
-                        eprintln!("whatNext: panic captured, could not write crash report: {e}");
+                        eprintln!("WhatNext: panic captured, could not write crash report: {e}");
                     }
                 }
-                eprintln!("whatNext: panic: {}", report.summary());
+                eprintln!("WhatNext: panic: {}", report.summary());
             }));
             if contained.is_err() {
-                eprintln!("whatNext: panic captured, crash report could not be written");
+                eprintln!("WhatNext: panic captured, crash report could not be written");
             }
         }));
     });
@@ -611,7 +648,7 @@ fn main() {
     }
     let demo = demo_requested();
     if demo {
-        eprintln!("whatNext-gpui: demo shell (--demo); a plain launch runs the live shell");
+        eprintln!("whatnext: demo shell (--demo); a plain launch runs the live shell");
     }
     // Arguments are read before the instance lock is
     // taken: reading argv has no side effects, and the
@@ -643,11 +680,11 @@ fn main() {
                 if let Some(link) = &deep_link {
                     desktop::forward_link(&desktop::gpui_slot_dir(), link);
                 }
-                eprintln!("whatNext is already running; not starting a second instance.");
+                eprintln!("WhatNext is already running; not starting a second instance.");
                 return;
             }
             desktop::LockOutcome::Failed(error) => {
-                eprintln!("whatNext could not take its instance lock: {error}");
+                eprintln!("WhatNext could not take its instance lock: {error}");
                 std::process::exit(1);
             }
         }
@@ -677,8 +714,11 @@ fn main() {
         // out: a fallback shaped first can enter
         // GPUI's layout cache, and there is no epoch
         // hook to invalidate it later (see
-        // emoji_font). Synchronous and never fatal;
-        // the outcome is in the log either way.
+        // emoji_font). The bundled weighted text faces
+        // register first, then the device color emoji
+        // face. Synchronous and never fatal; the
+        // outcome is in the log either way.
+        text_font::register(cx);
         emoji_font::register(cx);
         shell::register(cx);
         // macOS scheme registration: gpui-ce sets this
@@ -745,4 +785,30 @@ fn main() {
         .expect("open main window");
         cx.activate(true);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::demo_requested_from;
+
+    #[test]
+    fn demo_is_exact_opt_in_only() {
+        let args = |items: &[&str]| {
+            items
+                .iter()
+                .map(|item| (*item).to_owned())
+                .collect::<Vec<_>>()
+                .into_iter()
+        };
+        assert!(demo_requested_from(args(&["app", "--demo"])));
+        assert!(!demo_requested_from(args(&["app"])));
+        assert!(!demo_requested_from(args(&["app", "--live"])));
+        assert!(!demo_requested_from(args(&["app", "--demo=1"])));
+        assert!(!demo_requested_from(args(&["app", "--Demo"])));
+        // The egui fake-backend spelling is not a door
+        // here: it reads as a plain live launch, which
+        // refuses honestly without the whatsapp feature
+        // (batch 148, item 108).
+        assert!(!demo_requested_from(args(&["app", "--fake-backend"])));
+    }
 }

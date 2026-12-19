@@ -2,7 +2,7 @@
 
 ## Our pledge
 
-We pledge to make participation in the whatNext community a welcoming
+We pledge to make participation in the WhatNext community a welcoming
 and harassment-free experience for everyone, regardless of background,
 identity, or experience level. We are here to build a fast, honest
 piece of software together, and to treat each other with respect
@@ -19,7 +19,7 @@ Behaviour that contributes to a positive environment includes:
 - Assuming good faith and asking clarifying questions before drawing
   conclusions.
 - Respecting differing viewpoints and experiences.
-- Keeping discussions in project spaces focused on whatNext.
+- Keeping discussions in project spaces focused on WhatNext.
 
 Examples of unacceptable behaviour include:
 

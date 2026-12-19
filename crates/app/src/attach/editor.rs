@@ -747,7 +747,7 @@ impl App {
                 width: 0.012,
             },
             state::OverlayElement::Text {
-                text: "whatNext".to_owned(),
+                text: "WhatNext".to_owned(),
                 center: [0.5, 0.24],
                 color: overlay::PALETTE[4],
                 size: 0.09,

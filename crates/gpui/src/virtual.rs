@@ -32,6 +32,66 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+thread_local! {
+    /// The shell paint generation, advanced once per
+    /// shell render: a reveal latch stamped with the
+    /// generation it last painted in answers whether
+    /// its panel stood in the paint between, so a
+    /// panel that stopped painting and returns under
+    /// the same ring reveals again instead of keeping
+    /// the landing it latched before it left.
+    static PAINT_GENERATION: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Advance the shell paint generation, once per shell
+/// render, before the tree builds: every reveal latch
+/// painted this frame stamps the new generation, and
+/// a latch whose stamp falls more than one generation
+/// behind missed a paint while its panel stood away.
+pub fn next_paint_generation() {
+    PAINT_GENERATION.with(|generation| generation.set(generation.get().saturating_add(1)));
+}
+
+pub(crate) fn paint_generation() -> u64 {
+    PAINT_GENERATION.with(Cell::get)
+}
+
+/// One latched Tab landing: the child or item index
+/// revealed, the identity of the stop the ring stood
+/// on inside it (its id, name and action, hashed by
+/// the caller), and the paint generation it last
+/// painted in. The identity names the piece, so a
+/// piece swapped under the same index (a search
+/// query reordering the rows, a post landing above
+/// the ring) or another stop inside the same piece
+/// (a reaction pill, a confirm button, a dialpad
+/// key) queues its reveal again, and the generation
+/// names the paint, so returning to a panel that
+/// stopped painting queues it too.
+type RevealLatch = Option<(usize, u64, u64)>;
+
+/// Whether a landing queues its reveal against the
+/// standing latch, stamping the latch with this
+/// paint either way: the same index, identity and a
+/// continuous paint (this generation or the one
+/// before it) queues nothing, so a hand scroll is
+/// never fought; anything else queues once.
+fn latch_queues(latch: &Rc<Cell<RevealLatch>>, index: usize, identity: u64) -> bool {
+    let generation = paint_generation();
+    let queues = match latch.get() {
+        Some((standing, name, painted))
+            if standing == index
+                && name == identity
+                && (painted == generation || painted.saturating_add(1) == generation) =>
+        {
+            false
+        }
+        _ => true,
+    };
+    latch.set(Some((index, identity, generation)));
+    queues
+}
+
 /// The scroll handle one secondary panel list keeps across
 /// frames for GPUI's `uniform_list`, the chat list's pattern
 /// carried to the fixed-height secondary lists (channels,
@@ -47,6 +107,13 @@ pub struct ListScroll {
     /// render reveals the highlight only when it moved and
     /// never snaps a mouse-scrolled list back to it.
     revealed: Rc<Cell<Option<usize>>>,
+    /// The Tab landing item last revealed, the chat
+    /// list row latch carried to the uniform lists:
+    /// landing on an off-screen row queues its reveal
+    /// once, an unchanged landing queues nothing, so a
+    /// hand scroll is never fought, and leaving the
+    /// rows clears it, so tabbing back reveals again.
+    focus_revealed: Rc<Cell<RevealLatch>>,
     /// Identity of the list last painted (scope, tab,
     /// query), so a different list opens at the top
     /// instead of inheriting this one's scroll position.
@@ -77,11 +144,42 @@ impl ListScroll {
         self.handle.scroll_to_item(highlight, gpui::ScrollStrategy::Nearest);
     }
 
+    /// Reveal the item the Tab ring stands on with the
+    /// least movement, once per landing, naming the
+    /// landing by the ringed stop's identity beside
+    /// its index, so a row swapped under the same
+    /// index and a panel returning after it stopped
+    /// painting each queue the reveal again, the
+    /// [`RevealLatch`] rule: `focused` is the
+    /// harvested item index of the standing stop,
+    /// `None` while the ring stands outside the rows,
+    /// which clears the landing so tabbing back reveals
+    /// again. An item past the standing rows reveals
+    /// nothing and clears the same way. Returns whether
+    /// the reveal queued.
+    pub fn reveal_focused_named(
+        &self,
+        focused: Option<usize>,
+        rows: usize,
+        identity: u64,
+    ) -> bool {
+        let Some(index) = focused.filter(|index| *index < rows) else {
+            self.focus_revealed.set(None);
+            return false;
+        };
+        if !latch_queues(&self.focus_revealed, index, identity) {
+            return false;
+        }
+        self.handle.scroll_to_item(index, gpui::ScrollStrategy::Nearest);
+        true
+    }
+
     /// Forget the revealed highlight, so the next render
     /// reveals it again (a page or query change resets the
     /// highlight and the list with it).
     pub fn reset(&self) {
         self.revealed.set(None);
+        self.focus_revealed.set(None);
         self.key.set(None);
         self.handle.scroll_to_item(0, gpui::ScrollStrategy::Top);
     }
@@ -98,6 +196,7 @@ impl ListScroll {
         match self.key.replace(Some(key)) {
             Some(old) if old != key => {
                 self.revealed.set(None);
+                self.focus_revealed.set(None);
                 self.handle.scroll_to_item(0, gpui::ScrollStrategy::Top);
                 true
             }
@@ -123,6 +222,10 @@ pub struct StandingScroll {
     /// Identity of the list last painted, the
     /// [`ListScroll::reset_for`] key.
     key: Rc<Cell<Option<u64>>>,
+    /// The Tab landing child last revealed, the
+    /// [`ListScroll::reveal_focused`] latch for a plain
+    /// scroll body whose rows are direct children.
+    focus_revealed: Rc<Cell<RevealLatch>>,
 }
 
 impl StandingScroll {
@@ -147,11 +250,51 @@ impl StandingScroll {
         let key = key_hash(&identity);
         match self.key.replace(Some(key)) {
             Some(old) if old != key => {
+                self.focus_revealed.set(None);
                 self.handle.set_offset(gpui::Point::default());
                 true
             }
             _ => false,
         }
+    }
+
+    /// Back to the top with no landing revealed and
+    /// no list identity standing, for a modal or
+    /// popover opening fresh or closing whole: the
+    /// body stands where a fresh paint would stand
+    /// it, the first Tab landing past the fold
+    /// reveals again, and the next identity records
+    /// fresh instead of matching the list before.
+    pub fn reset_top(&self) {
+        self.key.set(None);
+        self.focus_revealed.set(None);
+        self.handle.set_offset(gpui::Point::default());
+    }
+
+    /// Reveal the direct child the Tab ring stands on,
+    /// once per landing, naming the landing by the
+    /// ringed stop's identity beside its child index,
+    /// so a piece swapped under the same index,
+    /// another stop inside the same piece and a panel
+    /// returning after it stopped painting each queue
+    /// the reveal again, the [`RevealLatch`] rule for
+    /// a plain scroll body: the handle answers for the
+    /// child's painted bounds in prepaint, so a row or
+    /// picker cell below the fold scrolls into view
+    /// under its ring, an unchanged landing queues
+    /// nothing, and `None` (the ring outside the body)
+    /// clears the landing. Returns whether the reveal
+    /// queued.
+    pub fn reveal_focused_child_named(&self, focused: Option<usize>, identity: u64) -> bool {
+        let Some(index) = focused else {
+            self.focus_revealed.set(None);
+            return false;
+        };
+        if !latch_queues(&self.focus_revealed, index, identity) {
+            return false;
+        }
+        self.handle.scroll_to_item(index);
+        true
     }
 }
 
@@ -189,6 +332,21 @@ pub(crate) fn key_hash(value: &impl Hash) -> u64 {
     let mut hasher = Fnv(0xcbf2_9ce4_8422_2325);
     value.hash(&mut hasher);
     hasher.finish()
+}
+
+/// The numeric suffix of a focus stop id under one of
+/// `prefixes`: the row or cell index the id carries
+/// (`media-emoji-cell-41` under `media-emoji-cell-`).
+/// `None` for no ring, an id under no named prefix, or
+/// a suffix that is not a plain index, so a stale or
+/// foreign stop reveals nothing.
+#[must_use]
+pub fn stop_suffix(stop: Option<&str>, prefixes: &[&str]) -> Option<usize> {
+    let stop = stop?;
+    prefixes
+        .iter()
+        .find_map(|prefix| stop.strip_prefix(prefix))
+        .and_then(|suffix| suffix.parse().ok())
 }
 
 /// What one keyed sync did, so tests lock the reset and
@@ -245,6 +403,10 @@ pub struct VariableScroll {
     /// the top and changed content remeasures instead
     /// of painting stale off-screen heights.
     key: Rc<Cell<Option<(u64, u64)>>>,
+    /// The Tab landing item last revealed, the
+    /// [`ListScroll::reveal_focused`] latch for the
+    /// variable height lists.
+    focus_revealed: Rc<Cell<RevealLatch>>,
 }
 
 impl Default for VariableScroll {
@@ -263,6 +425,7 @@ impl VariableScroll {
             state: gpui::ListState::new(0, gpui::ListAlignment::Top, gpui::px(400.0)),
             count: Rc::new(Cell::new(0)),
             key: Rc::new(Cell::new(None)),
+            focus_revealed: Rc::new(Cell::new(None)),
         }
     }
 
@@ -295,6 +458,7 @@ impl VariableScroll {
         let key = (key_hash(&identity), key_hash(&revision));
         let outcome = match self.key.get() {
             Some((old, _)) if old != key.0 => {
+                self.focus_revealed.set(None);
                 self.state.reset(count);
                 ScrollSync::Reset
             }
@@ -342,12 +506,38 @@ impl VariableScroll {
         }
     }
 
+    /// Reveal the item the Tab ring stands on with the
+    /// least movement, once per landing, naming the
+    /// landing by the ringed stop's identity beside
+    /// its item index, so an item swapped under the
+    /// same index and a panel returning after it
+    /// stopped painting each queue the reveal again,
+    /// the [`RevealLatch`] rule: `focused` is the
+    /// harvested item index of the standing stop,
+    /// `None` while the ring stands outside the items,
+    /// which clears the landing so tabbing back
+    /// reveals again. Call after [`Self::sync_keyed`],
+    /// so the reveal answers for the items about to
+    /// paint. Returns whether the reveal queued.
+    pub fn reveal_focused_named(&self, focused: Option<usize>, identity: u64) -> bool {
+        let Some(index) = focused.filter(|index| *index < self.count.get()) else {
+            self.focus_revealed.set(None);
+            return false;
+        };
+        if !latch_queues(&self.focus_revealed, index, identity) {
+            return false;
+        }
+        self.state.scroll_to_reveal_item(index);
+        true
+    }
+
     /// Back to the top with no measured heights, for a
     /// page or query change that replaces the list.
     pub fn reset(&self) {
         self.state.reset(0);
         self.count.set(0);
         self.key.set(None);
+        self.focus_revealed.set(None);
     }
 }
 
@@ -432,9 +622,16 @@ pub fn paint_items<T: 'static>(
     if virtualize {
         scroll.sync_keyed(items.len(), identity, revision);
         let items: Rc<[RowThunk<T>]> = items.into();
-        gpui::list(scroll.state(), move |index, _window, _app| items[index](&weak))
-            .size_full()
-            .into_any_element()
+        gpui::list(scroll.state(), move |index, _window, _app| {
+            // A stale list index past the synced count
+            // rests empty instead of panicking the frame.
+            match items.get(index) {
+                Some(item) => item(&weak),
+                None => gpui::div().into_any_element(),
+            }
+        })
+        .size_full()
+        .into_any_element()
     } else {
         gpui::div()
             .flex()
@@ -493,7 +690,8 @@ impl Window {
     /// Height of the bottom spacer: content below the rendered range.
     #[must_use]
     pub fn offset_bottom(&self, rendered_height: f64) -> f64 {
-        (self.total_height - self.offset_top - rendered_height).max(0.0)
+        let rest = self.total_height - self.offset_top - rendered_height;
+        if rest.is_finite() { rest.clamp(0.0, 16_777_216.0) } else { 0.0 }
     }
 }
 
@@ -528,15 +726,23 @@ impl HeightChange {
 
 fn sane_height(height: f32, fallback: f32) -> f32 {
     if height.is_finite() && height > 0.0 {
-        height
+        height.min(16_384.0)
     } else {
         fallback
     }
 }
 
+fn sane_viewport(viewport_height: f64) -> f64 {
+    if viewport_height.is_finite() {
+        viewport_height.clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    }
+}
+
 fn sane_scroll(scroll_top: f64) -> f64 {
     if scroll_top.is_finite() {
-        scroll_top.max(0.0)
+        scroll_top.clamp(0.0, 16_777_216.0)
     } else {
         0.0
     }
@@ -601,7 +807,7 @@ impl UniformList {
         }
         let row = f64::from(self.row_height);
         let scroll_top = self.clamp_scroll(scroll_top, viewport_height);
-        let overscan = if overscan_px.is_finite() { overscan_px.max(0.0) } else { 0.0 };
+        let overscan = if overscan_px.is_finite() { overscan_px.clamp(0.0, 16_384.0) } else { 0.0 };
         let top = (scroll_top - overscan).max(0.0);
         let bottom = (scroll_top + viewport_height + overscan).min(total);
         let start = ((top / row) as usize).min(self.count);
@@ -612,7 +818,7 @@ impl UniformList {
 
     #[must_use]
     pub fn clamp_scroll(&self, scroll_top: f64, viewport_height: f64) -> f64 {
-        sane_scroll(scroll_top).min((self.total_height() - viewport_height.max(0.0)).max(0.0))
+        sane_scroll(scroll_top).min((self.total_height() - sane_viewport(viewport_height)).max(0.0))
     }
 }
 
@@ -743,7 +949,7 @@ impl VariableList {
         if self.heights.is_empty() || viewport_height.is_nan() || viewport_height <= 0.0 {
             return Window::empty(total);
         }
-        let overscan = if overscan_px.is_finite() { overscan_px.max(0.0) } else { 0.0 };
+        let overscan = if overscan_px.is_finite() { overscan_px.clamp(0.0, 16_384.0) } else { 0.0 };
         // Clamp to the last viewportful, not merely to the
         // total: a scroll left past the end by a list that
         // shrank under it paints the standing tail whole,
@@ -766,7 +972,7 @@ impl VariableList {
     }
 
     pub fn clamp_scroll(&mut self, scroll_top: f64, viewport_height: f64) -> f64 {
-        let max = (self.total_height() - viewport_height.max(0.0)).max(0.0);
+        let max = (self.total_height() - sane_viewport(viewport_height)).max(0.0);
         sane_scroll(scroll_top).min(max)
     }
 
@@ -785,7 +991,8 @@ impl VariableList {
         let index = index.min(self.heights.len() - 1);
         let top = self.offset_of(index);
         let height = f64::from(self.heights[index]);
-        let viewport = viewport_height.max(0.0);
+        let viewport =
+            if viewport_height.is_finite() { viewport_height.clamp(0.0, 16_384.0) } else { 0.0 };
         let target = match align {
             ScrollAlign::Top => top,
             ScrollAlign::Bottom => top + height - viewport,
@@ -835,7 +1042,7 @@ impl VariableList {
             self.heights[index] = self.estimated_height;
             self.measured[index] = false;
         }
-        self.generation += 1;
+        self.generation = self.generation.saturating_add(1);
         self.mark_dirty(start);
     }
 
@@ -882,7 +1089,12 @@ impl VariableList {
             return 0.0;
         }
         let index = anchor.index.min(self.heights.len() - 1);
-        let within = anchor.offset_in_item.clamp(0.0, f64::from(self.heights[index]));
+        let offset = if anchor.offset_in_item.is_finite() {
+            anchor.offset_in_item
+        } else {
+            0.0
+        };
+        let within = offset.clamp(0.0, f64::from(self.heights[index]));
         let target = self.offset_of(index) + within;
         self.clamp_scroll(target, viewport_height)
     }
@@ -896,7 +1108,7 @@ impl VariableList {
         viewport_height: f64,
     ) -> f64 {
         self.scroll_for_anchor(
-            ScrollAnchor { index: anchor.index + prepended, ..anchor },
+            ScrollAnchor { index: anchor.index.saturating_add(prepended), ..anchor },
             viewport_height,
         )
     }
@@ -979,7 +1191,7 @@ pub fn benchmark_uniform_window_queries(
     for step in 0..iterations {
         let fraction = if iterations <= 1 { 0.0 } else { step as f64 / (iterations - 1) as f64 };
         let window = list.window(total * fraction, viewport_height, overscan_px);
-        checksum += black_box(window.range.end - window.range.start);
+        checksum = checksum.saturating_add(black_box(window.range.end - window.range.start));
     }
     BenchReport { items: list.len(), iterations, elapsed: started.elapsed(), checksum }
 }
@@ -998,7 +1210,7 @@ pub fn benchmark_window_queries(
     for step in 0..iterations {
         let fraction = if iterations <= 1 { 0.0 } else { step as f64 / (iterations - 1) as f64 };
         let window = list.window(total * fraction, viewport_height, overscan_px);
-        checksum += black_box(window.range.end - window.range.start);
+        checksum = checksum.saturating_add(black_box(window.range.end - window.range.start));
     }
     BenchReport { items: list.len(), iterations, elapsed: started.elapsed(), checksum }
 }
@@ -1152,6 +1364,9 @@ mod tests {
         let generation = list.generation();
         list.invalidate(10_000);
         assert_eq!(list.generation(), generation);
+        list.generation = u64::MAX;
+        list.invalidate(10);
+        assert_eq!(list.generation(), u64::MAX);
     }
 
     #[test]
@@ -1333,6 +1548,129 @@ mod tests {
     }
 
     #[test]
+    fn focused_item_reveals_once_per_landing() {
+        // Tab landing on an off-screen row queues its
+        // reveal once on every scroll shape; the same
+        // landing queues nothing, so a hand scroll
+        // stands, and leaving the rows clears the
+        // landing, so tabbing back reveals again. A
+        // landing past the standing rows reveals
+        // nothing and clears the same way.
+        let uniform = ListScroll::new();
+        assert!(uniform.reveal_focused_named(Some(41), 100, 0));
+        assert!(!uniform.reveal_focused_named(Some(41), 100, 0), "same landing");
+        assert!(uniform.reveal_focused_named(Some(42), 100, 0));
+        assert!(!uniform.reveal_focused_named(None, 100, 0));
+        assert!(uniform.reveal_focused_named(Some(42), 100, 0), "tabbing back");
+        assert!(!uniform.reveal_focused_named(Some(100), 100, 0), "past the rows");
+        assert!(uniform.reveal_focused_named(Some(42), 100, 0));
+        uniform.reset();
+        assert!(uniform.reveal_focused_named(Some(42), 100, 0));
+
+        let variable = VariableScroll::new();
+        variable.sync_keyed(100, "feed", 1);
+        assert!(variable.reveal_focused_named(Some(41), 0));
+        assert!(!variable.reveal_focused_named(Some(41), 0), "same landing");
+        assert!(!variable.reveal_focused_named(None, 0));
+        assert!(variable.reveal_focused_named(Some(41), 0), "tabbing back");
+        assert!(!variable.reveal_focused_named(Some(100), 0), "past the items");
+        // Another list identity clears the landing with
+        // the scroll, so the same index reveals there.
+        assert!(variable.reveal_focused_named(Some(41), 0));
+        variable.sync_keyed(100, "other-feed", 1);
+        assert!(variable.reveal_focused_named(Some(41), 0));
+
+        let standing = StandingScroll::new();
+        assert!(standing.reveal_focused_child_named(Some(9), 0));
+        assert!(!standing.reveal_focused_child_named(Some(9), 0), "same landing");
+        assert!(!standing.reveal_focused_child_named(None, 0));
+        assert!(standing.reveal_focused_child_named(Some(9), 0), "tabbing back");
+        standing.reset_top();
+        assert!(standing.reveal_focused_child_named(Some(9), 0));
+        assert_eq!(f32::from(standing.handle().offset().y), 0.0);
+    }
+
+    #[test]
+    fn focused_landing_names_the_piece_and_the_paint() {
+        // The latch names the ringed stop beside its
+        // index: a piece swapped under the same index
+        // (a query reordering the rows, a post landing
+        // above the ring) and another stop inside the
+        // same piece (a reaction pill, a confirm
+        // button, a dialpad key) each queue the reveal
+        // again, while the same stop standing through
+        // continuous paints queues nothing. A paint
+        // the panel missed queues it too, so returning
+        // under the same ring reveals again.
+        let standing = StandingScroll::new();
+        assert!(standing.reveal_focused_child_named(Some(9), 41));
+        assert!(
+            !standing.reveal_focused_child_named(Some(9), 41),
+            "same piece, same paint"
+        );
+        next_paint_generation();
+        assert!(
+            !standing.reveal_focused_child_named(Some(9), 41),
+            "same piece, continuous paint"
+        );
+        assert!(
+            standing.reveal_focused_child_named(Some(9), 42),
+            "another stop in the same piece"
+        );
+        assert!(
+            !standing.reveal_focused_child_named(Some(9), 42),
+            "that stop standing"
+        );
+        assert!(
+            standing.reveal_focused_child_named(Some(9), 41),
+            "the piece swapped back under the index"
+        );
+        next_paint_generation();
+        next_paint_generation();
+        assert!(
+            standing.reveal_focused_child_named(Some(9), 41),
+            "the panel missed a paint and returned"
+        );
+        assert!(
+            !standing.reveal_focused_child_named(Some(9), 41),
+            "standing again after the return"
+        );
+
+        let uniform = ListScroll::new();
+        assert!(uniform.reveal_focused_named(Some(3), 100, 7));
+        assert!(!uniform.reveal_focused_named(Some(3), 100, 7));
+        assert!(
+            uniform.reveal_focused_named(Some(3), 100, 8),
+            "the row swapped under the index"
+        );
+
+        let variable = VariableScroll::new();
+        variable.sync_keyed(100, "posts", 1);
+        assert!(variable.reveal_focused_named(Some(3), 7));
+        assert!(!variable.reveal_focused_named(Some(3), 7));
+        assert!(
+            variable.reveal_focused_named(Some(3), 8),
+            "the post swapped under the index"
+        );
+    }
+
+    #[test]
+    fn stop_suffix_reads_the_carried_index_only() {
+        assert_eq!(stop_suffix(Some("media-emoji-cell-41"), &["media-emoji-cell-"]), Some(41));
+        assert_eq!(
+            stop_suffix(
+                Some("media-sticker-favorite-7"),
+                &["media-sticker-cell-", "media-sticker-favorite-"]
+            ),
+            Some(7)
+        );
+        assert_eq!(stop_suffix(Some("media-picker-tab-0"), &["media-emoji-cell-"]), None);
+        assert_eq!(stop_suffix(Some("media-emoji-cell-"), &["media-emoji-cell-"]), None);
+        assert_eq!(stop_suffix(Some("media-emoji-cell-x"), &["media-emoji-cell-"]), None);
+        assert_eq!(stop_suffix(None, &["media-emoji-cell-"]), None);
+    }
+
+    #[test]
     fn benchmark_helper_reports_checksum() {
         let mut list = bubbles(10_000);
         let report = benchmark_window_queries(&mut list, 1_000, 800.0, 200.0);
@@ -1343,5 +1681,17 @@ mod tests {
         // Same fixture, same checksum: the helper is reproducible.
         let again = benchmark_window_queries(&mut list, 1_000, 800.0, 200.0);
         assert_eq!(report.checksum, again.checksum);
+    }
+}
+
+#[cfg(test)]
+mod batch12_anchor_tests {
+    use super::*;
+
+    #[test]
+    fn stray_anchor_offset_rests_at_item_top() {
+        let mut list = VariableList::new(10, 50.0);
+        let anchor = ScrollAnchor { index: 2, offset_in_item: f64::NAN };
+        assert_eq!(list.scroll_for_anchor(anchor, 100.0), 100.0);
     }
 }

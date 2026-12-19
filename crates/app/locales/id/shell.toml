@@ -1,4 +1,4 @@
-# whatNext interface strings, Indonesian: shell domain.
+# WhatNext interface strings, Indonesian: shell domain.
 # Partial file: the rail, account menu and
 # shortcuts page are translated; the connect flow keys
 # fall back to English for now.
@@ -78,9 +78,9 @@
 "nav.meta_ai" = "Meta AI"
 
 # ---- renderer panic boundary ----
-"shell.frame_failed" = "Terjadi kesalahan saat menggambar jendela. Bagian lain whatNext tidak terpengaruh."
+"shell.frame_failed" = "Terjadi kesalahan saat menggambar jendela. Bagian lain WhatNext tidak terpengaruh."
 "shell.frame_failed_title" = "Jendela tidak dapat digambar"
-"shell.frame_failed_body" = "whatNext masih berjalan dan chat Anda aman. Coba gambar ulang jendelanya, atau mulai ulang whatNext bila ini terus terjadi."
+"shell.frame_failed_body" = "WhatNext masih berjalan dan chat Anda aman. Coba gambar ulang jendelanya, atau mulai ulang WhatNext bila ini terus terjadi."
 "shell.frame_retry" = "Coba lagi"
 
 # ---- connect flow ----
@@ -99,7 +99,7 @@
 "connect.link_with_number" = "Masuk dengan nomor telepon"
 "connect.link_with_qr" = "Masuk dengan kode QR"
 "connect.demo_title" = "Mode demo"
-"connect.demo_body" = "Penautan tidak nyata dalam demo, dan tidak ada kode untuk dipindai. Jalankan whatNext dalam mode live untuk menautkan akun."
+"connect.demo_body" = "Penautan tidak nyata dalam demo, dan tidak ada kode untuk dipindai. Jalankan WhatNext dalam mode live untuk menautkan akun."
 "connect.try_again" = "Coba lagi"
 "connect.disclaimer" = "Klien tidak resmi. Menggunakannya mungkin melanggar ketentuan layanan WhatsApp."
 "connect.get_pairing_code" = "Berikutnya"
@@ -142,13 +142,13 @@
 "connect.passkey_confirm_button" = "Konfirmasi"
 
 # ---- tray notices ----
-"tray.still_running_title" = "whatNext masih berjalan"
-"tray.still_running_body" = "whatNext berpindah ke baki sistem. Buka lagi dari ikon baki, atau keluar dari menu ikon baki."
-"tray.hide_failed_title" = "whatNext tidak dapat bersembunyi di baki pada desktop ini"
-"tray.hide_failed_body" = "Jendela tetap terlihat saat whatNext mencoba berpindah ke baki, jadi menutup jendela sekarang keluar dari whatNext."
-"shell.link_not_openable" = "Tautan tersebut bukan tautan whatNext yang dapat dibuka oleh build ini."
+"tray.still_running_title" = "WhatNext masih berjalan"
+"tray.still_running_body" = "WhatNext berpindah ke baki sistem. Buka lagi dari ikon baki, atau keluar dari menu ikon baki."
+"tray.hide_failed_title" = "WhatNext tidak dapat bersembunyi di baki pada desktop ini"
+"tray.hide_failed_body" = "Jendela tetap terlihat saat WhatNext mencoba berpindah ke baki, jadi menutup jendela sekarang keluar dari WhatNext."
+"shell.link_not_openable" = "Tautan tersebut bukan tautan WhatNext yang dapat dibuka oleh build ini."
 "shell.link_demo" = "Tautan terbuka di klien live; demo tidak dapat mengikutinya."
 "shell.link_chat_missing" = "Tautan tersebut mengarah ke chat yang tidak dimiliki akun ini."
 "shell.link_chat_locked" = "Chat tersebut berada di folder terkunci; buka kunci folder terlebih dahulu."
-"shell.tray_open" = "Buka whatNext"
+"shell.tray_open" = "Buka WhatNext"
 "shell.tray_quit" = "Keluar"

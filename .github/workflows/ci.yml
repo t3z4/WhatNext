@@ -182,7 +182,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: System dependencies (egui / winit / whatsapp-rust on Linux)
+      - name: System dependencies (GPUI / windowing / whatsapp-rust on Linux)
         run: scripts/ci/linux-deps.sh
 
       - name: Rust toolchain (stable + clippy)
@@ -213,7 +213,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: System dependencies (egui / winit / whatsapp-rust on Linux)
+      - name: System dependencies (GPUI / windowing / whatsapp-rust on Linux)
         run: scripts/ci/linux-deps.sh
 
       - name: Rust toolchain (stable)
@@ -241,7 +241,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: System dependencies (egui / winit / whatsapp-rust on Linux)
+      - name: System dependencies (GPUI / windowing / whatsapp-rust on Linux)
         run: scripts/ci/linux-deps.sh
 
       - name: Rust toolchain (stable + clippy)
@@ -339,7 +339,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: System dependencies (egui / winit / whatsapp-rust on Linux)
+      - name: System dependencies (GPUI / windowing / whatsapp-rust on Linux)
         run: scripts/ci/linux-deps.sh
 
       - name: Rust toolchain (stable)

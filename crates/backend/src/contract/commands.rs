@@ -335,6 +335,23 @@ pub enum BackendCommand {
         /// Channel JID.
         jid: String,
     },
+    /// Fetch one page of the channel directory (the Find
+    /// channels list): the unfiltered directory list, or
+    /// the directory search results while `query` stands.
+    /// `cursor` is the previous page's end cursor for the
+    /// next page, `None` for the first. Answered with
+    /// [`BackendEvent::ChannelDirectoryFetched`] or
+    /// [`BackendEvent::ChannelDirectoryFetchFailed`], both
+    /// echoing `query` and `cursor` so a stale page can be
+    /// told from the standing ask.
+    FetchChannelDirectory {
+        /// Directory search text; `None` (or blank) asks
+        /// for the unfiltered directory list.
+        query: Option<String>,
+        /// End cursor of the previous page; `None` asks
+        /// for the first page.
+        cursor: Option<String>,
+    },
     /// Mute or unmute a followed channel's updates.
     /// Answered with [`BackendEvent::ChannelMuteSet`] or [`BackendEvent::ChannelMuteFailed`].
     SetChannelMuted {
@@ -1307,6 +1324,30 @@ pub enum BackendCommand {
         message_id: String,
         /// Archived poster reference, when the caller has one.
         poster_ref: Option<PosterRef>,
+    },
+    /// Fetch one carousel card's header picture for
+    /// display, for a card whose header carried no
+    /// embedded thumbnail. Answered with
+    /// `CarouselCardImageBytes` or
+    /// `CarouselCardImageFetchFailed`, both naming the
+    /// card index. The bytes travel in memory only and
+    /// stand under a tile budget: a header picture
+    /// declared past it is refused, never downloaded
+    /// whole for a card tile. When the message is no
+    /// longer in the session's protocol cache, the
+    /// caller passes the archived
+    /// [`LiveCardImageRef`] it stored with the card;
+    /// without either source the fetch fails.
+    FetchCarouselCardImage {
+        /// Chat JID.
+        chat_jid: String,
+        /// Protocol ID of the carousel message.
+        message_id: String,
+        /// The card's index in wire order.
+        card_index: u32,
+        /// Archived header picture reference, when the
+        /// caller has one.
+        image_ref: Option<LiveCardImageRef>,
     },
     /// Fetch the profile picture of one contact, group,
     /// community, or channel for display. Answered with

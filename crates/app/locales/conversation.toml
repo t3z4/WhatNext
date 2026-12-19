@@ -1,4 +1,4 @@
-# whatNext interface strings, English (source locale): conversation domain.
+# WhatNext interface strings, English (source locale): conversation domain.
 # Conversation strings: message stream, composer, attachments, viewers, menus, events.
 # Keys are dotted paths; values may contain named placeholders
 # like {name} or {count}. See docs/I18N.md.
@@ -285,7 +285,7 @@
 "voice.decode_failed" = "That voice note could not be decoded."
 "voice.too_long" = "That voice note is too long to play."
 "voice.no_audio" = "That voice note has no audio."
-"voice.not_playable_format" = "That voice note is not in a format whatNext can play."
+"voice.not_playable_format" = "That voice note is not in a format WhatNext can play."
 "voice.no_microphone" = "No microphone found."
 "voice.microphone_unavailable" = "Microphone unavailable. Check the microphone permission and try again."
 "voice.microphone_format_unsupported" = "That microphone's audio format is not supported."
@@ -300,7 +300,7 @@
 "viewer.audio_output_open_failed" = "Could not open the audio output: {error}"
 "video.not_playable" = "That file is not a playable video."
 "video.no_track" = "That video has no video track to play."
-"video.codec_unsupported" = "This video uses the {name} codec, which whatNext cannot play yet."
+"video.codec_unsupported" = "This video uses the {name} codec, which WhatNext cannot play yet."
 "video.decoder_start_failed" = "The video decoder could not start on this device."
 "video.decode_failed" = "That video could not be decoded."
 "video.audio_decode_failed" = "This video's audio track could not be decoded."
@@ -316,7 +316,7 @@
 "message.video" = "Video"
 "message.document" = "Document"
 "voice.encode_failed" = "That voice note could not be finished."
-"video.audio_codec_unsupported" = "This video uses {codec} audio, which whatNext cannot play yet."
+"video.audio_codec_unsupported" = "This video uses {codec} audio, which WhatNext cannot play yet."
 "video.audio_codec_type" = "MPEG-4 audio (type {type})"
 "video.audio_read_failed" = "This video's audio track could not be read."
 "video.file_read_failed" = "That video's downloaded file could not be read."

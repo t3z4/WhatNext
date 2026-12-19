@@ -21,6 +21,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::i18n::{self, Locale};
+
 /// The one-shot diagnostic flags a launch carried. Parsed in
 /// `main` before the instance lock, consumed by the shell on
 /// its first frame (the egui first-frame rule), then empty.
@@ -138,8 +140,10 @@ pub struct StateSnapshot {
     pub conversation_open: bool,
     /// The live shell, not the demo.
     pub live_mode: bool,
-    /// The live shell runs the deterministic fake backend
-    /// (no `whatsapp` feature in this build).
+    /// The live shell runs a deterministic fake backend.
+    /// Always false in the GPUI binary, which has no
+    /// fake-backend door (batch 122, item 108); the field
+    /// stands for the egui dump schema.
     pub fake_backend: bool,
     /// The egui `LinkStatus` variant name for the
     /// standing link (`Starting`, `WaitingQr`,
@@ -181,7 +185,7 @@ pub struct StateSnapshot {
 pub fn state_dump_json(snapshot: &StateSnapshot, version: &str) -> String {
     let dump = serde_json::json!({
         "schema": 1,
-        "app": "whatNext",
+        "app": "WhatNext",
         "version": version,
         "screen": snapshot.screen,
         "theme": snapshot.theme,
@@ -255,24 +259,79 @@ pub fn poll_dev_protocol(
     true
 }
 
-/// The severity choices the inspector's live log viewer
-/// offers, the egui selectable labels whole: the label and
-/// the highest rank it admits (`None` admits every level).
-pub const LOG_SEVERITIES: [(&str, Option<u8>); 5] = [
-    ("All", None),
-    ("Error", Some(0)),
-    ("Warn+", Some(1)),
-    ("Info+", Some(2)),
-    ("Debug+", Some(3)),
+/// One severity choice the inspector's live log viewer
+/// offers. The id is the choice's stable focus stop id,
+/// the element id its chip paints, and it never moves
+/// with the wording: the label resolves through the
+/// catalog in the caller's locale, so translating a
+/// choice cannot strand the ring or rename its stop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LogSeverity {
+    /// Stable focus stop and element id.
+    pub id: &'static str,
+    /// Catalog key for the painted label.
+    pub label_key: &'static str,
+    /// Highest rank the choice admits (`None` admits
+    /// every level).
+    pub max_rank: Option<u8>,
+}
+
+impl LogSeverity {
+    /// The painted label in `locale`, the egui
+    /// selectable label whole in English.
+    #[must_use]
+    pub fn label(self, locale: Locale) -> &'static str {
+        i18n::t(self.label_key, locale)
+    }
+}
+
+/// The severity choices in painted order, the egui five
+/// whole: stable id, label key and rank ceiling apart,
+/// so no locale wording ever feeds identity.
+pub const LOG_SEVERITIES: [LogSeverity; 5] = [
+    LogSeverity {
+        id: "debug-log-severity-all",
+        label_key: "debug.log_severity_all",
+        max_rank: None,
+    },
+    LogSeverity {
+        id: "debug-log-severity-error",
+        label_key: "debug.log_severity_error",
+        max_rank: Some(0),
+    },
+    LogSeverity {
+        id: "debug-log-severity-warn",
+        label_key: "debug.log_severity_warn",
+        max_rank: Some(1),
+    },
+    LogSeverity {
+        id: "debug-log-severity-info",
+        label_key: "debug.log_severity_info",
+        max_rank: Some(2),
+    },
+    LogSeverity {
+        id: "debug-log-severity-debug",
+        label_key: "debug.log_severity_debug",
+        max_rank: Some(3),
+    },
 ];
 
 /// A section heading with an honest count: a capped list
 /// says how much of the whole it shows instead of looking
-/// complete, the egui `count_heading`.
+/// complete, the egui `count_heading`, the capped line
+/// resolving through the catalog in the caller's locale.
 #[must_use]
-pub fn count_heading(title: &str, shown: usize, total: usize) -> String {
+pub fn count_heading(title: &str, shown: usize, total: usize, locale: Locale) -> String {
     if shown < total {
-        format!("{title} (showing {shown} of {total})")
+        i18n::tf(
+            "debug.count_showing",
+            locale,
+            &[
+                ("title", title),
+                ("shown", &shown.to_string()),
+                ("total", &total.to_string()),
+            ],
+        )
     } else {
         format!("{title} ({total})")
     }
@@ -294,6 +353,7 @@ pub fn inspector_log_lines(
     entries: &[core::debug::LogEntry],
     max_rank: Option<u8>,
     needle: &str,
+    locale: Locale,
 ) -> (String, Vec<String>) {
     let needle = needle.to_ascii_lowercase();
     let matching: Vec<&core::debug::LogEntry> = entries
@@ -306,9 +366,10 @@ pub fn inspector_log_lines(
         })
         .collect();
     let shown = matching.len().min(100);
-    let heading = count_heading("Live logs", shown, matching.len());
+    let heading =
+        count_heading(i18n::t("debug.live_logs", locale), shown, matching.len(), locale);
     if matching.is_empty() {
-        return (heading, vec!["(no log entries match)".to_owned()]);
+        return (heading, vec![i18n::t("debug.no_log_entries", locale).to_owned()]);
     }
     let lines = matching
         .iter()
@@ -326,12 +387,23 @@ pub fn inspector_log_lines(
 /// (0, 0): no frames measured yet.
 #[must_use]
 pub fn frame_stats(frames: &[f32]) -> (f32, f32) {
-    if frames.is_empty() {
+    // Only measured frames count: a non-finite or
+    // non-positive sample is no measurement, and one
+    // stray value must not poison the mean or the p95.
+    let mut sorted: Vec<f32> =
+        frames.iter().copied().filter(|frame| frame.is_finite() && *frame > 0.0).collect();
+    if sorted.is_empty() {
         return (0.0, 0.0);
     }
-    let mean = frames.iter().sum::<f32>() / frames.len() as f32;
-    let fps = if mean > 0.0 { 1000.0 / mean } else { 0.0 };
-    let mut sorted = frames.to_vec();
+    // Scaled sum: huge finite samples must not
+    // overflow the mean to infinity and read 0 fps.
+    let count = sorted.len() as f32;
+    let mean = sorted.iter().map(|frame| frame / count).sum::<f32>();
+    let fps = if mean > 0.0 && (1000.0 / mean).is_finite() {
+        (1000.0 / mean).min(1_000_000.0)
+    } else {
+        0.0
+    };
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let idx = ((sorted.len() as f32 * 0.95).ceil() as usize).saturating_sub(1);
     (fps, sorted[idx.min(sorted.len() - 1)])
@@ -346,7 +418,7 @@ pub fn format_bytes(bytes: u64) -> String {
     let mut unit = 0;
     while value >= 1024.0 && unit < UNITS.len() - 1 {
         value /= 1024.0;
-        unit += 1;
+        unit = unit.saturating_add(1);
     }
     if unit == 0 {
         format!("{bytes} B")
@@ -380,7 +452,7 @@ pub fn parse_vmrss(status: &str) -> Option<u64> {
     for line in status.lines() {
         if let Some(rest) = line.strip_prefix("VmRSS:") {
             let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
-            return Some(kb * 1024);
+            return Some(kb.saturating_mul(1024));
         }
     }
     None
@@ -396,7 +468,7 @@ pub fn file_family_bytes(path: &Path) -> u64 {
             "{}{suffix}",
             path.file_name().unwrap_or_default().to_string_lossy()
         ));
-        total += std::fs::metadata(side).map_or(0, |m| m.len());
+        total = total.saturating_add(std::fs::metadata(side).map_or(0, |m| m.len()));
     }
     total
 }
@@ -416,35 +488,58 @@ pub fn overlay_lines(
     archive: Option<u64>,
     event_rate: f32,
     queued: usize,
+    locale: Locale,
 ) -> [String; 3] {
     let (fps, p95) = frame_stats(frames);
+    // The count names the measured frames the stats
+    // stand on, never the raw ring length.
+    let measured =
+        frames.iter().filter(|frame| frame.is_finite() && **frame > 0.0).count();
     [
-        if frames.is_empty() {
-            "frame: no frames measured yet".to_owned()
+        if measured == 0 {
+            i18n::t("debug.overlay_frame_none", locale).to_owned()
         } else {
-            format!(
-                "frame p95 {p95:.1} ms \u{b7} {fps:.0} fps over {} frames \u{b7} budget 16.7 ms",
-                frames.len()
+            i18n::tf(
+                "debug.overlay_frame",
+                locale,
+                &[
+                    ("p95", &format!("{p95:.1}")),
+                    ("fps", &format!("{fps:.0}")),
+                    ("measured", &measured.to_string()),
+                ],
             )
         },
-        format!(
-            "memory {} \u{b7} archive {}",
-            rss.map_or_else(|| "n/a".to_owned(), format_bytes),
-            archive.map_or_else(|| "n/a".to_owned(), format_bytes),
+        i18n::tf(
+            "debug.overlay_memory",
+            locale,
+            &[
+                ("rss", &rss.map_or_else(|| "n/a".to_owned(), format_bytes)),
+                (
+                    "archive",
+                    &archive.map_or_else(|| "n/a".to_owned(), format_bytes),
+                ),
+            ],
         ),
-        format!("backend events {event_rate:.1}/s \u{b7} queued {queued}"),
+        i18n::tf(
+            "debug.overlay_backend",
+            locale,
+            &[
+                ("rate", &format!("{event_rate:.1}")),
+                ("queued", &queued.to_string()),
+            ],
+        ),
     ]
 }
 
 /// The export dialog's contents paragraph, the egui
-/// `draw_debug_export` wording whole: every member it
-/// names is a member `export_bundle` writes, and the
-/// no-upload rule is the bundle's own.
-pub const EXPORT_DIALOG_CONTENTS: &str = "The bundle contains: the redacted debug logs, the \
-    event timeline (JSON), a state summary (counts and mode only, no names or bodies), \
-    app/build info, and the latest crash report if one exists. It is written to the app \
-    data dir under debug/, nothing is uploaded anywhere; attach it to a GitHub issue \
-    yourself if you want to share it.";
+/// `draw_debug_export` wording whole in the caller's
+/// locale: every member it names is a member
+/// `export_bundle` writes, and the no-upload rule is the
+/// bundle's own.
+#[must_use]
+pub fn export_dialog_contents(locale: Locale) -> &'static str {
+    i18n::t("debug.export_contents", locale)
+}
 
 /// The export dialog's timeline line over the timeline
 /// this shell holds: the in-app log ring `export_bundle`
@@ -453,8 +548,12 @@ pub const EXPORT_DIALOG_CONTENTS: &str = "The bundle contains: the redacted debu
 /// offering the egui bodies checkbox over data nothing
 /// records.
 #[must_use]
-pub fn export_timeline_line(entries: usize) -> String {
-    format!("Timeline right now: {entries} entries, none carrying a message body.")
+pub fn export_timeline_line(entries: usize, locale: Locale) -> String {
+    i18n::tf(
+        "debug.export_timeline",
+        locale,
+        &[("entries", &entries.to_string())],
+    )
 }
 
 /// Entries standing in the timeline the bundle writes,
@@ -534,7 +633,20 @@ fn timeline_json() -> String {
 /// that torn text, or no crash member at all when it
 /// cannot even be read, would hide the older report the
 /// bug center still lists behind a dialog that promises
-/// the latest one.
+/// the latest one. The member is the parsed report
+/// scrubbed and serialized again, never the file text
+/// whole: a crash file is not trusted as already
+/// redacted just because it stands on disk (an older
+/// build, a panic hook that could not name the home
+/// directory, a file placed by hand), the core
+/// `read_from` rule, and the raw text would also carry
+/// any field outside the report format into a bundle
+/// the dialog offers for sharing. Every string field
+/// takes the display scrub the bug center's copy and
+/// report actions already run, so the home prefix,
+/// secret shapes and phone-like runs leave here the
+/// same way they leave there; the bundle builder's
+/// secret scrub then runs over the result as before.
 fn latest_crash_report(dir: &Path) -> Option<String> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .ok()?
@@ -551,15 +663,24 @@ fn latest_crash_report(dir: &Path) -> Option<String> {
     files.sort();
     files.iter().rev().find_map(|path| {
         let text = std::fs::read_to_string(path).ok()?;
-        serde_json::from_str::<core::crash::CrashReport>(&text).ok()?;
-        Some(text)
+        let mut report = serde_json::from_str::<core::crash::CrashReport>(&text).ok()?;
+        let scrub = core::crash::scrub_for_display;
+        report.app_version = scrub(&report.app_version);
+        report.os = scrub(&report.os);
+        report.arch = scrub(&report.arch);
+        report.panic_message = scrub(&report.panic_message);
+        report.location = report.location.as_deref().map(scrub);
+        report.backtrace = scrub(&report.backtrace);
+        report.thread = report.thread.as_deref().map(scrub);
+        report.subsystem = report.subsystem.as_deref().map(scrub);
+        serde_json::to_string_pretty(&report).ok()
     })
 }
 
 /// Exports the diagnostic bundle zip under
-/// `<data dir>/debug/whatNext-debug-bundle.zip`, the egui
+/// `<data dir>/debug/whatnext-debug-bundle.zip`, the egui
 /// path, and returns where it landed. Debug logs are the
-/// daily appender files (`whatNext-debug.log.<date>`), the
+/// daily appender files (`whatnext-debug.log.<date>`), the
 /// name the prune rule already corrected to; an extension
 /// check would select none of them. The write lands through
 /// a sibling temp file renamed over the target, owner-only
@@ -579,7 +700,7 @@ pub fn export_bundle(
     if let Ok(read) = std::fs::read_dir(&dir) {
         for entry in read.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with("whatNext-debug.log") {
+            if name.starts_with("whatnext-debug.log") {
                 if let Ok(text) = std::fs::read_to_string(entry.path()) {
                     logs.push((name, text));
                 }
@@ -591,13 +712,13 @@ pub fn export_bundle(
     let inputs = core::debug::BundleInputs {
         timeline_json: timeline_json(),
         logs,
-        build_info: format!("whatNext {version}\ndebug mode bundle"),
+        build_info: format!("WhatNext {version}\ndebug mode bundle"),
         crash_report: crash,
         state_summary_json,
     };
     let bytes = core::debug::build_bundle(&inputs).map_err(|error| error.to_string())?;
-    let path = dir.join("whatNext-debug-bundle.zip");
-    let tmp = dir.join("whatNext-debug-bundle.zip.tmp");
+    let path = dir.join("whatnext-debug-bundle.zip");
+    let tmp = dir.join("whatnext-debug-bundle.zip.tmp");
     write_private(&tmp, &bytes).map_err(|error| error.to_string())?;
     std::fs::rename(&tmp, &path).map_err(|error| error.to_string())?;
     Ok(path)
@@ -655,7 +776,7 @@ mod tests {
         // An empty ring and no platform numbers say so
         // instead of painting placeholders.
         assert_eq!(
-            overlay_lines(&[], None, None, 0.0, 0),
+            overlay_lines(&[], None, None, 0.0, 0, Locale::En),
             [
                 "frame: no frames measured yet",
                 "memory n/a \u{b7} archive n/a",
@@ -666,7 +787,8 @@ mod tests {
         // the p95 lands on a spike, fps reads the mean.
         let mut frames = vec![10.0; 94];
         frames.extend([50.0; 6]);
-        let lines = overlay_lines(&frames, Some(1536), Some(2 * 1024 * 1024), 2.5, 3);
+        let lines =
+            overlay_lines(&frames, Some(1536), Some(2 * 1024 * 1024), 2.5, 3, Locale::En);
         assert_eq!(
             lines[0],
             "frame p95 50.0 ms \u{b7} 81 fps over 100 frames \u{b7} budget 16.7 ms"
@@ -675,6 +797,12 @@ mod tests {
         assert_eq!(lines[2], "backend events 2.5/s \u{b7} queued 3");
         assert_eq!(format_bytes(512), "512 B");
         assert_eq!(frame_stats(&[]), (0.0, 0.0));
+        assert_eq!(frame_stats(&[f32::NAN, f32::INFINITY, -1.0, 0.0]), (0.0, 0.0));
+        assert_eq!(frame_stats(&[10.0, f32::NAN]), (100.0, 10.0));
+        assert_eq!(
+            overlay_lines(&[f32::NAN], None, None, 0.0, 0, Locale::En)[0],
+            "frame: no frames measured yet"
+        );
         // The VmRSS parse reads kB into bytes and refuses
         // a status text without the line.
         assert_eq!(parse_vmrss("Name:\tx\nVmRSS:\t  2048 kB\n"), Some(2048 * 1024));
@@ -698,7 +826,7 @@ mod tests {
         let dump: serde_json::Value =
             serde_json::from_str(&state_dump_json(&snapshot(), "0.2.0")).unwrap();
         assert_eq!(dump["schema"], 1);
-        assert_eq!(dump["app"], "whatNext");
+        assert_eq!(dump["app"], "WhatNext");
         assert_eq!(dump["screen"], "chats");
         assert_eq!(dump["chats"], 3);
         assert_eq!(dump["unread_total"], 7);
@@ -836,13 +964,13 @@ mod tests {
             (1..=105).map(|seq| entry(seq, if seq % 5 == 0 { "error" } else { "info" })).collect();
         // All admits every entry; the newest hundred paint
         // newest first and the heading says what it caps.
-        let (heading, lines) = inspector_log_lines(&entries, None, "");
+        let (heading, lines) = inspector_log_lines(&entries, None, "", Locale::En);
         assert_eq!(heading, "Live logs (showing 100 of 105)");
         assert_eq!(lines.len(), 100);
         assert_eq!(lines[0], "#105 error shell line 105");
         assert_eq!(lines[99], "#6 info  shell line 6");
         // Error admits the severe rank alone.
-        let (heading, lines) = inspector_log_lines(&entries, Some(0), "");
+        let (heading, lines) = inspector_log_lines(&entries, Some(0), "", Locale::En);
         assert_eq!(heading, "Live logs (21)");
         assert!(lines.iter().all(|line| line.contains(" error ")));
         // The substring reads target and message
@@ -850,25 +978,46 @@ mod tests {
         // severity: "LINE 10" admits the entries whose
         // message carries it (10 and 100 to 105), and
         // Error narrows those to the three severe ones.
-        let (heading, lines) = inspector_log_lines(&entries, None, "LINE 10");
+        let (heading, lines) = inspector_log_lines(&entries, None, "LINE 10", Locale::En);
         assert_eq!(heading, "Live logs (7)");
         assert_eq!(lines[0], "#105 error shell line 105");
-        let (heading, lines) = inspector_log_lines(&entries, Some(0), "line 10");
+        let (heading, lines) = inspector_log_lines(&entries, Some(0), "line 10", Locale::En);
         assert_eq!(heading, "Live logs (3)");
         assert!(lines.iter().all(|line| line.contains(" error ")));
-        let (heading, _) = inspector_log_lines(&entries, None, "SHELL");
+        let (heading, _) = inspector_log_lines(&entries, None, "SHELL", Locale::En);
         assert_eq!(heading, "Live logs (showing 100 of 105)");
-        let (heading, lines) = inspector_log_lines(&entries, None, "no such text");
+        let (heading, lines) = inspector_log_lines(&entries, None, "no such text", Locale::En);
         assert_eq!(heading, "Live logs (0)");
         assert_eq!(lines, ["(no log entries match)"]);
         // An empty match says so under a zero heading.
-        let (heading, lines) = inspector_log_lines(&[], None, "");
+        let (heading, lines) = inspector_log_lines(&[], None, "", Locale::En);
         assert_eq!(heading, "Live logs (0)");
         assert_eq!(lines, ["(no log entries match)"]);
-        // The severity labels are the egui five, in order.
+        // The severity choices are the egui five, in
+        // order, with identity apart from wording: the
+        // ids and rank ceilings stand in both locales,
+        // only the labels resolve per locale.
         assert_eq!(
-            LOG_SEVERITIES.map(|(label, _)| label),
+            LOG_SEVERITIES.map(|severity| severity.id),
+            [
+                "debug-log-severity-all",
+                "debug-log-severity-error",
+                "debug-log-severity-warn",
+                "debug-log-severity-info",
+                "debug-log-severity-debug",
+            ]
+        );
+        assert_eq!(
+            LOG_SEVERITIES.map(|severity| severity.max_rank),
+            [None, Some(0), Some(1), Some(2), Some(3)]
+        );
+        assert_eq!(
+            LOG_SEVERITIES.map(|severity| severity.label(Locale::En)),
             ["All", "Error", "Warn+", "Info+", "Debug+"]
+        );
+        assert_eq!(
+            LOG_SEVERITIES.map(|severity| severity.label(Locale::Id)),
+            ["Semua", "Error", "Peringatan+", "Info+", "Debug+"]
         );
     }
 
@@ -885,14 +1034,17 @@ mod tests {
             "latest crash report",
             "nothing is uploaded anywhere",
         ] {
-            assert!(EXPORT_DIALOG_CONTENTS.contains(member), "{member} stands named");
+            assert!(
+                export_dialog_contents(Locale::En).contains(member),
+                "{member} stands named"
+            );
         }
         assert_eq!(
-            export_timeline_line(7),
+            export_timeline_line(7, Locale::En),
             "Timeline right now: 7 entries, none carrying a message body."
         );
         assert_eq!(
-            export_timeline_line(0),
+            export_timeline_line(0, Locale::En),
             "Timeline right now: 0 entries, none carrying a message body."
         );
     }
@@ -918,7 +1070,7 @@ mod tests {
         let debug = dir.join("debug");
         std::fs::create_dir_all(&debug).unwrap();
         std::fs::create_dir_all(dir.join("crashes")).unwrap();
-        std::fs::write(debug.join("whatNext-debug.log.2026-12-12"), "daily log line").unwrap();
+        std::fs::write(debug.join("whatnext-debug.log.2026-12-12"), "daily log line").unwrap();
         std::fs::write(debug.join("unrelated.txt"), "not a log").unwrap();
         std::fs::write(
             dir.join("crashes").join("crash-100-1-0.json"),
@@ -929,7 +1081,7 @@ mod tests {
         // it must never stand in for the crash itself.
         std::fs::write(dir.join("crashes").join("seen"), "100").unwrap();
         let path = export_bundle(&dir, state_dump_json(&snapshot(), "0.2.0"), "0.2.0").unwrap();
-        assert_eq!(path, debug.join("whatNext-debug-bundle.zip"));
+        assert_eq!(path, debug.join("whatnext-debug-bundle.zip"));
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(&bytes[..2], b"PK", "the bundle is a zip");
         let text = String::from_utf8_lossy(&bytes);
@@ -937,7 +1089,7 @@ mod tests {
             "timeline.json",
             "state-summary.json",
             "build-info.txt",
-            "logs/whatNext-debug.log.2026-12-12",
+            "logs/whatnext-debug.log.2026-12-12",
             "crash-report.txt",
         ] {
             assert!(text.contains(member), "{member} stands in the bundle");
@@ -974,20 +1126,53 @@ mod tests {
         assert_eq!(latest_crash_report(&dir), None);
         // The newest report wins over the older one and
         // over both marker spellings, which sort after it.
+        // The pick is the parsed report serialized again,
+        // so the checks read its fields, not the file text.
+        let picked = |dir: &Path| {
+            serde_json::from_str::<core::crash::CrashReport>(
+                &latest_crash_report(dir).expect("a report stands"),
+            )
+            .unwrap()
+        };
         let older = crash_json("older crash", 100);
         let newest = crash_json("newest crash", 200);
         std::fs::write(dir.join("crash-100-1-0.json"), &older).unwrap();
         std::fs::write(dir.join("crash-200-1-0.json"), &newest).unwrap();
-        assert_eq!(latest_crash_report(&dir).as_deref(), Some(newest.as_str()));
+        assert_eq!(picked(&dir).panic_message, "newest crash");
+        assert_eq!(picked(&dir).timestamp_unix, 200);
         // A torn newest file, the crash writer dying
         // mid-write, and an unreadable one after it both
         // fall back to the newest report that still
         // parses, the bug center rule, instead of
         // bundling torn text or no crash at all.
         std::fs::write(dir.join("crash-300-1-0.json"), "{\"app_version\":").unwrap();
-        assert_eq!(latest_crash_report(&dir).as_deref(), Some(newest.as_str()));
+        assert_eq!(picked(&dir).panic_message, "newest crash");
         std::fs::write(dir.join("crash-400-1-0.json"), [0xff, 0xfe]).unwrap();
-        assert_eq!(latest_crash_report(&dir).as_deref(), Some(newest.as_str()));
+        assert_eq!(picked(&dir).panic_message, "newest crash");
+        // A report file is not trusted as already
+        // redacted: a secret shape in a known field is
+        // scrubbed on the way into the bundle and a field
+        // outside the report format never rides it, where
+        // the raw file text would have carried both into
+        // a bundle offered for sharing.
+        let planted = serde_json::json!({
+            "app_version": "test",
+            "os": "linux",
+            "arch": "x86_64",
+            "timestamp_unix": 500,
+            "panic_message": "boom sk-plantedsecret42",
+            "location": null,
+            "backtrace": "frame one",
+            "chat_body": "private words",
+        })
+        .to_string();
+        std::fs::write(dir.join("crash-500-1-0.json"), &planted).unwrap();
+        let bundled = latest_crash_report(&dir).expect("a report stands");
+        assert!(!bundled.contains("plantedsecret42"), "the secret is scrubbed");
+        assert!(bundled.contains("sk-***"), "the scrub leaves its marker");
+        assert!(!bundled.contains("private words"), "no unknown field rides");
+        assert!(!bundled.contains("chat_body"), "no unknown field rides");
+        assert_eq!(picked(&dir).timestamp_unix, 500);
         // A missing folder reads as no report, never an error.
         assert_eq!(latest_crash_report(&dir.join("missing")), None);
         let _ = std::fs::remove_dir_all(&dir);

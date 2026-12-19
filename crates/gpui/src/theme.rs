@@ -31,7 +31,7 @@
 //! the native bright green. Do not "fix" these back to raw WDS
 //! values without re-measuring.
 
-use gpui::{px, rgba, Pixels, Rgba};
+use gpui::{point, px, rgba, BoxShadow, Pixels, Rgba};
 
 /// Which native scheme paints. `Auto` is deliberately absent: the
 /// caller resolves the OS preference to one of these, the same
@@ -79,17 +79,27 @@ pub struct Color {
 pub const ON_SCRIM: Color = Color::opaque(0xff_ffff);
 
 impl Color {
+    /// No paint at all: the rest colour of a reserved
+    /// ring seat, where the border stands in layout
+    /// from the first paint and only its colour answers
+    /// focus, so the seat never shifts when the ring
+    /// lands and no translucent fill doubles under it.
+    pub const TRANSPARENT: Self = Self::with_alpha(0x00_0000, 0);
+
     /// An opaque token color.
     #[must_use]
     pub const fn opaque(hex: u32) -> Self {
-        Self { hex, alpha: 255 }
+        // Mask to the RRGGBB token: stray high bits from
+        // a custom theme value must never leak into the
+        // paint value or the channel math.
+        Self { hex: hex & 0x00ff_ffff, alpha: 255 }
     }
 
     /// A token color at an explicit alpha (scrims, shadows,
     /// selection washes).
     #[must_use]
     pub const fn with_alpha(hex: u32, alpha: u8) -> Self {
-        Self { hex, alpha }
+        Self { hex: hex & 0x00ff_ffff, alpha }
     }
 
     /// The GPUI paint value (`rgba` takes `0xRRGGBBAA`).
@@ -129,6 +139,21 @@ impl Color {
         0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0)
     }
 
+    /// The readable ink on this fill: black or white,
+    /// whichever computes to the higher WCAG contrast
+    /// against it (`core::theme::on_color`).
+    #[must_use]
+    pub fn on_color(self) -> Self {
+        let luminance = self.relative_luminance();
+        let on_black = (luminance + 0.05) / 0.05;
+        let on_white = 1.05 / (luminance + 0.05);
+        if on_black >= on_white {
+            Self::opaque(0x00_0000)
+        } else {
+            Self::opaque(0xff_ffff)
+        }
+    }
+
     /// The hover step for a filled control: 12 percent toward
     /// white when the fill is dark, 12 percent toward black
     /// when it is light (`core::theme::hover_step`). One
@@ -154,7 +179,7 @@ impl Color {
 pub struct AvatarPair {
     /// The disc fill.
     pub disc: Color,
-    /// The initial letter or glyph tone over the disc.
+    /// The silhouette glyph tone over the disc.
     pub glyph: Color,
 }
 
@@ -225,6 +250,20 @@ pub struct Colors {
     pub bg_mobile_ground: Color,
     /// Selected tab glyph on the phone bottom bar.
     pub nav_selected_glyph: Color,
+    /// Unselected tab glyph and label on the phone bottom
+    /// bar. Dark is the near-white ink measured on the
+    /// frozen mobile frame, not the desktop secondary
+    /// text rung; light keeps the secondary rung.
+    pub nav_inactive_ink: Color,
+    /// Hairline over the phone bottom bar. Dark is the
+    /// faint divider measured on the frozen mobile frame,
+    /// not the desktop border rung; light keeps it.
+    pub nav_divider: Color,
+    /// Count badge and dot fill on the phone bottom bar.
+    /// Dark is the lighter green measured on the frozen
+    /// mobile frame, not the desktop badge rung; light
+    /// keeps the badge rung.
+    pub nav_badge_bg: Color,
     /// Chat area ground.
     pub bg_chat: Color,
     /// Primary text.
@@ -293,6 +332,34 @@ pub struct Colors {
 }
 
 impl Colors {
+    /// The muted unread-badge pair: the badge fill pulled
+    /// most of the way toward the faint ink, with its
+    /// on-colour computed so the count stays readable in
+    /// both schemes (ui-kit `muted_badge`, the egui chat
+    /// row's grey variant). Derived from the standing
+    /// badge token, so a custom accent greys the same way.
+    #[must_use]
+    pub fn muted_badge(self) -> (Color, Color) {
+        let fill = self.badge_bg.mix(self.text_faint, 0.58);
+        (fill, fill.on_color())
+    }
+
+    /// The card-soft fill: the canonical mid-step between
+    /// the panel shell and the alt card rung, the alt tone
+    /// mixed 52 percent over the panel tone (ui-kit
+    /// `card_soft`), for an inner grouping that must read
+    /// softer than a full card. The egui date and event
+    /// pill wears it on the chat ground. In the dark
+    /// scheme the step lands on the app rung (#1D1F1F),
+    /// one rung below the alt fill the GPUI system chip
+    /// still paints; in the light scheme panel and alt
+    /// are both the white surface, so the step rests
+    /// white and separates by its border alone.
+    #[must_use]
+    pub fn card_soft(self) -> Color {
+        self.bg_panel.mix(self.bg_panel_alt, 0.52)
+    }
+
     /// Menu row hover wash: the popup surface mixed toward the
     /// search rung, ui-kit's `menu_wash_fill` at full hover.
     #[must_use]
@@ -612,10 +679,10 @@ impl Layout {
 }
 
 /// One elevation tier. Resting surfaces carry no shadow (WA is
-/// flat; the color ladder separates them). GPUI's preset shadows
-/// do not reproduce these two-layer native values exactly, so
-/// primitives paint the closest preset and this token records
-/// the target geometry for the custom-shadow pass.
+/// flat; the color ladder separates them). Floating primitives
+/// paint these layers whole through [`box_shadows`], never a
+/// GPUI preset: the preset large shadow drops 10 pt where the
+/// native overlay drops 2.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shadow {
     /// Vertical offset.
@@ -628,13 +695,19 @@ pub struct Shadow {
 
 impl Shadow {
     /// Menus, popovers, toasts, tooltips: the native dropdown
-    /// shadow (0 2px 10px at 26 percent, the deeper of its two
-    /// layers).
-    pub const OVERLAY: Self = Self { offset_y: 2.0, blur: 10.0, alpha: 66 };
+    /// shadow, both layers whole (0 2px 5px at 26 percent over
+    /// 0 2px 10px at 16 percent, the ui-kit `overlay_shadow`
+    /// record; egui paints one layer and folds the pair, GPUI
+    /// paints the pair itself).
+    pub const OVERLAY_LAYERS: [Self; 2] = [
+        Self { offset_y: 2.0, blur: 5.0, alpha: 66 },
+        Self { offset_y: 2.0, blur: 10.0, alpha: 41 },
+    ];
 
     /// Centered dialogs: the native modal elevation
-    /// (0 12px 28px at 20 percent).
-    pub const MODAL: Self = Self { offset_y: 12.0, blur: 28.0, alpha: 51 };
+    /// (0 12px 28px at 20 percent), the ui-kit `modal_shadow`
+    /// layer whole.
+    pub const MODAL_LAYERS: [Self; 1] = [Self { offset_y: 12.0, blur: 28.0, alpha: 51 }];
 
     /// Message bubbles: the thin bottom edge (0 1px 1px). Alpha
     /// differs per scheme; see [`Theme::bubble_shadow`].
@@ -642,6 +715,25 @@ impl Shadow {
 
     /// Message bubbles on the light ground (13 percent).
     pub const BUBBLE_LIGHT: Self = Self { offset_y: 1.0, blur: 1.0, alpha: 33 };
+}
+
+/// The GPUI shadow value for one elevation tier: every layer
+/// at its native offset and blur, tinted by the scheme's
+/// shadow tint at the layer's own alpha, no spread. The
+/// native shadow does not follow the scheme, so both schemes
+/// paint the same layers over the same tint.
+#[must_use]
+pub fn box_shadows(layers: &[Shadow], tint: Color) -> Vec<BoxShadow> {
+    layers
+        .iter()
+        .map(|layer| BoxShadow {
+            color: gpui::rgb_to_hsla(Color::with_alpha(tint.hex, layer.alpha).gpui()),
+            offset: point(px(0.0), px(layer.offset_y)),
+            blur_radius: px(layer.blur),
+            spread_radius: px(0.0),
+            inset: false,
+        })
+        .collect()
 }
 
 /// The full token set for one scheme: the facade every surface
@@ -689,6 +781,9 @@ impl Theme {
                 bg_nav_bar: Color::opaque(0x0b_1014),
                 bg_mobile_ground: Color::opaque(0x0b_1014),
                 nav_selected_glyph: Color::opaque(0xd9_fdd3),
+                nav_inactive_ink: Color::opaque(0xf0_f3f6),
+                nav_divider: Color::opaque(0x12_151b),
+                nav_badge_bg: Color::opaque(0x5e_bc6e),
                 bg_chat: Color::opaque(0x16_1717),
                 text_primary: Color::opaque(0xed_eded),
                 text_secondary: Color::opaque(0xb0_b0b0),
@@ -743,6 +838,9 @@ impl Theme {
                 bg_nav_bar: Color::opaque(0xffffff),
                 bg_mobile_ground: Color::opaque(0xffffff),
                 nav_selected_glyph: Color::opaque(0x05_7e66),
+                nav_inactive_ink: Color::opaque(0x66_6666),
+                nav_divider: Color::opaque(0xe6_e6e6),
+                nav_badge_bg: Color::opaque(0x25_d366),
                 bg_chat: Color::opaque(0xf5_f1eb),
                 text_primary: Color::opaque(0x0a_0a0a),
                 text_secondary: Color::opaque(0x66_6666),
@@ -796,6 +894,10 @@ impl Theme {
         if !factor.is_finite() || factor <= 0.0 || (factor - 1.0).abs() < f32::EPSILON {
             return self;
         }
+        // The offered render scales bound the ladder: a
+        // stray factor rests at the nearest offered end
+        // instead of blowing the tokens past the window.
+        let factor = factor.clamp(0.75, 1.5);
         let radius = &mut self.radius;
         for value in [
             &mut radius.panel,
@@ -881,7 +983,20 @@ impl Theme {
     /// incoming bubble wearing the raised rung. Those
     /// derived rungs are a ground derivation UNVERIFIED
     /// against a native phone frame, not a measurement, and
-    /// no native value is claimed for them. Light keeps its
+    /// no native value is claimed for them. The measured
+    /// rungs past the ground are the selected chip fill and
+    /// the text inks: the frozen Android frame paints the
+    /// chip #1A3429, over the desktop chip token, and the
+    /// portrait bottom bar pill wears the same fill, while
+    /// its primary text stands at #FCFEFF and its secondary
+    /// text, the search hint among that text, at the
+    /// blue-grey #989CA0, over the
+    /// desktop table's neutral #EDEDED primary and its
+    /// #B0B0B0 / #8F8F8F muted ramp. Only the native dark
+    /// tokens take the measured inks: a custom accent's
+    /// derived chip fill and a custom text token stand
+    /// untouched, and the desktop dark table keeps its
+    /// measured rungs whole. Light keeps its
     /// rungs exactly: its ground is the panel white in both
     /// shapes, so they already rest on it. The caller decides
     /// when the portrait ground applies (the true 9:16 mode,
@@ -890,12 +1005,38 @@ impl Theme {
     /// never a second step.
     #[must_use]
     pub fn portrait_ground(mut self) -> Self {
+        // A theme already standing on the mobile ground
+        // with a derived search rung keeps that rung: the
+        // search step mixes toward the primary ink, which
+        // the portrait text below brightens, so deriving
+        // again on re-apply would step the rung a second
+        // time. A desktop search rung still derives, even
+        // on a panel already standing on the mobile ground.
+        let search_derived = self.colors.bg_panel == self.colors.bg_mobile_ground
+            && self.colors.bg_search.hex != 0x2e_2f2f;
         self.colors.bg_panel = self.colors.bg_mobile_ground;
         if self.scheme == Scheme::Dark {
             self.colors.bg_chat = self.colors.bg_mobile_ground;
             self.colors.bg_panel_alt = self.colors.panel_step();
-            self.colors.bg_search = self.colors.search_step();
+            if !search_derived {
+                self.colors.bg_search = self.colors.search_step();
+            }
             self.colors.bubble_in = self.colors.bg_panel_alt;
+            if self.colors.chip_active.hex == 0x10_3529 {
+                self.colors.chip_active = Color::opaque(0x1a_3429);
+            }
+            // The measured Android inks, native tokens
+            // only, after the rung derivations above so
+            // the search fill keeps the tone it painted.
+            if self.colors.text_primary.hex == 0xed_eded {
+                self.colors.text_primary = Color::opaque(0xfc_feff);
+            }
+            if self.colors.text_secondary.hex == 0xb0_b0b0 {
+                self.colors.text_secondary = Color::opaque(0x98_9ca0);
+            }
+            if self.colors.text_faint.hex == 0x8f_8f8f {
+                self.colors.text_faint = Color::opaque(0x98_9ca0);
+            }
         }
         self
     }
@@ -973,7 +1114,9 @@ impl Theme {
 /// that pass token fields around as `f32`.
 #[must_use]
 pub fn px_of(value: f32) -> Pixels {
-    px(value)
+    // A stray token rests finite instead of painting
+    // at NaN or unbounded geometry.
+    px(if value.is_finite() { value.clamp(-16_384.0, 16_384.0) } else { 0.0 })
 }
 
 #[cfg(test)]
@@ -1007,6 +1150,51 @@ mod tests {
         assert_eq!(t.colors.bg_tile_alt.hex, 0xf0_f2f5);
         assert_eq!(t.colors.danger.hex, 0xea_0038);
         assert_eq!(t.colors.modal_backdrop.alpha, 128);
+    }
+
+    #[test]
+    fn elevation_layers_pin_the_native_shadow_pair() {
+        // The ui-kit frame record whole: the dropdown pair
+        // 0 2px 5px at 26 percent over 0 2px 10px at 16
+        // percent, and the modal 0 12px 28px at 20 percent,
+        // over the shared #0B141A tint in both schemes. A
+        // preset shadow drops far deeper, so the layers
+        // themselves are the pin.
+        assert_eq!(
+            Shadow::OVERLAY_LAYERS,
+            [
+                Shadow { offset_y: 2.0, blur: 5.0, alpha: 66 },
+                Shadow { offset_y: 2.0, blur: 10.0, alpha: 41 },
+            ]
+        );
+        assert_eq!(Shadow::MODAL_LAYERS, [Shadow { offset_y: 12.0, blur: 28.0, alpha: 51 }]);
+        for theme in [Theme::dark(), Theme::light()] {
+            assert_eq!(theme.colors.shadow_tint.hex, 0x0b_141a);
+            let painted = box_shadows(&Shadow::OVERLAY_LAYERS, theme.colors.shadow_tint);
+            assert_eq!(painted.len(), 2);
+            assert_eq!(painted[0].offset.y, px(2.0));
+            assert_eq!(painted[0].blur_radius, px(5.0));
+            assert_eq!(painted[1].blur_radius, px(10.0));
+            assert_eq!(painted[0].spread_radius, px(0.0));
+        }
+    }
+
+    #[test]
+    fn muted_badge_greys_the_badge_fill_like_ui_kit() {
+        // ui-kit `muted_badge`: badge_bg mixed 58 percent
+        // toward text_faint, ink the fill's on-colour. Dark
+        // stands on the measured accent badge (#21C063 over
+        // the #161717 panel), light on the native bright
+        // green badge; neither wears the raw faint ink as
+        // its fill nor the panel as its text.
+        let dark = Theme::dark().colors;
+        assert_eq!(dark.badge_bg, dark.accent);
+        assert_eq!(dark.muted_badge(), (Color::opaque(0x61_a47d), Color::opaque(0x00_0000)));
+        let light = Theme::light().colors;
+        assert_eq!(light.muted_badge(), (Color::opaque(0x4b_9e76), Color::opaque(0x00_0000)));
+        // The on-colour rule itself, both poles.
+        assert_eq!(dark.bg_panel.on_color(), Color::opaque(0xff_ffff));
+        assert_eq!(light.bg_panel.on_color(), Color::opaque(0x00_0000));
     }
 
     #[test]
@@ -1046,6 +1234,32 @@ mod tests {
             Color::opaque(0x000000).mix(Color::opaque(0xffffff), f32::NAN),
             Color::opaque(0x000000)
         );
+    }
+
+    #[test]
+    fn card_soft_is_the_panel_alt_mid_step_in_both_schemes() {
+        // ui-kit `card_soft`: the alt rung mixed 52 percent
+        // over the panel. Dark lands on the app rung, a
+        // full step below the alt fill; light rests white
+        // because panel and alt share the white surface.
+        let dark = Theme::dark().colors;
+        assert_eq!(dark.card_soft().hex, 0x1d_1f1f);
+        assert_eq!(dark.card_soft(), dark.bg_app);
+        assert_ne!(dark.card_soft(), dark.bg_panel);
+        assert_ne!(dark.card_soft(), dark.bg_panel_alt);
+        let light = Theme::light().colors;
+        assert_eq!(light.card_soft().hex, 0xffffff);
+        assert_eq!(light.card_soft(), light.bg_panel);
+        assert_eq!(light.card_soft(), light.bg_panel_alt);
+        // On the portrait ground the step follows the
+        // re-derived rungs and stays between them.
+        let portrait = Theme::dark().portrait_ground().colors;
+        for shift in [16, 8, 0] {
+            let panel = (portrait.bg_panel.hex >> shift) & 0xff;
+            let soft = (portrait.card_soft().hex >> shift) & 0xff;
+            let alt = (portrait.bg_panel_alt.hex >> shift) & 0xff;
+            assert!(panel < soft && soft < alt, "soft step between rungs");
+        }
     }
 
     #[test]
@@ -1143,6 +1357,25 @@ mod tests {
         };
         let portrait = Theme::dark().portrait_ground();
         assert_eq!(rungs(portrait), (0x0b_1014, 0x0b_1014, 0x1a_1f22, 0x24_282c, 0x1a_1f22));
+        // The portrait text inks are the frozen Android
+        // frame's measured tones, and the desktop dark
+        // table keeps its neutral ramp whole.
+        assert_eq!(portrait.colors.text_primary.hex, 0xfc_feff);
+        assert_eq!(portrait.colors.text_secondary.hex, 0x98_9ca0);
+        assert_eq!(portrait.colors.text_faint.hex, 0x98_9ca0);
+        assert_eq!(Theme::dark().colors.text_primary.hex, 0xed_eded);
+        assert_eq!(Theme::dark().colors.text_secondary.hex, 0xb0_b0b0);
+        assert_eq!(Theme::dark().colors.text_faint.hex, 0x8f_8f8f);
+        // A custom text token stands untouched on the
+        // portrait ground, token by token.
+        let mut custom = Theme::dark();
+        custom.colors.text_primary = Color::opaque(0x53_bdeb);
+        custom.colors.text_secondary = Color::opaque(0xa0_a0a0);
+        custom.colors.text_faint = Color::opaque(0x70_7070);
+        let custom = custom.portrait_ground();
+        assert_eq!(custom.colors.text_primary.hex, 0x53_bdeb);
+        assert_eq!(custom.colors.text_secondary.hex, 0xa0_a0a0);
+        assert_eq!(custom.colors.text_faint.hex, 0x70_7070);
         // Re-applying derives the same rungs, never a second
         // step, and no rung outside the five moves.
         assert_eq!(portrait.portrait_ground().colors, portrait.colors);
@@ -1198,5 +1431,33 @@ mod tests {
         assert_eq!(native.scaled(1.0), native);
         assert_eq!(native.scaled(f32::NAN), native);
         assert_eq!(native.scaled(0.0), native);
+        assert_eq!(native.scaled(10.0), native.scaled(1.5));
+        assert_eq!(native.scaled(0.1), native.scaled(0.75));
+    }
+
+    #[test]
+    fn audited_token_provenance_stands_pinned() {
+        // Batch 10 audit against the frozen WDS blocks: the
+        // dark accent and panel match WDS exactly, the mobile
+        // ground is the measured Android dark value, and the
+        // light accent is the documented AA step, not raw WDS.
+        assert_eq!(Theme::dark().colors.accent.hex, 0x21_c063);
+        assert_eq!(Theme::dark().colors.bg_panel.hex, 0x16_1717);
+        assert_eq!(Theme::dark().colors.bg_mobile_ground.hex, 0x0b_1014);
+        // The phone bottom bar tokens stand on the frozen
+        // mobile frame measure: near-white unselected ink,
+        // the faint divider and the lighter badge green,
+        // each apart from its desktop rung.
+        let dark = Theme::dark().colors;
+        assert_eq!(dark.nav_inactive_ink.hex, 0xf0_f3f6);
+        assert_eq!(dark.nav_divider.hex, 0x12_151b);
+        assert_eq!(dark.nav_badge_bg.hex, 0x5e_bc6e);
+        let light = Theme::light().colors;
+        assert_eq!(light.nav_inactive_ink.hex, light.text_secondary.hex);
+        assert_eq!(light.nav_divider.hex, light.border.hex);
+        assert_eq!(light.nav_badge_bg.hex, light.badge_bg.hex);
+        assert_eq!(Theme::dark().colors.bubble_out.hex, 0x14_4d37);
+        assert_eq!(Theme::light().colors.accent.hex, 0x16_814a);
+        assert_eq!(Theme::light().colors.badge_bg.hex, 0x25_d366);
     }
 }

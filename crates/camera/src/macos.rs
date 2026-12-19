@@ -319,7 +319,7 @@ unsafe impl Send for Backend {}
 const NO_CAMERA: &str = "No camera found on this machine.";
 const WOULD_NOT_OPEN: &str = "The camera would not open, or its format is not supported.";
 const NOT_ALLOWED: &str =
-    "Camera access is not allowed. Allow whatNext in System Settings, under Privacy and Security, then Camera.";
+    "Camera access is not allowed. Allow WhatNext in System Settings, under Privacy and Security, then Camera.";
 
 /// How long open_first waits for the user to answer the
 /// TCC prompt before giving up with WOULD_NOT_OPEN. The

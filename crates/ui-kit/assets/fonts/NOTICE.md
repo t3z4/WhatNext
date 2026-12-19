@@ -40,3 +40,16 @@ this folder). Instanced from the variable fonts at weight 400 and
 (including the presentation forms the display shaper produces).
 They are fallback faces only: Latin text keeps Inter, and these
 cover the scripts Inter and egui's built-ins do not have.
+
+`noto-color-emoji-reactions.ttf` is a subset build of **Noto
+Color Emoji** 2.051 (Copyright 2022 Google Inc.,
+https://github.com/googlefonts/noto-emoji), licensed under the
+SIL Open Font License 1.1 (full text:
+`NOTO-COLOR-EMOJI-LICENSE.txt` in this folder). Subsetted with
+fontTools to the six quick-reaction codepoints (U+2764,
+U+1F44D, U+1F602, U+1F62E, U+1F622, U+1F64F) plus anchor glyphs
+U+0023 (remapped onto `m` in the subset cmap, so the Linux
+text backend keeps the face instead of dropping it),
+U+002A and U+0030. It is a last
+resort for a device with no color emoji font installed: the
+device's own emoji font always registers ahead of it.

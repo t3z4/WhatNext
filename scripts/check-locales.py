@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Locale catalog fences for the whatNext workspace (DX-11).
+"""Locale catalog fences for the WhatNext workspace (DX-11).
 
 The module fences (scripts/check_modules.py) already own the
 locale domain split: which files exist, which domain each key

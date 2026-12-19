@@ -1,5 +1,5 @@
 #!/bin/sh
-# Sharded whatNext gate, phase 1, static-box remainder:
+# Sharded WhatNext gate, phase 1, static-box remainder:
 # check + clippy + test inventory. Usage: sh ~/gate-shard-rest.sh <TIP>
 # Writes rest-summary.txt and rest-status (done).
 set -u

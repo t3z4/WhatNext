@@ -470,7 +470,7 @@ pub(super) fn favorites_filter_lists_only_flagged_live_chats() {
 #[test]
 pub(super) fn favorite_survives_into_a_new_session_from_the_same_archive() {
     let dir = std::env::temp_dir()
-        .join(format!("whatNext-app-favorites-restart-{}", std::process::id()));
+        .join(format!("whatnext-app-favorites-restart-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("archive.db");
     let _ = std::fs::remove_file(&path);

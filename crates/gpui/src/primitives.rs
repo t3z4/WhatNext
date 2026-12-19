@@ -23,9 +23,8 @@
 //! `anchored`/`deferred` when the shell lands) and clamps with
 //! [`clamp_origin`].
 //!
-//! Known approximations, stated plainly: GPUI preset shadows
-//! (`shadow_lg`) stand in for the exact two-layer native shadow
-//! recorded in `theme::Shadow`; font weights are not applied yet
+//! Known approximations, stated plainly: font weights are not
+//! applied yet
 //! (the WDS medium/semibold steps need the bundled font families
 //! registered first); the toast surface wears the popup fill,
 //! UNVERIFIED against a native snackbar capture.
@@ -41,7 +40,593 @@ use gpui::{
 
 use crate::a11y::{self, A11y, Axis, NumericValue};
 use crate::icons::{self, Icon};
-use crate::theme::{Color, Theme};
+use crate::theme::{box_shadows, Color, Shadow, Theme};
+
+/// The standing count under which a focus collection
+/// answers its one-id rule on the lengths and end
+/// samples standing beside its seats alone,
+/// hashing nothing and carrying no table: a tray,
+/// a menu and a short page register a handful of
+/// stops, and the walk over at most this many
+/// standing lengths and samples, each answering
+/// before any standing id reads, costs less than
+/// hashing every id whole or initializing a table
+/// the collection may never fill. The first fresh
+/// id past it opens the table and drains the
+/// standing seats into it in steps,
+/// hashing a few standing ids per admission behind
+/// it instead of every standing id on that one call.
+const FOCUS_ID_SHORT_BELOW: usize = 16;
+
+/// The table's first slot count, twice the short
+/// seats, doubling from there whenever a fresh id
+/// would stand past three quarters full. Growth
+/// opens the doubled table beside the standing one
+/// and drains the old slots into it in steps behind
+/// the admissions that follow, reinserting the
+/// standing hashes the old table already carries,
+/// so no standing id hashes again and no admission
+/// pays the doubling whole: the fresh id at a
+/// growth line pays the grown allocation and one
+/// drain step, and the old table leaves whole once
+/// its last slot drains. Probing folds the hash
+/// halves for its home slot and its stride alike,
+/// the stride odd so the sequence walks every
+/// slot, so hashes crafted onto one home and
+/// stride of the raw hash scatter by the bits the
+/// fold brings in instead of gathering onto the
+/// one sequence; hashes sharing the folded home
+/// and stride alike, a full hash shared included,
+/// still probe that one sequence.
+const FOCUS_ID_TABLE_FIRST_SLOTS: usize = FOCUS_ID_SHORT_BELOW * 2;
+
+/// The standing short seats one admission drains
+/// into the table behind the short line, hashing
+/// each as it drains: the first fresh id past the
+/// seats hashes this many standing ids beside its
+/// own instead of every standing id whole, and the
+/// seats drain whole within a few admissions,
+/// well ahead of the first growth line.
+const FOCUS_ID_MIGRATE_SHORT_PER_ADMIT: usize = 4;
+
+/// The old slots one admission drains into the
+/// grown table behind a growth line, occupied or
+/// empty: the fresh id at the line reinserts at
+/// most this many standing hashes instead of every
+/// standing hash whole, and the old table drains
+/// whole within an eighth of its slot count in
+/// admissions, well ahead of the next growth line.
+const FOCUS_ID_MIGRATE_SLOTS_PER_ADMIT: usize = 8;
+
+/// The one-id index a focus collection carries beside
+/// its stops, in two shapes by standing count.
+/// While the collection stands short it holds only
+/// the seat, length and end sample of every
+/// standing id and answers on those alone, hashing
+/// nothing, allocating nothing and carrying no
+/// table whole.
+/// Past that the hash and seat of every standing id
+/// stand in one open-addressing table opened behind
+/// the first fresh id that needs it and boxed, so
+/// the index itself never carries or moves the
+/// slots and a short collection never pays them;
+/// the standing seats drain into it a few per
+/// admission, a duplicate behind the crossing
+/// answering off the table and the seats not yet
+/// drained alike, and the table doubles past three
+/// quarters full the same way, the grown table
+/// opening beside the old one and its slots
+/// draining a few per admission behind the
+/// admissions that follow, a duplicate behind the
+/// growth answering off either table. A fresh id
+/// answers off its hash alone past the short line,
+/// a duplicate would carry the same hash, and only
+/// a hash hit reads a standing id, the one seat
+/// the hash names, so a hash collision between two
+/// different ids still admits the second exactly
+/// as the plain walk did, the second standing
+/// further along the same probe sequence. No
+/// crossing is started by a call that admits
+/// nothing: a duplicate at the short line opens no
+/// table and a duplicate at a growth line grows
+/// nothing, each answering in the shape standing
+/// before the next fresh id starts the crossing it
+/// needs, and a duplicate behind a crossing
+/// already started only helps drain it the one
+/// step every admission pays there. The index
+/// never decides equality alone.
+#[derive(Debug)]
+pub(crate) struct FocusIdIndex {
+    /// Standing seats while the collection stands
+    /// short, the first `entries` of them standing,
+    /// and the seats not yet drained into the table
+    /// behind the short line.
+    short: [u32; FOCUS_ID_SHORT_BELOW],
+    /// The length of the id each short seat names,
+    /// standing beside the seat in the index
+    /// itself, saturated where an id outgrows the
+    /// word, so the short walk and the undrained
+    /// walk behind the crossing answer on these
+    /// lengths alone and read a standing id only
+    /// where its length names the registering
+    /// id's length, or stands saturated beside it.
+    short_lengths: [u32; FOCUS_ID_SHORT_BELOW],
+    /// The end sample of the id each short seat
+    /// names, its first and last four bytes padded
+    /// into one word standing beside the seat, so
+    /// a same-length seat whose ends move, the
+    /// staging digits at a tray id's tail among
+    /// them, answers apart with no standing id
+    /// reading, and an id of eight bytes at most
+    /// stands whole inside its sample and length.
+    short_samples: [u64; FOCUS_ID_SHORT_BELOW],
+    /// Standing entries the index holds.
+    entries: usize,
+    /// Hash and seat per slot, a seat of `u32::MAX`
+    /// naming an empty slot, standing boxed from the
+    /// short line on and doubling past three
+    /// quarters full. Fresh ids stand here from the
+    /// crossing that opened it on.
+    table: Option<Box<[(u64, u32)]>>,
+    /// The table a growth line replaced, standing
+    /// beside the grown table while its slots drain
+    /// into it and leaving whole behind the last
+    /// one. Its drained slots stand as they stood,
+    /// so a duplicate answers off it whole until it
+    /// leaves.
+    old: Option<Box<[(u64, u32)]>>,
+    /// The next seat or slot to drain: the next
+    /// short seat while the short seats drain, the
+    /// next old slot while an old table drains, and
+    /// past either bound once nothing drains.
+    migrate: usize,
+}
+
+impl Default for FocusIdIndex {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FocusIdIndex {
+    /// An empty index, the collection opening shape:
+    /// no table stands and nothing hashes until the
+    /// collection outgrows its short seats.
+    pub(crate) fn new() -> Self {
+        Self {
+            short: [u32::MAX; FOCUS_ID_SHORT_BELOW],
+            short_lengths: [0; FOCUS_ID_SHORT_BELOW],
+            short_samples: [0; FOCUS_ID_SHORT_BELOW],
+            entries: 0,
+            table: None,
+            old: None,
+            migrate: 0,
+        }
+    }
+
+    /// Whether `id` may register beside the
+    /// `standing_count` stops, the standing id at a
+    /// seat reading through `id_at`, recording it at
+    /// the seat it will stand in when it may. A blank
+    /// id never registers, the registry rule whole.
+    /// The caller pushes an admitted stop at that
+    /// seat and never removes one, so a recorded seat
+    /// names its id for the collection's whole life.
+    /// A duplicate answers in the shape standing,
+    /// short walk or table probe alike, and starts
+    /// no crossing; the first fresh id past a line
+    /// opens the table or the grown table its own
+    /// admission needs and drains one step into it,
+    /// the admissions behind it draining the rest a
+    /// step at a time.
+    pub(crate) fn admits_at<'a>(
+        &mut self,
+        id: &str,
+        standing_count: usize,
+        id_at: impl Fn(usize) -> &'a str,
+    ) -> bool {
+        if id.trim().is_empty() {
+            return false;
+        }
+        let seat = standing_count as u32;
+        let sample = focus_id_sample(id.as_bytes());
+        let mut checked = false;
+        if self.table.is_none() {
+            // Short: the standing lengths and end
+            // samples alone, no hash and no table, a
+            // standing id reading only where its
+            // length and sample name this id's, and
+            // an id inside its sample whole answering
+            // there. Only a fresh id past the seats
+            // opens one, and that id stands checked
+            // against every standing seat here, so it
+            // answers behind the opening without
+            // probing the seats not yet drained again.
+            for at in 0..self.entries {
+                if self.short_names(at, id, sample, &id_at) {
+                    return false;
+                }
+            }
+            if self.entries < FOCUS_ID_SHORT_BELOW {
+                self.short[self.entries] = seat;
+                self.short_lengths[self.entries] =
+                    u32::try_from(id.len()).unwrap_or(u32::MAX);
+                self.short_samples[self.entries] = sample;
+                self.entries += 1;
+                return true;
+            }
+            self.table =
+                Some(vec![(0, u32::MAX); FOCUS_ID_TABLE_FIRST_SLOTS].into_boxed_slice());
+            self.migrate = 0;
+            checked = true;
+        }
+        // Drain one step of a crossing already
+        // standing before answering, so the empty
+        // slot the probe names stands for the insert
+        // behind it and no drained entry lands on it
+        // between the two. A duplicate behind a
+        // crossing already started helps drain it
+        // this one step; a duplicate at a line not
+        // yet crossed starts nothing.
+        self.migrate_step(&id_at);
+        let hash = focus_id_hash(id);
+        if !checked {
+            // Probe from the folded home slot to the
+            // first empty one, reading a standing id
+            // only where its hash stands equal. A
+            // duplicate answers here even at a growth
+            // line, so it starts no doubling.
+            let Some(empty) = focus_id_probe(
+                self.table.as_deref().expect("the table stands"),
+                hash,
+                id,
+                &id_at,
+            ) else {
+                return false;
+            };
+            // Behind a crossing the standing ids not
+            // yet drained answer beside the table: the
+            // old table whole while it drains, its
+            // drained slots standing as they stood,
+            // and the short seats not yet drained on
+            // their standing lengths and end samples
+            // behind the short line.
+            if let Some(old) = self.old.as_deref() {
+                if focus_id_probe(old, hash, id, &id_at).is_none() {
+                    return false;
+                }
+            } else if self.migrate < FOCUS_ID_SHORT_BELOW {
+                for at in self.migrate..FOCUS_ID_SHORT_BELOW {
+                    if self.short_names(at, id, sample, &id_at) {
+                        return false;
+                    }
+                }
+            }
+            if self.entries * 4
+                < self.table.as_deref().expect("the table stands").len() * 3
+            {
+                self.table.as_deref_mut().expect("the table stands")[empty] =
+                    (hash, seat);
+                self.entries += 1;
+                return true;
+            }
+            // A fresh id past three quarters full
+            // opens the doubled table its admission
+            // needs and drains one step of the old
+            // slots into it, instead of paying the
+            // doubling whole. A drain still standing
+            // finishes whole here first, so one old
+            // table stands at a time; the drain steps
+            // finish each crossing well ahead of the
+            // next line, so that finish stands behind
+            // no admission the steps already served.
+            self.finish_migration(&id_at);
+            self.begin_growth();
+            self.migrate_step(&id_at);
+        }
+        let empty =
+            focus_id_empty_slot(self.table.as_deref().expect("the table stands"), hash);
+        self.table.as_deref_mut().expect("the table stands")[empty] = (hash, seat);
+        self.entries += 1;
+        true
+    }
+
+    /// Whether the short seat at `at` names `id`
+    /// whole, its standing length and end sample
+    /// answering before its standing id reads, an
+    /// id inside its sample whole answering there,
+    /// and a longer id reading its standing bytes
+    /// only where the length and sample stand the
+    /// same, a saturated length standing beside
+    /// the sample the same way.
+    fn short_names<'a>(
+        &self,
+        at: usize,
+        id: &str,
+        sample: u64,
+        id_at: &impl Fn(usize) -> &'a str,
+    ) -> bool {
+        let length = self.short_lengths[at];
+        let exact = length as usize == id.len();
+        self.short_samples[at] == sample
+            && ((exact && id.len() <= 8)
+                || ((exact || length == u32::MAX)
+                    && id_at(self.short[at] as usize) == id))
+    }
+
+    /// Drain one step of the crossing standing, if
+    /// one stands: a few short seats hashing into
+    /// the table behind the short line, or a few
+    /// old slots reinserting their standing hashes
+    /// into the grown table behind a growth line,
+    /// the old table leaving whole behind its last
+    /// slot.
+    fn migrate_step<'a>(&mut self, id_at: &impl Fn(usize) -> &'a str) {
+        if self.old.is_some() {
+            self.migrate_old(FOCUS_ID_MIGRATE_SLOTS_PER_ADMIT);
+        } else if self.table.is_some() && self.migrate < FOCUS_ID_SHORT_BELOW {
+            let end = (self.migrate + FOCUS_ID_MIGRATE_SHORT_PER_ADMIT)
+                .min(FOCUS_ID_SHORT_BELOW);
+            while self.migrate < end {
+                let seat = self.short[self.migrate];
+                self.migrate += 1;
+                let hash = focus_id_hash(id_at(seat as usize));
+                let table = self.table.as_deref_mut().expect("the table stands");
+                let slot = focus_id_empty_slot(table, hash);
+                table[slot] = (hash, seat);
+            }
+        }
+    }
+
+    /// Drain up to `budget` old slots into the grown
+    /// table, each standing hash and seat
+    /// reinserting as it stands and no id hashing
+    /// again, the old table leaving whole once its
+    /// last slot drains.
+    fn migrate_old(&mut self, budget: usize) {
+        let Some(old) = self.old.as_deref() else {
+            return;
+        };
+        let end = self.migrate.saturating_add(budget).min(old.len());
+        while self.migrate < end {
+            let (hash, seat) =
+                self.old.as_deref().expect("the old table stands")[self.migrate];
+            self.migrate += 1;
+            if seat == u32::MAX {
+                continue;
+            }
+            let table = self.table.as_deref_mut().expect("the table stands");
+            let slot = focus_id_empty_slot(table, hash);
+            table[slot] = (hash, seat);
+        }
+        if self.migrate >= self.old.as_deref().expect("the old table stands").len() {
+            self.old = None;
+        }
+    }
+
+    /// Finish the drain standing whole, ahead of a
+    /// growth line opening the next one, so one old
+    /// table stands at a time.
+    fn finish_migration<'a>(&mut self, id_at: &impl Fn(usize) -> &'a str) {
+        if self.old.is_some() {
+            self.migrate_old(usize::MAX);
+        } else {
+            while self.table.is_some() && self.migrate < FOCUS_ID_SHORT_BELOW {
+                self.migrate_step(id_at);
+            }
+        }
+    }
+
+    /// Open the doubled table beside the standing
+    /// one, a fresh id having crossed three
+    /// quarters full: the standing table stands as
+    /// the old one draining into the grown table a
+    /// step at a time behind the admissions that
+    /// follow, and fresh ids stand in the grown
+    /// table from here on.
+    fn begin_growth(&mut self) {
+        let Some(old) = self.table.take() else {
+            return;
+        };
+        self.table = Some(vec![(0, u32::MAX); old.len() * 2].into_boxed_slice());
+        self.old = Some(old);
+        self.migrate = 0;
+    }
+}
+
+/// The home slot and stride `hash` probes by in a
+/// table masking with `mask`: the hash halves fold
+/// for the home and the hash quarters fold for the
+/// stride, odd so the sequence walks every slot.
+/// Hashes crafted onto one home and stride of the
+/// raw hash scatter by the bits the fold brings in
+/// from the other half and quarters; hashes
+/// sharing the folded home and stride alike still
+/// probe that one sequence.
+fn focus_id_home_step(hash: u64, mask: usize) -> (usize, usize) {
+    let home = (hash ^ (hash >> 32)) as usize & mask;
+    let step = (((hash >> 16) ^ (hash >> 48)) as usize & mask) | 1;
+    (home, step)
+}
+
+/// The first empty slot on `hash`'s probe sequence,
+/// the table standing at most three quarters full
+/// of the entries it carries and the odd stride
+/// walking every slot, so the sequence always
+/// reaches one.
+fn focus_id_empty_slot(table: &[(u64, u32)], hash: u64) -> usize {
+    let mask = table.len() - 1;
+    let (mut slot, step) = focus_id_home_step(hash, mask);
+    while table[slot].1 != u32::MAX {
+        slot = (slot + step) & mask;
+    }
+    slot
+}
+
+/// The first empty slot on `hash`'s probe sequence
+/// where `id` stands nowhere in the table, reading
+/// a standing id only where its hash stands equal,
+/// and nothing where a standing id names `id`
+/// whole, the duplicate answering there.
+fn focus_id_probe<'a>(
+    table: &[(u64, u32)],
+    hash: u64,
+    id: &str,
+    id_at: &impl Fn(usize) -> &'a str,
+) -> Option<usize> {
+    let mask = table.len() - 1;
+    let (mut slot, step) = focus_id_home_step(hash, mask);
+    loop {
+        let (standing_hash, standing_seat) = table[slot];
+        if standing_seat == u32::MAX {
+            return Some(slot);
+        }
+        if standing_hash == hash && id_at(standing_seat as usize) == id {
+            return None;
+        }
+        slot = (slot + step) & mask;
+    }
+}
+
+/// The end sample one short seat stands beside
+/// its id by: the id's first and last four
+/// bytes, each padded with zeroes where the id
+/// stands shorter and packed into one word, read
+/// off the id's ends alone however long it
+/// stands. The sample and the length name an id
+/// of eight bytes at most whole, the two halves
+/// overlapping or padding behind every byte it
+/// carries, and name a longer id at its ends
+/// alone, its middle answering on the standing
+/// bytes where the sample stands the same.
+fn focus_id_sample(bytes: &[u8]) -> u64 {
+    fn half(bytes: &[u8]) -> u64 {
+        let mut padded = [0u8; 4];
+        padded[..bytes.len()].copy_from_slice(bytes);
+        u64::from(u32::from_le_bytes(padded))
+    }
+    let head = half(&bytes[..bytes.len().min(4)]);
+    let tail = half(&bytes[bytes.len().saturating_sub(4)..]);
+    head | (tail << 32)
+}
+
+/// One focus id's index hash: the id's length and
+/// its bytes in eight byte chunks, a four, two and
+/// one byte tail behind them, each chunk folding
+/// by one rotate, xor and multiply instead of the
+/// standard hasher's keyed rounds over the same
+/// bytes whole. An id past three chunks hashes
+/// its length and its head, middle and tail
+/// chunks alone, read off three places in the id
+/// however long it stands instead of every chunk
+/// whole on every registration and drain step
+/// behind the seats. The value never leaves the
+/// collection and equality never rests on it
+/// alone, a hash hit reading the standing id
+/// whole before a duplicate answers, so the fold
+/// needs no keying and two long ids sharing
+/// their sampled chunks still tell apart on
+/// their standing bytes behind the one probe
+/// sequence they share; a murmur final mix
+/// stands behind the fold on the sampled path
+/// and the whole path alike, so sequential ids
+/// sharing one prefix, long sampled ids
+/// included, scatter over the home slots
+/// instead of gathering where their last
+/// digits left the fold's low bits; a set of
+/// ids crafted onto one folded home and
+/// stride, a full hash shared included, still
+/// probes that one sequence.
+fn focus_id_hash(id: &str) -> u64 {
+    fn add(hash: u64, value: u64) -> u64 {
+        (hash.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95)
+    }
+    let bytes = id.as_bytes();
+    let mut hash = add(0, id.len() as u64);
+    if bytes.len() > 24 {
+        let middle = bytes.len() / 2 - 4;
+        for chunk in [&bytes[..8], &bytes[middle..middle + 8], &bytes[bytes.len() - 8..]] {
+            hash = add(hash, u64::from_le_bytes(chunk.try_into().expect("the chunk stands")));
+        }
+    } else {
+        let mut rest = bytes;
+        while let Some((chunk, tail)) = rest.split_first_chunk::<8>() {
+            hash = add(hash, u64::from_le_bytes(*chunk));
+            rest = tail;
+        }
+        if let Some((chunk, tail)) = rest.split_first_chunk::<4>() {
+            hash = add(hash, u64::from(u32::from_le_bytes(*chunk)));
+            rest = tail;
+        }
+        if let Some((chunk, tail)) = rest.split_first_chunk::<2>() {
+            hash = add(hash, u64::from(u16::from_le_bytes(*chunk)));
+            rest = tail;
+        }
+        if let Some((&byte, _)) = rest.split_first() {
+            hash = add(hash, u64::from(byte));
+        }
+    }
+    // The murmur final mix behind both paths:
+    // every output bit answers on every folded
+    // bit, so sequential ids sharing one prefix
+    // scatter over the home slots instead of
+    // gathering where their last digits left
+    // the fold's low bits, the sampled long ids
+    // whose tail chunk carries those digits
+    // included.
+    hash ^= hash >> 33;
+    hash = hash.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    hash ^= hash >> 33;
+    hash = hash.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+    hash ^ (hash >> 33)
+}
+
+/// Whether `haystack` contains `needle`, where `needle`
+/// stands already lowercased by the caller: exactly
+/// `haystack.to_lowercase().contains(needle)`, without
+/// allocating the folded haystack when both sides are
+/// ASCII (the common roster and catalog row). A
+/// non-ASCII side keeps the allocating fold, so Unicode
+/// casing answers stay identical.
+#[must_use]
+pub(crate) fn contains_lowercased(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if haystack.is_ascii() && needle.is_ascii() {
+        haystack
+            .as_bytes()
+            .windows(needle.len())
+            .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
+    } else {
+        haystack.to_lowercase().contains(needle)
+    }
+}
+
+/// Whether `haystack` starts with `needle`, where
+/// `needle` stands already lowercased: the
+/// [`contains_lowercased`] rule at the head of the row.
+#[must_use]
+pub(crate) fn starts_lowercased(haystack: &str, needle: &str) -> bool {
+    if haystack.is_ascii() && needle.is_ascii() {
+        haystack.len() >= needle.len()
+            && haystack.as_bytes()[..needle.len()].eq_ignore_ascii_case(needle.as_bytes())
+    } else {
+        haystack.to_lowercase().starts_with(needle)
+    }
+}
+
+/// Whether `haystack` equals `needle`, where `needle`
+/// stands already lowercased: the
+/// [`contains_lowercased`] rule over the whole row.
+#[must_use]
+pub(crate) fn eq_lowercased(haystack: &str, needle: &str) -> bool {
+    if haystack.is_ascii() && needle.is_ascii() {
+        haystack.eq_ignore_ascii_case(needle)
+    } else {
+        haystack.to_lowercase() == needle
+    }
+}
 
 // ----------------------------------------------------------------
 // Shared keyboard vocabulary
@@ -291,34 +876,52 @@ impl MenuState {
     /// Move the highlight by `delta` pickable rows, wrapping at
     /// both ends, skipping separators and disabled rows.
     pub fn move_highlight(&mut self, items: &[MenuItem], delta: i32) {
-        let pickable: Vec<usize> = items
+        // Count and walk the pickable rows in place:
+        // collecting their indices allocated on every
+        // arrow press for a list the caller already owns.
+        let count = items.iter().filter(|item| item.pickable()).count();
+        if count == 0 {
+            self.highlighted = None;
+            return;
+        }
+        let current = self.highlighted.and_then(|index| {
+            items
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| item.pickable())
+                .position(|(at, _)| at == index)
+        });
+        let next = match current {
+            Some(position) => {
+                // Wide math: an extreme delta beside a
+                // standing position overflowed i32
+                // before the wrap could land.
+                let len = count as i64;
+                ((position as i64 + i64::from(delta)).rem_euclid(len)) as usize
+            }
+            None if delta < 0 => count - 1,
+            None => 0,
+        };
+        self.highlighted = items
             .iter()
             .enumerate()
             .filter(|(_, item)| item.pickable())
             .map(|(index, _)| index)
-            .collect();
-        if pickable.is_empty() {
-            self.highlighted = None;
-            return;
-        }
-        let current = self.highlighted.and_then(|index| pickable.iter().position(|&i| i == index));
-        let next = match current {
-            Some(position) => {
-                let len = pickable.len() as i32;
-                ((position as i32 + delta).rem_euclid(len)) as usize
-            }
-            None if delta < 0 => pickable.len() - 1,
-            None => 0,
-        };
-        self.highlighted = Some(pickable[next]);
+            .nth(next);
     }
 
     /// Typeahead: highlight the next pickable row whose label
     /// starts with `ch` (case-insensitive), cycling past the
     /// current row so repeated presses walk the matches.
     pub fn typeahead(&mut self, items: &[MenuItem], ch: char) {
-        let start = self.highlighted.map_or(0, |index| index + 1);
-        let found = (0..items.len()).map(|offset| (start + offset) % items.len()).find(|&index| {
+        if items.is_empty() {
+            return;
+        }
+        // A stale highlight near the ceiling wraps
+        // into the list instead of overflowing the
+        // start and offset adds.
+        let start = self.highlighted.map_or(0, |index| index.saturating_add(1) % items.len());
+        let found = (0..items.len()).map(|offset| start.saturating_add(offset) % items.len()).find(|&index| {
             items[index].pickable()
                 && items[index]
                     .label
@@ -343,15 +946,16 @@ impl MenuState {
         }
     }
 
-    /// One keyboard step, the egui `menus_nav` rule whole:
-    /// Down and Right enter at the first pickable row and
-    /// Up at the last while no highlight stands (a pointer
-    /// open), Home, End, Tab and Shift+Tab move only a
-    /// highlight already inside so those keys keep their
-    /// surface meaning behind a mouse-opened menu, Tab
-    /// and Shift+Tab cycle once inside, Escape closes and
-    /// Activate picks the highlight. Right on a standing
-    /// highlight is the caller's submenu key, not a move.
+    /// One keyboard step inside the menu trap, the modal
+    /// rule the popovers share: Down, Right, Home and Tab
+    /// enter at the first pickable row and Up, End and
+    /// Shift+Tab at the last while no highlight stands (a
+    /// pointer open), Tab and Shift+Tab cycle the rows
+    /// and never walk the surface behind the menu,
+    /// Escape closes and Activate picks the highlight.
+    /// Right on a standing highlight is the caller's
+    /// submenu key, not a move. A menu with no pickable
+    /// row answers `None` and the caller holds the press.
     pub fn handle_key(&mut self, items: &[MenuItem], key: NavKey) -> MenuOutcome {
         if !self.open {
             return MenuOutcome::None;
@@ -365,13 +969,21 @@ impl MenuState {
                 self.move_highlight(items, -1);
                 MenuOutcome::Highlighted
             }
-            NavKey::Home if self.highlighted.is_some() => {
+            NavKey::Home => {
                 self.highlighted = items.iter().position(MenuItem::pickable);
-                MenuOutcome::Highlighted
+                if self.highlighted.is_some() {
+                    MenuOutcome::Highlighted
+                } else {
+                    MenuOutcome::None
+                }
             }
-            NavKey::End if self.highlighted.is_some() => {
+            NavKey::End => {
                 self.highlighted = items.iter().rposition(MenuItem::pickable);
-                MenuOutcome::Highlighted
+                if self.highlighted.is_some() {
+                    MenuOutcome::Highlighted
+                } else {
+                    MenuOutcome::None
+                }
             }
             NavKey::Right if self.highlighted.is_none() => {
                 self.highlighted = items.iter().position(MenuItem::pickable);
@@ -388,13 +1000,21 @@ impl MenuState {
                 },
                 None => MenuOutcome::None,
             },
-            NavKey::Tab if self.highlighted.is_some() => {
+            NavKey::Tab => {
                 self.move_highlight(items, 1);
-                MenuOutcome::Highlighted
+                if self.highlighted.is_some() {
+                    MenuOutcome::Highlighted
+                } else {
+                    MenuOutcome::None
+                }
             }
-            NavKey::BackTab if self.highlighted.is_some() => {
+            NavKey::BackTab => {
                 self.move_highlight(items, -1);
-                MenuOutcome::Highlighted
+                if self.highlighted.is_some() {
+                    MenuOutcome::Highlighted
+                } else {
+                    MenuOutcome::None
+                }
             }
             NavKey::Escape => {
                 self.close();
@@ -404,14 +1024,9 @@ impl MenuState {
                 self.typeahead(items, ch);
                 MenuOutcome::Highlighted
             }
-            NavKey::Left
-            | NavKey::Right
-            | NavKey::Home
-            | NavKey::End
-            | NavKey::Tab
-            | NavKey::BackTab
-            | NavKey::PageUp
-            | NavKey::PageDown => MenuOutcome::None,
+            NavKey::Left | NavKey::Right | NavKey::PageUp | NavKey::PageDown => {
+                MenuOutcome::None
+            }
         }
     }
 }
@@ -517,11 +1132,17 @@ impl DialogState {
                 DialogOutcome::Cancelled
             }
             NavKey::Tab if self.focus_count > 0 => {
-                self.focus_index = (self.focus_index + 1) % self.focus_count;
+                // Wrap by comparison: a stale focus index
+                // beside a huge trap count overflowed the
+                // add before the modulo could land.
+                let current = self.focus_index % self.focus_count;
+                self.focus_index = if current + 1 < self.focus_count { current + 1 } else { 0 };
                 DialogOutcome::None
             }
             NavKey::BackTab if self.focus_count > 0 => {
-                self.focus_index = (self.focus_index + self.focus_count - 1) % self.focus_count;
+                let current = self.focus_index % self.focus_count;
+                self.focus_index =
+                    if current == 0 { self.focus_count - 1 } else { current - 1 };
                 DialogOutcome::None
             }
             _ => DialogOutcome::None,
@@ -554,7 +1175,13 @@ impl DialogState {
     /// so the card keeps a 16 pt margin from each edge.
     #[must_use]
     pub fn content_width(window_width: f32) -> f32 {
-        352.0_f32.min((window_width - 80.0).max(0.0))
+        // A stray window width rests at the preference
+        // instead of collapsing the dialog content.
+        if window_width.is_finite() {
+            352.0_f32.min((window_width.clamp(0.0, 16_384.0) - 80.0).max(0.0))
+        } else {
+            352.0
+        }
     }
 
     /// The card width that content sits in: the 400 pt class,
@@ -601,9 +1228,29 @@ impl ComboboxState {
         options
             .iter()
             .enumerate()
-            .filter(|(_, option)| query.is_empty() || option.to_lowercase().contains(&query))
+            .filter(|(_, option)| contains_lowercased(option, &query))
             .map(|(index, _)| index)
             .collect()
+    }
+
+    /// How many options match, without collecting the
+    /// filtered indices the arrow keys only count.
+    fn filtered_count(&self, options: &[String]) -> usize {
+        let query = self.query.to_lowercase();
+        options.iter().filter(|option| contains_lowercased(option, &query)).count()
+    }
+
+    /// The caller index of the `at`th matching option,
+    /// without collecting the filtered indices a pick
+    /// reads one entry from.
+    fn filtered_nth(&self, options: &[String], at: usize) -> Option<usize> {
+        let query = self.query.to_lowercase();
+        options
+            .iter()
+            .enumerate()
+            .filter(|(_, option)| contains_lowercased(option, &query))
+            .map(|(index, _)| index)
+            .nth(at)
     }
 
     /// Replace the query: the list opens and the highlight
@@ -617,19 +1264,21 @@ impl ComboboxState {
     /// Move the highlight by `delta`, clamped to the filtered
     /// list: it rests on the first/last match, never wraps.
     pub fn move_highlight(&mut self, options: &[String], delta: i32) {
-        let len = self.filtered(options).len();
+        let len = self.filtered_count(options);
         if len == 0 {
             self.highlighted = 0;
             return;
         }
-        let next = self.highlighted as i32 + delta;
-        self.highlighted = next.clamp(0, len as i32 - 1) as usize;
+        let highlighted = i64::try_from(self.highlighted).unwrap_or(i64::MAX);
+        let last = i64::try_from(len - 1).unwrap_or(i64::MAX);
+        let next = highlighted.saturating_add(i64::from(delta)).clamp(0, last);
+        self.highlighted = usize::try_from(next).unwrap_or(0);
     }
 
     /// Pick the highlighted option: records the selection,
     /// closes, clears the query, returns the caller's index.
     pub fn pick_highlighted(&mut self, options: &[String]) -> Option<usize> {
-        let index = *self.filtered(options).get(self.highlighted)?;
+        let index = self.filtered_nth(options, self.highlighted)?;
         self.selected = Some(index);
         self.open = false;
         self.query.clear();
@@ -692,8 +1341,12 @@ impl SliderState {
     /// A slider over `min..=max` resting at `value`, snapped.
     #[must_use]
     pub fn new(min: f32, max: f32, step: f32, value: f32) -> Self {
-        let mut state =
-            Self { min, max: max.max(min), step: step.max(0.0), value: min, dragging: false };
+        // A non-finite bound or step rests at a sane
+        // range instead of poisoning every later clamp.
+        let min = if min.is_finite() { min.clamp(-16_384.0, 16_384.0) } else { 0.0 };
+        let max = if max.is_finite() { max.clamp(min, 16_384.0) } else { min };
+        let step = if step.is_finite() { step.clamp(0.0, 16_384.0) } else { 0.0 };
+        let mut state = Self { min, max, step, value: min, dragging: false };
         state.set_value(value);
         state
     }
@@ -720,13 +1373,24 @@ impl SliderState {
         if self.max <= self.min {
             return 0.0;
         }
-        ((self.value - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
+        let fraction = (self.value - self.min) / (self.max - self.min);
+        if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 }
     }
 
     /// Set from a pointer fraction of the track (tap or drag).
     pub fn set_fraction(&mut self, fraction: f32) {
         if fraction.is_finite() {
-            self.set_value(self.min + fraction.clamp(0.0, 1.0) * (self.max - self.min));
+            let next = self.min + fraction.clamp(0.0, 1.0) * (self.max - self.min);
+            // A range spanning the finite extremes
+            // overflows the interpolation; the pointer
+            // still lands on the end it pointed at.
+            if next.is_finite() {
+                self.set_value(next);
+            } else if fraction >= 0.5 {
+                self.set_value(self.max);
+            } else {
+                self.set_value(self.min);
+            }
         }
     }
 
@@ -734,7 +1398,18 @@ impl SliderState {
     /// slider steps by a hundredth of its range.
     pub fn step_by(&mut self, count: i32) {
         let unit = if self.step > 0.0 { self.step } else { (self.max - self.min) / 100.0 };
-        self.set_value(self.value + unit * count as f32);
+        let next = self.value + unit * count as f32;
+        // A huge range can overflow the step product to
+        // infinity, which set_value rightly ignores as a
+        // broken read; a keyboard step still lands on
+        // the end it was heading for.
+        if next.is_finite() {
+            self.set_value(next);
+        } else if count > 0 {
+            self.set_value(self.max);
+        } else if count < 0 {
+            self.set_value(self.min);
+        }
     }
 
     /// One keyboard step: arrows step, Home/End jump,
@@ -827,9 +1502,15 @@ pub fn clamp_origin(
     viewport: (f32, f32),
     margin: f32,
 ) -> (f32, f32) {
+    // A stray non-finite read rests at the margin instead
+    // of painting the surface at NaN geometry, and a
+    // stray margin rests at zero.
+    let margin = if margin.is_finite() { margin.clamp(0.0, 16_384.0) } else { 0.0 };
     let clamp_axis = |origin: f32, size: f32, extent: f32| {
+        let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
+        let extent = if extent.is_finite() { extent.clamp(0.0, 16_384.0) } else { 0.0 };
         let max = (extent - size - margin).max(margin);
-        origin.clamp(margin, max)
+        if origin.is_finite() { origin.clamp(margin, max) } else { margin }
     };
     (clamp_axis(x, width, viewport.0), clamp_axis(y, height, viewport.1))
 }
@@ -899,7 +1580,7 @@ impl TooltipState {
     pub fn leave(&mut self, target: &str, now_ms: u64) {
         if self.shown.as_deref() == Some(target) {
             self.shown = None;
-            self.grace_until_ms = Some(now_ms + TOOLTIP_GRACE.as_millis() as u64);
+            self.grace_until_ms = Some(now_ms.saturating_add(TOOLTIP_GRACE.as_millis() as u64));
         }
         if self.pending.as_ref().is_some_and(|(pending, _)| pending == target) {
             self.pending = None;
@@ -910,7 +1591,7 @@ impl TooltipState {
     /// to arm its wake; `None` when nothing is pending.
     #[must_use]
     pub fn pending_deadline_ms(&self) -> Option<u64> {
-        self.pending.as_ref().map(|(_, since)| since + TOOLTIP_DELAY.as_millis() as u64)
+        self.pending.as_ref().map(|(_, since)| since.saturating_add(TOOLTIP_DELAY.as_millis() as u64))
     }
 
     /// The target whose bubble paints at `now_ms`,
@@ -1136,7 +1817,7 @@ pub fn surface(theme: Theme) -> Div {
         .border_1()
         .border_color(theme.colors.hairline.gpui())
         .rounded(px(theme.radius.panel))
-        .shadow_lg()
+        .shadow(box_shadows(&Shadow::OVERLAY_LAYERS, theme.colors.shadow_tint))
         .text_color(theme.colors.text_primary.gpui())
 }
 
@@ -1348,7 +2029,7 @@ pub fn menu<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
 ) -> Stateful<Div> {
-    menu_full(theme, state, items, width, id_prefix, label, cx, on_pick, None)
+    menu_full(theme, state, items, width, id_prefix, label, cx, on_pick, None, None)
 }
 
 /// [`menu`] reporting row hovers, so the pointer washes
@@ -1365,8 +2046,20 @@ pub fn menu_with_hover<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     on_hover: PickHandler<T>,
+    scroll: &ScrollHandle,
 ) -> Stateful<Div> {
-    menu_full(theme, state, items, width, id_prefix, label, cx, on_pick, Some(on_hover))
+    menu_full(
+        theme,
+        state,
+        items,
+        width,
+        id_prefix,
+        label,
+        cx,
+        on_pick,
+        Some(on_hover),
+        Some(scroll),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1380,6 +2073,7 @@ fn menu_full<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     on_hover: Option<PickHandler<T>>,
+    scroll: Option<&ScrollHandle>,
 ) -> Stateful<Div> {
     let rows: Vec<gpui::Stateful<Div>> = items
         .iter()
@@ -1400,11 +2094,27 @@ fn menu_full<T: 'static>(
         .collect();
     a11y::menu(label.to_owned())
         .apply(surface(theme).id(id_prefix))
-        .w(px(width.clamp(MENU_MIN_W, MENU_MAX_W)))
+        .w(px(menu_width(width)))
+        // A long menu scrolls inside the context menu's
+        // cap instead of running off the window foot, so
+        // the keyboard highlight can reveal its row.
+        .max_h(px(520.0))
+        .overflow_y_scroll()
+        .when_some(scroll, |menu, scroll| menu.track_scroll(scroll))
         .py(px(theme.layout.menu_pad_y))
         .flex()
         .flex_col()
         .children(rows)
+}
+
+/// A menu measure: a stray non-finite width rests at
+/// the measured floor instead of NaN geometry.
+fn menu_width(width: f32) -> f32 {
+    if width.is_finite() {
+        width.clamp(MENU_MIN_W, MENU_MAX_W)
+    } else {
+        MENU_MIN_W
+    }
 }
 
 /// A context menu surface: the measured context fill, 9 pt
@@ -1421,7 +2131,7 @@ pub fn context_menu<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
 ) -> Stateful<Div> {
-    context_menu_with_header(theme, state, items, width, id_prefix, label, cx, on_pick, None)
+    context_menu_with_header(theme, state, items, width, id_prefix, label, cx, on_pick, None, None)
 }
 
 /// A context menu with a header row standing above its
@@ -1439,9 +2149,10 @@ pub fn context_menu_with_header<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     header: Option<Div>,
+    scroll: Option<&ScrollHandle>,
 ) -> Stateful<Div> {
     context_menu_full(
-        theme, state, items, width, 520.0, None, id_prefix, label, cx, on_pick, None, header,
+        theme, state, items, width, 520.0, scroll, id_prefix, label, cx, on_pick, None, header,
     )
 }
 
@@ -1459,6 +2170,7 @@ pub fn context_menu_with_hover<T: 'static>(
     cx: &mut Context<T>,
     on_pick: PickHandler<T>,
     on_hover: PickHandler<T>,
+    scroll: Option<&ScrollHandle>,
 ) -> Stateful<Div> {
     context_menu_full(
         theme,
@@ -1466,7 +2178,7 @@ pub fn context_menu_with_hover<T: 'static>(
         items,
         width,
         520.0,
-        None,
+        scroll,
         id_prefix,
         label,
         cx,
@@ -1546,7 +2258,7 @@ fn context_menu_full<T: 'static>(
         .collect();
     a11y::menu(label.to_owned())
         .apply(div().id(id_prefix))
-        .w(px(width.clamp(MENU_MIN_W, MENU_MAX_W)))
+        .w(px(menu_width(width)))
         // A long checklist scrolls inside the capped
         // surface instead of running off the window foot,
         // the egui label menu rule.
@@ -1560,7 +2272,7 @@ fn context_menu_full<T: 'static>(
         .border_1()
         .border_color(theme.colors.hairline.gpui())
         .rounded(px(theme.radius.panel))
-        .shadow_lg()
+        .shadow(box_shadows(&Shadow::OVERLAY_LAYERS, theme.colors.shadow_tint))
         .text_color(theme.colors.text_primary.gpui())
         .when_some(header, |menu, header| menu.child(header))
         .children(rows)
@@ -1582,7 +2294,11 @@ pub enum DialogAction {
 /// 24 pt padding, 20 pt title, 15 pt body, the quiet
 /// Cancel at the left and the confirming action at the
 /// right in the accent (danger only when the action
-/// itself is destructive), the egui modal anatomy. A
+/// itself is destructive), the egui modal anatomy: both
+/// actions stand as the native 40 pt pill, the quiet
+/// Cancel washing to the search rung's hover step and
+/// the confirming fill stepping its own hover tone, so
+/// the pointer never rests on a dead dialog button. A
 /// backdrop click cancels; the trapped focus index
 /// paints its ring on the control Enter will run, so
 /// the trap is never invisible. Fills its parent; the
@@ -1652,7 +2368,7 @@ pub fn dialog_with_checkbox<T: 'static>(
                 .border_1()
                 .border_color(colors.hairline.gpui())
                 .rounded(px(theme.radius.dialog))
-                .shadow_lg()
+                .shadow(box_shadows(&Shadow::MODAL_LAYERS, colors.shadow_tint))
                 .child(
                     div()
                         .text_color(colors.text_primary.gpui())
@@ -1735,9 +2451,15 @@ pub fn dialog_with_checkbox<T: 'static>(
                             a11y::button(cancel_label.to_owned()).apply(
                                 div()
                                     .id("dialog-cancel")
+                                    .h(px(40.0))
                                     .px(px(theme.spacing.s4))
-                                    .py(px(theme.spacing.s2))
-                                    .rounded(px(theme.radius.button_medium))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .hover(move |style| {
+                                        style.bg(colors.bg_search.hover_step().gpui())
+                                    })
                                     .border_2()
                                     .border_color(
                                         if focus_index == 0 {
@@ -1760,9 +2482,13 @@ pub fn dialog_with_checkbox<T: 'static>(
                             a11y::default_button(confirm_label.to_owned()).apply(
                                 div()
                                     .id("dialog-confirm")
+                                    .h(px(40.0))
                                     .px(px(theme.spacing.s4))
-                                    .py(px(theme.spacing.s2))
-                                    .rounded(px(theme.radius.button_medium))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .hover(move |style| style.bg(confirm_bg.hover_step().gpui()))
                                     .border_2()
                                     .border_color(
                                         if focus_index == confirm_focus {
@@ -1922,7 +2648,7 @@ pub fn combobox<T: 'static>(
 #[must_use]
 pub fn slider_fraction(pointer_x: f32, origin_x: f32, width: f32) -> f32 {
     let track = width - 20.0;
-    if !pointer_x.is_finite() || !origin_x.is_finite() || track <= 0.0 {
+    if !pointer_x.is_finite() || !origin_x.is_finite() || !track.is_finite() || track <= 0.0 {
         return 0.0;
     }
     ((pointer_x - origin_x - 10.0) / track).clamp(0.0, 1.0)
@@ -1952,6 +2678,7 @@ where
     F: Fn(&mut T, f32, &mut Context<T>) + Clone + 'static,
 {
     let colors = theme.colors;
+    let width = if width.is_finite() { width.clamp(0.0, 16_384.0) } else { 0.0 };
     let track_width = (width - 20.0).max(0.0);
     let filled = track_width * state.fraction();
     let bounds: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
@@ -2057,7 +2784,7 @@ pub fn tooltip(theme: Theme, text: &str) -> Div {
         .bg(theme.colors.popup.gpui())
         .border_1()
         .border_color(theme.colors.hairline.gpui())
-        .shadow_lg()
+        .shadow(box_shadows(&Shadow::OVERLAY_LAYERS, theme.colors.shadow_tint))
         .text_color(theme.colors.text_primary.gpui())
         .text_size(px(theme.type_scale.caption))
         .whitespace_nowrap()
@@ -2090,6 +2817,9 @@ pub fn spinner_angle(now_ms: u64, animated: bool) -> f32 {
 /// three-quarter sweep in 24 steps from `start`.
 #[must_use]
 pub fn spinner_arc(size: f32, start: f32) -> Vec<(f32, f32)> {
+    if !size.is_finite() || size <= 0.0 || !start.is_finite() {
+        return Vec::new();
+    }
     let center = size / 2.0;
     let radius = (size / 2.0 - 1.5).max(1.0);
     (0..=24)
@@ -2108,12 +2838,27 @@ pub fn spinner_arc(size: f32, start: f32) -> Vec<(f32, f32)> {
 /// stands; with animation off the arc rests.
 #[must_use]
 pub fn spinner(color: Color, size: f32, now_ms: u64, animated: bool) -> AnyElement {
-    let points = spinner_arc(size, spinner_angle(now_ms, animated));
+    // A stray seat rests finite beside the guarded
+    // arc instead of sizing the canvas without bound.
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
+    // The arc stands in a fixed array on the repaint
+    // path: the same 25 points `spinner_arc` collects,
+    // without a heap vector per repaint. A zero size
+    // paints no points, the guarded arc's empty answer;
+    // the angle from the clock is always finite.
+    let start = spinner_angle(now_ms, animated);
+    let center = size / 2.0;
+    let radius = (size / 2.0 - 1.5).max(1.0);
+    let points: [(f32, f32); 25] = std::array::from_fn(|step| {
+        let angle = start + (step as f32 / 24.0) * std::f32::consts::TAU * 0.75;
+        (center + radius * angle.cos(), center + radius * angle.sin())
+    });
+    let point_count = if size > 0.0 { points.len() } else { 0 };
     canvas(
         |_bounds, _window, _cx| {},
         move |bounds, _state, window, _cx| {
             let mut builder = PathBuilder::stroke(px(2.0));
-            for (index, (x, y)) in points.iter().enumerate() {
+            for (index, (x, y)) in points[..point_count].iter().enumerate() {
                 let at = point(bounds.origin.x + px(*x), bounds.origin.y + px(*y));
                 if index == 0 {
                     builder.move_to(at);
@@ -2168,6 +2913,13 @@ pub fn toast<T: 'static>(
     let colors = theme.colors;
     let mut card = toast_node(toast)
         .apply(surface(theme).id("toast"))
+        // The card yields to the bar's padded width on a
+        // narrow window and the message wraps inside it,
+        // so a long unavailable line never clips past
+        // either edge or pushes its action and close
+        // seats off screen.
+        .max_w_full()
+        .min_w(px(0.0))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s3))
         .flex()
@@ -2187,16 +2939,27 @@ pub fn toast<T: 'static>(
             );
         }
         ToastKind::Error => {
-            card = card.child(icons::element(Icon::Info, 20.0, colors.danger, false));
+            card = card.child(
+                div()
+                    .flex_none()
+                    .child(icons::element(Icon::Info, 20.0, colors.danger, false)),
+            );
         }
         ToastKind::Info => {}
     }
-    card = card.child(div().text_color(colors.text_primary.gpui()).child(toast.text.clone()));
+    card = card.child(
+        div()
+            .flex_1()
+            .min_w(px(0.0))
+            .text_color(colors.text_primary.gpui())
+            .child(toast.text.clone()),
+    );
     if let Some(action) = &toast.action_label {
         card = card.child(
             a11y::button(action.clone())
                 .with_accessibility_id("toast-action")
                 .apply(div().id("toast-action"))
+                .flex_none()
                 .px(px(theme.spacing.s2))
                 .py(px(theme.spacing.s1))
                 .rounded(px(theme.radius.small))
@@ -2233,7 +2996,13 @@ pub fn toast<T: 'static>(
                 })),
         );
     }
-    div().w_full().flex().justify_center().pb(px(theme.spacing.s5)).child(card)
+    div()
+        .w_full()
+        .flex()
+        .justify_center()
+        .px(px(theme.spacing.s4))
+        .pb(px(theme.spacing.s5))
+        .child(card)
 }
 
 #[cfg(test)]
@@ -2287,19 +3056,37 @@ mod tests {
     }
 
     #[test]
-    fn menu_keys_from_outside_enter_only_on_arrows() {
-        // A pointer open stands with no highlight: Home,
-        // End, Tab and Shift+Tab keep their surface
-        // meaning and move nothing, the egui menus_nav
-        // rule, so a caret key behind the menu is never
-        // stolen by a menu the keyboard has not entered.
+    fn menu_trap_keys_enter_from_a_pointer_open() {
+        // A pointer open stands with no highlight: Tab
+        // and Home enter at the first pickable row and
+        // Shift+Tab and End at the last, the modal trap
+        // rule, so no key walks the surface behind the
+        // standing menu.
         let items = items();
         let mut menu = MenuState::new();
-        menu.open_pointer();
-        for key in [NavKey::Home, NavKey::End, NavKey::Tab, NavKey::BackTab] {
-            assert_eq!(menu.handle_key(&items, key), MenuOutcome::None, "{key:?}");
-            assert_eq!(menu.highlighted, None, "{key:?} enters nothing");
+        for (key, row) in [
+            (NavKey::Tab, 0),
+            (NavKey::Home, 0),
+            (NavKey::BackTab, 4),
+            (NavKey::End, 4),
+        ] {
+            menu.open_pointer();
+            assert_eq!(menu.handle_key(&items, key), MenuOutcome::Highlighted, "{key:?}");
+            assert_eq!(menu.highlighted, Some(row), "{key:?} enters the trap");
             assert!(menu.open, "{key:?} never closes the menu");
+        }
+        // Enter then dispatches the row Tab landed on.
+        menu.open_pointer();
+        menu.handle_key(&items, NavKey::Tab);
+        assert_eq!(menu.handle_key(&items, NavKey::Activate), MenuOutcome::Picked(0));
+        // A menu with no pickable row traps nothing and
+        // answers None for the caller to hold.
+        let mut menu = MenuState::new();
+        menu.open_pointer();
+        let empty = [MenuItem::separator()];
+        for key in [NavKey::Tab, NavKey::BackTab, NavKey::Home, NavKey::End] {
+            assert_eq!(menu.handle_key(&empty, key), MenuOutcome::None, "{key:?}");
+            assert_eq!(menu.highlighted, None, "{key:?} lands nowhere");
         }
         // Right enters at the first pickable row, the
         // submenu anchor rule; once inside it is the
@@ -2353,6 +3140,24 @@ mod tests {
         assert_eq!(dialog.handle_key(NavKey::Escape), DialogOutcome::Cancelled);
         assert_eq!(DialogState::content_width(1440.0), 352.0);
         assert_eq!(DialogState::content_width(320.0), 240.0);
+    }
+
+    #[test]
+    fn lowercased_matchers_keep_the_allocating_fold_answers() {
+        assert!(contains_lowercased("Family Group", "group"));
+        assert!(contains_lowercased("Family Group", ""));
+        assert!(!contains_lowercased("Family Group", "groups"));
+        assert!(starts_lowercased("Family Group", "family"));
+        assert!(!starts_lowercased("Family Group", "group"));
+        assert!(eq_lowercased("BR", "br"));
+        assert!(!eq_lowercased("BR", "bra"));
+        // Non-ASCII sides keep the Unicode fold: the
+        // dotted capital and the final sigma answer as
+        // the allocating expression answered.
+        assert!(contains_lowercased("\u{130}stanbul", "i\u{307}"));
+        assert!(contains_lowercased("\u{39f}\u{3a3}", "\u{3bf}\u{3c2}"));
+        assert!(eq_lowercased("\u{130}", "i\u{307}"));
+        assert!(!contains_lowercased("Family", "\u{e9}"));
     }
 
     #[test]
@@ -2442,6 +3247,9 @@ mod tests {
         // of closing, at the top of the 16 pt box.
         let end = arc[24];
         assert!((end.0 - 8.0).abs() < 0.001 && (end.1 - 1.5).abs() < 0.001);
+        assert!(spinner_arc(f32::NAN, 0.0).is_empty());
+        assert!(spinner_arc(16.0, f32::INFINITY).is_empty());
+        assert!(spinner_arc(0.0, 0.0).is_empty());
     }
 
     #[test]
@@ -2510,5 +3318,308 @@ mod tests {
         toasts.clear_busy();
         assert!(toasts.current().is_some(), "results survive clear_busy");
         assert!(toasts.tick(10_000), "error dismisses at 10 s");
+    }
+}
+
+#[cfg(test)]
+mod batch11_clamp_origin_tests {
+    use super::*;
+
+    #[test]
+    fn stray_origin_rests_at_the_margin() {
+        let origin = clamp_origin(f32::NAN, f32::INFINITY, 200.0, 100.0, (800.0, 600.0), 8.0);
+        assert_eq!(origin, (8.0, 8.0));
+        assert_eq!(clamp_origin(700.0, 550.0, 200.0, 100.0, (800.0, 600.0), 8.0), (592.0, 492.0));
+        assert_eq!(clamp_origin(10.0, 10.0, 200.0, 100.0, (800.0, 600.0), f32::NAN), (10.0, 10.0));
+    }
+}
+
+#[cfg(test)]
+mod batch12_primitives_width_tests {
+    use super::*;
+
+    #[test]
+    fn stray_widths_rest() {
+        assert_eq!(menu_width(f32::NAN), MENU_MIN_W);
+        assert_eq!(menu_width(999.0), MENU_MAX_W);
+        assert_eq!(slider_fraction(50.0, 0.0, f32::NAN), 0.0);
+    }
+}
+
+#[cfg(test)]
+mod batch12_combobox_tests {
+    use super::*;
+
+    #[test]
+    fn huge_highlight_rests_at_last_match() {
+        let options = vec!["a".to_owned(), "b".to_owned()];
+        let mut state = ComboboxState { highlighted: usize::MAX, ..Default::default() };
+        state.move_highlight(&options, 1);
+        assert_eq!(state.highlighted, 1);
+    }
+}
+
+#[cfg(test)]
+mod focus_id_index_tests {
+    use super::*;
+
+    #[test]
+    fn focus_id_index_admits_each_id_once_below_and_past_the_line() {
+        // The short seats answer a short collection
+        // on their standing lengths and samples and
+        // the one table every longer stretch,
+        // doubling as it grows:
+        // a duplicate never admits twice in any shape
+        // and a blank id never admits at all.
+        let mut index = FocusIdIndex::new();
+        let mut standing: Vec<String> = Vec::new();
+        for n in 0..200 {
+            let id = format!("stop-{n}");
+            assert!(index.admits_at(&id, standing.len(), |seat| standing[seat].as_str()));
+            standing.push(id);
+            // A duplicate behind a crossing still
+            // draining answers duplicate beside the
+            // fresh admissions draining it.
+            if n % 10 == 9 {
+                assert!(!index.admits_at(
+                    &format!("stop-{}", n - 1),
+                    standing.len(),
+                    |seat| standing[seat].as_str()
+                ));
+            }
+        }
+        assert!(!index.admits_at("stop-0", standing.len(), |seat| standing[seat].as_str()));
+        assert!(!index.admits_at("stop-199", standing.len(), |seat| standing[seat].as_str()));
+        assert!(index.admits_at("stop-fresh", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        assert!(!index.admits_at("  ", standing.len(), |seat| standing[seat].as_str()));
+        assert!(!index.admits_at("", 0, |seat| standing[seat].as_str()));
+        // A short collection answers the same way
+        // before any table stands: the first id keeps
+        // its seat and the next id admits beside it,
+        // on the standing lengths and samples beside
+        // the seats, the two ids sharing one length
+        // there.
+        let mut short = FocusIdIndex::new();
+        let standing = ["stop-a".to_owned(), "stop-b".to_owned()];
+        assert!(short.admits_at("stop-a", 0, |seat| standing[seat].as_str()));
+        assert!(!short.admits_at("stop-a", 1, |seat| standing[seat].as_str()));
+        assert!(short.admits_at("stop-b", 1, |seat| standing[seat].as_str()));
+        assert!(short.table.is_none(), "a short collection carries no table");
+        // A duplicate at either line starts no
+        // crossing: at the short seats it opens no
+        // table and at a growth line it doubles
+        // nothing, and the first fresh id past each
+        // line opens the crossing its admission needs
+        // and drains one step into it.
+        let mut crossing = FocusIdIndex::new();
+        let mut standing: Vec<String> = Vec::new();
+        for n in 0..FOCUS_ID_SHORT_BELOW {
+            let id = format!("cross-{n}");
+            assert!(crossing.admits_at(&id, standing.len(), |seat| {
+                standing[seat].as_str()
+            }));
+            standing.push(id);
+        }
+        assert!(!crossing.admits_at("cross-0", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        assert!(crossing.table.is_none(), "a duplicate opens no table");
+        // The first fresh id past the seats opens
+        // the table at its first slot count and
+        // drains one step of the short seats into
+        // it instead of hashing every standing id
+        // whole, and a duplicate answers duplicate
+        // off the drained seats and the seats not
+        // yet drained alike while the drain stands.
+        let id = format!("cross-{FOCUS_ID_SHORT_BELOW}");
+        assert!(crossing.admits_at(&id, standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        standing.push(id);
+        assert_eq!(
+            crossing.migrate, FOCUS_ID_MIGRATE_SHORT_PER_ADMIT,
+            "one drain step stands behind the opening"
+        );
+        assert!(crossing.old.is_none(), "no old table stands at the opening");
+        assert!(!crossing.admits_at("cross-0", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        assert!(!crossing.admits_at("cross-15", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        for n in (FOCUS_ID_SHORT_BELOW + 1)..24 {
+            let id = format!("cross-{n}");
+            assert!(crossing.admits_at(&id, standing.len(), |seat| {
+                standing[seat].as_str()
+            }));
+            standing.push(id);
+        }
+        assert_eq!(
+            crossing.migrate, FOCUS_ID_SHORT_BELOW,
+            "the short seats drained whole ahead of the growth line"
+        );
+        assert_eq!(
+            crossing.table.as_deref().map(<[(u64, u32)]>::len),
+            Some(FOCUS_ID_TABLE_FIRST_SLOTS),
+            "a fresh id opened the table"
+        );
+        assert!(!crossing.admits_at("cross-0", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        assert_eq!(
+            crossing.table.as_deref().map(<[(u64, u32)]>::len),
+            Some(FOCUS_ID_TABLE_FIRST_SLOTS),
+            "a duplicate doubles nothing"
+        );
+        assert!(crossing.admits_at("cross-fresh", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        assert_eq!(
+            crossing.table.as_deref().map(<[(u64, u32)]>::len),
+            Some(FOCUS_ID_TABLE_FIRST_SLOTS * 2),
+            "a fresh id opened the doubled table"
+        );
+        // The doubling drains in steps instead of
+        // whole: the old table stands beside the
+        // grown one behind one drain step, a
+        // duplicate answers duplicate off either
+        // table while the drain stands, and the old
+        // table leaves whole behind its last slot.
+        assert!(crossing.old.is_some(), "the old table stands draining");
+        assert_eq!(
+            crossing.migrate, FOCUS_ID_MIGRATE_SLOTS_PER_ADMIT,
+            "one drain step stands behind the doubling"
+        );
+        standing.push("cross-fresh".to_owned());
+        assert!(!crossing.admits_at("cross-fresh", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        assert!(!crossing.admits_at("cross-0", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        assert!(!crossing.admits_at("cross-23", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        assert!(crossing.admits_at("cross-drained", standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        standing.push("cross-drained".to_owned());
+        assert!(crossing.old.is_none(), "the old table drained whole and left");
+        // Every id standing before the doubling
+        // still answers duplicate behind it, the
+        // standing hashes reinserted as they stood.
+        for n in 0..24 {
+            assert!(!crossing.admits_at(&format!("cross-{n}"), standing.len(), |seat| {
+                standing[seat].as_str()
+            }));
+        }
+        // Hashes crafted onto one home and stride
+        // of the raw hash scatter by the fold: the
+        // same low home bits and high stride bits
+        // with different middle bits probe by
+        // different strides, and every stride stands
+        // odd so the sequence walks every slot.
+        let first = 3u64 | (5u64 << 32);
+        let second = first | (7u64 << 16);
+        let (first_home, first_step) = focus_id_home_step(first, 31);
+        let (second_home, second_step) = focus_id_home_step(second, 31);
+        assert_eq!(first_home, second_home);
+        assert_ne!(first_step, second_step);
+        assert_eq!(first_step & 1, 1);
+        assert_eq!(second_step & 1, 1);
+        // The chunk fold tells ids apart on their
+        // last byte alone, short or past one chunk,
+        // and stands still on the same id whole, so
+        // a duplicate hashes to its standing seat
+        // and a neighbour never answers for it.
+        assert_ne!(focus_id_hash("stop-0"), focus_id_hash("stop-1"));
+        assert_ne!(
+            focus_id_hash("media-staged-tile-6401"),
+            focus_id_hash("media-staged-tile-6402")
+        );
+        assert_eq!(
+            focus_id_hash("media-staged-caption"),
+            focus_id_hash("media-staged-caption")
+        );
+        // The end sample tells same-length short
+        // ids apart at their tails and stands still
+        // on the same id, and a short collection
+        // admits a same-length neighbour beside the
+        // standing id while its duplicate answers
+        // duplicate there.
+        assert_ne!(
+            focus_id_sample(b"staged-remove-6401"),
+            focus_id_sample(b"staged-remove-6402")
+        );
+        assert_eq!(
+            focus_id_sample(b"staged-remove-6401"),
+            focus_id_sample(b"staged-remove-6401")
+        );
+        let mut sampled = FocusIdIndex::new();
+        let standing = [
+            "staged-remove-6401".to_owned(),
+            "staged-remove-6402".to_owned(),
+        ];
+        assert!(sampled.admits_at(&standing[0], 0, |seat| standing[seat].as_str()));
+        assert!(!sampled.admits_at(&standing[0], 1, |seat| standing[seat].as_str()));
+        assert!(sampled.admits_at(&standing[1], 1, |seat| standing[seat].as_str()));
+        assert!(sampled.table.is_none(), "the samples carry no table");
+        // A long id hashes its sampled chunks
+        // alone: two ids sharing their length and
+        // head, middle and tail chunks share the
+        // hash and the probe sequence behind the
+        // seats, and the standing bytes still tell
+        // them apart there, each admitting once
+        // and answering duplicate behind the other.
+        let long_a = "media-staged-remove-1234567890";
+        let long_b = "media-staXed-remove-1234567890";
+        assert_eq!(long_a.len(), long_b.len());
+        assert_eq!(focus_id_hash(long_a), focus_id_hash(long_b));
+        assert_ne!(
+            focus_id_hash(long_a),
+            focus_id_hash("media-staged-remove-1234567891")
+        );
+        // Sequential ids sharing one prefix scatter
+        // over the home slots under the final mix
+        // instead of gathering where their last
+        // digits left the fold's low bits, the long
+        // sampled ids and the whole short ids alike,
+        // while the sampled collision above still
+        // shares its hash whole.
+        for prefix in ["media-staged-remove-123456789", "media-staged-tile-"] {
+            let mut homes = std::collections::HashSet::new();
+            for at in 0..96 {
+                homes.insert(focus_id_hash(&format!("{prefix}{at}")) & 127);
+            }
+            assert!(
+                homes.len() > 60,
+                "sequential {prefix} ids scatter over the home slots"
+            );
+        }
+        let mut long_index = FocusIdIndex::new();
+        let mut standing: Vec<String> = Vec::new();
+        for n in 0..FOCUS_ID_SHORT_BELOW {
+            let id = format!("long-{n}");
+            assert!(long_index.admits_at(&id, standing.len(), |seat| {
+                standing[seat].as_str()
+            }));
+            standing.push(id);
+        }
+        assert!(long_index.admits_at(long_a, standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        standing.push(long_a.to_owned());
+        assert!(long_index.admits_at(long_b, standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        standing.push(long_b.to_owned());
+        assert!(!long_index.admits_at(long_a, standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
+        assert!(!long_index.admits_at(long_b, standing.len(), |seat| {
+            standing[seat].as_str()
+        }));
     }
 }

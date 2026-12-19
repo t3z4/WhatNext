@@ -1,4 +1,4 @@
-# whatNext interface strings, Indonesian: common domain.
+# WhatNext interface strings, Indonesian: common domain.
 # Translations of locales/common.toml; a key here must exist
 # in the English source with the same placeholders. Native
 # WhatsApp wording is used where the string exists in native.
@@ -129,7 +129,7 @@
 
 "error.chat_address_refused" = "Alamat chat tersebut tidak diterima. Pesan tidak terkirim."
 "error.no_call_waiting" = "Tidak ada panggilan yang menunggu untuk dijawab."
-"error.poll_unavailable" = "Jajak pendapat ini tidak dapat dipilih dari whatNext saat ini."
+"error.poll_unavailable" = "Jajak pendapat ini tidak dapat dipilih dari WhatNext saat ini."
 "error.connection_problem" = "Koneksi bermasalah. Periksa internet Anda dan coba lagi."
 "error.connection_dropped" = "Koneksi terputus. Periksa internet Anda dan coba lagi."
 "error.action_refused" = "WhatsApp menolak tindakan tersebut untuk akun ini."

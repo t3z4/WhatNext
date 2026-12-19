@@ -282,7 +282,7 @@ impl TrayRuntime {
 
     /// Pushes the unread count to the tray when it
     /// changed, through the same title formatter the
-    /// platform state carries (`whatNext (7)`, capped like
+    /// platform state carries (`WhatNext (7)`, capped like
     /// the rail badge): the ksni title on Linux, the
     /// tooltip on Windows and macOS, plus the count alone
     /// as the status item title on macOS.
@@ -386,6 +386,8 @@ struct LinuxTrayState {
 #[cfg(target_os = "linux")]
 impl ksni::Tray for LinuxTrayState {
     fn id(&self) -> String {
+        // The tray item identity existing desktops already
+        // carry; it keeps the legacy spelling, the egui id.
         "whatNext".to_owned()
     }
 
@@ -395,8 +397,9 @@ impl ksni::Tray for LinuxTrayState {
     }
 
     fn icon_name(&self) -> String {
-        // The themed icon the desktop integration installs,
-        // resolved by the tray host, the egui name.
+        // The themed icon the desktop integration installs
+        // as whatNext.png, resolved by the tray host under
+        // that installed name, the egui name.
         "whatNext".to_owned()
     }
 
@@ -550,7 +553,7 @@ fn forward_tray_action(action: TrayAction) {
 /// tray-icon consumes.
 #[cfg(any(windows, target_os = "macos"))]
 fn tray_icon_image() -> Option<tray_icon::Icon> {
-    const BYTES: &[u8] = include_bytes!("../../../packaging/icons/whatNext-plate-256.png");
+    const BYTES: &[u8] = include_bytes!("../../../packaging/icons/whatnext-plate-256.png");
     let image = image::load_from_memory(BYTES).ok()?.into_rgba8();
     let (width, height) = image.dimensions();
     tray_icon::Icon::from_rgba(image.into_raw(), width, height).ok()
@@ -621,7 +624,7 @@ fn spawn_host_monitor(host: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
         });
         let mut seq = 0_u64;
         while !stop.load(Ordering::Relaxed) {
-            seq += 1;
+            seq = seq.saturating_add(1);
             if ask_tx.send(seq).is_err() {
                 return;
             }
@@ -641,7 +644,7 @@ fn spawn_host_monitor(host: Arc<AtomicBool>, stop: Arc<AtomicBool>) {
             let mut waited = std::time::Duration::ZERO;
             while waited < HOST_POLL && !stop.load(Ordering::Relaxed) {
                 std::thread::sleep(std::time::Duration::from_millis(50));
-                waited += std::time::Duration::from_millis(50);
+                waited = waited.saturating_add(std::time::Duration::from_millis(50));
             }
         }
     });
@@ -980,20 +983,24 @@ pub fn drain_link_inbox(slot_dir: &std::path::Path) -> Vec<String> {
         if files_left == 0 {
             break;
         }
-        let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0) as usize;
-        if size > crate::platform::MAX_LINK_LEN {
-            files_left -= 1;
+        let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+        if size > crate::platform::MAX_LINK_LEN as u64 {
+            files_left = files_left.saturating_sub(1);
             let _ = std::fs::remove_file(&path);
             continue;
         }
-        if bytes_left < size {
+        if (bytes_left as u64) < size {
             break;
         }
-        files_left -= 1;
+        files_left = files_left.saturating_sub(1);
         if let Ok(bytes) = std::fs::read(&path) {
             match String::from_utf8(bytes) {
                 Ok(text) => {
-                    bytes_left -= text.len();
+                    // The file can grow between the
+                    // metadata read and this read; the
+                    // budget saturates instead of
+                    // underflowing on the larger text.
+                    bytes_left = bytes_left.saturating_sub(text.len());
                     links.push(text);
                     let _ = std::fs::remove_file(&path);
                 }
@@ -1048,7 +1055,7 @@ fn windows_sync_protocol_handler() -> std::io::Result<()> {
     for scheme in crate::platform::DEEP_LINK_SCHEMES {
         let root_path = format!(r"Software\Classes\{scheme}");
         let (root, _) = hkcu.create_subkey_with_flags(&root_path, KEY_READ | KEY_WRITE)?;
-        set_value_if_changed(&root, "", "URL:whatNext Protocol")?;
+        set_value_if_changed(&root, "", "URL:WhatNext Protocol")?;
         set_value_if_changed(&root, "URL Protocol", "")?;
         let (icon, _) = hkcu
             .create_subkey_with_flags(format!(r"{root_path}\DefaultIcon"), KEY_READ | KEY_WRITE)?;
@@ -1093,14 +1100,14 @@ const ICON_SET_VERSION: &str = "2";
 #[cfg(target_os = "linux")]
 fn icon_payloads() -> [(u32, &'static [u8]); 8] {
     [
-        (16, include_bytes!("../../../packaging/icons/whatNext-plate-16.png")),
-        (24, include_bytes!("../../../packaging/icons/whatNext-plate-24.png")),
-        (32, include_bytes!("../../../packaging/icons/whatNext-plate-32.png")),
-        (48, include_bytes!("../../../packaging/icons/whatNext-plate-48.png")),
-        (64, include_bytes!("../../../packaging/icons/whatNext-plate-64.png")),
-        (128, include_bytes!("../../../packaging/icons/whatNext-plate-128.png")),
-        (256, include_bytes!("../../../packaging/icons/whatNext-plate-256.png")),
-        (512, include_bytes!("../../../packaging/icons/whatNext-plate-512.png")),
+        (16, include_bytes!("../../../packaging/icons/whatnext-plate-16.png")),
+        (24, include_bytes!("../../../packaging/icons/whatnext-plate-24.png")),
+        (32, include_bytes!("../../../packaging/icons/whatnext-plate-32.png")),
+        (48, include_bytes!("../../../packaging/icons/whatnext-plate-48.png")),
+        (64, include_bytes!("../../../packaging/icons/whatnext-plate-64.png")),
+        (128, include_bytes!("../../../packaging/icons/whatnext-plate-128.png")),
+        (256, include_bytes!("../../../packaging/icons/whatnext-plate-256.png")),
+        (512, include_bytes!("../../../packaging/icons/whatnext-plate-512.png")),
     ]
 }
 
@@ -1313,6 +1320,230 @@ fn probe_system_scheme() -> Option<crate::theme::Scheme> {
     None
 }
 
+// ---------------------------------------------------------------------------
+// System accessibility preferences
+// ---------------------------------------------------------------------------
+
+static SYSTEM_A11Y_HINTS: std::sync::Mutex<
+    Option<(std::time::Instant, crate::a11y::OsHints)>,
+> = std::sync::Mutex::new(None);
+
+/// The desktop's standing accessibility preferences,
+/// for the Advanced animations and increase contrast
+/// switches while the user has made no explicit
+/// choice: the XDG appearance portal on Linux (the
+/// GTK settings file behind it), the accessibility
+/// registry values on Windows, and the universal
+/// access defaults on macOS. Each field is `None`
+/// when the desktop states no opinion or no probe
+/// answers; unknown is never read as off, the
+/// [`crate::a11y::OsHints`] rule.
+#[must_use]
+pub fn system_a11y_hints() -> crate::a11y::OsHints {
+    if let Ok(cache) = SYSTEM_A11Y_HINTS.lock() {
+        if let Some((probed, hints)) = *cache {
+            if probed.elapsed() < SYSTEM_SCHEME_TTL {
+                return hints;
+            }
+        }
+    }
+    let hints = probe_system_a11y_hints();
+    if let Ok(mut cache) = SYSTEM_A11Y_HINTS.lock() {
+        *cache = Some((std::time::Instant::now(), hints));
+    }
+    hints
+}
+
+/// The portal appearance values for contrast and
+/// reduced motion: 1 asks for the stronger setting,
+/// 0 states no preference. Anything else is a value
+/// this client does not know and states nothing.
+fn hint_from_portal_value(value: u32) -> Option<bool> {
+    match value {
+        1 => Some(true),
+        _ => None,
+    }
+}
+
+/// The GTK settings file's accessibility words:
+/// `gtk-enable-animations` off is reduced motion
+/// stated, on is motion stated, and a high contrast
+/// theme name is high contrast stated. A theme name
+/// without the words states nothing, because the
+/// file naming an ordinary theme never promised the
+/// user wants no contrast.
+fn hints_from_gtk_settings(text: &str) -> crate::a11y::OsHints {
+    let mut hints = crate::a11y::OsHints::default();
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once('=') else { continue };
+        match key.trim() {
+            "gtk-enable-animations" => {
+                hints.reduced_motion = match value.trim() {
+                    "0" | "false" | "False" | "FALSE" => Some(true),
+                    "1" | "true" | "True" | "TRUE" => Some(false),
+                    _ => None,
+                };
+            }
+            "gtk-theme-name" => {
+                let name = value.trim().trim_matches(['"', '\'']);
+                if name.to_ascii_lowercase().contains("highcontrast")
+                    || name.to_ascii_lowercase().contains("high-contrast")
+                {
+                    hints.high_contrast = Some(true);
+                }
+            }
+            _ => {}
+        }
+    }
+    hints
+}
+
+/// The Windows high contrast flags word: bit 0
+/// (HCF_HIGHCONTRASTON) standing is high contrast
+/// on, the word standing without it is off stated,
+/// and an unparseable word states nothing.
+#[cfg(any(windows, test))]
+fn high_contrast_from_windows_flags(flags: &str) -> Option<bool> {
+    let value = u32::from_str_radix(flags.trim(), 10).ok()?;
+    Some(value & 0x1 != 0)
+}
+
+/// The Windows window animation word: `0` is
+/// minimize and maximize animation off, reduced
+/// motion stated; `1` is animation on stated.
+#[cfg(any(windows, test))]
+fn reduced_motion_from_windows_min_animate(value: &str) -> Option<bool> {
+    match value.trim() {
+        "0" => Some(true),
+        "1" => Some(false),
+        _ => None,
+    }
+}
+
+/// One macOS universal access word: `1` is the
+/// setting on, `0` is it off stated, and the key
+/// standing absent or unreadable states nothing.
+#[cfg(any(target_os = "macos", test))]
+fn hint_from_macos_word(word: Option<&str>) -> Option<bool> {
+    match word.map(str::trim) {
+        Some("1") => Some(true),
+        Some("0") => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn probe_system_a11y_hints() -> crate::a11y::OsHints {
+    let portal = portal_a11y_hints();
+    let gtk = gtk_a11y_hints();
+    crate::a11y::OsHints {
+        reduced_motion: portal.reduced_motion.or(gtk.reduced_motion),
+        high_contrast: portal.high_contrast.or(gtk.high_contrast),
+    }
+}
+
+/// Both portal appearance reads on one worker thread
+/// with a deadline, the color scheme probe's rule: a
+/// wedged session bus stalls the worker, never the
+/// shell, and a portal too old to carry the keys
+/// answers an error that states nothing.
+#[cfg(target_os = "linux")]
+fn portal_a11y_hints() -> crate::a11y::OsHints {
+    let (tell_tx, tell_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let hints = std::panic::catch_unwind(|| {
+            let mut hints = crate::a11y::OsHints::default();
+            let Ok(connection) = zbus::blocking::Connection::session() else {
+                return hints;
+            };
+            let proxy: zbus::blocking::Proxy = match zbus::blocking::ProxyBuilder::new(&connection)
+                .destination("org.freedesktop.portal.Desktop")
+                .and_then(|builder| builder.path("/org/freedesktop/portal/desktop"))
+                .and_then(|builder| builder.interface("org.freedesktop.portal.Settings"))
+                .and_then(|builder| builder.build())
+            {
+                Ok(proxy) => proxy,
+                Err(_) => return hints,
+            };
+            let read = |key: &str| -> Option<bool> {
+                let reply: zbus::zvariant::OwnedValue =
+                    proxy.call("Read", &("org.freedesktop.appearance", key)).ok()?;
+                let value: zbus::zvariant::Value = reply.into();
+                let number = match value {
+                    zbus::zvariant::Value::U32(number) => number,
+                    zbus::zvariant::Value::Value(inner) => match *inner {
+                        zbus::zvariant::Value::U32(number) => number,
+                        _ => return None,
+                    },
+                    _ => return None,
+                };
+                hint_from_portal_value(number)
+            };
+            hints.reduced_motion = read("reduced-motion");
+            hints.high_contrast = read("contrast");
+            hints
+        })
+        .unwrap_or_default();
+        let _ = tell_tx.send(hints);
+    });
+    tell_rx.recv_timeout(std::time::Duration::from_millis(300)).unwrap_or_default()
+}
+
+#[cfg(target_os = "linux")]
+fn gtk_a11y_hints() -> crate::a11y::OsHints {
+    let mut hints = crate::a11y::OsHints::default();
+    let Some(dirs) = directories::BaseDirs::new() else { return hints };
+    for name in ["gtk-4.0/settings.ini", "gtk-3.0/settings.ini"] {
+        if let Ok(text) = std::fs::read_to_string(dirs.config_dir().join(name)) {
+            let found = hints_from_gtk_settings(&text);
+            hints.reduced_motion = hints.reduced_motion.or(found.reduced_motion);
+            hints.high_contrast = hints.high_contrast.or(found.high_contrast);
+        }
+    }
+    hints
+}
+
+#[cfg(windows)]
+fn probe_system_a11y_hints() -> crate::a11y::OsHints {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ};
+    let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
+    let high_contrast = hkcu
+        .open_subkey_with_flags(r"Control Panel\Accessibility\HighContrast", KEY_READ)
+        .ok()
+        .and_then(|key| key.get_value::<String, _>("Flags").ok())
+        .and_then(|flags| high_contrast_from_windows_flags(&flags));
+    let reduced_motion = hkcu
+        .open_subkey_with_flags(r"Control Panel\Desktop\WindowMetrics", KEY_READ)
+        .ok()
+        .and_then(|key| key.get_value::<String, _>("MinAnimate").ok())
+        .and_then(|value| reduced_motion_from_windows_min_animate(&value));
+    crate::a11y::OsHints { reduced_motion, high_contrast }
+}
+
+#[cfg(target_os = "macos")]
+fn probe_system_a11y_hints() -> crate::a11y::OsHints {
+    let read = |key: &str| -> Option<bool> {
+        let output = std::process::Command::new("defaults")
+            .args(["read", "com.apple.universalaccess", key])
+            .output()
+            .ok()?;
+        if output.status.success() {
+            hint_from_macos_word(Some(&String::from_utf8_lossy(&output.stdout)))
+        } else {
+            hint_from_macos_word(None)
+        }
+    };
+    crate::a11y::OsHints {
+        reduced_motion: read("reduceMotion"),
+        high_contrast: read("increaseContrast"),
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+fn probe_system_a11y_hints() -> crate::a11y::OsHints {
+    crate::a11y::OsHints::default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1340,6 +1571,35 @@ mod tests {
     }
 
     #[test]
+    fn system_a11y_parsers_state_only_what_the_desktop_said() {
+        assert_eq!(hint_from_portal_value(1), Some(true));
+        assert_eq!(hint_from_portal_value(0), None, "no preference stated");
+        assert_eq!(hint_from_portal_value(7), None);
+
+        let calm = hints_from_gtk_settings(
+            "[Settings]\ngtk-enable-animations=0\ngtk-theme-name=HighContrast\n",
+        );
+        assert_eq!(calm.reduced_motion, Some(true));
+        assert_eq!(calm.high_contrast, Some(true));
+        let lively = hints_from_gtk_settings("gtk-enable-animations = true\n");
+        assert_eq!(lively.reduced_motion, Some(false));
+        assert_eq!(lively.high_contrast, None, "no theme word, no opinion");
+        let ordinary = hints_from_gtk_settings("gtk-theme-name=Adwaita-dark\n");
+        assert_eq!(ordinary, crate::a11y::OsHints::default());
+
+        assert_eq!(high_contrast_from_windows_flags("127"), Some(true));
+        assert_eq!(high_contrast_from_windows_flags("126"), Some(false));
+        assert_eq!(high_contrast_from_windows_flags("on"), None);
+        assert_eq!(reduced_motion_from_windows_min_animate("0"), Some(true));
+        assert_eq!(reduced_motion_from_windows_min_animate("1"), Some(false));
+        assert_eq!(reduced_motion_from_windows_min_animate(""), None);
+
+        assert_eq!(hint_from_macos_word(Some("1\n")), Some(true));
+        assert_eq!(hint_from_macos_word(Some("0")), Some(false));
+        assert_eq!(hint_from_macos_word(None), None, "absent states nothing");
+    }
+
+    #[test]
     fn genuine_hosting_needs_a_watcher_and_a_host() {
         assert!(genuinely_hosted(true, true));
         assert!(!genuinely_hosted(true, false), "a watcher with no host displays nothing");
@@ -1353,10 +1613,11 @@ mod tests {
         let state = LinuxTrayState {
             unread: 7,
             live: Arc::new(AtomicBool::new(false)),
-            labels: Arc::new(Mutex::new(("Open whatNext".to_owned(), "Quit".to_owned()))),
+            labels: Arc::new(Mutex::new(("Open WhatNext".to_owned(), "Quit".to_owned()))),
             actions: std::sync::mpsc::channel().0,
         };
-        assert_eq!(ksni::Tray::title(&state), "whatNext (7)");
+        assert_eq!(ksni::Tray::title(&state), "WhatNext (7)");
+        assert_eq!(ksni::Tray::id(&state), "whatNext");
         assert_eq!(ksni::Tray::icon_name(&state), "whatNext");
         let labels: Vec<String> = ksni::Tray::menu(&state)
             .into_iter()
@@ -1365,7 +1626,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(labels, ["Open whatNext", "Quit"]);
+        assert_eq!(labels, ["Open WhatNext", "Quit"]);
         ksni::Tray::watcher_online(&state);
         assert!(state.live.load(Ordering::Relaxed));
         assert!(ksni::Tray::watcher_offine(&state), "the service stays up for a returning watcher");
@@ -1375,7 +1636,7 @@ mod tests {
     #[test]
     fn file_entry_sync_writes_and_removes() {
         let dir = std::env::temp_dir()
-            .join(format!("whatNext-gpui-autostart-test-{}", std::process::id()));
+            .join(format!("whatnext-gpui-autostart-test-{}", std::process::id()));
         let path = dir.join("nested/whatNext.desktop");
         sync_file_entry(&path, true, crate::platform::linux_autostart_entry)
             .expect("enable writes the entry");
@@ -1396,7 +1657,7 @@ mod tests {
     #[test]
     fn a_failed_entry_write_reports_and_strands_no_temp() {
         let dir = std::env::temp_dir()
-            .join(format!("whatNext-gpui-atomic-entry-test-{}", std::process::id()));
+            .join(format!("whatnext-gpui-atomic-entry-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("whatNext.desktop");
         write_if_changed(&path, b"one").expect("first write lands");
@@ -1413,13 +1674,13 @@ mod tests {
         std::fs::remove_file(&path).expect("clear the entry");
         std::fs::create_dir(&path).expect("block the target with a directory");
         assert!(write_if_changed(&path, b"two").is_err(), "a blocked write reports its error");
-        assert!(!dir.join("whatNext.tmp").exists(), "the temp file is cleaned up");
+        assert!(!dir.join("whatnext.tmp").exists(), "the temp file is cleaned up");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn temp_slot(tag: &str) -> std::path::PathBuf {
         let dir =
-            std::env::temp_dir().join(format!("whatNext-gpui-{tag}-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("whatnext-gpui-{tag}-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
     }
@@ -1490,10 +1751,10 @@ mod tests {
     #[test]
     fn desktop_install_writes_entry_icons_and_marker_idempotently() {
         let data = temp_slot("desktop-install");
-        let exec = std::path::Path::new("/home/user/whatNext-gpui");
+        let exec = std::path::Path::new("/home/user/whatnext-gpui");
         ensure_desktop_integration_in(&data, exec);
         let entry = std::fs::read_to_string(data.join("applications/whatNext.desktop")).unwrap();
-        assert!(entry.contains("Exec=/home/user/whatNext-gpui %u\n"));
+        assert!(entry.contains("Exec=/home/user/whatnext-gpui %u\n"));
         assert!(entry.contains("MimeType=x-scheme-handler/whatNext;\n"));
         for (size, bytes) in icon_payloads() {
             assert!(bytes.starts_with(b"\x89PNG"), "size {size} is not a PNG");
@@ -1508,9 +1769,9 @@ mod tests {
         );
         // A moved binary repairs its entry on the next
         // launch; a steady state rewrites nothing.
-        ensure_desktop_integration_in(&data, std::path::Path::new("/opt/whatNext-gpui"));
+        ensure_desktop_integration_in(&data, std::path::Path::new("/opt/whatnext-gpui"));
         let entry = std::fs::read_to_string(data.join("applications/whatNext.desktop")).unwrap();
-        assert!(entry.contains("Exec=/opt/whatNext-gpui %u\n"));
+        assert!(entry.contains("Exec=/opt/whatnext-gpui %u\n"));
         let _ = std::fs::remove_dir_all(&data);
     }
 }

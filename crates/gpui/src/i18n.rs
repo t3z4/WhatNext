@@ -3,14 +3,14 @@
 //!
 //! The strings are copied verbatim from the shipping locale
 //! catalogs (`crates/app/locales/<domain>.toml` for English,
-//! `crates/app/locales/id/<domain>.toml` for Indonesian, 1482
+//! `crates/app/locales/id/<domain>.toml` for Indonesian, 1483
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (1831 keys) and the module tables in
-//! `calls`, `channels`, `communities` and `status` (227
-//! keys, no key in two tables), every one of the 1482 egui
-//! keys resolves in both locales, plus 576 keys only
+//! this central catalog (2096 keys) and the module tables in
+//! `calls`, `channels`, `communities` and `status` (236
+//! keys, no key in two tables), every one of the 1483 egui
+//! keys resolves in both locales, plus 849 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -18,7 +18,8 @@
 //! a value that drifts from the catalog is a bug, not a
 //! variant. The exceptions are a native settings page the
 //! egui shell folded elsewhere (Account, Storage, wallpaper,
-//! font size, backup, history) and the info-drawer lines the
+//! font size, backup, history, linked devices) and the
+//! info-drawer lines the
 //! egui catalogs never carried (the broadcast title, the
 //! business and reported loading lines, the members,
 //! group-settings, starred and no-contacts empty states,
@@ -42,8 +43,18 @@
 //! empty title (`chats.archived_empty`) is GPUI-only the
 //! same way: the egui catalogs carry no such line, so its
 //! wording is the one the search and chat-list empty
-//! states already painted, now in one place. The media
-//! picker, gallery and viewer sheets, the shell toasts,
+//! states already painted, now in one place. The archived
+//! explainer's keep-archived-off line
+//! (`chats.archived_explainer_unarchive`) is GPUI-only
+//! too: the egui catalogs carry only the stay-archived
+//! line, so its wording mirrors that line's shape and
+//! names the standing behavior (a new message moves the
+//! chat back to the list) and the switch's phone home.
+//! The mobile archived banner pair
+//! (`chats.archived_banner` and its unarchive form) is
+//! GPUI-only the same way: the phone page's short line,
+//! its English the frozen frame's copy.
+//! The media picker, gallery and viewer sheets, the shell toasts,
 //! menus, confirms and focus labels, and the composer
 //! accessibility words joined the same way in batch 30;
 //! the business pages the egui shell never sliced (tools,
@@ -54,6 +65,76 @@
 //! resolves through it, and the rest are GPUI-only keys
 //! whose English is the standing paint and whose
 //! Indonesian is authored here in the catalogs' style.
+//! The shell context-menu names, the conversation empty
+//! pane lines, the voice play, pause and seek labels and
+//! the chat-list loading line joined the same way in the
+//! hardcoded-copy audit, eight GPUI-only keys whose
+//! English is the standing paint (the loading line's
+//! Indonesian is the standing paint too). The connect
+//! session lines, the channel row unread count and the
+//! status row and viewer labels joined the same way in
+//! the surface-copy audit, ten GPUI-only keys whose
+//! English and Indonesian are the standing paint, the
+//! status and channel counts authored in the catalogs'
+//! style where the paint carried English only. The
+//! new-chat broadcast, picker, block and starred lines
+//! joined the same way in the settings-copy audit, 28
+//! GPUI-only keys whose English and Indonesian are both
+//! the standing paint, beside the unstar line resolving
+//! through the catalog key it already carried. The debug
+//! inspector, overlay and export dialog lines joined the
+//! same way in the media-copy audit, nine GPUI-only keys
+//! whose English is the standing paint and whose
+//! Indonesian is authored here in the catalogs' style,
+//! beside the update failure sentences resolving through
+//! the `about_page.failure_*` keys they already carried.
+//! The inspector log severity labels joined the same way
+//! in the log-severity-copy audit, five GPUI-only keys
+//! whose English is the standing paint and whose
+//! Indonesian is authored here in the catalogs' style,
+//! their stable focus stop ids standing apart from the
+//! wording in diagnostics. The search kind chips, section
+//! titles, recent rows, date picker labels and weekday
+//! shorts, the session-only caption and the in-chat search
+//! failure line joined the same way in the search-copy
+//! audit, 28 GPUI-only keys whose English and Indonesian
+//! are both the standing paint, beside the audio kind,
+//! label, retry and starred session lines resolving
+//! through the catalog keys they already carried. The
+//! backend refusal lines joined the same way in the
+//! backend-voice-copy audit, 56 GPUI-only keys whose
+//! English is the standing refusal paint and whose
+//! Indonesian is authored here in the catalogs' style,
+//! beside the refusals and the voice failures
+//! resolving through keys the catalogs already
+//! carried. The system chip labels
+//! (`conversation.system_album`,
+//! `conversation.system_channel_comment`,
+//! `conversation.system_pinned_message` and
+//! `conversation.system_unpinned_message`) joined the
+//! same way in batch 138, four GPUI-only keys whose
+//! English is the backend classifier's typed summary
+//! label and whose Indonesian is authored here in the
+//! catalogs' style, the pin pair in the passive form
+//! `conversation.pinned` already carries. The rest of
+//! the typed summaries joined the same way in batch
+//! 139, 58 GPUI-only `conversation.summary_*` keys
+//! whose English is the backend classifier's fixed
+//! summary (the unhandled label set, the invite and
+//! update fallbacks, the audio format line and the
+//! official notice sentences) and whose Indonesian
+//! is authored here in the catalogs' style, beside
+//! the product, poll, event, GIF, sticker, audio,
+//! carousel, contact and location summaries resolving
+//! through the kind keys the catalogs already carried.
+//!
+//! The mobile home search hint
+//! (`chats.search_hint_mobile`) is GPUI-only too: its
+//! English is the frozen Android placeholder, and the
+//! Indonesian table carries that English wording as the
+//! fallback until a native Indonesian line is measured,
+//! never an invented translation. The desktop pill keeps
+//! the web wording on `chats.search_hint`.
 //!
 //! Both tables are sorted by key and searched by binary
 //! search; lookups borrow, so a label costs no allocation.
@@ -96,19 +177,28 @@ impl Locale {
         }
     }
 
-    /// The system locale: the POSIX locale variables
-    /// in the egui shell's order first, then the
+    /// The system locale: the session variables first
+    /// (the `LANGUAGE` priority list over the POSIX
+    /// locale variables in the egui shell's order, as
+    /// [`system_locale_from`] resolves them), then the
     /// platform's own statement where those variables
     /// stand unset (the Windows per-user locale name,
     /// the macOS global locale, the Linux system
     /// locale file). `None` when nothing names a
     /// shipped locale.
     pub fn system() -> Option<Locale> {
-        ["LC_ALL", "LC_MESSAGES", "LC_CTYPE", "LANG"]
-            .iter()
-            .filter_map(|var| std::env::var(var).ok())
-            .find_map(|value| Locale::from_code(&value))
-            .or_else(platform_locale)
+        let language = std::env::var("LANGUAGE").ok();
+        let values = [
+            std::env::var("LC_ALL").ok(),
+            std::env::var("LC_MESSAGES").ok(),
+            std::env::var("LC_CTYPE").ok(),
+            std::env::var("LANG").ok(),
+        ];
+        let resolved = system_locale_from(
+            language.as_deref(),
+            values.each_ref().map(|value| value.as_deref()),
+        );
+        resolved.or_else(platform_locale)
     }
 
     /// This locale's table, sorted by key.
@@ -120,21 +210,50 @@ impl Locale {
     }
 }
 
+/// Resolves the session variables to a shipped locale:
+/// `values` in the egui shell's order (`LC_ALL`,
+/// `LC_MESSAGES`, `LC_CTYPE`, `LANG`), with the GNU
+/// `LANGUAGE` priority list over them for message
+/// language, the order gettext and the Linux desktop
+/// apply. The list is colon separated, its first shipped
+/// language wins, and entries naming a language with no
+/// shipped catalog are skipped for the next one, the
+/// same contract as the variables below it. Like
+/// gettext, the list stands ignored while the effective
+/// locale is `C` or `POSIX`, unset included: localization
+/// has to be enabled by a real locale first.
+fn system_locale_from(language: Option<&str>, values: [Option<&str>; 4]) -> Option<Locale> {
+    let effective = [values[0], values[1], values[3]]
+        .into_iter()
+        .flatten()
+        .find(|value| !value.trim().is_empty());
+    let c_locale = matches!(effective.map(str::trim), None | Some("C") | Some("POSIX"));
+    if !c_locale {
+        if let Some(locale) =
+            language.and_then(|list| list.split(':').find_map(Locale::from_code))
+        {
+            return Some(locale);
+        }
+    }
+    values.into_iter().flatten().find_map(Locale::from_code)
+}
+
 /// The locale a `locale.conf` text states, the Linux
 /// system locale behind the session variables. The file
-/// may carry the message and character categories beside
-/// `LANG` (`LC_ALL` may not stand in it), and a category
-/// line overrides `LANG` for its category, so the keys
-/// resolve in the egui shell's variable order minus
-/// `LC_ALL`: `LC_MESSAGES`, then `LC_CTYPE`, then `LANG`.
-/// A key naming a language with no shipped catalog is
-/// skipped, the same contract as the session variables.
-/// Assignments are shell-compatible: comments and empty
-/// lines stand ignored, a value may stand single or
-/// double quoted, and a repeated key's last assignment
-/// wins, as it does when the file is sourced.
+/// may carry the `LANGUAGE` priority list and the
+/// message and character categories beside `LANG`
+/// (`LC_ALL` may not stand in it), and a category line
+/// overrides `LANG` for its category, so the keys
+/// resolve as the session variables do minus `LC_ALL`:
+/// the `LANGUAGE` list, then `LC_MESSAGES`, `LC_CTYPE`
+/// and `LANG`. A key naming a language with no shipped
+/// catalog is skipped, the same contract as the session
+/// variables. Assignments are shell-compatible: comments
+/// and empty lines stand ignored, a value may stand
+/// single or double quoted, and a repeated key's last
+/// assignment wins, as it does when the file is sourced.
 fn locale_from_conf(text: &str) -> Option<Locale> {
-    let mut values: [Option<&str>; 3] = [None; 3];
+    let mut values: [Option<&str>; 4] = [None; 4];
     for line in text.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -144,14 +263,15 @@ fn locale_from_conf(text: &str) -> Option<Locale> {
             continue;
         };
         let slot = match key.trim() {
-            "LC_MESSAGES" => 0,
-            "LC_CTYPE" => 1,
-            "LANG" => 2,
+            "LANGUAGE" => 0,
+            "LC_MESSAGES" => 1,
+            "LC_CTYPE" => 2,
+            "LANG" => 3,
             _ => continue,
         };
         values[slot] = Some(value.trim().trim_matches(['"', '\'']));
     }
-    values.into_iter().flatten().find_map(Locale::from_code)
+    system_locale_from(values[0], [None, values[1], values[2], values[3]])
 }
 
 #[cfg(target_os = "linux")]
@@ -193,6 +313,38 @@ fn platform_locale() -> Option<Locale> {
 /// carries yet.
 pub fn t(key: &str, locale: Locale) -> &str {
     try_t(key, locale).unwrap_or(key)
+}
+
+/// The Archived panel explainer for the standing
+/// keep-chats-archived value. The switch itself lives on
+/// the phone (Settings > Chats there); this client paints
+/// no switch for it, so the line must name the behavior
+/// the persisted value actually drives here instead of
+/// always claiming chats stay archived: kept on, they
+/// stay; off, a new message moves the chat back to the
+/// chat list, the rule the live and demo incoming paths
+/// apply. Both lines name the phone home either way.
+#[must_use]
+pub fn archived_explainer(keep_chats_archived: bool, locale: Locale) -> &'static str {
+    if keep_chats_archived {
+        t("chats.archived_explainer", locale)
+    } else {
+        t("chats.archived_explainer_unarchive", locale)
+    }
+}
+
+/// The mobile Archived banner line for the standing
+/// keep-chats-archived value: the phone page's short
+/// form of [`archived_explainer`], naming the tap
+/// instead of the phone settings path because the
+/// banner itself opens the chats settings page here.
+#[must_use]
+pub fn archived_banner(keep_chats_archived: bool, locale: Locale) -> &'static str {
+    if keep_chats_archived {
+        t("chats.archived_banner", locale)
+    } else {
+        t("chats.archived_banner_unarchive", locale)
+    }
 }
 
 /// [`t`] without the fallbacks' disguise: `None` when neither
@@ -281,7 +433,7 @@ pub const EN: &[(&str, &str)] = &[
     ("about_page.auto_check", "Automatic checks"),
     ("about_page.auto_check_caption", "Check for a new version once a day on launch"),
     ("about_page.autostart", "Start at login"),
-    ("about_page.autostart_caption", "Launch whatNext automatically when you log in to this computer"),
+    ("about_page.autostart_caption", "Launch WhatNext automatically when you log in to this computer"),
     ("about_page.built_egui", "The immediate-mode UI toolkit every screen is drawn with."),
     ("about_page.built_image", "Photo, video poster and sticker decoding."),
     ("about_page.built_keyring", "OS credential storage for saved keys."),
@@ -300,12 +452,12 @@ pub const EN: &[(&str, &str)] = &[
     ("about_page.dialog_later", "Later"),
     ("about_page.dialog_new_version", "New version"),
     ("about_page.dialog_notes_heading", "What's new"),
-    ("about_page.dialog_ready_body", "Version {version} is installed. Restart whatNext to use it."),
-    ("about_page.dialog_ready_body_installer", "The version {version} installer is downloaded and verified. Run it to finish updating; whatNext will close while it installs."),
+    ("about_page.dialog_ready_body", "Version {version} is installed. Restart WhatNext to use it."),
+    ("about_page.dialog_ready_body_installer", "The version {version} installer is downloaded and verified. Run it to finish updating; WhatNext will close while it installs."),
     ("about_page.dialog_retry", "Try again"),
     ("about_page.dialog_title_available", "Update available"),
     ("about_page.dialog_title_checking", "Checking for updates"),
-    ("about_page.dialog_title_downloading", "Updating whatNext"),
+    ("about_page.dialog_title_downloading", "Updating WhatNext"),
     ("about_page.dialog_title_failed", "Update failed"),
     ("about_page.dialog_title_ready", "Update ready"),
     ("about_page.dialog_title_up_to_date", "You are up to date"),
@@ -319,13 +471,13 @@ pub const EN: &[(&str, &str)] = &[
     ("about_page.failure_download_save", "The download could not be saved, so nothing was changed."),
     ("about_page.failure_download_stopped", "The update download stopped unexpectedly. Please try again."),
     ("about_page.failure_file_operation", "A file operation failed, so nothing was changed."),
-    ("about_page.failure_installer_launch_failed", "The installer could not be started, so nothing was installed. whatNext is still running; please try Install now again."),
+    ("about_page.failure_installer_launch_failed", "The installer could not be started, so nothing was installed. WhatNext is still running; please try Install now again."),
     ("about_page.failure_net_status", "GitHub could not complete that request (error {code}). Please try again later."),
     ("about_page.failure_net_timeout", "The update server took too long to answer. Check your connection and try again."),
     ("about_page.failure_net_unreachable", "Could not reach GitHub. Check your internet connection and try again."),
     ("about_page.failure_no_asset", "There is no download for this kind of computer on the release page."),
     ("about_page.failure_no_checksum_file", "That release has no checksum file, so the download cannot be verified."),
-    ("about_page.failure_restart_failed", "The update is installed, but the new copy could not be started. Please reopen whatNext yourself."),
+    ("about_page.failure_restart_failed", "The update is installed, but the new copy could not be started. Please reopen WhatNext yourself."),
     ("about_page.failure_signature_mismatch", "The checksum file's signature does not match the release key, so the update was refused."),
     ("about_page.failure_signature_too_large", "The checksum signature was unexpectedly large, so the update was refused."),
     ("about_page.failure_signature_unreadable", "The checksum signature could not be read, so the update was refused."),
@@ -334,8 +486,8 @@ pub const EN: &[(&str, &str)] = &[
     ("about_page.failure_swap_failed", "The new version could not be put in place. Your current version is unchanged."),
     ("about_page.failure_system_package_update", "This copy was installed by your system, so it has to be updated from the release page."),
     ("about_page.failure_unsigned_release", "That release is not signed, so the update cannot be trusted."),
-    ("about_page.failure_untrusted_asset", "That release points at a download address whatNext does not trust, so nothing was downloaded."),
-    ("about_page.failure_updates_folder", "whatNext could not create its updates folder, so nothing was changed."),
+    ("about_page.failure_untrusted_asset", "That release points at a download address WhatNext does not trust, so nothing was downloaded."),
+    ("about_page.failure_updates_folder", "WhatNext could not create its updates folder, so nothing was changed."),
     ("about_page.finish", "Finish"),
     ("about_page.install_now", "Install now"),
     ("about_page.legal", "Legal"),
@@ -352,16 +504,16 @@ pub const EN: &[(&str, &str)] = &[
     ("about_page.status_available_generic", "A new version is available."),
     ("about_page.status_checking", "Checking for updates…"),
     ("about_page.status_not_checked", "Not checked yet."),
-    ("about_page.status_ready", "The update is installed. Restart whatNext to finish."),
+    ("about_page.status_ready", "The update is installed. Restart WhatNext to finish."),
     ("about_page.status_ready_installer", "The installer is downloaded and verified. Run it to finish updating."),
     ("about_page.status_up_to_date", "You are on the latest version."),
     ("about_page.system_package", "Installed by your system"),
-    ("about_page.system_package_body", "This copy came from a system package, so whatNext cannot replace it by itself. Get the new version from the release page instead."),
-    ("about_page.tray", "Keep whatNext in the system tray"),
-    ("about_page.tray_caption", "Closing the window hides whatNext to the tray instead of quitting, while a tray host is running"),
-    ("about_page.tray_caption_deep", "Show the tray icon with Open and Quit while whatNext runs. Closing the window still quits in this build"),
+    ("about_page.system_package_body", "This copy came from a system package, so WhatNext cannot replace it by itself. Get the new version from the release page instead."),
+    ("about_page.tray", "Keep WhatNext in the system tray"),
+    ("about_page.tray_caption", "Closing the window hides WhatNext to the tray instead of quitting, while a tray host is running"),
+    ("about_page.tray_caption_deep", "Show the tray icon with Open and Quit while WhatNext runs. Closing the window still quits in this build"),
     ("about_page.unofficial", "Unofficial client"),
-    ("about_page.unofficial_body", "whatNext is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. \"WhatsApp\" is a trademark of its respective owner."),
+    ("about_page.unofficial_body", "WhatNext is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. \"WhatsApp\" is a trademark of its respective owner."),
     ("about_page.update", "Update"),
     ("about_page.update_now", "Update now"),
     ("about_page.updates", "Updates"),
@@ -376,6 +528,7 @@ pub const EN: &[(&str, &str)] = &[
     ("account.log_out_body", "Do you want to log out?"),
     ("account.log_out_title", "Log out?"),
     ("account.manage_profiles", "Manage profiles"),
+    ("account.not_stored", "That account is not stored on this device."),
     ("account.quit", "Quit"),
     ("account.stored_account", "Stored account"),
     ("advanced_page.animations", "Animations"),
@@ -383,10 +536,12 @@ pub const EN: &[(&str, &str)] = &[
     ("advanced_page.behavior", "Behavior"),
     ("advanced_page.cache_size", "Cache size"),
     ("advanced_page.debug", "Debug logging"),
-    ("advanced_page.debug_caption", "Verbose local logs for bug reports. Applies when whatNext restarts."),
+    ("advanced_page.debug_caption", "Verbose local logs for bug reports. Applies when WhatNext restarts."),
     ("advanced_page.frame_cap", "Frame rate cap"),
     ("advanced_page.frame_cap_unlimited", "Unlimited"),
-    ("advanced_page.intro", "These settings belong to whatNext itself, not to your WhatsApp account."),
+    ("advanced_page.high_contrast", "Increase contrast"),
+    ("advanced_page.high_contrast_caption", "Stronger text, borders and focus ring"),
+    ("advanced_page.intro", "These settings belong to WhatNext itself, not to your WhatsApp account."),
     ("advanced_page.language", "App language"),
     ("advanced_page.language_en", "English"),
     ("advanced_page.language_id", "Bahasa Indonesia"),
@@ -404,13 +559,13 @@ pub const EN: &[(&str, &str)] = &[
     ("advanced_page.renderer_wgpu_short", "Wgpu"),
     ("advanced_page.title", "Advanced"),
     ("app_lock.body", "This code only gates this window on this device. It does not encrypt your chats. Forgot it? Log out from your phone's linked devices to remove it."),
-    ("app_lock.caption", "Ask for the local lock code when whatNext starts. The code gates this window on this device only; it does not encrypt your chats."),
+    ("app_lock.caption", "Ask for the local lock code when WhatNext starts. The code gates this window on this device only; it does not encrypt your chats."),
     ("app_lock.change_title", "Change lock code"),
     ("app_lock.clear", "Clear"),
     ("app_lock.confirm_password", "Enter the password again to confirm"),
     ("app_lock.confirm_pin", "Enter the PIN again to confirm"),
     ("app_lock.continue", "Continue"),
-    ("app_lock.create_body", "This code will gate the whole whatNext window at launch and whenever you lock it. It stays on this device and does not encrypt your chats."),
+    ("app_lock.create_body", "This code will gate the whole WhatNext window at launch and whenever you lock it. It stays on this device and does not encrypt your chats."),
     ("app_lock.create_password", "Choose a password"),
     ("app_lock.create_pin", "Choose a PIN of at least 4 digits"),
     ("app_lock.create_title", "Create a lock code"),
@@ -421,27 +576,30 @@ pub const EN: &[(&str, &str)] = &[
     ("app_lock.disable", "Turn off"),
     ("app_lock.disable_body", "Enter your lock code to turn off app lock. The code itself stays for locked chats."),
     ("app_lock.disable_title", "Turn off app lock"),
-    ("app_lock.enter_password", "Enter your password to open whatNext"),
+    ("app_lock.enter_password", "Enter your password to open WhatNext"),
     ("app_lock.enter_password_prompt", "Enter your password"),
-    ("app_lock.enter_pin", "Enter your PIN to open whatNext"),
+    ("app_lock.enter_pin", "Enter your PIN to open WhatNext"),
     ("app_lock.enter_pin_prompt", "Enter your PIN"),
     ("app_lock.forgot", "Forgot it? Log out from your phone's linked devices to remove it."),
     ("app_lock.group", "App lock"),
-    ("app_lock.lock_now", "Lock whatNext"),
+    ("app_lock.lock_now", "Lock WhatNext"),
     ("app_lock.lock_now_sub", "Show the lock screen now"),
     ("app_lock.mismatch", "Those codes do not match. Choose the code again."),
     ("app_lock.open_advanced", "Open Advanced settings"),
-    ("app_lock.panel_sub", "Require a code to open whatNext"),
+    ("app_lock.panel_sub", "Require a code to open WhatNext"),
     ("app_lock.password", "Password"),
     ("app_lock.pin_too_short", "Use at least 4 digits."),
-    ("app_lock.privacy_pointer", "App lock is a whatNext setting, separate from your WhatsApp settings. It lives in Advanced settings."),
-    ("app_lock.privacy_pointer_deep", "App lock is a whatNext setting, separate from your WhatsApp settings. It lives under Advanced on the settings panel."),
+    ("app_lock.privacy_pointer", "App lock is a WhatNext setting, separate from your WhatsApp settings. It lives in Advanced settings."),
+    ("app_lock.privacy_pointer_deep", "App lock is a WhatNext setting, separate from your WhatsApp settings. It lives under Advanced on the settings panel."),
     ("app_lock.save_failed", "The code could not be saved on this device. Nothing changed."),
     ("app_lock.title", "App lock"),
     ("app_lock.use_password", "Use password instead"),
     ("app_lock.use_pin", "Use PIN instead"),
     ("app_lock.wrong", "That code does not match. Failed attempts: {count}."),
-    ("appearance.custom_colors_note", "Custom colors live in Custom theme under the whatNext section of the settings panel, separate from the native theme."),
+    ("appearance.app_icon", "App icon"),
+    ("appearance.app_theme", "App theme"),
+    ("appearance.chat_theme", "Chat theme"),
+    ("appearance.custom_colors_note", "Custom colors live in Custom theme under the WhatNext section of the settings panel, separate from the native theme."),
     ("appearance.doodle", "Chat doodle background"),
     ("appearance.doodle_caption", "A faint doodle pattern behind the messages in every chat."),
     ("appearance.theme", "Theme"),
@@ -506,6 +664,64 @@ pub const EN: &[(&str, &str)] = &[
     ("attach.still_sending", "Still sending the previous files…"),
     ("attach.view_once", "View once: the photo opens one time, then it is gone"),
     ("attach.wrong_kind", "that file type does not belong here"),
+    ("backend.attachment_empty", "That attachment is empty."),
+    ("backend.broadcast_recipient_limit", "A broadcast list can have up to 256 recipients"),
+    ("backend.channel_admin_delete_updates", "Only channel admins can delete channel updates."),
+    ("backend.channel_admin_edit", "Only channel admins can edit the channel."),
+    ("backend.channel_admin_edit_updates", "Only channel admins can edit channel updates."),
+    ("backend.channel_admin_follower_mute", "Only channel admins can change the follower-activity mute."),
+    ("backend.channel_admin_photo_change", "Only channel admins can change the channel photo."),
+    ("backend.channel_admin_photo_remove", "Only channel admins can remove the channel photo."),
+    ("backend.channel_admin_post", "Only channel admins can post to the channel."),
+    ("backend.channel_name_required", "Channel name is required."),
+    ("backend.channel_owner_demote", "Only the channel owner can demote an admin."),
+    ("backend.channel_owner_transfer", "Only the channel owner can transfer ownership."),
+    ("backend.channel_update_empty", "The update cannot be empty."),
+    ("backend.chat_not_broadcast_list", "that chat is not a broadcast list"),
+    ("backend.comment_not_commentable", "A comment cannot be commented on."),
+    ("backend.comments_community_announcement", "Comments belong to a community announcement group."),
+    ("backend.community_name_required", "community name is required"),
+    ("backend.contact_name_phone_required", "A contact needs a name and a phone number."),
+    ("backend.deleted_message_not_pinnable", "A deleted message cannot be pinned."),
+    ("backend.deleted_message_not_reactable", "A deleted message cannot be reacted to."),
+    ("backend.event_not_answerable", "That event cannot be answered."),
+    ("backend.event_not_editable", "That event cannot be edited."),
+    ("backend.group_admins_report_only_group", "Only a group carries admins to report to."),
+    ("backend.group_invite_link_only_group", "Only a group carries an invite link."),
+    ("backend.group_name_required", "Group name is required."),
+    ("backend.group_participants_only_group", "Only a group carries participants."),
+    ("backend.group_photo_only_group", "Only a group can carry a group photo."),
+    ("backend.group_settings_only_group", "Only a group carries group settings."),
+    ("backend.history_share_none", "No history share is waiting to be retried in this group."),
+    ("backend.interactive_not_answerable", "That choice cannot be answered."),
+    ("backend.invite_link_required", "invite link is required"),
+    ("backend.media_unavailable_session", "That media is not available in this session."),
+    ("backend.member_not_in_group", "That member is not in this group."),
+    ("backend.message_already_deleted", "This message was already deleted."),
+    ("backend.message_deleted", "This message was deleted."),
+    ("backend.message_not_commentable", "This message cannot be commented on."),
+    ("backend.message_not_disappearing", "Only a disappearing message can be kept."),
+    ("backend.message_not_resendable", "This message cannot be resent."),
+    ("backend.message_not_video", "That message is not a video."),
+    ("backend.nothing_to_save", "Nothing to save."),
+    ("backend.order_unavailable", "That order is no longer available."),
+    ("backend.own_message_not_reportable", "Your own message cannot be reported."),
+    ("backend.participant_not_contact_chat", "A participant is not a contact chat."),
+    ("backend.participant_required", "Add at least one participant."),
+    ("backend.poll_not_votable", "That poll cannot be voted on."),
+    ("backend.poll_option_unavailable", "That poll option is no longer available."),
+    ("backend.privacy_audience_unavailable", "that audience is not available for this setting"),
+    ("backend.privacy_no_exceptions", "that setting has no exception list"),
+    ("backend.quick_reply_unavailable", "That quick reply is no longer available."),
+    ("backend.recipient_required", "Pick at least one recipient"),
+    ("backend.request_not_pending", "That request is no longer pending."),
+    ("backend.status_author_no_updates", "That author has no status updates here."),
+    ("backend.status_no_media_to_save", "That status has no photo or video to save."),
+    ("backend.status_not_forwardable", "That status cannot be forwarded."),
+    ("backend.subgroup_name_required", "group name is required"),
+    ("backend.valid_phone_or_address", "Enter a valid phone number or address."),
+    ("backend.view_once_not_forwardable", "View-once media cannot be forwarded."),
+    ("backend.view_once_not_savable", "View-once media cannot be saved."),
     ("bug_center.area_app", "App"),
     ("bug_center.area_calls", "Calls"),
     ("bug_center.area_export", "Export"),
@@ -567,7 +783,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.always_open", "Always open"),
     ("business.appointment_only", "Appointment only"),
     ("business.appointments_only", "Appointments only"),
-    ("business.automatic_messages_unavailable", "Automatic messages are not available on linked devices yet"),
+    ("business.automatic_messages_unavailable", "Automatic messages are not available in WhatNext yet"),
     ("business.away_caption", "Reply automatically when you're away"),
     ("business.away_send", "Send away message"),
     ("business.away_send_caption", "Automatically reply when you're away"),
@@ -584,7 +800,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.catalog_add_caption", "Add items to showcase your products and services."),
     ("business.catalog_add_item", "Add new item"),
     ("business.catalog_edit_item", "Edit item"),
-    ("business.catalog_edit_unavailable", "Editing the catalog is not available on linked devices yet"),
+    ("business.catalog_edit_unavailable", "Editing the catalog is not available in WhatNext yet"),
     ("business.catalog_empty", "This business shows no catalog items."),
     ("business.catalog_empty_title", "No catalog items"),
     ("business.catalog_failed", "The catalog could not be loaded."),
@@ -654,7 +870,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.order_items", "{count} items"),
     ("business.order_no_token", "This order's message carried no token, so its details cannot be loaded."),
     ("business.order_one_item", "1 item"),
-    ("business.order_place_unavailable", "Placing an order is not available on linked devices yet"),
+    ("business.order_place_unavailable", "Placing an order is not available in WhatNext yet."),
     ("business.order_status_accepted", "Accepted"),
     ("business.order_status_declined", "Declined"),
     ("business.order_status_inquiry", "Inquiry"),
@@ -662,7 +878,7 @@ pub const EN: &[(&str, &str)] = &[
     ("business.order_total", "Total"),
     ("business.order_unavailable", "Order unavailable"),
     ("business.order_unavailable_caption", "This order is no longer available."),
-    ("business.order_update_unavailable", "Updating an order is not available on linked devices yet"),
+    ("business.order_update_unavailable", "Updating an order is not available in WhatNext yet."),
     ("business.orders_caption", "Track orders from your catalog"),
     ("business.orders_empty", "No orders yet"),
     ("business.orders_empty_caption", "Orders from your catalog will show here."),
@@ -686,6 +902,8 @@ pub const EN: &[(&str, &str)] = &[
     ("business.payments_history_empty", "No payment history"),
     ("business.payments_history_empty_caption", "Payments you send and receive will show here."),
     ("business.payments_methods", "Payment methods"),
+    ("business.payments_unavailable_body", "Payment methods and history cannot be shown here, and no payment can be sent or received from WhatNext yet. Orders from your catalog still show under Orders."),
+    ("business.product", "Product"),
     ("business.product_sold_by", "Sold by {name}"),
     ("business.profile_caption", "Address, hours, email, websites"),
     ("business.profile_copied", "Business profile copied."),
@@ -756,6 +974,7 @@ pub const EN: &[(&str, &str)] = &[
     ("channels.photo_unusable", "That image cannot be used: {error}"),
     ("channels.post_unavailable", "That post is no longer available."),
     ("channels.reaction_loading", "Loading this channel's updates. Try the reaction again in a moment."),
+    ("channels.row_unread", "{count} unread"),
     ("channels.search_hint", "Search"),
     ("channels.still_loading", "That channel is still loading. Try again in a moment."),
     ("channels.unfollow", "Unfollow"),
@@ -774,13 +993,27 @@ pub const EN: &[(&str, &str)] = &[
     ("chats.add_contact", "Add contact"),
     ("chats.archive_chat", "Archive chat"),
     ("chats.archive_selected", "Archive selected"),
+    ("chats.archived_banner", "These chats stay archived when new messages are received. Tap to change."),
+    ("chats.archived_banner_unarchive", "These chats move back to your chat list when new messages are received. Tap to change."),
     ("chats.archived_empty", "No archived chats"),
     ("chats.archived_explainer", "These chats stay archived when new messages are received. To change this experience, go to Settings > Chats on your phone."),
+    ("chats.archived_explainer_unarchive", "These chats move back to your chat list when new messages are received. To change this experience, go to Settings > Chats on your phone."),
+    ("chats.broadcast_count", "{count} of {max} recipients"),
+    ("chats.broadcast_delete_title", "Delete broadcast list?"),
+    ("chats.broadcast_edit", "Edit broadcast list"),
+    ("chats.broadcast_empty", "No broadcast lists yet"),
+    ("chats.broadcast_empty_caption", "Send a message to many people at once. Only people who have saved your number will receive it."),
+    ("chats.broadcast_full", "A broadcast list can have up to {max} recipients."),
+    ("chats.broadcast_lists", "Broadcast lists"),
+    ("chats.broadcast_new", "New broadcast list"),
+    ("chats.broadcast_recipients", "Add recipients"),
     ("chats.checking_username", "Checking the username..."),
     ("chats.connection_stopped", "Connection stopped."),
     ("chats.country", "Country"),
     ("chats.delete_selected", "Delete selected"),
     ("chats.delete_selected_confirm", "Delete selected chats?"),
+    ("chats.discard_body", "Your picks on this page will be lost."),
+    ("chats.discard_title", "Discard changes?"),
     ("chats.draft", "Draft:"),
     ("chats.filter_all", "All"),
     ("chats.filter_archived", "Archived"),
@@ -791,6 +1024,7 @@ pub const EN: &[(&str, &str)] = &[
     ("chats.filter_unread", "Unread"),
     ("chats.first_name", "First name"),
     ("chats.last_name", "Last name"),
+    ("chats.loading", "Loading your chats"),
     ("chats.mark_read", "Mark as read"),
     ("chats.mark_read_selected", "Mark selected as read"),
     ("chats.message_username", "Message {username}"),
@@ -809,13 +1043,17 @@ pub const EN: &[(&str, &str)] = &[
     ("chats.none_yet", "No chats yet. Start a new one."),
     ("chats.not_on_whatsapp", "{phone} is not on WhatsApp."),
     ("chats.phone", "Phone"),
+    ("chats.phone_invalid", "Enter a valid phone number."),
     ("chats.phone_number", "Phone number"),
+    ("chats.recipient_many", "{count} recipients"),
+    ("chats.recipient_one", "1 recipient"),
     ("chats.row_mentioned", "mentioned"),
     ("chats.row_muted", "muted"),
     ("chats.row_pinned", "pinned"),
     ("chats.save_name_required", "Enter a first name to save the contact."),
     ("chats.saving_contact", "Saving the contact..."),
     ("chats.search_hint", "Search or start new chat"),
+    ("chats.search_hint_mobile", "Ask Meta AI or search"),
     ("chats.search_name_number_username", "Search name, number, or @username"),
     ("chats.select_chats", "Select chats"),
     ("chats.select_country", "Select country"),
@@ -825,6 +1063,8 @@ pub const EN: &[(&str, &str)] = &[
     ("chats.typing_named", "{name} is typing..."),
     ("chats.unarchive_chat", "Unarchive chat"),
     ("chats.unarchive_selected", "Unarchive selected"),
+    ("chats.unavailable_contact", "Unavailable contact"),
+    ("chats.unavailable_picks", "Some selected contacts cannot be added here. Remove them to continue."),
     ("chats.unmute_chat", "Unmute"),
     ("chats.username_key_required", "{username} asks for a username key before it can be found."),
     ("chats.username_not_found", "No WhatsApp account uses {username}."),
@@ -832,6 +1072,7 @@ pub const EN: &[(&str, &str)] = &[
     ("chats_page.animated_autoplay", "Autoplay animated images"),
     ("chats_page.animated_autoplay_caption", "Make emoji and GIFs move automatically"),
     ("chats_page.archive_all", "Archive all chats"),
+    ("chats_page.archived_chats", "Archived chats"),
     ("chats_page.backup", "Chat backup"),
     ("chats_page.backup_daily", "Daily"),
     ("chats_page.backup_encrypted", "End-to-end encrypted backup"),
@@ -841,19 +1082,20 @@ pub const EN: &[(&str, &str)] = &[
     ("chats_page.backup_note", "Back up your chats so you can restore them on a new device. Media included in a backup counts against your storage."),
     ("chats_page.backup_now", "Back up now"),
     ("chats_page.backup_to", "Back up to"),
-    ("chats_page.backup_unavailable", "whatNext cannot create or restore chat backups yet. Your chats stay in the encrypted archive on this device."),
+    ("chats_page.backup_unavailable", "WhatNext cannot create or restore chat backups yet. Your chats stay in the encrypted archive on this device."),
     ("chats_page.backup_videos", "Include videos"),
     ("chats_page.backup_videos_caption", "Videos make backups larger and slower"),
     ("chats_page.backup_weekly", "Weekly"),
     ("chats_page.chat_settings", "Chat settings"),
     ("chats_page.clear_all", "Clear all chats"),
+    ("chats_page.default_reactions", "Default reactions"),
     ("chats_page.delete_all", "Delete all chats"),
     ("chats_page.display", "Display"),
     ("chats_page.enter_sends", "Enter to send"),
     ("chats_page.enter_sends_caption", "The Enter key will send your message"),
     ("chats_page.export_chat", "Export chat"),
     ("chats_page.export_chat_caption", "Send a copy of a chat history"),
-    ("chats_page.export_unavailable", "Exporting a chat is not available in whatNext yet. Archive, clear and delete below act on every chat at once."),
+    ("chats_page.export_unavailable", "Exporting a chat is not available in WhatNext yet. Archive, clear and delete below act on every chat at once."),
     ("chats_page.font_large", "Large"),
     ("chats_page.font_medium", "Medium"),
     ("chats_page.font_size", "Font size"),
@@ -863,6 +1105,11 @@ pub const EN: &[(&str, &str)] = &[
     ("chats_page.keep_archived", "Keep chats archived"),
     ("chats_page.keep_archived_caption", "Archived chats stay archived when new messages arrive"),
     ("chats_page.last_backup", "Last backup: {line}"),
+    ("chats_page.media_visibility", "Media visibility"),
+    (
+        "chats_page.media_visibility_caption",
+        "Show newly downloaded media in your device gallery.",
+    ),
     ("chats_page.no_backup", "No backup yet"),
     ("chats_page.preview_answer", "Exactly like native."),
     ("chats_page.preview_question", "How does this look?"),
@@ -876,8 +1123,16 @@ pub const EN: &[(&str, &str)] = &[
         "Words you use that the dictionary does not know, separated by commas",
     ),
     ("chats_page.spell_personal_hint", "Separate words by commas"),
+    ("chats_page.sticker_suggestions", "Sticker suggestions"),
+    (
+        "chats_page.sticker_suggestions_caption",
+        "See suggested stickers while typing a message",
+    ),
     ("chats_page.theme_system_default", "System default"),
     ("chats_page.title", "Chat"),
+    ("chats_page.transfer_chats", "Transfer chats"),
+    ("chats_page.voice_transcripts", "Voice message transcripts"),
+    ("chats_page.voice_transcripts_caption", "Read new voice messages aloud"),
     ("chats_page.wallpaper", "Chat wallpaper"),
     ("chats_page.wallpaper_accent_tint", "Accent tint"),
     ("chats_page.wallpaper_chat_tint", "Chat tint"),
@@ -895,11 +1150,14 @@ pub const EN: &[(&str, &str)] = &[
     ("common.delete", "Delete"),
     ("common.done", "Done"),
     ("common.edit", "Edit"),
+    ("common.loading", "Loading..."),
     ("common.mute", "Mute"),
+    ("common.next", "Next"),
     ("common.ok", "OK"),
     ("common.open", "Open"),
     ("common.remove", "Remove"),
     ("common.remove_named", "Remove {name}"),
+    ("common.retry", "Retry"),
     ("common.save", "Save"),
     ("common.saving", "Saving…"),
     ("common.send", "Send"),
@@ -937,7 +1195,8 @@ pub const EN: &[(&str, &str)] = &[
     ("composer.send_label", "Send message"),
     ("composer.voice_message", "Record voice message"),
     ("connect.code_expired", "That pairing code expired. Request a new one."),
-    ("connect.demo_body", "Pairing is not real in the demo, and there is no code to scan. Run whatNext in live mode to link an account."),
+    ("connect.crash_restart", "Restart WhatNext"),
+    ("connect.demo_body", "Pairing is not real in the demo, and there is no code to scan. Run WhatNext in live mode to link an account."),
     ("connect.demo_title", "Demo mode"),
     ("connect.disclaimer", "Unofficial client. Using it may be against WhatsApp's terms of service."),
     ("connect.enter_code_on_phone", "Enter this code on your phone"),
@@ -949,8 +1208,11 @@ pub const EN: &[(&str, &str)] = &[
     ("connect.link_with_number", "Log in with phone number"),
     ("connect.link_with_qr", "Log in with QR code"),
     ("connect.linked_devices", "Linked devices"),
+    ("connect.lock_now", "Lock now"),
     ("connect.need_help", "Need help?"),
     ("connect.no_account", "Don't have a WhatsApp account?"),
+    ("connect.offline_sub", "Check your internet connection."),
+    ("connect.offline_title", "No connection"),
     ("connect.passkey_confirm_body", "Check this code matches the one shown for this link, then confirm."),
     ("connect.passkey_confirm_button", "Confirm"),
     ("connect.passkey_phone_authenticating", "Waiting for the approval on your phone…"),
@@ -973,6 +1235,7 @@ pub const EN: &[(&str, &str)] = &[
     ("connect.passkey_verifying", "Passkey accepted. Finishing the link…"),
     ("connect.passkey_waiting_body", "WhatsApp requires a passkey check for this account before this computer can link. Choose how to present the passkey saved for WhatsApp."),
     ("connect.phone_subtitle", "Select your country, then enter your phone number."),
+    ("connect.reconnecting", "Reconnecting\u{2026}"),
     ("connect.search_country", "Search country"),
     ("connect.start_fresh", "Start fresh"),
     ("connect.start_fresh_body", "Your saved chats cannot be opened. Starting fresh sets them aside in a backup folder and starts over. You will need to link your phone again."),
@@ -990,6 +1253,7 @@ pub const EN: &[(&str, &str)] = &[
     ("connect.step_linked_devices", "Tap Menu or Settings and select Linked devices"),
     ("connect.step_open_phone", "Open WhatsApp on your phone"),
     ("connect.step_point_phone", "Point your phone to this screen to capture the code"),
+    ("connect.syncing", "Syncing\u{2026}"),
     ("connect.terms_privacy", "Terms & Privacy Policy"),
     ("connect.test_mode_line", "Test mode, {status}"),
     ("connect.title", "Scan to log in"),
@@ -1009,10 +1273,13 @@ pub const EN: &[(&str, &str)] = &[
     ("conversation.disappearing_off_notice", "Disappearing messages turned off."),
     ("conversation.disappearing_set", "Disappearing messages set to {duration}. New messages will disappear after that time."),
     ("conversation.editing_message", "Editing message"),
+    ("conversation.empty_encrypted", "End-to-end encrypted"),
+    ("conversation.empty_guidance", "Select a chat to start messaging."),
     ("conversation.encryption_notice", "Messages and calls are end-to-end encrypted. Only people in this chat can read, listen to, or share them. Click to learn more."),
     ("conversation.history_boundary", "Use WhatsApp on your phone to see messages from before {date}."),
     ("conversation.kept", "Kept"),
     ("conversation.list_open", "View list"),
+    ("conversation.loading_history", "Loading older messages"),
     ("conversation.mark_unread", "Mark as unread"),
     ("conversation.more_options", "More options"),
     ("conversation.mute_1_week", "Mute for 1 week"),
@@ -1029,6 +1296,68 @@ pub const EN: &[(&str, &str)] = &[
     ("conversation.select_messages", "Select messages"),
     ("conversation.selected_count", "{count} selected"),
     ("conversation.star_selected", "Star"),
+    ("conversation.summary_ai_response", "AI response"),
+    ("conversation.summary_audio_format", "{format} audio file"),
+    ("conversation.summary_buttons", "Buttons"),
+    ("conversation.summary_call", "Call"),
+    ("conversation.summary_channel_invite", "Channel invite"),
+    ("conversation.summary_channel_update", "Channel update"),
+    ("conversation.summary_conditionally_revealed", "Conditionally revealed message"),
+    ("conversation.summary_contact_card", "Contact card"),
+    ("conversation.summary_deleted_update", "Deleted update"),
+    ("conversation.summary_encrypted_message", "Encrypted message"),
+    ("conversation.summary_encrypted_reaction", "Encrypted reaction"),
+    ("conversation.summary_encrypted_response", "Encrypted response"),
+    ("conversation.summary_group_invite", "Group invite"),
+    ("conversation.summary_group_status", "Group status"),
+    ("conversation.summary_invoice", "Invoice"),
+    ("conversation.summary_list", "List"),
+    ("conversation.summary_live_location", "Live location"),
+    ("conversation.summary_location_request", "Location request"),
+    ("conversation.summary_message", "Message"),
+    ("conversation.summary_music", "Music"),
+    ("conversation.summary_notice", "Notice"),
+    ("conversation.summary_notice_biz_intro", "This chat is with a business account. Click for more info."),
+    ("conversation.summary_notice_biz_intro_verified", "This chat is with {name}'s verified account. Click for more info."),
+    ("conversation.summary_notice_biz_no_longer", "{name} is no longer registered as a business account."),
+    ("conversation.summary_notice_biz_now_fb", "{name} now uses Facebook and other companies to manage its WhatsApp conversations. Click to learn how this changes privacy in this chat."),
+    ("conversation.summary_notice_biz_now_self", "{name} now uses Facebook to manage its WhatsApp conversations. Click to learn how this changes privacy in this chat."),
+    ("conversation.summary_notice_biz_platform_bsp", "This business works with other companies to manage this chat. Click to learn more."),
+    ("conversation.summary_notice_biz_platform_fb", "This business uses a secure service from Meta to manage this chat. Click to learn more."),
+    ("conversation.summary_notice_biz_platform_now_bsp", "This business is now working with other companies to manage this chat. Click to learn more."),
+    ("conversation.summary_notice_biz_platform_now_fb", "This business is now using a secure service from Meta to manage this chat. Click to learn more."),
+    ("conversation.summary_notice_biz_unverified", "This chat is with a business account. Click to learn more about privacy in this chat."),
+    ("conversation.summary_notice_biz_unverified_fb", "This chat is with a business account that uses Facebook and other companies to manage its WhatsApp conversations. Click to learn more about privacy in this chat."),
+    ("conversation.summary_notice_biz_unverified_self", "This chat is with a business account that uses Facebook to manage its WhatsApp conversations. Click to learn more about privacy in this chat."),
+    ("conversation.summary_notice_encryption", "Messages and calls are end-to-end encrypted."),
+    ("conversation.summary_notice_encryption_now", "Messages and calls are now end-to-end encrypted."),
+    ("conversation.summary_notice_meta_ai_1p", "AI from Meta receives messages to improve AI quality and generate messages for this business. Click to learn more"),
+    ("conversation.summary_notice_meta_ai_3p", "This AI is from a third-party developer. Meta receives your AI chats to improve its AI quality. Tap to learn more"),
+    ("conversation.summary_otp_notice", "You received a one-time passcode. For added security, you can only see it on your primary device for WhatsApp. Learn more"),
+    ("conversation.summary_payment", "Payment"),
+    ("conversation.summary_payment_invite", "Payment invite"),
+    ("conversation.summary_payment_reminder", "Payment reminder"),
+    ("conversation.summary_payment_request", "Payment request"),
+    ("conversation.summary_payment_request_cancelled", "Payment request cancelled"),
+    ("conversation.summary_payment_request_declined", "Payment request declined"),
+    ("conversation.summary_phone_number_request", "Phone number request"),
+    ("conversation.summary_poll_option_added", "Poll option added"),
+    ("conversation.summary_poll_results", "Poll results"),
+    ("conversation.summary_question", "Question"),
+    ("conversation.summary_question_answer", "Question answer"),
+    ("conversation.summary_reply", "Reply"),
+    ("conversation.summary_scheduled_call", "Scheduled call"),
+    ("conversation.summary_scheduled_call_edited", "Scheduled call edited"),
+    ("conversation.summary_shared_chat_history", "Shared chat history"),
+    ("conversation.summary_shared_location", "Shared location"),
+    ("conversation.summary_status_mention", "Status mention"),
+    ("conversation.summary_sticker_pack", "Sticker pack"),
+    ("conversation.summary_template_message", "Template message"),
+    ("conversation.summary_unavailable_message", "Unavailable message"),
+    ("conversation.system_album", "Album"),
+    ("conversation.system_channel_comment", "Channel comment"),
+    ("conversation.system_pinned_message", "Pinned a message"),
+    ("conversation.system_unpinned_message", "Unpinned a message"),
     ("conversation.type_message", "Type a message"),
     ("conversation.typing", "typing…"),
     ("conversation.unknown_business_safety", "This business won't see if you read their messages until you reply or add them as a contact."),
@@ -1092,6 +1421,20 @@ pub const EN: &[(&str, &str)] = &[
     ("custom_theme.theme_sub", "Chat color and wallpaper will change."),
     ("custom_theme.title", "Custom theme"),
     ("custom_theme.wallpaper", "Wallpaper"),
+    ("debug.count_showing", "{title} (showing {shown} of {total})"),
+    ("debug.export_contents", "The bundle contains: the redacted debug logs, the event timeline (JSON), a state summary (counts and mode only, no names or bodies), app/build info, and the latest crash report if one exists. It is written to the app data dir under debug/, nothing is uploaded anywhere; attach it to a GitHub issue yourself if you want to share it."),
+    ("debug.export_timeline", "Timeline right now: {entries} entries, none carrying a message body."),
+    ("debug.live_logs", "Live logs"),
+    ("debug.log_severity_all", "All"),
+    ("debug.log_severity_debug", "Debug+"),
+    ("debug.log_severity_error", "Error"),
+    ("debug.log_severity_info", "Info+"),
+    ("debug.log_severity_warn", "Warn+"),
+    ("debug.no_log_entries", "(no log entries match)"),
+    ("debug.overlay_backend", "backend events {rate}/s \u{b7} queued {queued}"),
+    ("debug.overlay_frame", "frame p95 {p95} ms \u{b7} {fps} fps over {measured} frames \u{b7} budget 16.7 ms"),
+    ("debug.overlay_frame_none", "frame: no frames measured yet"),
+    ("debug.overlay_memory", "memory {rss} \u{b7} archive {archive}"),
     ("e2ee.communities_prefix", "Your personal messages in communities are "),
     ("editor.add_text", "Add"),
     ("editor.apply", "Apply"),
@@ -1183,7 +1526,7 @@ pub const EN: &[(&str, &str)] = &[
     ("error.group_not_found", "That group could not be found. It may have been deleted or the link revoked."),
     ("error.no_call_in_progress", "There is no call in progress."),
     ("error.no_call_waiting", "There is no call waiting to answer."),
-    ("error.poll_unavailable", "This poll cannot be voted on from whatNext right now."),
+    ("error.poll_unavailable", "This poll cannot be voted on from WhatNext right now."),
     ("error.rate_limited", "WhatsApp is rate limiting this account. Wait a while and try again."),
     ("error.report", "Report"),
     ("event.add_guest", "Add guest"),
@@ -1263,19 +1606,22 @@ pub const EN: &[(&str, &str)] = &[
     ("group.report_sent", "Reported to the group admins."),
     ("groups.add_participants", "Add participants"),
     ("groups.add_photo", "Add photo"),
+    ("groups.create", "Create group"),
+    ("groups.full", "A group can have up to {max} participants."),
     ("groups.name_label", "Group subject"),
     ("groups.name_required", "Give the group a name first."),
     ("groups.new_title", "New group"),
+    ("groups.participants_count", "{count} of {max} participants"),
     ("help_page.about_row", "About"),
     ("help_page.contact_us", "Contact us"),
-    ("help_page.group_project", "The whatNext project"),
+    ("help_page.group_project", "The WhatNext project"),
     ("help_page.group_whatsapp", "WhatsApp help"),
     ("help_page.help_center", "Help Center"),
     ("help_page.privacy_policy", "Privacy Policy"),
     ("help_page.releases", "Releases"),
     ("help_page.tagline", "An unofficial WhatsApp client for desktop, written in Rust."),
     ("help_page.terms", "Terms and privacy policy"),
-    ("help_page.unofficial_note", "whatNext is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc."),
+    ("help_page.unofficial_note", "WhatNext is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc."),
     ("help_page.whatsapp_note", "WhatsApp's and Meta's own pages. They cover the WhatsApp service and your WhatsApp account, not this app."),
     ("labels.chat_count_many", "{count} chats"),
     ("labels.chat_count_one", "1 chat"),
@@ -1290,6 +1636,8 @@ pub const EN: &[(&str, &str)] = &[
     ("labels.name_in_use", "This name is in use. Choose a different name."),
     ("labels.name_required", "Choose a name for your label."),
     ("labels.new", "New label"),
+    ("labels.no_chats", "No chats with this label"),
+    ("labels.remove_from_label", "Remove from label"),
     ("labels.title", "Labels"),
     ("lists.add_people", "Add people or groups"),
     ("lists.add_to_list", "Add to list"),
@@ -1329,6 +1677,7 @@ pub const EN: &[(&str, &str)] = &[
     ("menu.delivered_to", "Delivered to"),
     ("menu.downloading", "Downloading\u{2026}"),
     ("menu.forward", "Forward…"),
+    ("menu.keep", "Keep"),
     ("menu.message_info", "Message info"),
     ("menu.message_info_live_only", "Detailed receipt events appear here in live mode."),
     ("menu.pin_24h", "Pin for 24 hours"),
@@ -1352,9 +1701,11 @@ pub const EN: &[(&str, &str)] = &[
     ("menu.status_sending", "Sending…"),
     ("menu.status_sent", "Sent"),
     ("menu.this_contact", "this contact"),
+    ("menu.unkeep", "Unkeep"),
     ("menu.unpin_message", "Unpin message"),
     ("menu.unstar", "Unstar"),
     ("message.audio_file", "Audio file"),
+    ("message.carousel", "Carousel"),
     ("message.deleted", "This message was deleted"),
     ("message.deleted_mine", "You deleted this message"),
     ("message.document", "Document"),
@@ -1434,7 +1785,7 @@ pub const EN: &[(&str, &str)] = &[
     ("notifications.on", "On"),
     ("notifications.outgoing_sound", "Play sound for outgoing messages"),
     ("notifications.outgoing_sound_caption", "Play a short sound when your message is sent"),
-    ("notifications.permission_note", "If notifications do not appear, check that whatNext is allowed to send notifications in your device settings."),
+    ("notifications.permission_note", "If notifications do not appear, check that WhatNext is allowed to send notifications in your device settings."),
     ("notifications.preview", "Show preview"),
     ("notifications.preview_caption", "Show message text in notifications"),
     ("notifications.show", "Show notifications"),
@@ -1447,7 +1798,7 @@ pub const EN: &[(&str, &str)] = &[
     ("notifications.status_row", "Status"),
     ("notifications.status_title", "Status"),
     ("notifications.test", "Send a test notification"),
-    ("notifications.test_body", "This is a test notification from whatNext."),
+    ("notifications.test_body", "This is a test notification from WhatNext."),
     ("notifications.test_send", "Send"),
     ("photo.unavailable", "Photo unavailable"),
     ("photo.view_once_not_loaded", "That photo could not be loaded, so it has not been used up. You can try opening it again later."),
@@ -1491,6 +1842,7 @@ pub const EN: &[(&str, &str)] = &[
     ("presence.online", "online"),
     ("privacy.about_row", "About"),
     ("privacy.advanced_group", "Advanced"),
+    ("privacy.block_body", "Blocked contacts will no longer be able to call you or send you messages. This contact will not be notified."),
     ("privacy.block_contact", "Block a contact"),
     ("privacy.block_picker_none", "No direct chats left to block"),
     ("privacy.blocked", "Blocked contacts"),
@@ -1546,6 +1898,7 @@ pub const EN: &[(&str, &str)] = &[
     ("privacy.status_share_instagram", "Share to Instagram"),
     ("privacy.status_share_with", "Only share with"),
     ("privacy.status_shared_count", "Only share with {count} contacts"),
+    ("privacy.unblock_body", "This contact will be able to call you and send you messages again."),
     ("privacy.who_can_see", "Who can see my personal information"),
     ("profile.about", "About"),
     ("profile.add", "Add"),
@@ -1685,7 +2038,7 @@ pub const EN: &[(&str, &str)] = &[
     ("profile.my_saving", "Saving to your account…"),
     ("profile.my_title", "My profile"),
     ("profile.my_username", "Reserved username"),
-    ("profile.my_username_unavailable", "Username editing is not available in whatNext yet."),
+    ("profile.my_username_unavailable", "Username editing is not available in WhatNext yet."),
     ("profile.name_label", "Name"),
     ("profile.no_contacts_to_add", "No contacts to add"),
     ("profile.no_description", "No description yet."),
@@ -1707,6 +2060,7 @@ pub const EN: &[(&str, &str)] = &[
     ("profile.remove_group_photo_title", "Remove group photo?"),
     ("profile.remove_member_title", "Remove {name} from {group}?"),
     ("profile.remove_photo", "Remove photo"),
+    ("profile.report_contact", "Report contact"),
     ("profile.report_named", "Report {name}"),
     ("profile.reported_by", "Reported by {names}"),
     ("profile.reported_empty", "No messages have been reported in this group."),
@@ -1737,11 +2091,39 @@ pub const EN: &[(&str, &str)] = &[
     ("profile.verify_self_pending", "Messages to yourself are end-to-end encrypted. The security code for this chat is not available on this device yet: it appears here once the end-to-end session has been established, and then you can compare it with the code on your other device."),
     ("profile.verify_title", "Verify security code"),
     ("profile.you", "You"),
+    ("search.by_date", "Search by date"),
     ("search.clear", "Clear search"),
+    ("search.clear_recent_searches", "Clear recent searches"),
+    ("search.failed", "Search failed"),
     ("search.in_chat_hint", "Search in chat"),
+    ("search.kind_all", "All"),
+    ("search.kind_contact", "Contact"),
+    ("search.kind_documents", "Documents"),
+    ("search.kind_link", "Link"),
+    ("search.kind_links", "Links"),
+    ("search.kind_location", "Location"),
+    ("search.kind_media", "Photos & videos"),
+    ("search.loading", "Loading…"),
     ("search.next_match", "Next match"),
+    ("search.next_month", "Next month"),
     ("search.no_results", "No results"),
     ("search.previous_match", "Previous match"),
+    ("search.previous_month", "Previous month"),
+    ("search.recent_chats", "Recent chats"),
+    ("search.recent_searches", "Recent searches"),
+    ("search.remove_recent_search", "Remove recent search"),
+    ("search.section_chats", "Chats"),
+    ("search.section_messages", "Messages"),
+    ("search.select", "Select"),
+    ("search.session_only", "Searching this session only. Older messages are not included."),
+    ("search.unarchive", "Unarchive"),
+    ("search.weekday_fri", "Fri"),
+    ("search.weekday_mon", "Mon"),
+    ("search.weekday_sat", "Sat"),
+    ("search.weekday_sun", "Sun"),
+    ("search.weekday_thu", "Thu"),
+    ("search.weekday_tue", "Tue"),
+    ("search.weekday_wed", "Wed"),
     ("settings.about", "About"),
     ("settings.account_security", "Security"),
     ("settings.back_chats", "Back to chats"),
@@ -1754,10 +2136,18 @@ pub const EN: &[(&str, &str)] = &[
     ("settings.clear_downloads", "Clear downloads"),
     ("settings.clear_search", "Clear search"),
     ("settings.delete_account", "Delete my account"),
+    ("settings.door_unavailable", "This setting is not available in WhatNext yet."),
     ("settings.download_wifi", "Wi-Fi"),
     ("settings.download_wifi_mobile", "Wi-Fi + mobile"),
     ("settings.downloads_caption", "{size}; files you saved"),
     ("settings.free_up_space", "Free up space"),
+    ("settings.linked_active_now", "Active now"),
+    ("settings.linked_device_status", "Device status"),
+    ("settings.linked_loading", "Loading linked devices\u{2026}"),
+    ("settings.linked_none", "No linked devices"),
+    ("settings.linked_none_caption", "Devices you link will appear here."),
+    ("settings.linked_other_note", "Other linked devices are managed from WhatsApp on your phone."),
+    ("settings.linked_this_device", "This device"),
     ("settings.live_account", "Live account"),
     ("settings.manage_storage", "Manage storage"),
     ("settings.manage_storage_caption", "Review and delete large items"),
@@ -1766,6 +2156,29 @@ pub const EN: &[(&str, &str)] = &[
     ("settings.media_documents", "Documents"),
     ("settings.media_photos", "Photos"),
     ("settings.media_videos", "Videos"),
+    ("settings.mobile_accessibility", "Accessibility"),
+    ("settings.mobile_accessibility_sub", "Increase contrast, animations"),
+    ("settings.mobile_account", "Account"),
+    ("settings.mobile_account_sub", "Security notifications, change number"),
+    ("settings.mobile_app_language", "App language"),
+    ("settings.mobile_app_language_sub", "English (device language)"),
+    ("settings.mobile_appearance", "Appearance"),
+    ("settings.mobile_appearance_sub", "Chat theme, app icon, app theme"),
+    ("settings.mobile_broadcasts", "Broadcasts"),
+    ("settings.mobile_broadcasts_sub", "Manage lists and send broadcasts"),
+    ("settings.mobile_chats_sub", "Chat history, backup"),
+    ("settings.mobile_events", "Events"),
+    ("settings.mobile_events_sub", "View and manage events"),
+    ("settings.mobile_linked_sub", "Use WhatNext on other devices"),
+    ("settings.mobile_lists", "Lists"),
+    ("settings.mobile_lists_sub", "Manage people and groups"),
+    ("settings.mobile_notifications_sub", "Messages, groups & call ringtones"),
+    ("settings.mobile_parental", "Parental controls"),
+    ("settings.mobile_parental_sub", "Settings for your family"),
+    ("settings.mobile_qr_code", "QR code"),
+    ("settings.mobile_qr_code_sub", "Your contact QR code"),
+    ("settings.mobile_subscription", "Subscription"),
+    ("settings.mobile_subscription_sub", "Explore premium benefits"),
     ("settings.never", "Never"),
     ("settings.no_downloaded_media", "No downloaded media"),
     ("settings.no_downloaded_media_caption", "Media you save or play will appear here by chat."),
@@ -1778,6 +2191,7 @@ pub const EN: &[(&str, &str)] = &[
     ("settings.panel_chats_sub_wallpaper", "Theme, wallpaper, chat settings"),
     ("settings.panel_help", "Help and feedback"),
     ("settings.panel_help_sub", "Help Center, contact us, Privacy Policy"),
+    ("settings.panel_linked_sub", "This device, log out"),
     ("settings.panel_mood_hint", "Share a thought"),
     ("settings.panel_notifications_sub", "Messages, groups, sounds"),
     ("settings.panel_privacy", "Privacy"),
@@ -1794,14 +2208,14 @@ pub const EN: &[(&str, &str)] = &[
     ("settings.save_failed", "Could not save settings: {error}"),
     ("settings.security_notifications", "Security notifications"),
     ("settings.security_notifications_caption", "Get notified when a contact's security code changes"),
-    ("settings.security_notifications_unavailable", "whatNext cannot watch security code changes yet, so this notification cannot be turned on here. WhatsApp on your phone still reports them."),
+    ("settings.security_notifications_unavailable", "WhatNext cannot watch security code changes yet, so this notification cannot be turned on here. WhatsApp on your phone still reports them."),
     ("settings.storage_cached_videos", "Cached videos"),
     ("settings.storage_data", "Storage and data"),
     ("settings.storage_downloads", "Downloads"),
     ("settings.storage_note", "Chats and Other count this account on this device. Downloads and cached videos are shared folders, so they include media saved from other accounts on this device."),
     ("settings.storage_other", "Other"),
     ("settings.storage_unavailable", "Storage usage unavailable"),
-    ("settings.storage_unmeasured", "whatNext has not measured its storage yet."),
+    ("settings.storage_unmeasured", "WhatNext has not measured its storage yet."),
     ("settings.storage_used", "Storage used"),
     ("settings.sync_paused", "Sync paused"),
     ("settings.sync_paused_sub", "Some chats have not finished syncing. Sync continues when the connection returns."),
@@ -1848,9 +2262,10 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.channel_create_failed", "Creating the channel failed"),
     ("shell.channel_invite_unavailable", "Invite link is not available for this channel yet"),
     ("shell.channel_post_copied", "Post copied"),
-    ("shell.channel_report_unavailable", "Reporting a channel is not available in this client yet."),
+    ("shell.channel_report_unavailable", "Reporting a channel is not available in WhatNext yet."),
     ("shell.channel_save_failed", "Saving channel changes failed"),
     ("shell.chat_archived", "Chat archived"),
+    ("shell.chat_menu", "Chat menu"),
     ("shell.chat_unarchived", "Chat unarchived"),
     ("shell.chats_archived", "{count} chats archived"),
     ("shell.chats_unarchived", "{count} chats unarchived"),
@@ -1870,7 +2285,7 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.community_join_failed", "Joining by link failed"),
     ("shell.community_photo_failed", "The community photo could not be set."),
     ("shell.contact_add_no_chat", "A picked contact has no chat to add yet"),
-    ("shell.contact_save_unavailable", "Saving a contact is not available in this build yet"),
+    ("shell.contact_saved", "Contact saved"),
     ("shell.contact_unavailable", "That contact is no longer available."),
     ("shell.delete_all", "Delete all"),
     ("shell.delete_label_body", "This label will be deleted."),
@@ -1895,8 +2310,8 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.focus_message", "Message"),
     ("shell.focus_panel", "Panel"),
     ("shell.focus_picker", "Picker"),
-    ("shell.frame_failed", "Something went wrong drawing the window. The rest of whatNext is unaffected."),
-    ("shell.frame_failed_body", "whatNext is still running and your chats are safe. Try drawing the window again, or restart whatNext if this keeps happening."),
+    ("shell.frame_failed", "Something went wrong drawing the window. The rest of WhatNext is unaffected."),
+    ("shell.frame_failed_body", "WhatNext is still running and your chats are safe. Try drawing the window again, or restart WhatNext if this keeps happening."),
     ("shell.frame_failed_title", "The window could not be drawn"),
     ("shell.frame_retry", "Try again"),
     ("shell.gif_empty_file", "That GIF file is empty"),
@@ -1912,8 +2327,9 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.link_chat_missing", "That link points at a chat this account does not have."),
     ("shell.link_copied", "Link copied"),
     ("shell.link_demo", "Links open in the live client; the demo cannot follow them."),
-    ("shell.link_not_openable", "That link is not a whatNext link this build can open."),
+    ("shell.link_not_openable", "That link is not a WhatNext link this build can open."),
     ("shell.media_unavailable", "That media is no longer available"),
+    ("shell.message_menu", "Message menu"),
     ("shell.messages_deleted", "{deleted} messages deleted"),
     ("shell.missed_call", "Missed call"),
     ("shell.missed_call_from", "Missed call from {title}"),
@@ -1927,7 +2343,7 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.own_business_profile", "This is your own business profile"),
     ("shell.passkey_check_failed", "the passkey check could not be started"),
     ("shell.passkey_check_stopped", "the passkey check stopped unexpectedly"),
-    ("shell.payments_unavailable", "Payments are not available in this build"),
+    ("shell.payments_unavailable", "Payments are not available in WhatNext yet."),
     ("shell.phone_copied", "Phone number copied"),
     ("shell.pin_limit", "You can pin up to {count} chats"),
     ("shell.place_search_failed", "Place search failed. Check your connection."),
@@ -1944,13 +2360,13 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.report_title", "Report {name}?"),
     ("shell.saved_to", "Saved to {path}"),
     ("shell.select_chat_first", "Select a chat first"),
-    ("shell.settings_account_info_unavailable", "Requesting account info is not available in whatNext yet. Use WhatsApp on your phone to request your account report."),
+    ("shell.settings_account_info_unavailable", "Requesting account info is not available in WhatNext yet. Use WhatsApp on your phone to request your account report."),
     ("shell.settings_action_unavailable", "That settings action is not available in this build yet."),
-    ("shell.settings_backup_unavailable", "Chat backup is not available in whatNext yet. Your chats stay in the encrypted archive on this device."),
-    ("shell.settings_change_number_unavailable", "Changing your number is not available in whatNext yet. Use WhatsApp on your phone to change your number."),
-    ("shell.settings_delete_account_unavailable", "Deleting your account is not available in whatNext yet. Use WhatsApp on your phone if you want to delete your account."),
-    ("shell.settings_export_unavailable", "Exporting a chat is not available in whatNext yet."),
-    ("shell.settings_two_step_unavailable", "Two-step verification cannot be managed in whatNext yet. Use WhatsApp on your phone to turn it on or change your PIN."),
+    ("shell.settings_backup_unavailable", "Chat backup is not available in WhatNext yet. Your chats stay in the encrypted archive on this device."),
+    ("shell.settings_change_number_unavailable", "Changing your number is not available in WhatNext yet. Use WhatsApp on your phone to change your number."),
+    ("shell.settings_delete_account_unavailable", "Deleting your account is not available in WhatNext yet. Use WhatsApp on your phone if you want to delete your account."),
+    ("shell.settings_export_unavailable", "Exporting a chat is not available in WhatNext yet."),
+    ("shell.settings_two_step_unavailable", "Two-step verification cannot be managed in WhatNext yet. Use WhatsApp on your phone to turn it on or change your PIN."),
     ("shell.status_unavailable", "That status is no longer available."),
     ("shell.sticker_error", "Sticker: {error}"),
     ("shell.sticker_not_image", "Could not use {name}: that file is not an image"),
@@ -1961,8 +2377,8 @@ pub const EN: &[(&str, &str)] = &[
     ("shell.storage_downloads", "downloads"),
     ("shell.storage_freed", "{freed} will be freed. {body}"),
     ("shell.storage_unavailable", "Manage storage is not available without a linked account's folders."),
-    ("shell.test_notification", "This is a test notification from whatNext."),
-    ("shell.tray_open", "Open whatNext"),
+    ("shell.test_notification", "This is a test notification from WhatNext."),
+    ("shell.tray_open", "Open WhatNext"),
     ("shell.tray_quit", "Quit"),
     ("shell.turn_on_app_lock", "Turn on app lock in Settings first"),
     ("shell.unavailable_action", "{what} is not available in this build yet"),
@@ -2024,6 +2440,7 @@ pub const EN: &[(&str, &str)] = &[
     ("starred.kind_sticker", "Sticker"),
     ("starred.kind_video", "Video"),
     ("starred.kind_voice", "Voice message"),
+    ("starred.session_only", "Showing this session only. Older starred messages are not included."),
     ("stickers.in_favorites", "In favorites"),
     ("stickers.pack_count", "{count} stickers"),
     ("stickers.sticker", "Sticker"),
@@ -2048,10 +2465,10 @@ pub const EN: &[(&str, &str)] = &[
     ("time.weekday_5", "Friday"),
     ("time.weekday_6", "Saturday"),
     ("time.yesterday", "Yesterday"),
-    ("tray.hide_failed_body", "The window stayed visible when whatNext tried to move it to the tray, so closing the window now quits whatNext instead."),
-    ("tray.hide_failed_title", "whatNext cannot hide to the tray on this desktop"),
-    ("tray.still_running_body", "whatNext moved to the system tray. Open it again from the tray icon, or quit from the tray icon's menu."),
-    ("tray.still_running_title", "whatNext is still running"),
+    ("tray.hide_failed_body", "The window stayed visible when WhatNext tried to move it to the tray, so closing the window now quits WhatNext instead."),
+    ("tray.hide_failed_title", "WhatNext cannot hide to the tray on this desktop"),
+    ("tray.still_running_body", "WhatNext moved to the system tray. Open it again from the tray icon, or quit from the tray icon's menu."),
+    ("tray.still_running_title", "WhatNext is still running"),
     ("updates.add_prompt", "Tap to add a status update"),
     ("updates.add_status", "Add status"),
     ("updates.audience", "Audience"),
@@ -2076,8 +2493,10 @@ pub const EN: &[(&str, &str)] = &[
     ("updates.surface_title", "Updates"),
     ("updates.title", "Status"),
     ("updates.unmute", "Unmute status updates"),
+    ("updates.unviewed_count", "{count} unviewed"),
     ("updates.viewed", "Viewed updates"),
     ("updates.viewed_by", "Viewed by"),
+    ("updates.viewer_position", "{position} of {total}"),
     ("video.demo_unavailable", "Videos cannot be played in test mode."),
     ("video.view_once_not_loaded", "That video could not be loaded, so it has not been used up. You can try opening it again later."),
     ("view_once.label", "View once"),
@@ -2093,11 +2512,13 @@ pub const EN: &[(&str, &str)] = &[
         "view_once.voice",
         "View once voice message. For your privacy, it opens only on your phone.",
     ),
+    ("viewer.hide_controls", "Hide controls"),
     ("viewer.next", "Next"),
     ("viewer.photo_failed", "This photo could not be loaded."),
     ("viewer.position", "{date} · {position} of {total}"),
     ("viewer.previous", "Previous"),
     ("viewer.reset_zoom", "Reset zoom"),
+    ("viewer.show_controls", "Show controls"),
     ("viewer.video_failed", "This video could not be loaded."),
     ("viewer.you", "You"),
     ("voice.decode_failed", "That voice note could not be decoded."),
@@ -2107,17 +2528,20 @@ pub const EN: &[(&str, &str)] = &[
     ("voice.microphone_unavailable", "Microphone unavailable. Check the microphone permission and try again."),
     ("voice.no_audio", "That voice note has no audio."),
     ("voice.no_microphone", "No microphone found."),
-    ("voice.not_playable_format", "That voice note is not in a format whatNext can play."),
+    ("voice.not_playable_format", "That voice note is not in a format WhatNext can play."),
     ("voice.nothing_recorded", "Nothing was recorded."),
     ("voice.output_not_found", "No audio output device found."),
     ("voice.output_unavailable", "Audio output unavailable. Check the output device and try again."),
     ("voice.output_unsupported", "That audio output format is not supported."),
+    ("voice.pause_message", "Pause voice message"),
     ("voice.pause_recording", "Pause recording"),
+    ("voice.play_message", "Play voice message"),
     ("voice.playback_start_failed", "Could not start playback."),
     ("voice.playback_stopped", "Playback stopped before it started."),
     ("voice.record_label", "Voice message"),
     ("voice.recorder_start_failed", "Could not start the recorder."),
     ("voice.resume_recording", "Resume recording"),
+    ("voice.seek_message", "Seek voice message"),
     ("voice.speed_label", "Playback speed"),
     ("voice.too_long", "That voice note is too long to play."),
 ];
@@ -2130,7 +2554,7 @@ pub const ID: &[(&str, &str)] = &[
     ("about_page.auto_check", "Pemeriksaan otomatis"),
     ("about_page.auto_check_caption", "Periksa versi baru sekali sehari saat dibuka"),
     ("about_page.autostart", "Mulai saat login"),
-    ("about_page.autostart_caption", "Jalankan whatNext otomatis saat Anda masuk ke komputer ini"),
+    ("about_page.autostart_caption", "Jalankan WhatNext otomatis saat Anda masuk ke komputer ini"),
     ("about_page.built_egui", "Toolkit UI mode langsung yang digunakan untuk menggambar setiap layar."),
     ("about_page.built_image", "Dekode foto, poster video, dan stiker."),
     ("about_page.built_keyring", "Penyimpanan kredensial sistem operasi untuk kunci yang disimpan."),
@@ -2149,12 +2573,12 @@ pub const ID: &[(&str, &str)] = &[
     ("about_page.dialog_later", "Nanti saja"),
     ("about_page.dialog_new_version", "Versi baru"),
     ("about_page.dialog_notes_heading", "Yang baru"),
-    ("about_page.dialog_ready_body", "Versi {version} sudah terpasang. Mulai ulang whatNext untuk memakainya."),
-    ("about_page.dialog_ready_body_installer", "Penginstal versi {version} sudah diunduh dan terverifikasi. Jalankan untuk menyelesaikan pembaruan; whatNext akan tertutup selama pemasangan."),
+    ("about_page.dialog_ready_body", "Versi {version} sudah terpasang. Mulai ulang WhatNext untuk memakainya."),
+    ("about_page.dialog_ready_body_installer", "Penginstal versi {version} sudah diunduh dan terverifikasi. Jalankan untuk menyelesaikan pembaruan; WhatNext akan tertutup selama pemasangan."),
     ("about_page.dialog_retry", "Coba lagi"),
     ("about_page.dialog_title_available", "Pembaruan tersedia"),
     ("about_page.dialog_title_checking", "Memeriksa pembaruan"),
-    ("about_page.dialog_title_downloading", "Memperbarui whatNext"),
+    ("about_page.dialog_title_downloading", "Memperbarui WhatNext"),
     ("about_page.dialog_title_failed", "Pembaruan gagal"),
     ("about_page.dialog_title_ready", "Pembaruan siap"),
     ("about_page.dialog_title_up_to_date", "Sudah versi terbaru"),
@@ -2168,13 +2592,13 @@ pub const ID: &[(&str, &str)] = &[
     ("about_page.failure_download_save", "Unduhan tidak dapat disimpan, jadi tidak ada yang diubah."),
     ("about_page.failure_download_stopped", "Pengunduhan pembaruan berhenti secara tak terduga. Silakan coba lagi."),
     ("about_page.failure_file_operation", "Operasi berkas gagal, jadi tidak ada yang diubah."),
-    ("about_page.failure_installer_launch_failed", "Penginstal tidak dapat dimulai, jadi tidak ada yang terpasang. whatNext masih berjalan; silakan coba Pasang sekarang lagi."),
+    ("about_page.failure_installer_launch_failed", "Penginstal tidak dapat dimulai, jadi tidak ada yang terpasang. WhatNext masih berjalan; silakan coba Pasang sekarang lagi."),
     ("about_page.failure_net_status", "GitHub tidak dapat menyelesaikan permintaan itu (kesalahan {code}). Silakan coba lagi nanti."),
     ("about_page.failure_net_timeout", "Server pembaruan terlalu lama menjawab. Periksa koneksi Anda dan coba lagi."),
     ("about_page.failure_net_unreachable", "Tidak dapat menjangkau GitHub. Periksa koneksi internet Anda dan coba lagi."),
     ("about_page.failure_no_asset", "Tidak ada unduhan untuk jenis komputer ini di halaman rilis."),
     ("about_page.failure_no_checksum_file", "Rilis itu tidak memiliki berkas checksum, jadi unduhan tidak dapat diverifikasi."),
-    ("about_page.failure_restart_failed", "Pembaruan terpasang, tetapi salinan baru tidak dapat dimulai. Silakan buka kembali whatNext sendiri."),
+    ("about_page.failure_restart_failed", "Pembaruan terpasang, tetapi salinan baru tidak dapat dimulai. Silakan buka kembali WhatNext sendiri."),
     ("about_page.failure_signature_mismatch", "Tanda tangan berkas checksum tidak cocok dengan kunci rilis, jadi pembaruan ditolak."),
     ("about_page.failure_signature_too_large", "Ukuran tanda tangan checksum tidak terduga besar, jadi pembaruan ditolak."),
     ("about_page.failure_signature_unreadable", "Tanda tangan checksum tidak dapat dibaca, jadi pembaruan ditolak."),
@@ -2183,8 +2607,8 @@ pub const ID: &[(&str, &str)] = &[
     ("about_page.failure_swap_failed", "Versi baru tidak dapat dipasang. Versi Anda saat ini tidak berubah."),
     ("about_page.failure_system_package_update", "Salinan ini dipasang oleh sistem Anda, jadi harus diperbarui dari halaman rilis."),
     ("about_page.failure_unsigned_release", "Rilis itu tidak ditandatangani, jadi pembaruan tidak dapat dipercaya."),
-    ("about_page.failure_untrusted_asset", "Rilis itu mengarah ke alamat unduhan yang tidak dipercaya whatNext, jadi tidak ada yang diunduh."),
-    ("about_page.failure_updates_folder", "whatNext tidak dapat membuat folder pembaruannya, jadi tidak ada yang diubah."),
+    ("about_page.failure_untrusted_asset", "Rilis itu mengarah ke alamat unduhan yang tidak dipercaya WhatNext, jadi tidak ada yang diunduh."),
+    ("about_page.failure_updates_folder", "WhatNext tidak dapat membuat folder pembaruannya, jadi tidak ada yang diubah."),
     ("about_page.finish", "Selesai"),
     ("about_page.install_now", "Pasang sekarang"),
     ("about_page.legal", "Hukum"),
@@ -2201,16 +2625,16 @@ pub const ID: &[(&str, &str)] = &[
     ("about_page.status_available_generic", "Versi baru tersedia."),
     ("about_page.status_checking", "Memeriksa pembaruan…"),
     ("about_page.status_not_checked", "Belum diperiksa."),
-    ("about_page.status_ready", "Pembaruan terpasang. Mulai ulang whatNext untuk menyelesaikan."),
+    ("about_page.status_ready", "Pembaruan terpasang. Mulai ulang WhatNext untuk menyelesaikan."),
     ("about_page.status_ready_installer", "Penginstal sudah diunduh dan terverifikasi. Jalankan untuk menyelesaikan pembaruan."),
     ("about_page.status_up_to_date", "Anda menggunakan versi terbaru."),
     ("about_page.system_package", "Dipasang oleh sistem Anda"),
-    ("about_page.system_package_body", "Salinan ini berasal dari paket sistem, jadi whatNext tidak dapat menggantinya sendiri. Dapatkan versi baru dari halaman rilis."),
-    ("about_page.tray", "Pertahankan whatNext di system tray"),
-    ("about_page.tray_caption", "Menutup jendela menyembunyikan whatNext ke tray alih-alih keluar, selama host tray berjalan"),
-    ("about_page.tray_caption_deep", "Tampilkan ikon tray dengan Buka dan Keluar selama whatNext berjalan. Menutup jendela tetap keluar pada build ini"),
+    ("about_page.system_package_body", "Salinan ini berasal dari paket sistem, jadi WhatNext tidak dapat menggantinya sendiri. Dapatkan versi baru dari halaman rilis."),
+    ("about_page.tray", "Pertahankan WhatNext di system tray"),
+    ("about_page.tray_caption", "Menutup jendela menyembunyikan WhatNext ke tray alih-alih keluar, selama host tray berjalan"),
+    ("about_page.tray_caption_deep", "Tampilkan ikon tray dengan Buka dan Keluar selama WhatNext berjalan. Menutup jendela tetap keluar pada build ini"),
     ("about_page.unofficial", "Klien tidak resmi"),
-    ("about_page.unofficial_body", "whatNext adalah klien tidak resmi. Aplikasi ini tidak berafiliasi dengan, didukung oleh, atau disponsori oleh WhatsApp LLC atau Meta Platforms, Inc. \"WhatsApp\" adalah merek dagang dari pemiliknya masing-masing."),
+    ("about_page.unofficial_body", "WhatNext adalah klien tidak resmi. Aplikasi ini tidak berafiliasi dengan, didukung oleh, atau disponsori oleh WhatsApp LLC atau Meta Platforms, Inc. \"WhatsApp\" adalah merek dagang dari pemiliknya masing-masing."),
     ("about_page.update", "Pembaruan"),
     ("about_page.update_now", "Perbarui sekarang"),
     ("about_page.updates", "Pembaruan"),
@@ -2225,6 +2649,7 @@ pub const ID: &[(&str, &str)] = &[
     ("account.log_out_body", "Anda ingin keluar?"),
     ("account.log_out_title", "Keluar dari akun?"),
     ("account.manage_profiles", "Kelola profil"),
+    ("account.not_stored", "Akun itu tidak tersimpan di perangkat ini."),
     ("account.quit", "Keluar"),
     ("account.stored_account", "Akun tersimpan"),
     ("advanced_page.animations", "Animasi"),
@@ -2232,10 +2657,12 @@ pub const ID: &[(&str, &str)] = &[
     ("advanced_page.behavior", "Perilaku"),
     ("advanced_page.cache_size", "Ukuran cache"),
     ("advanced_page.debug", "Log debug"),
-    ("advanced_page.debug_caption", "Log lokal detail untuk laporan bug. Berlaku saat whatNext dimulai ulang."),
+    ("advanced_page.debug_caption", "Log lokal detail untuk laporan bug. Berlaku saat WhatNext dimulai ulang."),
     ("advanced_page.frame_cap", "Batas frame rate"),
     ("advanced_page.frame_cap_unlimited", "Tanpa batas"),
-    ("advanced_page.intro", "Pengaturan ini milik whatNext sendiri, bukan akun WhatsApp Anda."),
+    ("advanced_page.high_contrast", "Tingkatkan kontras"),
+    ("advanced_page.high_contrast_caption", "Teks, garis tepi, dan cincin fokus lebih kuat"),
+    ("advanced_page.intro", "Pengaturan ini milik WhatNext sendiri, bukan akun WhatsApp Anda."),
     ("advanced_page.language", "Bahasa aplikasi"),
     ("advanced_page.language_en", "English"),
     ("advanced_page.language_id", "Bahasa Indonesia"),
@@ -2253,13 +2680,13 @@ pub const ID: &[(&str, &str)] = &[
     ("advanced_page.renderer_wgpu_short", "Wgpu"),
     ("advanced_page.title", "Lanjutan"),
     ("app_lock.body", "Kode ini hanya mengunci jendela ini di perangkat ini. Kode ini tidak mengenkripsi chat Anda. Lupa? Keluar dari perangkat tertaut di telepon Anda untuk menghapusnya."),
-    ("app_lock.caption", "Minta kode kunci lokal saat whatNext dibuka. Kode ini hanya mengunci jendela ini di perangkat ini; kode ini tidak mengenkripsi chat Anda."),
+    ("app_lock.caption", "Minta kode kunci lokal saat WhatNext dibuka. Kode ini hanya mengunci jendela ini di perangkat ini; kode ini tidak mengenkripsi chat Anda."),
     ("app_lock.change_title", "Ubah kode kunci"),
     ("app_lock.clear", "Hapus"),
     ("app_lock.confirm_password", "Masukkan kata sandi sekali lagi untuk konfirmasi"),
     ("app_lock.confirm_pin", "Masukkan PIN sekali lagi untuk konfirmasi"),
     ("app_lock.continue", "Lanjut"),
-    ("app_lock.create_body", "Kode ini akan mengunci seluruh jendela whatNext saat dibuka dan kapan pun Anda menguncinya. Kode ini tetap di perangkat ini dan tidak mengenkripsi chat Anda."),
+    ("app_lock.create_body", "Kode ini akan mengunci seluruh jendela WhatNext saat dibuka dan kapan pun Anda menguncinya. Kode ini tetap di perangkat ini dan tidak mengenkripsi chat Anda."),
     ("app_lock.create_password", "Pilih kata sandi"),
     ("app_lock.create_pin", "Pilih PIN minimal 4 digit"),
     ("app_lock.create_title", "Buat kode kunci"),
@@ -2270,27 +2697,30 @@ pub const ID: &[(&str, &str)] = &[
     ("app_lock.disable", "Matikan"),
     ("app_lock.disable_body", "Masukkan kode kunci untuk mematikan kunci aplikasi. Kodenya sendiri tetap ada untuk chat terkunci."),
     ("app_lock.disable_title", "Matikan kunci aplikasi"),
-    ("app_lock.enter_password", "Masukkan kata sandi untuk membuka whatNext"),
+    ("app_lock.enter_password", "Masukkan kata sandi untuk membuka WhatNext"),
     ("app_lock.enter_password_prompt", "Masukkan kata sandi Anda"),
-    ("app_lock.enter_pin", "Masukkan PIN untuk membuka whatNext"),
+    ("app_lock.enter_pin", "Masukkan PIN untuk membuka WhatNext"),
     ("app_lock.enter_pin_prompt", "Masukkan PIN Anda"),
     ("app_lock.forgot", "Lupa? Keluar dari perangkat tertaut di telepon Anda untuk menghapusnya."),
     ("app_lock.group", "Kunci aplikasi"),
-    ("app_lock.lock_now", "Kunci whatNext"),
+    ("app_lock.lock_now", "Kunci WhatNext"),
     ("app_lock.lock_now_sub", "Tampilkan layar kunci sekarang"),
     ("app_lock.mismatch", "Kode tersebut tidak cocok. Pilih kode lagi."),
     ("app_lock.open_advanced", "Buka pengaturan Lanjutan"),
-    ("app_lock.panel_sub", "Minta kode untuk membuka whatNext"),
+    ("app_lock.panel_sub", "Minta kode untuk membuka WhatNext"),
     ("app_lock.password", "Kata sandi"),
     ("app_lock.pin_too_short", "Gunakan minimal 4 digit."),
-    ("app_lock.privacy_pointer", "Kunci aplikasi adalah pengaturan whatNext, terpisah dari pengaturan WhatsApp Anda. Letaknya di pengaturan Lanjutan."),
-    ("app_lock.privacy_pointer_deep", "Kunci aplikasi adalah pengaturan whatNext, terpisah dari pengaturan WhatsApp Anda. Letaknya di Lanjutan pada panel pengaturan."),
+    ("app_lock.privacy_pointer", "Kunci aplikasi adalah pengaturan WhatNext, terpisah dari pengaturan WhatsApp Anda. Letaknya di pengaturan Lanjutan."),
+    ("app_lock.privacy_pointer_deep", "Kunci aplikasi adalah pengaturan WhatNext, terpisah dari pengaturan WhatsApp Anda. Letaknya di Lanjutan pada panel pengaturan."),
     ("app_lock.save_failed", "Kode tidak dapat disimpan di perangkat ini. Tidak ada yang berubah."),
     ("app_lock.title", "Kunci aplikasi"),
     ("app_lock.use_password", "Gunakan kata sandi"),
     ("app_lock.use_pin", "Gunakan PIN"),
     ("app_lock.wrong", "Kode tidak cocok. Percobaan gagal: {count}."),
-    ("appearance.custom_colors_note", "Warna kustom ada di Tema Kustom pada bagian whatNext di panel pengaturan, terpisah dari tema native."),
+    ("appearance.app_icon", "Ikon aplikasi"),
+    ("appearance.app_theme", "Tema aplikasi"),
+    ("appearance.chat_theme", "Tema obrolan"),
+    ("appearance.custom_colors_note", "Warna kustom ada di Tema Kustom pada bagian WhatNext di panel pengaturan, terpisah dari tema native."),
     ("appearance.doodle", "Latar belakang doodle chat"),
     ("appearance.doodle_caption", "Pola doodle samar di belakang pesan di setiap chat."),
     ("appearance.theme", "Tema"),
@@ -2355,6 +2785,64 @@ pub const ID: &[(&str, &str)] = &[
     ("attach.still_sending", "Masih mengirim file sebelumnya…"),
     ("attach.view_once", "Lihat sekali: foto hanya terbuka satu kali, lalu hilang"),
     ("attach.wrong_kind", "jenis file itu tidak bisa dilampirkan di sini"),
+    ("backend.attachment_empty", "Lampiran itu kosong."),
+    ("backend.broadcast_recipient_limit", "Daftar siaran dapat memiliki hingga 256 penerima"),
+    ("backend.channel_admin_delete_updates", "Hanya admin saluran yang dapat menghapus pembaruan saluran."),
+    ("backend.channel_admin_edit", "Hanya admin saluran yang dapat mengedit saluran."),
+    ("backend.channel_admin_edit_updates", "Hanya admin saluran yang dapat mengedit pembaruan saluran."),
+    ("backend.channel_admin_follower_mute", "Hanya admin saluran yang dapat mengubah bisu aktivitas pengikut."),
+    ("backend.channel_admin_photo_change", "Hanya admin saluran yang dapat mengubah foto saluran."),
+    ("backend.channel_admin_photo_remove", "Hanya admin saluran yang dapat menghapus foto saluran."),
+    ("backend.channel_admin_post", "Hanya admin saluran yang dapat mengirim pesan ke saluran."),
+    ("backend.channel_name_required", "Nama saluran wajib diisi."),
+    ("backend.channel_owner_demote", "Hanya pemilik saluran yang dapat menurunkan admin."),
+    ("backend.channel_owner_transfer", "Hanya pemilik saluran yang dapat mentransfer kepemilikan."),
+    ("backend.channel_update_empty", "Pembaruan tidak boleh kosong."),
+    ("backend.chat_not_broadcast_list", "chat itu bukan daftar siaran"),
+    ("backend.comment_not_commentable", "Komentar tidak dapat dikomentari."),
+    ("backend.comments_community_announcement", "Komentar termasuk dalam grup pengumuman komunitas."),
+    ("backend.community_name_required", "nama komunitas wajib diisi"),
+    ("backend.contact_name_phone_required", "Kontak memerlukan nama dan nomor telepon."),
+    ("backend.deleted_message_not_pinnable", "Pesan yang dihapus tidak dapat disematkan."),
+    ("backend.deleted_message_not_reactable", "Pesan yang dihapus tidak dapat diberi reaksi."),
+    ("backend.event_not_answerable", "Acara itu tidak dapat dijawab."),
+    ("backend.event_not_editable", "Acara itu tidak dapat diedit."),
+    ("backend.group_admins_report_only_group", "Hanya grup yang memiliki admin untuk dilaporkan."),
+    ("backend.group_invite_link_only_group", "Hanya grup yang memiliki tautan undangan."),
+    ("backend.group_name_required", "Nama grup wajib diisi."),
+    ("backend.group_participants_only_group", "Hanya grup yang memiliki peserta."),
+    ("backend.group_photo_only_group", "Hanya grup yang dapat memiliki foto grup."),
+    ("backend.group_settings_only_group", "Hanya grup yang memiliki pengaturan grup."),
+    ("backend.history_share_none", "Tidak ada berbagi riwayat yang menunggu dicoba lagi di grup ini."),
+    ("backend.interactive_not_answerable", "Pilihan itu tidak dapat dijawab."),
+    ("backend.invite_link_required", "tautan undangan wajib diisi"),
+    ("backend.media_unavailable_session", "Media itu tidak tersedia dalam sesi ini."),
+    ("backend.member_not_in_group", "Anggota itu tidak ada di grup ini."),
+    ("backend.message_already_deleted", "Pesan ini sudah dihapus."),
+    ("backend.message_deleted", "Pesan ini telah dihapus."),
+    ("backend.message_not_commentable", "Pesan ini tidak dapat dikomentari."),
+    ("backend.message_not_disappearing", "Hanya pesan sementara yang dapat disimpan."),
+    ("backend.message_not_resendable", "Pesan ini tidak dapat dikirim ulang."),
+    ("backend.message_not_video", "Pesan itu bukan video."),
+    ("backend.nothing_to_save", "Tidak ada yang perlu disimpan."),
+    ("backend.order_unavailable", "Pesanan itu tidak lagi tersedia."),
+    ("backend.own_message_not_reportable", "Pesan Anda sendiri tidak dapat dilaporkan."),
+    ("backend.participant_not_contact_chat", "Peserta bukan chat kontak."),
+    ("backend.participant_required", "Tambahkan setidaknya satu peserta."),
+    ("backend.poll_not_votable", "Jajak pendapat itu tidak dapat dipilih."),
+    ("backend.poll_option_unavailable", "Opsi jajak pendapat itu tidak lagi tersedia."),
+    ("backend.privacy_audience_unavailable", "audiens itu tidak tersedia untuk pengaturan ini"),
+    ("backend.privacy_no_exceptions", "pengaturan itu tidak memiliki daftar pengecualian"),
+    ("backend.quick_reply_unavailable", "Balasan cepat itu tidak lagi tersedia."),
+    ("backend.recipient_required", "Pilih setidaknya satu penerima"),
+    ("backend.request_not_pending", "Permintaan itu tidak lagi menunggu."),
+    ("backend.status_author_no_updates", "Penulis itu tidak memiliki pembaruan status di sini."),
+    ("backend.status_no_media_to_save", "Status itu tidak memiliki foto atau video untuk disimpan."),
+    ("backend.status_not_forwardable", "Status itu tidak dapat diteruskan."),
+    ("backend.subgroup_name_required", "nama grup wajib diisi"),
+    ("backend.valid_phone_or_address", "Masukkan nomor telepon atau alamat yang valid."),
+    ("backend.view_once_not_forwardable", "Media sekali lihat tidak dapat diteruskan."),
+    ("backend.view_once_not_savable", "Media sekali lihat tidak dapat disimpan."),
     ("bug_center.area_app", "Aplikasi"),
     ("bug_center.area_calls", "Panggilan"),
     ("bug_center.area_export", "Ekspor"),
@@ -2416,7 +2904,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.always_open", "Selalu buka"),
     ("business.appointment_only", "Hanya dengan janji temu"),
     ("business.appointments_only", "Hanya dengan janji temu"),
-    ("business.automatic_messages_unavailable", "Pesan otomatis belum tersedia di perangkat tertaut"),
+    ("business.automatic_messages_unavailable", "Pesan otomatis belum tersedia di WhatNext"),
     ("business.away_caption", "Balas otomatis saat Anda tidak tersedia"),
     ("business.away_send", "Kirim pesan di luar jam kerja"),
     ("business.away_send_caption", "Balas otomatis saat Anda tidak tersedia"),
@@ -2433,7 +2921,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.catalog_add_caption", "Tambahkan item untuk menampilkan produk dan layanan Anda."),
     ("business.catalog_add_item", "Tambah item baru"),
     ("business.catalog_edit_item", "Edit item"),
-    ("business.catalog_edit_unavailable", "Mengedit katalog belum tersedia di perangkat tertaut"),
+    ("business.catalog_edit_unavailable", "Mengedit katalog belum tersedia di WhatNext"),
     ("business.catalog_empty", "Bisnis ini tidak menampilkan item katalog."),
     ("business.catalog_empty_title", "Tidak ada item katalog"),
     ("business.catalog_failed", "Katalog tidak dapat dimuat."),
@@ -2503,7 +2991,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.order_items", "{count} item"),
     ("business.order_no_token", "Pesan pesanan ini tidak membawa token, jadi detailnya tidak dapat dimuat."),
     ("business.order_one_item", "1 item"),
-    ("business.order_place_unavailable", "Membuat pesanan belum tersedia di perangkat tertaut"),
+    ("business.order_place_unavailable", "Membuat pesanan belum tersedia di WhatNext."),
     ("business.order_status_accepted", "Diterima"),
     ("business.order_status_declined", "Ditolak"),
     ("business.order_status_inquiry", "Pertanyaan"),
@@ -2511,7 +2999,7 @@ pub const ID: &[(&str, &str)] = &[
     ("business.order_total", "Total"),
     ("business.order_unavailable", "Pesanan tidak tersedia"),
     ("business.order_unavailable_caption", "Pesanan ini tidak lagi tersedia."),
-    ("business.order_update_unavailable", "Memperbarui pesanan belum tersedia di perangkat tertaut"),
+    ("business.order_update_unavailable", "Memperbarui pesanan belum tersedia di WhatNext."),
     ("business.orders_caption", "Lacak pesanan dari katalog Anda"),
     ("business.orders_empty", "Belum ada pesanan"),
     ("business.orders_empty_caption", "Pesanan dari katalog Anda akan muncul di sini."),
@@ -2535,6 +3023,8 @@ pub const ID: &[(&str, &str)] = &[
     ("business.payments_history_empty", "Tidak ada riwayat pembayaran"),
     ("business.payments_history_empty_caption", "Pembayaran yang Anda kirim dan terima akan muncul di sini."),
     ("business.payments_methods", "Metode pembayaran"),
+    ("business.payments_unavailable_body", "Metode pembayaran dan riwayat tidak dapat ditampilkan di sini, dan pembayaran belum dapat dikirim atau diterima dari WhatNext. Pesanan dari katalog Anda tetap tampil di Pesanan."),
+    ("business.product", "Produk"),
     ("business.product_sold_by", "Dijual oleh {name}"),
     ("business.profile_caption", "Alamat, jam buka, email, situs web"),
     ("business.profile_copied", "Profil bisnis disalin."),
@@ -2605,6 +3095,7 @@ pub const ID: &[(&str, &str)] = &[
     ("channels.photo_unusable", "Gambar tersebut tidak dapat digunakan: {error}"),
     ("channels.post_unavailable", "Postingan itu sudah tidak tersedia."),
     ("channels.reaction_loading", "Memuat pembaruan saluran ini. Coba beri reaksi lagi sebentar lagi."),
+    ("channels.row_unread", "{count} belum dibaca"),
     ("channels.search_hint", "Cari"),
     ("channels.still_loading", "Saluran itu masih dimuat. Coba lagi sebentar lagi."),
     ("channels.unfollow", "Berhenti mengikuti"),
@@ -2623,13 +3114,27 @@ pub const ID: &[(&str, &str)] = &[
     ("chats.add_contact", "Tambah kontak"),
     ("chats.archive_chat", "Arsipkan chat"),
     ("chats.archive_selected", "Arsipkan yang dipilih"),
+    ("chats.archived_banner", "Chat ini tetap diarsipkan ketika pesan baru diterima. Ketuk untuk mengubah."),
+    ("chats.archived_banner_unarchive", "Chat ini kembali ke daftar chat ketika pesan baru diterima. Ketuk untuk mengubah."),
     ("chats.archived_empty", "Tidak ada chat yang diarsipkan"),
     ("chats.archived_explainer", "Chat ini tetap diarsipkan ketika pesan baru diterima. Untuk mengubah pengalaman ini, buka Pengaturan > Chat di telepon Anda."),
+    ("chats.archived_explainer_unarchive", "Chat ini kembali ke daftar chat ketika pesan baru diterima. Untuk mengubah pengalaman ini, buka Pengaturan > Chat di telepon Anda."),
+    ("chats.broadcast_count", "{count} dari {max} penerima"),
+    ("chats.broadcast_delete_title", "Hapus daftar siaran?"),
+    ("chats.broadcast_edit", "Edit daftar siaran"),
+    ("chats.broadcast_empty", "Belum ada daftar siaran"),
+    ("chats.broadcast_empty_caption", "Kirim pesan ke banyak orang sekaligus. Hanya orang yang menyimpan nomor Anda yang akan menerimanya."),
+    ("chats.broadcast_full", "Daftar siaran dapat memiliki hingga {max} penerima."),
+    ("chats.broadcast_lists", "Daftar siaran"),
+    ("chats.broadcast_new", "Daftar siaran baru"),
+    ("chats.broadcast_recipients", "Tambah penerima"),
     ("chats.checking_username", "Memeriksa nama pengguna..."),
     ("chats.connection_stopped", "Koneksi berhenti."),
     ("chats.country", "Negara"),
     ("chats.delete_selected", "Hapus yang dipilih"),
     ("chats.delete_selected_confirm", "Hapus chat yang dipilih?"),
+    ("chats.discard_body", "Pilihan Anda di halaman ini akan hilang."),
+    ("chats.discard_title", "Buang perubahan?"),
     ("chats.draft", "Draf:"),
     ("chats.filter_all", "Semua"),
     ("chats.filter_archived", "Diarsipkan"),
@@ -2640,6 +3145,7 @@ pub const ID: &[(&str, &str)] = &[
     ("chats.filter_unread", "Belum dibaca"),
     ("chats.first_name", "Nama depan"),
     ("chats.last_name", "Nama belakang"),
+    ("chats.loading", "Memuat chat Anda\u{2026}"),
     ("chats.mark_read", "Tandai sudah dibaca"),
     ("chats.mark_read_selected", "Tandai yang dipilih sebagai dibaca"),
     ("chats.message_username", "Kirim pesan ke {username}"),
@@ -2658,13 +3164,17 @@ pub const ID: &[(&str, &str)] = &[
     ("chats.none_yet", "Belum ada chat. Mulai yang baru."),
     ("chats.not_on_whatsapp", "{phone} tidak menggunakan WhatsApp."),
     ("chats.phone", "Telepon"),
+    ("chats.phone_invalid", "Masukkan nomor telepon yang valid."),
     ("chats.phone_number", "Nomor telepon"),
+    ("chats.recipient_many", "{count} penerima"),
+    ("chats.recipient_one", "1 penerima"),
     ("chats.row_mentioned", "disebut"),
     ("chats.row_muted", "dibisukan"),
     ("chats.row_pinned", "disematkan"),
     ("chats.save_name_required", "Masukkan nama depan untuk menyimpan kontak."),
     ("chats.saving_contact", "Menyimpan kontak..."),
     ("chats.search_hint", "Cari atau mulai obrolan baru"),
+    ("chats.search_hint_mobile", "Tanya Meta AI atau cari"),
     ("chats.search_name_number_username", "Cari nama, nomor, atau @namapengguna"),
     ("chats.select_chats", "Pilih chat"),
     ("chats.select_country", "Pilih negara"),
@@ -2674,6 +3184,8 @@ pub const ID: &[(&str, &str)] = &[
     ("chats.typing_named", "{name} sedang mengetik..."),
     ("chats.unarchive_chat", "Buka arsip chat"),
     ("chats.unarchive_selected", "Buka arsip yang dipilih"),
+    ("chats.unavailable_contact", "Kontak tidak tersedia"),
+    ("chats.unavailable_picks", "Sebagian kontak terpilih tidak dapat ditambahkan di sini. Hapus untuk melanjutkan."),
     ("chats.unmute_chat", "Bunyikan"),
     ("chats.username_key_required", "{username} meminta kunci nama pengguna sebelum dapat ditemukan."),
     ("chats.username_not_found", "Tidak ada akun WhatsApp yang menggunakan {username}."),
@@ -2681,6 +3193,7 @@ pub const ID: &[(&str, &str)] = &[
     ("chats_page.animated_autoplay", "Putar otomatis gambar animasi"),
     ("chats_page.animated_autoplay_caption", "Buat emoji dan GIF bergerak secara otomatis"),
     ("chats_page.archive_all", "Arsipkan semua chat"),
+    ("chats_page.archived_chats", "Arsip obrolan"),
     ("chats_page.backup", "Cadangan chat"),
     ("chats_page.backup_daily", "Harian"),
     ("chats_page.backup_encrypted", "Cadangan terenkripsi end-to-end"),
@@ -2690,28 +3203,34 @@ pub const ID: &[(&str, &str)] = &[
     ("chats_page.backup_note", "Cadangkan chat Anda agar dapat dipulihkan di perangkat baru. Media dalam cadangan dihitung ke penyimpanan Anda."),
     ("chats_page.backup_now", "Cadangkan sekarang"),
     ("chats_page.backup_to", "Cadangkan ke"),
-    ("chats_page.backup_unavailable", "whatNext belum dapat membuat atau memulihkan cadangan chat. Chat Anda tetap berada di arsip terenkripsi di perangkat ini."),
+    ("chats_page.backup_unavailable", "WhatNext belum dapat membuat atau memulihkan cadangan chat. Chat Anda tetap berada di arsip terenkripsi di perangkat ini."),
     ("chats_page.backup_videos", "Sertakan video"),
     ("chats_page.backup_videos_caption", "Video membuat cadangan lebih besar dan lambat"),
     ("chats_page.backup_weekly", "Mingguan"),
-    ("chats_page.chat_settings", "Pengaturan chat"),
+    ("chats_page.chat_settings", "Pengaturan obrolan"),
     ("chats_page.clear_all", "Kosongkan semua chat"),
+    ("chats_page.default_reactions", "Reaksi default"),
     ("chats_page.delete_all", "Hapus semua chat"),
     ("chats_page.display", "Tampilan"),
     ("chats_page.enter_sends", "Enter untuk mengirim"),
     ("chats_page.enter_sends_caption", "Tombol Enter akan mengirim pesan Anda"),
     ("chats_page.export_chat", "Ekspor chat"),
     ("chats_page.export_chat_caption", "Kirim salinan riwayat chat"),
-    ("chats_page.export_unavailable", "Mengekspor chat belum tersedia di whatNext. Arsipkan, kosongkan, dan hapus di bawah berlaku untuk semua chat sekaligus."),
+    ("chats_page.export_unavailable", "Mengekspor chat belum tersedia di WhatNext. Arsipkan, kosongkan, dan hapus di bawah berlaku untuk semua chat sekaligus."),
     ("chats_page.font_large", "Besar"),
     ("chats_page.font_medium", "Sedang"),
     ("chats_page.font_size", "Ukuran font"),
     ("chats_page.font_small", "Kecil"),
     ("chats_page.history", "Riwayat chat"),
     ("chats_page.history_caption", "Arsipkan, ekspor, atau hapus chat"),
-    ("chats_page.keep_archived", "Tetap arsipkan chat"),
-    ("chats_page.keep_archived_caption", "Chat terarsip tetap terarsip saat pesan baru tiba"),
+    ("chats_page.keep_archived", "Tetap arsipkan obrolan"),
+    ("chats_page.keep_archived_caption", "Obrolan yang diarsipkan akan tetap berada di arsip ketika Anda menerima pesan baru"),
     ("chats_page.last_backup", "Cadangan terakhir: {line}"),
+    ("chats_page.media_visibility", "Visibilitas media"),
+    (
+        "chats_page.media_visibility_caption",
+        "Tampilkan media yang baru terunduh di galeri perangkat Anda.",
+    ),
     ("chats_page.no_backup", "Belum ada cadangan"),
     ("chats_page.preview_answer", "Persis seperti native."),
     ("chats_page.preview_question", "Bagaimana tampilannya?"),
@@ -2725,8 +3244,16 @@ pub const ID: &[(&str, &str)] = &[
         "Kata yang Anda gunakan yang tidak dikenal kamus, dipisahkan dengan koma",
     ),
     ("chats_page.spell_personal_hint", "Pisahkan kata dengan koma"),
+    ("chats_page.sticker_suggestions", "Saran stiker"),
+    (
+        "chats_page.sticker_suggestions_caption",
+        "Lihat stiker yang disarankan ketika mengetik pesan",
+    ),
     ("chats_page.theme_system_default", "Default sistem"),
     ("chats_page.title", "Chat"),
+    ("chats_page.transfer_chats", "Transfer obrolan"),
+    ("chats_page.voice_transcripts", "Transkrip pesan suara"),
+    ("chats_page.voice_transcripts_caption", "Bacakan pesan suara baru"),
     ("chats_page.wallpaper", "Wallpaper chat"),
     ("chats_page.wallpaper_accent_tint", "Nuansa aksen"),
     ("chats_page.wallpaper_chat_tint", "Nuansa chat"),
@@ -2744,11 +3271,14 @@ pub const ID: &[(&str, &str)] = &[
     ("common.delete", "Hapus"),
     ("common.done", "Selesai"),
     ("common.edit", "Edit"),
+    ("common.loading", "Memuat..."),
     ("common.mute", "Bisukan"),
+    ("common.next", "Berikutnya"),
     ("common.ok", "OKE"),
     ("common.open", "Buka"),
     ("common.remove", "Hapus"),
     ("common.remove_named", "Hapus {name}"),
+    ("common.retry", "Coba lagi"),
     ("common.save", "Simpan"),
     ("common.saving", "Menyimpan…"),
     ("common.send", "Kirim"),
@@ -2786,7 +3316,8 @@ pub const ID: &[(&str, &str)] = &[
     ("composer.send_label", "Kirim pesan"),
     ("composer.voice_message", "Rekam pesan suara"),
     ("connect.code_expired", "Kode penautan itu kedaluwarsa. Minta yang baru."),
-    ("connect.demo_body", "Penautan tidak nyata dalam demo, dan tidak ada kode untuk dipindai. Jalankan whatNext dalam mode live untuk menautkan akun."),
+    ("connect.crash_restart", "Mulai ulang WhatNext"),
+    ("connect.demo_body", "Penautan tidak nyata dalam demo, dan tidak ada kode untuk dipindai. Jalankan WhatNext dalam mode live untuk menautkan akun."),
     ("connect.demo_title", "Mode demo"),
     ("connect.disclaimer", "Klien tidak resmi. Menggunakannya mungkin melanggar ketentuan layanan WhatsApp."),
     ("connect.enter_code_on_phone", "Masukkan kode ini di telepon Anda"),
@@ -2798,8 +3329,11 @@ pub const ID: &[(&str, &str)] = &[
     ("connect.link_with_number", "Masuk dengan nomor telepon"),
     ("connect.link_with_qr", "Masuk dengan kode QR"),
     ("connect.linked_devices", "Perangkat tertaut"),
+    ("connect.lock_now", "Kunci sekarang"),
     ("connect.need_help", "Butuh bantuan?"),
     ("connect.no_account", "Belum punya akun WhatsApp?"),
+    ("connect.offline_sub", "Periksa koneksi Anda; WhatNext akan menyambung lagi sendiri."),
+    ("connect.offline_title", "Tidak ada koneksi internet"),
     ("connect.passkey_confirm_body", "Periksa kode ini cocok dengan kode yang ditampilkan untuk penautan ini, lalu konfirmasikan."),
     ("connect.passkey_confirm_button", "Konfirmasi"),
     ("connect.passkey_phone_authenticating", "Menunggu persetujuan di telepon Anda…"),
@@ -2822,6 +3356,7 @@ pub const ID: &[(&str, &str)] = &[
     ("connect.passkey_verifying", "Passkey diterima. Menyelesaikan penautan…"),
     ("connect.passkey_waiting_body", "WhatsApp memerlukan pemeriksaan passkey untuk akun ini sebelum komputer ini dapat ditautkan. Pilih cara menampilkan passkey yang tersimpan untuk WhatsApp."),
     ("connect.phone_subtitle", "Pilih negara Anda, lalu masukkan nomor telepon Anda."),
+    ("connect.reconnecting", "Menyambung lagi\u{2026}"),
     ("connect.search_country", "Cari negara"),
     ("connect.start_fresh", "Mulai dari awal"),
     ("connect.start_fresh_body", "Chat tersimpan Anda tidak dapat dibuka. Memulai dari awal akan menyisihkannya ke folder cadangan dan memulai ulang. Anda perlu menautkan telepon Anda lagi."),
@@ -2839,6 +3374,7 @@ pub const ID: &[(&str, &str)] = &[
     ("connect.step_linked_devices", "Ketuk Menu atau Pengaturan dan pilih Perangkat tertaut"),
     ("connect.step_open_phone", "Buka WhatsApp di telepon Anda"),
     ("connect.step_point_phone", "Arahkan telepon Anda ke layar ini untuk menangkap kode"),
+    ("connect.syncing", "Menyinkronkan\u{2026}"),
     ("connect.terms_privacy", "Ketentuan & Kebijakan Privasi"),
     ("connect.test_mode_line", "Mode tes, {status}"),
     ("connect.title", "Pindai untuk masuk"),
@@ -2858,10 +3394,13 @@ pub const ID: &[(&str, &str)] = &[
     ("conversation.disappearing_off_notice", "Pesan sementara dimatikan."),
     ("conversation.disappearing_set", "Pesan sementara diatur ke {duration}. Pesan baru akan hilang setelah waktu tersebut."),
     ("conversation.editing_message", "Mengedit pesan"),
+    ("conversation.empty_encrypted", "Terenkripsi end-to-end"),
+    ("conversation.empty_guidance", "Pilih chat untuk mulai mengirim pesan."),
     ("conversation.encryption_notice", "Pesan dan panggilan terenkripsi secara end-to-end. Hanya orang dalam chat ini yang dapat membaca, mendengarkan, atau membagikannya. Pelajari selengkapnya."),
     ("conversation.history_boundary", "Gunakan WhatsApp di telepon Anda untuk melihat pesan yang lebih lama sebelum {date}."),
     ("conversation.kept", "Disimpan"),
     ("conversation.list_open", "Lihat daftar"),
+    ("conversation.loading_history", "Memuat pesan yang lebih lama"),
     ("conversation.mark_unread", "Tandai sebagai belum dibaca"),
     ("conversation.more_options", "Opsi lainnya"),
     ("conversation.mute_1_week", "Bisukan selama 1 minggu"),
@@ -2878,6 +3417,68 @@ pub const ID: &[(&str, &str)] = &[
     ("conversation.select_messages", "Pilih pesan"),
     ("conversation.selected_count", "{count} dipilih"),
     ("conversation.star_selected", "Bintangi"),
+    ("conversation.summary_ai_response", "Respons AI"),
+    ("conversation.summary_audio_format", "File audio {format}"),
+    ("conversation.summary_buttons", "Tombol"),
+    ("conversation.summary_call", "Panggilan"),
+    ("conversation.summary_channel_invite", "Undangan saluran"),
+    ("conversation.summary_channel_update", "Pembaruan saluran"),
+    ("conversation.summary_conditionally_revealed", "Pesan yang ditampilkan bersyarat"),
+    ("conversation.summary_contact_card", "Kartu kontak"),
+    ("conversation.summary_deleted_update", "Pembaruan yang dihapus"),
+    ("conversation.summary_encrypted_message", "Pesan terenkripsi"),
+    ("conversation.summary_encrypted_reaction", "Reaksi terenkripsi"),
+    ("conversation.summary_encrypted_response", "Respons terenkripsi"),
+    ("conversation.summary_group_invite", "Undangan grup"),
+    ("conversation.summary_group_status", "Status grup"),
+    ("conversation.summary_invoice", "Faktur"),
+    ("conversation.summary_list", "Daftar"),
+    ("conversation.summary_live_location", "Lokasi langsung"),
+    ("conversation.summary_location_request", "Permintaan lokasi"),
+    ("conversation.summary_message", "Pesan"),
+    ("conversation.summary_music", "Musik"),
+    ("conversation.summary_notice", "Pemberitahuan"),
+    ("conversation.summary_notice_biz_intro", "Chat ini dengan akun bisnis. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_intro_verified", "Chat ini dengan akun terverifikasi {name}. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_no_longer", "{name} tidak lagi terdaftar sebagai akun bisnis."),
+    ("conversation.summary_notice_biz_now_fb", "{name} kini menggunakan Facebook dan perusahaan lain untuk mengelola percakapan WhatsApp-nya. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_now_self", "{name} kini menggunakan Facebook untuk mengelola percakapan WhatsApp-nya. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_platform_bsp", "Bisnis ini bekerja sama dengan perusahaan lain untuk mengelola chat ini. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_platform_fb", "Bisnis ini menggunakan layanan aman dari Meta untuk mengelola chat ini. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_platform_now_bsp", "Bisnis ini kini bekerja sama dengan perusahaan lain untuk mengelola chat ini. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_platform_now_fb", "Bisnis ini kini menggunakan layanan aman dari Meta untuk mengelola chat ini. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_unverified", "Chat ini dengan akun bisnis. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_unverified_fb", "Chat ini dengan akun bisnis yang menggunakan Facebook dan perusahaan lain untuk mengelola percakapan WhatsApp-nya. Pelajari selengkapnya"),
+    ("conversation.summary_notice_biz_unverified_self", "Chat ini dengan akun bisnis yang menggunakan Facebook untuk mengelola percakapan WhatsApp-nya. Pelajari selengkapnya"),
+    ("conversation.summary_notice_encryption", "Pesan dan panggilan terenkripsi end-to-end."),
+    ("conversation.summary_notice_encryption_now", "Pesan dan panggilan kini terenkripsi end-to-end."),
+    ("conversation.summary_notice_meta_ai_1p", "AI dari Meta menerima pesan untuk meningkatkan kualitas AI dan membuat pesan untuk bisnis ini. Pelajari selengkapnya"),
+    ("conversation.summary_notice_meta_ai_3p", "AI ini dari pengembang pihak ketiga. Meta menerima chat AI Anda untuk meningkatkan kualitas AI-nya. Pelajari selengkapnya"),
+    ("conversation.summary_otp_notice", "Anda menerima kode sandi sekali pakai. Untuk keamanan tambahan, Anda hanya dapat melihatnya di perangkat utama WhatsApp Anda. Pelajari selengkapnya"),
+    ("conversation.summary_payment", "Pembayaran"),
+    ("conversation.summary_payment_invite", "Undangan pembayaran"),
+    ("conversation.summary_payment_reminder", "Pengingat pembayaran"),
+    ("conversation.summary_payment_request", "Permintaan pembayaran"),
+    ("conversation.summary_payment_request_cancelled", "Permintaan pembayaran dibatalkan"),
+    ("conversation.summary_payment_request_declined", "Permintaan pembayaran ditolak"),
+    ("conversation.summary_phone_number_request", "Permintaan nomor telepon"),
+    ("conversation.summary_poll_option_added", "Opsi jajak pendapat ditambahkan"),
+    ("conversation.summary_poll_results", "Hasil jajak pendapat"),
+    ("conversation.summary_question", "Pertanyaan"),
+    ("conversation.summary_question_answer", "Jawaban pertanyaan"),
+    ("conversation.summary_reply", "Balasan"),
+    ("conversation.summary_scheduled_call", "Panggilan terjadwal"),
+    ("conversation.summary_scheduled_call_edited", "Panggilan terjadwal diubah"),
+    ("conversation.summary_shared_chat_history", "Riwayat chat bersama"),
+    ("conversation.summary_shared_location", "Lokasi bersama"),
+    ("conversation.summary_status_mention", "Sebutan status"),
+    ("conversation.summary_sticker_pack", "Paket stiker"),
+    ("conversation.summary_template_message", "Pesan templat"),
+    ("conversation.summary_unavailable_message", "Pesan tidak tersedia"),
+    ("conversation.system_album", "Album"),
+    ("conversation.system_channel_comment", "Komentar saluran"),
+    ("conversation.system_pinned_message", "Pesan disematkan"),
+    ("conversation.system_unpinned_message", "Pesan tidak lagi disematkan"),
     ("conversation.type_message", "Ketik pesan"),
     ("conversation.typing", "sedang mengetik…"),
     ("conversation.unknown_business_safety", "Bisnis ini tidak mengetahui apakah pesannya sudah dibaca sampai Anda membalas atau menambahkannya sebagai kontak."),
@@ -2941,6 +3542,20 @@ pub const ID: &[(&str, &str)] = &[
     ("custom_theme.theme_sub", "Warna dan wallpaper chat akan berubah."),
     ("custom_theme.title", "Tema Kustom"),
     ("custom_theme.wallpaper", "Wallpaper"),
+    ("debug.count_showing", "{title} (menampilkan {shown} dari {total})"),
+    ("debug.export_contents", "Bundle ini berisi: log debug yang sudah disensor, linimasa event (JSON), ringkasan status (hanya hitungan dan mode, tanpa nama atau isi pesan), info aplikasi/build, dan laporan crash terbaru jika ada. Bundle ditulis ke folder data aplikasi di bawah debug/, tidak ada yang diunggah ke mana pun; lampirkan sendiri ke issue GitHub jika ingin membagikannya."),
+    ("debug.export_timeline", "Linimasa saat ini: {entries} entri, tidak ada yang membawa isi pesan."),
+    ("debug.live_logs", "Log langsung"),
+    ("debug.log_severity_all", "Semua"),
+    ("debug.log_severity_debug", "Debug+"),
+    ("debug.log_severity_error", "Error"),
+    ("debug.log_severity_info", "Info+"),
+    ("debug.log_severity_warn", "Peringatan+"),
+    ("debug.no_log_entries", "(tidak ada entri log yang cocok)"),
+    ("debug.overlay_backend", "event backend {rate}/s \u{b7} antre {queued}"),
+    ("debug.overlay_frame", "frame p95 {p95} ms \u{b7} {fps} fps dari {measured} frame \u{b7} anggaran 16.7 ms"),
+    ("debug.overlay_frame_none", "frame: belum ada frame yang terukur"),
+    ("debug.overlay_memory", "memori {rss} \u{b7} arsip {archive}"),
     ("e2ee.communities_prefix", "Pesan pribadi Anda di komunitas "),
     ("editor.add_text", "Tambah"),
     ("editor.apply", "Terapkan"),
@@ -3032,7 +3647,7 @@ pub const ID: &[(&str, &str)] = &[
     ("error.group_not_found", "Grup tersebut tidak dapat ditemukan. Grup mungkin telah dihapus atau tautannya dicabut."),
     ("error.no_call_in_progress", "Tidak ada panggilan yang sedang berlangsung."),
     ("error.no_call_waiting", "Tidak ada panggilan yang menunggu untuk dijawab."),
-    ("error.poll_unavailable", "Jajak pendapat ini tidak dapat dipilih dari whatNext saat ini."),
+    ("error.poll_unavailable", "Jajak pendapat ini tidak dapat dipilih dari WhatNext saat ini."),
     ("error.rate_limited", "WhatsApp membatasi akun ini. Tunggu sebentar dan coba lagi."),
     ("error.report", "Laporkan"),
     ("event.add_guest", "Tambah tamu"),
@@ -3112,19 +3727,22 @@ pub const ID: &[(&str, &str)] = &[
     ("group.report_sent", "Dilaporkan ke admin grup."),
     ("groups.add_participants", "Tambah peserta"),
     ("groups.add_photo", "Tambah foto"),
+    ("groups.create", "Buat grup"),
+    ("groups.full", "Grup dapat memiliki hingga {max} peserta."),
     ("groups.name_label", "Subjek grup"),
     ("groups.name_required", "Beri nama grup terlebih dahulu."),
     ("groups.new_title", "Grup baru"),
+    ("groups.participants_count", "{count} dari {max} peserta"),
     ("help_page.about_row", "Tentang"),
     ("help_page.contact_us", "Hubungi kami"),
-    ("help_page.group_project", "Proyek whatNext"),
+    ("help_page.group_project", "Proyek WhatNext"),
     ("help_page.group_whatsapp", "Bantuan WhatsApp"),
     ("help_page.help_center", "Pusat Bantuan"),
     ("help_page.privacy_policy", "Kebijakan Privasi"),
     ("help_page.releases", "Rilis"),
     ("help_page.tagline", "Klien WhatsApp tidak resmi untuk desktop, ditulis dengan Rust."),
     ("help_page.terms", "Ketentuan dan kebijakan privasi"),
-    ("help_page.unofficial_note", "whatNext adalah klien tidak resmi. whatNext tidak berafiliasi dengan, didukung oleh, atau disponsori oleh WhatsApp LLC atau Meta Platforms, Inc."),
+    ("help_page.unofficial_note", "WhatNext adalah klien tidak resmi. WhatNext tidak berafiliasi dengan, didukung oleh, atau disponsori oleh WhatsApp LLC atau Meta Platforms, Inc."),
     ("help_page.whatsapp_note", "Halaman milik WhatsApp dan Meta sendiri. Isinya soal layanan WhatsApp dan akun WhatsApp Anda, bukan aplikasi ini."),
     ("labels.chat_count_many", "{count} chat"),
     ("labels.chat_count_one", "1 chat"),
@@ -3139,6 +3757,8 @@ pub const ID: &[(&str, &str)] = &[
     ("labels.name_in_use", "Nama ini sudah dipakai. Pilih nama lain."),
     ("labels.name_required", "Pilih nama untuk label Anda."),
     ("labels.new", "Label baru"),
+    ("labels.no_chats", "Tidak ada chat dengan label ini"),
+    ("labels.remove_from_label", "Hapus dari label"),
     ("labels.title", "Label"),
     ("lists.add_people", "Tambah orang atau grup"),
     ("lists.add_to_list", "Tambah ke daftar"),
@@ -3178,6 +3798,7 @@ pub const ID: &[(&str, &str)] = &[
     ("menu.delivered_to", "Terkirim ke"),
     ("menu.downloading", "Mengunduh\u{2026}"),
     ("menu.forward", "Teruskan…"),
+    ("menu.keep", "Simpan"),
     ("menu.message_info", "Info pesan"),
     ("menu.message_info_live_only", "Peristiwa laporan terperinci muncul di sini dalam mode live."),
     ("menu.pin_24h", "Sematkan selama 24 jam"),
@@ -3201,9 +3822,11 @@ pub const ID: &[(&str, &str)] = &[
     ("menu.status_sending", "Mengirim…"),
     ("menu.status_sent", "Terkirim"),
     ("menu.this_contact", "kontak ini"),
+    ("menu.unkeep", "Batal simpan"),
     ("menu.unpin_message", "Lepas sematan pesan"),
     ("menu.unstar", "Batalkan bintang"),
     ("message.audio_file", "File audio"),
+    ("message.carousel", "Karosel"),
     ("message.deleted", "Pesan ini telah dihapus"),
     ("message.deleted_mine", "Anda menghapus pesan ini"),
     ("message.document", "Dokumen"),
@@ -3283,7 +3906,7 @@ pub const ID: &[(&str, &str)] = &[
     ("notifications.on", "Aktif"),
     ("notifications.outgoing_sound", "Putar suara untuk pesan keluar"),
     ("notifications.outgoing_sound_caption", "Putar suara singkat saat pesan Anda terkirim"),
-    ("notifications.permission_note", "Jika notifikasi tidak muncul, pastikan whatNext diizinkan mengirim notifikasi di pengaturan perangkat Anda."),
+    ("notifications.permission_note", "Jika notifikasi tidak muncul, pastikan WhatNext diizinkan mengirim notifikasi di pengaturan perangkat Anda."),
     ("notifications.preview", "Tampilkan pratinjau"),
     ("notifications.preview_caption", "Tampilkan teks pesan di notifikasi"),
     ("notifications.show", "Tampilkan notifikasi"),
@@ -3296,7 +3919,7 @@ pub const ID: &[(&str, &str)] = &[
     ("notifications.status_row", "Status"),
     ("notifications.status_title", "Status"),
     ("notifications.test", "Kirim notifikasi uji coba"),
-    ("notifications.test_body", "Ini notifikasi uji coba dari whatNext."),
+    ("notifications.test_body", "Ini notifikasi uji coba dari WhatNext."),
     ("notifications.test_send", "Kirim"),
     ("photo.unavailable", "Foto tidak tersedia"),
     ("photo.view_once_not_loaded", "Foto itu tidak dapat dimuat, jadi belum terpakai. Anda dapat mencoba membukanya lagi nanti."),
@@ -3340,6 +3963,7 @@ pub const ID: &[(&str, &str)] = &[
     ("presence.online", "online"),
     ("privacy.about_row", "Info"),
     ("privacy.advanced_group", "Lanjutan"),
+    ("privacy.block_body", "Kontak yang diblokir tidak akan bisa lagi menelepon atau mengirim pesan kepada Anda. Kontak ini tidak akan diberi tahu."),
     ("privacy.block_contact", "Blokir kontak"),
     ("privacy.block_picker_none", "Tidak ada chat langsung tersisa untuk diblokir"),
     ("privacy.blocked", "Kontak yang diblokir"),
@@ -3395,6 +4019,7 @@ pub const ID: &[(&str, &str)] = &[
     ("privacy.status_share_instagram", "Bagikan ke Instagram"),
     ("privacy.status_share_with", "Hanya bagikan kepada"),
     ("privacy.status_shared_count", "Hanya bagikan kepada {count} kontak"),
+    ("privacy.unblock_body", "Kontak ini akan bisa menelepon dan mengirim pesan kepada Anda lagi."),
     ("privacy.who_can_see", "Siapa yang dapat melihat info pribadi saya"),
     ("profile.about", "Tentang"),
     ("profile.add", "Tambah"),
@@ -3534,7 +4159,7 @@ pub const ID: &[(&str, &str)] = &[
     ("profile.my_saving", "Menyimpan ke akun Anda…"),
     ("profile.my_title", "Profil saya"),
     ("profile.my_username", "Nama pengguna yang dicadangkan"),
-    ("profile.my_username_unavailable", "Pengeditan nama pengguna belum tersedia di whatNext."),
+    ("profile.my_username_unavailable", "Pengeditan nama pengguna belum tersedia di WhatNext."),
     ("profile.name_label", "Nama"),
     ("profile.no_contacts_to_add", "Tidak ada kontak yang bisa ditambahkan"),
     ("profile.no_description", "Belum ada deskripsi."),
@@ -3556,6 +4181,7 @@ pub const ID: &[(&str, &str)] = &[
     ("profile.remove_group_photo_title", "Hapus foto grup?"),
     ("profile.remove_member_title", "Keluarkan {name} dari {group}?"),
     ("profile.remove_photo", "Hapus foto"),
+    ("profile.report_contact", "Laporkan kontak"),
     ("profile.report_named", "Laporkan {name}"),
     ("profile.reported_by", "Dilaporkan oleh {names}"),
     ("profile.reported_empty", "Tidak ada pesan yang dilaporkan di grup ini."),
@@ -3586,11 +4212,39 @@ pub const ID: &[(&str, &str)] = &[
     ("profile.verify_self_pending", "Pesan ke diri Anda sendiri terenkripsi secara end-to-end. Kode keamanan untuk chat ini belum tersedia di perangkat ini: kode akan muncul di sini setelah sesi end-to-end dibuat, lalu Anda dapat membandingkannya dengan kode di perangkat lain Anda."),
     ("profile.verify_title", "Verifikasi kode keamanan"),
     ("profile.you", "Anda"),
+    ("search.by_date", "Cari berdasarkan tanggal"),
     ("search.clear", "Hapus pencarian"),
+    ("search.clear_recent_searches", "Hapus pencarian terakhir"),
+    ("search.failed", "Pencarian gagal"),
     ("search.in_chat_hint", "Cari di chat"),
+    ("search.kind_all", "Semua"),
+    ("search.kind_contact", "Kontak"),
+    ("search.kind_documents", "Dokumen"),
+    ("search.kind_link", "Tautan"),
+    ("search.kind_links", "Tautan"),
+    ("search.kind_location", "Lokasi"),
+    ("search.kind_media", "Foto & video"),
+    ("search.loading", "Memuat…"),
     ("search.next_match", "Hasil berikutnya"),
+    ("search.next_month", "Bulan berikutnya"),
     ("search.no_results", "Tidak ada hasil"),
     ("search.previous_match", "Hasil sebelumnya"),
+    ("search.previous_month", "Bulan sebelumnya"),
+    ("search.recent_chats", "Chat terbaru"),
+    ("search.recent_searches", "Pencarian terakhir"),
+    ("search.remove_recent_search", "Hapus pencarian terakhir"),
+    ("search.section_chats", "Chat"),
+    ("search.section_messages", "Pesan"),
+    ("search.select", "Pilih"),
+    ("search.session_only", "Hanya mencari di sesi ini. Pesan lama tidak termasuk."),
+    ("search.unarchive", "Buka arsip"),
+    ("search.weekday_fri", "Jum"),
+    ("search.weekday_mon", "Sen"),
+    ("search.weekday_sat", "Sab"),
+    ("search.weekday_sun", "Min"),
+    ("search.weekday_thu", "Kam"),
+    ("search.weekday_tue", "Sel"),
+    ("search.weekday_wed", "Rab"),
     ("settings.about", "Tentang"),
     ("settings.account_security", "Keamanan"),
     ("settings.back_chats", "Kembali ke chat"),
@@ -3603,10 +4257,18 @@ pub const ID: &[(&str, &str)] = &[
     ("settings.clear_downloads", "Hapus unduhan"),
     ("settings.clear_search", "Hapus pencarian"),
     ("settings.delete_account", "Hapus akun saya"),
+    ("settings.door_unavailable", "Pengaturan ini belum tersedia di WhatNext."),
     ("settings.download_wifi", "Wi-Fi"),
     ("settings.download_wifi_mobile", "Wi-Fi + data seluler"),
     ("settings.downloads_caption", "{size}; file yang Anda simpan"),
     ("settings.free_up_space", "Kosongkan ruang"),
+    ("settings.linked_active_now", "Aktif sekarang"),
+    ("settings.linked_device_status", "Status perangkat"),
+    ("settings.linked_loading", "Memuat perangkat tertaut\u{2026}"),
+    ("settings.linked_none", "Tidak ada perangkat tertaut"),
+    ("settings.linked_none_caption", "Perangkat yang Anda tautkan akan muncul di sini."),
+    ("settings.linked_other_note", "Perangkat tertaut lainnya dikelola dari WhatsApp di telepon Anda."),
+    ("settings.linked_this_device", "Perangkat ini"),
     ("settings.live_account", "Akun aktif"),
     ("settings.manage_storage", "Kelola penyimpanan"),
     ("settings.manage_storage_caption", "Tinjau dan hapus item besar"),
@@ -3615,6 +4277,29 @@ pub const ID: &[(&str, &str)] = &[
     ("settings.media_documents", "Dokumen"),
     ("settings.media_photos", "Foto"),
     ("settings.media_videos", "Video"),
+    ("settings.mobile_accessibility", "Aksesibilitas"),
+    ("settings.mobile_accessibility_sub", "Tingkatkan kontras, animasi"),
+    ("settings.mobile_account", "Akun"),
+    ("settings.mobile_account_sub", "Notifikasi keamanan, ganti nomor"),
+    ("settings.mobile_app_language", "Bahasa Aplikasi"),
+    ("settings.mobile_app_language_sub", "Indonesia (bahasa perangkat)"),
+    ("settings.mobile_appearance", "Tampilan"),
+    ("settings.mobile_appearance_sub", "Tema obrolan, ikon aplikasi, tema aplikasi"),
+    ("settings.mobile_broadcasts", "Siaran"),
+    ("settings.mobile_broadcasts_sub", "Kelola daftar dan kirim siaran"),
+    ("settings.mobile_chats_sub", "Riwayat obrolan, cadangan"),
+    ("settings.mobile_events", "Acara"),
+    ("settings.mobile_events_sub", "Lihat dan kelola acara"),
+    ("settings.mobile_linked_sub", "Gunakan WhatNext di perangkat lain"),
+    ("settings.mobile_lists", "Daftar"),
+    ("settings.mobile_lists_sub", "Kelola orang dan grup"),
+    ("settings.mobile_notifications_sub", "Pesan, grup & nada dering panggilan"),
+    ("settings.mobile_parental", "Kontrol orang tua"),
+    ("settings.mobile_parental_sub", "Pengaturan untuk keluarga Anda"),
+    ("settings.mobile_qr_code", "Kode QR"),
+    ("settings.mobile_qr_code_sub", "Kode QR kontak Anda"),
+    ("settings.mobile_subscription", "Langganan"),
+    ("settings.mobile_subscription_sub", "Jelajahi keuntungan premium"),
     ("settings.never", "Tidak pernah"),
     ("settings.no_downloaded_media", "Tidak ada media yang diunduh"),
     ("settings.no_downloaded_media_caption", "Media yang Anda simpan atau putar akan muncul di sini menurut chat."),
@@ -3627,6 +4312,7 @@ pub const ID: &[(&str, &str)] = &[
     ("settings.panel_chats_sub_wallpaper", "Tema, wallpaper, pengaturan chat"),
     ("settings.panel_help", "Bantuan dan masukan"),
     ("settings.panel_help_sub", "Pusat Bantuan, hubungi kami, Kebijakan Privasi"),
+    ("settings.panel_linked_sub", "Perangkat ini, keluar dari akun"),
     ("settings.panel_mood_hint", "Bagikan pemikiran"),
     ("settings.panel_notifications_sub", "Pesan, grup, suara"),
     ("settings.panel_privacy", "Privasi"),
@@ -3643,14 +4329,14 @@ pub const ID: &[(&str, &str)] = &[
     ("settings.save_failed", "Tidak dapat menyimpan pengaturan: {error}"),
     ("settings.security_notifications", "Notifikasi keamanan"),
     ("settings.security_notifications_caption", "Dapatkan notifikasi saat kode keamanan kontak berubah"),
-    ("settings.security_notifications_unavailable", "whatNext belum dapat memantau perubahan kode keamanan, jadi notifikasi ini belum dapat diaktifkan di sini. WhatsApp di telepon Anda tetap melaporkannya."),
+    ("settings.security_notifications_unavailable", "WhatNext belum dapat memantau perubahan kode keamanan, jadi notifikasi ini belum dapat diaktifkan di sini. WhatsApp di telepon Anda tetap melaporkannya."),
     ("settings.storage_cached_videos", "Video dalam cache"),
     ("settings.storage_data", "Penyimpanan dan data"),
     ("settings.storage_downloads", "Unduhan"),
     ("settings.storage_note", "Chat dan Lainnya menghitung akun ini di perangkat ini. Unduhan dan video dalam cache adalah folder bersama, jadi termasuk media yang disimpan dari akun lain di perangkat ini."),
     ("settings.storage_other", "Lainnya"),
     ("settings.storage_unavailable", "Penggunaan penyimpanan tidak tersedia"),
-    ("settings.storage_unmeasured", "whatNext belum mengukur penyimpanannya."),
+    ("settings.storage_unmeasured", "WhatNext belum mengukur penyimpanannya."),
     ("settings.storage_used", "Penyimpanan terpakai"),
     ("settings.sync_paused", "Sinkronisasi dijeda"),
     ("settings.sync_paused_sub", "Sebagian chat belum selesai disinkronkan. Sinkronisasi lanjut saat koneksi kembali."),
@@ -3697,9 +4383,10 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.channel_create_failed", "Gagal membuat saluran"),
     ("shell.channel_invite_unavailable", "Tautan undangan belum tersedia untuk saluran ini"),
     ("shell.channel_post_copied", "Postingan disalin"),
-    ("shell.channel_report_unavailable", "Melaporkan saluran belum tersedia di klien ini."),
+    ("shell.channel_report_unavailable", "Melaporkan saluran belum tersedia di WhatNext."),
     ("shell.channel_save_failed", "Gagal menyimpan perubahan saluran"),
     ("shell.chat_archived", "Chat diarsipkan"),
+    ("shell.chat_menu", "Menu chat"),
     ("shell.chat_unarchived", "Arsip chat dibatalkan"),
     ("shell.chats_archived", "{count} chat diarsipkan"),
     ("shell.chats_unarchived", "Arsip {count} chat dibatalkan"),
@@ -3719,7 +4406,7 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.community_join_failed", "Gagal bergabung lewat tautan"),
     ("shell.community_photo_failed", "Foto komunitas tidak dapat diatur."),
     ("shell.contact_add_no_chat", "Kontak yang dipilih belum memiliki chat untuk ditambahkan"),
-    ("shell.contact_save_unavailable", "Menyimpan kontak belum tersedia di build ini"),
+    ("shell.contact_saved", "Kontak disimpan"),
     ("shell.contact_unavailable", "Kontak itu tidak lagi tersedia."),
     ("shell.delete_all", "Hapus semua"),
     ("shell.delete_label_body", "Label ini akan dihapus."),
@@ -3744,8 +4431,8 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.focus_message", "Pesan"),
     ("shell.focus_panel", "Panel"),
     ("shell.focus_picker", "Pemilih"),
-    ("shell.frame_failed", "Terjadi kesalahan saat menggambar jendela. Bagian lain whatNext tidak terpengaruh."),
-    ("shell.frame_failed_body", "whatNext masih berjalan dan chat Anda aman. Coba gambar ulang jendelanya, atau mulai ulang whatNext bila ini terus terjadi."),
+    ("shell.frame_failed", "Terjadi kesalahan saat menggambar jendela. Bagian lain WhatNext tidak terpengaruh."),
+    ("shell.frame_failed_body", "WhatNext masih berjalan dan chat Anda aman. Coba gambar ulang jendelanya, atau mulai ulang WhatNext bila ini terus terjadi."),
     ("shell.frame_failed_title", "Jendela tidak dapat digambar"),
     ("shell.frame_retry", "Coba lagi"),
     ("shell.gif_empty_file", "File GIF itu kosong"),
@@ -3761,8 +4448,9 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.link_chat_missing", "Tautan tersebut mengarah ke chat yang tidak dimiliki akun ini."),
     ("shell.link_copied", "Tautan disalin"),
     ("shell.link_demo", "Tautan terbuka di klien live; demo tidak dapat mengikutinya."),
-    ("shell.link_not_openable", "Tautan tersebut bukan tautan whatNext yang dapat dibuka oleh build ini."),
+    ("shell.link_not_openable", "Tautan tersebut bukan tautan WhatNext yang dapat dibuka oleh build ini."),
     ("shell.media_unavailable", "Media itu tidak lagi tersedia"),
+    ("shell.message_menu", "Menu pesan"),
     ("shell.messages_deleted", "{deleted} pesan dihapus"),
     ("shell.missed_call", "Panggilan tak terjawab"),
     ("shell.missed_call_from", "Panggilan tak terjawab dari {title}"),
@@ -3776,7 +4464,7 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.own_business_profile", "Ini profil bisnis Anda sendiri"),
     ("shell.passkey_check_failed", "pemeriksaan passkey tidak dapat dimulai"),
     ("shell.passkey_check_stopped", "pemeriksaan passkey berhenti tiba-tiba"),
-    ("shell.payments_unavailable", "Pembayaran tidak tersedia di build ini"),
+    ("shell.payments_unavailable", "Pembayaran belum tersedia di WhatNext."),
     ("shell.phone_copied", "Nomor telepon disalin"),
     ("shell.pin_limit", "Anda dapat menyematkan hingga {count} chat"),
     ("shell.place_search_failed", "Pencarian tempat gagal. Periksa koneksi Anda."),
@@ -3793,13 +4481,13 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.report_title", "Laporkan {name}?"),
     ("shell.saved_to", "Disimpan ke {path}"),
     ("shell.select_chat_first", "Pilih chat terlebih dahulu"),
-    ("shell.settings_account_info_unavailable", "Meminta info akun belum tersedia di whatNext. Gunakan WhatsApp di telepon Anda untuk meminta laporan akun."),
+    ("shell.settings_account_info_unavailable", "Meminta info akun belum tersedia di WhatNext. Gunakan WhatsApp di telepon Anda untuk meminta laporan akun."),
     ("shell.settings_action_unavailable", "Tindakan pengaturan itu belum tersedia di build ini."),
-    ("shell.settings_backup_unavailable", "Cadangan chat belum tersedia di whatNext. Chat Anda tetap berada di arsip terenkripsi di perangkat ini."),
-    ("shell.settings_change_number_unavailable", "Mengganti nomor belum tersedia di whatNext. Gunakan WhatsApp di telepon Anda untuk mengganti nomor."),
-    ("shell.settings_delete_account_unavailable", "Menghapus akun belum tersedia di whatNext. Gunakan WhatsApp di telepon Anda bila ingin menghapus akun."),
-    ("shell.settings_export_unavailable", "Mengekspor chat belum tersedia di whatNext."),
-    ("shell.settings_two_step_unavailable", "Verifikasi dua langkah belum dapat dikelola di whatNext. Gunakan WhatsApp di telepon Anda untuk mengaktifkannya atau mengganti PIN."),
+    ("shell.settings_backup_unavailable", "Cadangan chat belum tersedia di WhatNext. Chat Anda tetap berada di arsip terenkripsi di perangkat ini."),
+    ("shell.settings_change_number_unavailable", "Mengganti nomor belum tersedia di WhatNext. Gunakan WhatsApp di telepon Anda untuk mengganti nomor."),
+    ("shell.settings_delete_account_unavailable", "Menghapus akun belum tersedia di WhatNext. Gunakan WhatsApp di telepon Anda bila ingin menghapus akun."),
+    ("shell.settings_export_unavailable", "Mengekspor chat belum tersedia di WhatNext."),
+    ("shell.settings_two_step_unavailable", "Verifikasi dua langkah belum dapat dikelola di WhatNext. Gunakan WhatsApp di telepon Anda untuk mengaktifkannya atau mengganti PIN."),
     ("shell.status_unavailable", "Status itu tidak lagi tersedia."),
     ("shell.sticker_error", "Stiker: {error}"),
     ("shell.sticker_not_image", "Tidak dapat menggunakan {name}: file itu bukan gambar"),
@@ -3810,8 +4498,8 @@ pub const ID: &[(&str, &str)] = &[
     ("shell.storage_downloads", "unduhan"),
     ("shell.storage_freed", "{freed} akan dibebaskan. {body}"),
     ("shell.storage_unavailable", "Kelola penyimpanan tidak tersedia tanpa folder akun tertaut."),
-    ("shell.test_notification", "Ini notifikasi uji dari whatNext."),
-    ("shell.tray_open", "Buka whatNext"),
+    ("shell.test_notification", "Ini notifikasi uji dari WhatNext."),
+    ("shell.tray_open", "Buka WhatNext"),
     ("shell.tray_quit", "Keluar"),
     ("shell.turn_on_app_lock", "Aktifkan kunci aplikasi di Pengaturan terlebih dahulu"),
     ("shell.unavailable_action", "{what} belum tersedia di build ini"),
@@ -3873,6 +4561,7 @@ pub const ID: &[(&str, &str)] = &[
     ("starred.kind_sticker", "Stiker"),
     ("starred.kind_video", "Video"),
     ("starred.kind_voice", "Pesan suara"),
+    ("starred.session_only", "Hanya menampilkan sesi ini. Pesan berbintang lama tidak termasuk."),
     ("stickers.in_favorites", "Di favorit"),
     ("stickers.pack_count", "{count} stiker"),
     ("stickers.sticker", "Stiker"),
@@ -3897,10 +4586,10 @@ pub const ID: &[(&str, &str)] = &[
     ("time.weekday_5", "Jumat"),
     ("time.weekday_6", "Sabtu"),
     ("time.yesterday", "Kemarin"),
-    ("tray.hide_failed_body", "Jendela tetap terlihat saat whatNext mencoba berpindah ke baki, jadi menutup jendela sekarang keluar dari whatNext."),
-    ("tray.hide_failed_title", "whatNext tidak dapat bersembunyi di baki pada desktop ini"),
-    ("tray.still_running_body", "whatNext berpindah ke baki sistem. Buka lagi dari ikon baki, atau keluar dari menu ikon baki."),
-    ("tray.still_running_title", "whatNext masih berjalan"),
+    ("tray.hide_failed_body", "Jendela tetap terlihat saat WhatNext mencoba berpindah ke baki, jadi menutup jendela sekarang keluar dari WhatNext."),
+    ("tray.hide_failed_title", "WhatNext tidak dapat bersembunyi di baki pada desktop ini"),
+    ("tray.still_running_body", "WhatNext berpindah ke baki sistem. Buka lagi dari ikon baki, atau keluar dari menu ikon baki."),
+    ("tray.still_running_title", "WhatNext masih berjalan"),
     ("updates.add_prompt", "Klik untuk membuat pembaruan status"),
     ("updates.add_status", "Tambah status"),
     ("updates.audience", "Audiens"),
@@ -3925,8 +4614,10 @@ pub const ID: &[(&str, &str)] = &[
     ("updates.surface_title", "Pembaruan"),
     ("updates.title", "Status"),
     ("updates.unmute", "Bunyikan pembaruan status"),
+    ("updates.unviewed_count", "{count} belum dilihat"),
     ("updates.viewed", "Pembaruan yang telah dilihat"),
     ("updates.viewed_by", "Dilihat oleh"),
+    ("updates.viewer_position", "{position} dari {total}"),
     ("video.demo_unavailable", "Video tidak dapat diputar dalam mode uji."),
     ("video.view_once_not_loaded", "Video itu tidak dapat dimuat, jadi belum terpakai. Anda dapat mencoba membukanya lagi nanti."),
     ("view_once.label", "Sekali lihat"),
@@ -3942,11 +4633,13 @@ pub const ID: &[(&str, &str)] = &[
         "view_once.voice",
         "Pesan suara lihat sekali. Demi privasi Anda, pesan ini hanya terbuka di telepon Anda.",
     ),
+    ("viewer.hide_controls", "Sembunyikan kontrol"),
     ("viewer.next", "Berikutnya"),
     ("viewer.photo_failed", "Foto ini tidak dapat dimuat."),
     ("viewer.position", "{date} · {position} dari {total}"),
     ("viewer.previous", "Sebelumnya"),
     ("viewer.reset_zoom", "Atur ulang zoom"),
+    ("viewer.show_controls", "Tampilkan kontrol"),
     ("viewer.video_failed", "Video ini tidak dapat dimuat."),
     ("viewer.you", "Anda"),
     ("voice.decode_failed", "Pesan suara tersebut tidak dapat didekode."),
@@ -3956,17 +4649,20 @@ pub const ID: &[(&str, &str)] = &[
     ("voice.microphone_unavailable", "Mikrofon tidak tersedia. Periksa izin mikrofon lalu coba lagi."),
     ("voice.no_audio", "Pesan suara tersebut tidak memiliki audio."),
     ("voice.no_microphone", "Mikrofon tidak ditemukan."),
-    ("voice.not_playable_format", "Pesan suara tersebut tidak dalam format yang dapat diputar whatNext."),
+    ("voice.not_playable_format", "Pesan suara tersebut tidak dalam format yang dapat diputar WhatNext."),
     ("voice.nothing_recorded", "Tidak ada yang terekam."),
     ("voice.output_not_found", "Perangkat keluaran audio tidak ditemukan."),
     ("voice.output_unavailable", "Keluaran audio tidak tersedia. Periksa perangkat keluaran lalu coba lagi."),
     ("voice.output_unsupported", "Format keluaran audio itu tidak didukung."),
+    ("voice.pause_message", "Jeda pesan suara"),
     ("voice.pause_recording", "Jeda perekaman"),
+    ("voice.play_message", "Putar pesan suara"),
     ("voice.playback_start_failed", "Pemutaran tidak dapat dimulai."),
     ("voice.playback_stopped", "Pemutaran berhenti sebelum dimulai."),
     ("voice.record_label", "Pesan suara"),
     ("voice.recorder_start_failed", "Tidak dapat memulai perekam."),
     ("voice.resume_recording", "Lanjutkan perekaman"),
+    ("voice.seek_message", "Geser pesan suara"),
     ("voice.speed_label", "Kecepatan pemutaran"),
     ("voice.too_long", "Pesan suara tersebut terlalu panjang untuk diputar."),
 ];
@@ -3994,7 +4690,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 1831, "central catalog key count");
+            assert_eq!(table.len(), 2096, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4005,10 +4701,40 @@ mod tests {
     }
 
     #[test]
+    fn archived_explainer_names_the_standing_keep_archived_value() {
+        // The switch lives on the phone, so the explainer
+        // is this client's only statement of the choice:
+        // it must not claim chats stay archived while the
+        // persisted value moves them back on a new
+        // message, in either locale.
+        assert_eq!(
+            archived_explainer(true, Locale::En),
+            "These chats stay archived when new messages are received. To change this experience, go to Settings > Chats on your phone."
+        );
+        assert_eq!(
+            archived_explainer(false, Locale::En),
+            "These chats move back to your chat list when new messages are received. To change this experience, go to Settings > Chats on your phone."
+        );
+        assert_eq!(
+            archived_banner(true, Locale::En),
+            "These chats stay archived when new messages are received. Tap to change."
+        );
+        assert_eq!(
+            archived_banner(false, Locale::En),
+            "These chats move back to your chat list when new messages are received. Tap to change."
+        );
+        assert!(archived_banner(true, Locale::Id).contains("Ketuk untuk mengubah"));
+        assert!(archived_explainer(true, Locale::Id).contains("tetap diarsipkan"));
+        assert!(archived_explainer(false, Locale::Id).contains("kembali ke daftar chat"));
+    }
+
+    #[test]
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
-        // carry every egui key (1482) and the GPUI-only keys
-        // (576), with no key in two tables: a duplicate would
+        // carry every egui key (1483) and the GPUI-only keys
+        // (852, the batch 153 report reason, report
+        // unavailable body and payments unavailable body
+        // rows the last three), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4028,7 +4754,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2058, "1482 egui keys plus 576 GPUI-only");
+        assert_eq!(seen.len(), 2335, "1483 egui keys plus 852 GPUI-only");
     }
 
     #[test]
@@ -4174,6 +4900,8 @@ mod tests {
             "profile.message",
             "search.no_results",
             "connect.status_connecting",
+            "chats.archived_banner",
+            "chats.archived_banner_unarchive",
             "chats.archived_empty",
         ];
         for key in CORE {
@@ -4241,6 +4969,27 @@ mod tests {
         assert_eq!(locale_from_conf("#LANG=id_ID.UTF-8\nLANG=en_US.UTF-8\n"), Some(Locale::En));
         assert_eq!(locale_from_conf("LANG=en_US.UTF-8\nLANG=id_ID.UTF-8\n"), Some(Locale::Id));
         assert_eq!(locale_from_conf("LANG=id_ID.UTF-8\nLANG=en_US.UTF-8\n"), Some(Locale::En));
+        // The LANGUAGE priority list stands over LANG and
+        // LC_ALL for message language, in list order, in
+        // the file and in the session variables alike; a
+        // list naming no shipped language falls through to
+        // the variables under it.
+        assert_eq!(locale_from_conf("LANGUAGE=id_ID:id\nLANG=en_US.UTF-8\n"), Some(Locale::Id));
+        assert_eq!(locale_from_conf("LANGUAGE=\"en:id\"\nLANG=id_ID.UTF-8\n"), Some(Locale::En));
+        assert_eq!(locale_from_conf("LANGUAGE=fr:de\nLANG=id_ID.UTF-8\n"), Some(Locale::Id));
+        assert_eq!(
+            system_locale_from(Some("id:en"), [Some("en_US"), None, None, None]),
+            Some(Locale::Id)
+        );
+        // Like gettext, the list stands ignored while the
+        // effective locale is C or unset, so a file or
+        // session stating LANGUAGE alone names nothing.
+        assert_eq!(locale_from_conf("LANGUAGE=id\nLANG=C\n"), None);
+        assert_eq!(locale_from_conf("LANGUAGE=id\n"), None);
+        assert_eq!(
+            system_locale_from(Some("id"), [Some("POSIX"), None, None, Some("en_US")]),
+            Some(Locale::En)
+        );
         assert_eq!(Locale::from_code("C.UTF-8"), None);
         assert_eq!(Locale::from_code(""), None);
         for locale in Locale::ALL {
@@ -4430,7 +5179,7 @@ mod tests {
                 egui.push((key, en, id));
             }
         }
-        assert_eq!(egui.len(), 1482, "egui catalog key count");
+        assert_eq!(egui.len(), 1483, "egui catalog key count");
         let tables = all_tables();
         let resolve = |key: &str| -> Option<(&str, &str)> {
             tables.iter().find_map(|(_, en, id)| {
@@ -4508,17 +5257,17 @@ mod tests {
                 out[at..end].fill(b' ');
                 at = end;
             } else if source[at..].starts_with("/*") {
-                let mut depth = 1;
+                let mut depth = 1usize;
                 let mut end = at + 2;
                 while end < bytes.len() && depth > 0 {
                     if source[end..].starts_with("/*") {
-                        depth += 1;
-                        end += 2;
+                        depth = depth.saturating_add(1);
+                        end = end.saturating_add(2);
                     } else if source[end..].starts_with("*/") {
-                        depth -= 1;
-                        end += 2;
+                        depth = depth.saturating_sub(1);
+                        end = end.saturating_add(2);
                     } else {
-                        end += 1;
+                        end = end.saturating_add(1);
                     }
                 }
                 for byte in &mut out[at..end] {
@@ -4528,7 +5277,7 @@ mod tests {
                 }
                 at = end;
             } else if bytes[at] == b'\'' && char_width(source, at).is_some() {
-                at += char_width(source, at).expect("checked above");
+                at = at.saturating_add(char_width(source, at).expect("checked above"));
             } else if bytes[at] == b'"' {
                 at = literal_value_at(source, at).map_or(bytes.len(), |(_, next)| next);
             } else if bytes[at] == b'r'
@@ -4539,7 +5288,7 @@ mod tests {
             {
                 at = literal_value_at(source, at).expect("checked above").1;
             } else {
-                at += source[at..].chars().next().map_or(1, char::len_utf8);
+                at = at.saturating_add(source[at..].chars().next().map_or(1, char::len_utf8));
             }
         }
         String::from_utf8(out).expect("blanking keeps utf8")
@@ -4654,11 +5403,11 @@ mod tests {
                     rest.chars().next().map(char::len_utf8)
                 };
                 match width {
-                    Some(width) if rest[width..].starts_with('\'') => at += width + 2,
-                    _ => at += 1,
+                    Some(width) if rest[width..].starts_with('\'') => at = at.saturating_add(width).saturating_add(2),
+                    _ => at = at.saturating_add(1),
                 }
             } else {
-                at += 1;
+                at = at.saturating_add(1);
             }
         }
         found
@@ -4852,9 +5601,9 @@ mod tests {
         // own verification lookups over the keys it
         // enumerated, stand outside it. Every key
         // enumerated here asserts, with no allowance.
-        let mut checked = 0;
+        let mut checked = 0usize;
         for (file, owner, key) in &keys {
-            checked += 1;
+            checked = checked.saturating_add(1);
             if owner == "central" {
                 for locale in Locale::ALL {
                     assert!(
@@ -5196,8 +5945,131 @@ mod tests {
         // contact pick lane: the attach send names the
         // contact unavailable key the catalog already
         // carried at its other lookup site (+1), no
-        // catalog row added.
-        assert_eq!(checked, 3102, "statically named lookup keys scanned");
+        // catalog row added. 3134 at the hardcoded-copy
+        // lane: the shell notification planner names its
+        // eight notice keys at sixteen sites over the two
+        // locale arms (+16), the shell context menus name
+        // their message, chat, labels, menu and mute keys
+        // (+5), the conversation header, photo tile,
+        // voice bubble and empty pane name their overflow,
+        // photo, record, pause, play, speed, seek, scroll
+        // and empty keys (+10), and the chat-list loading
+        // line names its key (+1), eight catalog rows
+        // added. 3163 at the settings-copy lane: the
+        // new-chat strings table names its 29 keys at
+        // their field sites (+29), 28 catalog rows added
+        // and the unstar line over the key the catalog
+        // already carried. 3177 at the surface-copy
+        // integration: the connect strings table names
+        // its ten keys at their field sites, the channel
+        // row label names its unread count and muted
+        // keys, and the status row and viewer labels
+        // name their count and position keys (+14), ten
+        // catalog rows added and the loading, banned,
+        // crashed and muted lines over keys the catalog
+        // already carried. 3182 at the
+        // log-severity-copy lane: the diagnostics severity
+        // table names its five label keys at their field
+        // sites (+5), five catalog rows added. 3183 at
+        // the sheet focus lane: the calls link field
+        // focus stop names the paste hint key the calls
+        // table already carried at its registry label
+        // site (+1), no catalog row added. 3216 at the
+        // search-copy lane: the search strings table
+        // names its 25 keys at their field sites, the
+        // in-chat counter names its failure key, and
+        // the date picker names its seven weekday
+        // short keys (+33), 28 catalog rows added and
+        // the audio kind, label, retry and starred
+        // session lines over keys the catalog already
+        // carried. 3217 at the modal focus trap lane:
+        // the media search clear focus stop names the
+        // clear key the catalog already carried at its
+        // registry label site (+1), no catalog row
+        // added. 3211 at the backend-voice-copy lane:
+        // the staged-file and bound-event refusals name
+        // their keys at the Invalid sites over the two
+        // lookup sites they retire, the channel refusal
+        // mapping and its three label sites retire over
+        // the localized refusal, the lists-create
+        // name-in-use lookup retires over the same, and
+        // the pin limit lookup moves from the shell row
+        // refusal into the localized refusal (-6 net),
+        // 56 catalog rows added and the voice failures
+        // over keys the catalog already carried. 3215 at
+        // the batch 52 viewer transport stops lane: the
+        // stage chrome toggle names its two new keys
+        // and the stage arrows name the previous and
+        // next keys the catalog already carried (+4),
+        // two catalog rows added, the transport play
+        // label moving into its helper at no net site.
+        // 3214 at the batch 63 settings dedup index
+        // lane: the phone copy row reads its accessible
+        // wording from the joined label the registry
+        // holds, retiring the second lookup of the copy
+        // key that row named (-1), no catalog row added
+        // or removed. 3213 at the media placeholder
+        // lane: the undownloaded photo tile drops its
+        // kind label, retiring that lookup site (-1),
+        // no catalog row added or removed. 3214 at the
+        // mobile search hint lane: the mobile home pill
+        // names its Android placeholder key at the
+        // search hint helper site (+1), one catalog row
+        // added. 3216 at the batch 111 settings QR seat
+        // lane: the header QR seat names its key at the
+        // focus stop and the accessible name sites (+2),
+        // two catalog rows added. 3430 at the batch 112
+        // i18n guard lane: the guard stood unable to
+        // enumerate the chat list selection bar flag
+        // read through is_some_and, so the pin carried
+        // per-lane increments no full enumeration had
+        // checked; the first enumeration past that
+        // predicate reads 3430, no lookup site or
+        // catalog row added by the lane itself. 3464
+        // at the batch 138 system chip i18n lane: the
+        // chip label match names its four keys (+4),
+        // four catalog rows added, over a pin the
+        // lanes since batch 112 had left 30 sites
+        // stale; the first full enumeration since
+        // reads 3464. 3474 at the batch 138
+        // integrator: the product, pack dialog and
+        // chip lanes land together, six catalog rows
+        // added across them, and the combined
+        // enumeration reads 3474. 3476 at the batch 139
+        // typed summary lane: the audio format and
+        // contact count lines name their keys through
+        // the formatted lookup (+2), 58 catalog rows
+        // added, the summary match naming its keys as
+        // values the scan does not count as lookups.
+        // 3479 at the batch 140 integrator: the channel
+        // composer door names its unavailable key and
+        // the invite summary names its two kind keys
+        // (+3), no catalog row added or removed, and
+        // the combined enumeration reads 3479. 3480 at
+        // the batch 143 audit lane: the labelled summary
+        // prefix table names the standing live location
+        // key (+1), no catalog row added or removed, and
+        // the enumeration reads 3480. 3495 at the batch
+        // 144 appearance lane: the native Appearance page
+        // names its three row keys and its title keys,
+        // three catalog rows added, and the enumeration
+        // reads 3495. 3546 at the batch 145 integrator:
+        // the wired settings doors, the account rows and
+        // the mobile notifications rows name their
+        // standing keys (+51), no catalog row added or
+        // removed, and the enumeration reads 3546. 3549
+        // at the batch 146 audit lane: the mobile
+        // Appearance rows name their standing keys
+        // (+12 sites), no catalog row added or removed,
+        // and the enumeration reads 3558. 3560 at
+        // batch 152: the increase contrast row names
+        // its two keys through the label lookup (+2),
+        // two catalog rows added. 3570 at batch 153:
+        // the report and payments notice pages name
+        // their three new rows at the paint sites and
+        // the anatomy tests name them again (+10 net),
+        // three catalog rows added.
+        assert_eq!(checked, 3570, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -5671,6 +6543,33 @@ mod tests {
         let (keys, templates, _) = ast_lookup_keys(runtime).expect("runtime keys stand");
         assert!(keys.is_empty(), "runtime key names nothing: {keys:?}");
         assert_eq!(templates, vec![("info_dock.rs".to_owned(), "call.{n}".to_owned())]);
+        // A bool flag read off a static receiver
+        // through an Option predicate names no key
+        // through the predicate, and the branch keys
+        // the flag chooses between still enumerate:
+        // the chat list selection bar reads its
+        // archive flag off the standing chip words
+        // this way.
+        let predicate: &[(&str, &str)] = &[(
+            "info_dock.rs",
+            concat!(
+                "use crate::i18n::{self, Locale};\n",
+                "fn archive_key(all: bool) -> &'static str {\n",
+                "if all { \"call",
+                ".admit\" } else { \"common.close\" }\n}\n",
+                "fn probe(l: Locale) {\n",
+                "let words = Some(\"call",
+                ".admit\");\n",
+                "i18n::t(archive_key(words.is_some_and(|key| !key.is_empty())), l);\n",
+                "}\n",
+            ),
+        )];
+        let (keys, _, _) = ast_lookup_keys(predicate).expect("predicate flag enumerates");
+        assert!(
+            keys.iter()
+                .any(|(_, owner, key)| owner == "central" && key == concat!("call", ".admit")),
+            "branch key behind a predicate flag captured: {keys:?}"
+        );
         // Unscanned compilation paths fail closed: a
         // dynamic include, a cfg_attr path, an explicit
         // extra target and a declared build script.
@@ -5729,7 +6628,7 @@ mod tests {
                 "[package]\n",
                 "autobins = false\nautoexamples = false\n",
                 "autotests = false\nautobenches = false\n",
-                "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                 "[[bin]]\nname = \"probe\"\npath = \"src/probe.rs\"\n",
             ))
             .is_err(),
@@ -5740,7 +6639,7 @@ mod tests {
                 "[package]\nbuild = \"build.rs\"\n",
                 "autobins = false\nautoexamples = false\n",
                 "autotests = false\nautobenches = false\n",
-                "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
             ))
             .is_err(),
             "a declared build script is rejected"
@@ -5755,7 +6654,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[[ bin ]]\nname = \"probe\"\npath = \"src/probe.rs\"\n",
                 ),
             ),
@@ -5765,7 +6664,7 @@ mod tests {
                     "[package]\n\"build\" = \"probe_build.rs\"\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                 ),
             ),
             (
@@ -5774,7 +6673,7 @@ mod tests {
                     "[package]\n'build' = 'probe_build.rs'\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                 ),
             ),
             (
@@ -5783,7 +6682,7 @@ mod tests {
                     "package.build = \"probe_build.rs\"\n[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                 ),
             ),
             (
@@ -5793,7 +6692,7 @@ mod tests {
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
                     "[ lib ]\npath = \"src/probe_lib.rs\"\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                 ),
             ),
             (
@@ -5802,7 +6701,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[workspace]\nmembers = [\"probe-member\"]\n",
                 ),
             ),
@@ -5812,7 +6711,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[patch.crates-io]\nserde = { path = \"probe-serde\" }\n",
                 ),
             ),
@@ -5822,7 +6721,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[build-dependencies]\nprobe = { path = \"probe-build\" }\n",
                 ),
             ),
@@ -5832,7 +6731,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[dependencies]\nprobe = { path = \"../probe\" }\n",
                 ),
             ),
@@ -5842,7 +6741,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[dependencies]\nprobe = { git = \"https://example.invalid/probe\" }\n",
                 ),
             ),
@@ -5852,7 +6751,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[target.'cfg(unix)'.build-dependencies]\nprobe = \"1\"\n",
                 ),
             ),
@@ -5862,7 +6761,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[dependencies]\ncore = { path = \"../probe-evil\" }\n",
                 ),
             ),
@@ -5872,7 +6771,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[dependencies]\nstore = { path = \"../probe-evil\", optional = true }\n",
                 ),
             ),
@@ -5882,7 +6781,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[dev-dependencies]\ncore = { path = \"../probe-evil\" }\n",
                 ),
             ),
@@ -5892,7 +6791,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[target.'cfg(unix)'.dependencies]\ncore = { path = \"../probe-evil\" }\n",
                 ),
             ),
@@ -5902,7 +6801,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[dependencies.core]\npath = \"../probe-evil\"\n",
                 ),
             ),
@@ -5912,7 +6811,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[dependencies]\nprobe = { workspace = true }\n",
                 ),
             ),
@@ -5922,7 +6821,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[dependencies]\ncore = { package = \"probe-evil\", path = \"../core\" }\n",
                 ),
             ),
@@ -5932,7 +6831,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[dependencies]\nprobe = { version = \"1\", registry = \"probe\" }\n",
                 ),
             ),
@@ -5942,7 +6841,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[features]\nprobe = [\"core/probe\"]\n",
                 ),
             ),
@@ -5952,7 +6851,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "required-features = [\"probe\"]\n",
                 ),
             ),
@@ -5963,7 +6862,7 @@ mod tests {
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
                     "[package.metadata]\nprobe = true\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                 ),
             ),
             (
@@ -5972,7 +6871,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[profile.dev.build-override]\nopt-level = 3\n",
                 ),
             ),
@@ -5982,7 +6881,7 @@ mod tests {
                     "[package]\n",
                     "autobins = false\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                     "[dependencies]\ncore = { path = \"../core\", public = true }\n",
                 ),
             ),
@@ -5992,7 +6891,7 @@ mod tests {
                     "[\"package\"]\n",
                     "autobins = true\nautoexamples = false\n",
                     "autotests = false\nautobenches = false\n",
-                    "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+                    "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
                 ),
             ),
         ] {
@@ -6045,7 +6944,7 @@ mod tests {
             "[package]\n",
             "autobins = false\nautoexamples = false\n",
             "autotests = false\nautobenches = false\n",
-            "[[bin]]\nname = \"whatNext-gpui\"\npath = \"src/main.rs\"\n",
+            "[[bin]]\nname = \"whatnext-gpui\"\npath = \"src/main.rs\"\n",
             "[dependencies]\ncore = { path = \"../core\" }\n",
             "store = { path = \"../store\", optional = true }\n",
             "[target.'cfg(unix)'.dependencies]\nbackend = { path = \"../backend\", default-features = false }\n",
@@ -7477,11 +8376,11 @@ mod tests {
                 match slot {
                     PatternSlot::Fixed(name) => {
                         if seen_repeat {
-                            back -= 1;
+                            back = back.saturating_sub(1);
                             bindings.insert(name.clone(), vec![args[back].clone()]);
                         } else {
                             bindings.insert(name.clone(), vec![args[front].clone()]);
-                            front += 1;
+                            front = front.saturating_add(1);
                         }
                     }
                     PatternSlot::Repeat(names, _) => {
@@ -7532,7 +8431,7 @@ mod tests {
         while at < trees.len() {
             if let proc_macro2::TokenTree::Group(group) = &trees[at] {
                 found.extend(token_calls(&group.stream()));
-                at += 1;
+                at = at.saturating_add(1);
                 continue;
             }
             // Read a path starting here.
@@ -7540,7 +8439,7 @@ mod tests {
             let mut cursor = at;
             while let Some(proc_macro2::TokenTree::Ident(ident)) = trees.get(cursor) {
                 segments.push(ident_name(ident));
-                cursor += 1;
+                cursor = cursor.saturating_add(1);
                 let colon = matches!(
                     trees.get(cursor),
                     Some(proc_macro2::TokenTree::Punct(p)) if p.as_char() == ':'
@@ -7549,7 +8448,7 @@ mod tests {
                     Some(proc_macro2::TokenTree::Punct(p)) if p.as_char() == ':'
                 );
                 if colon {
-                    cursor += 2;
+                    cursor = cursor.saturating_add(2);
                 } else {
                     break;
                 }
@@ -7564,7 +8463,7 @@ mod tests {
                     }
                 }
             }
-            at += 1;
+            at = at.saturating_add(1);
         }
         found
     }
@@ -7596,7 +8495,7 @@ mod tests {
         let mut at = 0;
         while at < trees.len() {
             let Some(proc_macro2::TokenTree::Group(pattern)) = trees.get(at) else {
-                at += 1;
+                at = at.saturating_add(1);
                 continue;
             };
             let mut rule_metavars: Vec<String> = Vec::new();
@@ -7611,12 +8510,12 @@ mod tests {
                                 pattern_trees.get(cursor + 1)
                             {
                                 rule_metavars.push(ident_name(name));
-                                cursor += 2;
+                                cursor = cursor.saturating_add(2);
                                 continue;
                             }
                         }
                     }
-                    cursor += 1;
+                    cursor = cursor.saturating_add(1);
                 }
             }
             // The pattern shape: a bare $name:fragment
@@ -7632,14 +8531,14 @@ mod tests {
                                 match trees.get(at + 1) {
                                     Some(proc_macro2::TokenTree::Ident(name)) => {
                                         out.push(ident_name(name));
-                                        at += 2;
+                                        at = at.saturating_add(2);
                                         continue;
                                     }
                                     Some(proc_macro2::TokenTree::Group(group)) => {
                                         let inner: Vec<proc_macro2::TokenTree> =
                                             group.stream().into_iter().collect();
                                         metavars_in(&inner, out);
-                                        at += 2;
+                                        at = at.saturating_add(2);
                                         continue;
                                     }
                                     _ => {}
@@ -7651,7 +8550,7 @@ mod tests {
                                 group.stream().into_iter().collect();
                             metavars_in(&inner, out);
                         }
-                        at += 1;
+                        at = at.saturating_add(1);
                     }
                 }
                 let pattern_trees: Vec<proc_macro2::TokenTree> =
@@ -7693,18 +8592,18 @@ mod tests {
                                 if !names.is_empty() {
                                     slots.push(PatternSlot::Repeat(names, separator));
                                 }
-                                cursor += step;
+                                cursor = cursor.saturating_add(step);
                                 continue;
                             }
                             Some(proc_macro2::TokenTree::Ident(name)) => {
                                 slots.push(PatternSlot::Fixed(ident_name(name)));
-                                cursor += 2;
+                                cursor = cursor.saturating_add(2);
                                 continue;
                             }
                             _ => {}
                         }
                     }
-                    cursor += 1;
+                    cursor = cursor.saturating_add(1);
                 }
                 patterns.push(slots);
             }
@@ -7719,20 +8618,20 @@ mod tests {
                                 pattern_trees.get(cursor + 1)
                             {
                                 metavars.push(ident_name(name));
-                                cursor += 2;
+                                cursor = cursor.saturating_add(2);
                                 continue;
                             }
                         }
                         _ => {}
                     }
-                    cursor += 1;
+                    cursor = cursor.saturating_add(1);
                 }
             }
             // Skip => to the body group.
             let mut cursor = at + 1;
             while cursor < trees.len() && !matches!(trees[cursor], proc_macro2::TokenTree::Group(_))
             {
-                cursor += 1;
+                cursor = cursor.saturating_add(1);
             }
             if let Some(proc_macro2::TokenTree::Group(body)) = trees.get(cursor) {
                 rules.push((rule_metavars, body.stream().to_string().into()));
@@ -8161,8 +9060,9 @@ mod tests {
         }
 
         fn bind(&mut self, name: String, bound: Bound) {
-            self.env_version += 1;
-            *self.name_versions.entry(name.clone()).or_default() += 1;
+            self.env_version = self.env_version.saturating_add(1);
+            let version = self.name_versions.entry(name.clone()).or_default();
+            *version = version.saturating_add(1);
             if let Some(frame) = self.env.last_mut() {
                 frame.insert(name, bound);
             }
@@ -9220,9 +10120,9 @@ mod tests {
             if self.depth > 64 {
                 return None;
             }
-            self.depth += 1;
+            self.depth = self.depth.saturating_add(1);
             let result = self.callees_for_expr_inner(func, arg_count);
-            self.depth -= 1;
+            self.depth = self.depth.saturating_sub(1);
             result
         }
 
@@ -9703,16 +10603,16 @@ mod tests {
                             if let Some(proc_macro2::TokenTree::Group(group)) = trees.get(at + 2) {
                                 out.push((ident_name(ident), group.stream()));
                                 invocations(&group.stream(), out);
-                                at += 3;
+                                at = at.saturating_add(3);
                                 continue;
                             }
-                            at += 1;
+                            at = at.saturating_add(1);
                         }
                         proc_macro2::TokenTree::Group(group) => {
                             invocations(&group.stream(), out);
-                            at += 1;
+                            at = at.saturating_add(1);
                         }
-                        _ => at += 1,
+                        _ => at = at.saturating_add(1),
                     }
                 }
             }
@@ -9847,9 +10747,9 @@ mod tests {
                     return result.clone();
                 }
             }
-            self.depth += 1;
+            self.depth = self.depth.saturating_add(1);
             let result = self.eval_key_inner(expr);
-            self.depth -= 1;
+            self.depth = self.depth.saturating_sub(1);
             if let Some(key) = cache_key {
                 if self.eval_cache.len() > 32768 {
                     self.eval_cache.clear();
@@ -10990,6 +11890,27 @@ mod tests {
                 }
                 return self.eval_key(&call.receiver);
             }
+            // Option and Result predicates answer a
+            // bool, never a key: a static receiver
+            // behind one (the chip words standing in
+            // an Option, read through is_some_and for
+            // the selection bar's archive label flag)
+            // names no key through the predicate, and
+            // the branches the bool chooses between
+            // fold on their own. A crate method of
+            // the same name returning a key folds
+            // through the definitions above first.
+            if matches!(
+                method.as_str(),
+                "is_some" | "is_none" | "is_ok" | "is_err"
+            ) && call.args.is_empty()
+                || matches!(
+                    method.as_str(),
+                    "is_some_and" | "is_none_or" | "is_ok_and" | "is_err_and"
+                ) && call.args.len() == 1
+            {
+                return Ok(KeyEval::Runtime);
+            }
             // A static receiver through a method the
             // guard cannot fold fails loud.
             if receiver_keys.is_some() {
@@ -11359,7 +12280,7 @@ mod tests {
                         .get(arg_index)
                         .cloned()
                         .unwrap_or(Bound { keys: Some(KeyEval::Runtime), ..Bound::default() });
-                    arg_index += 1;
+                    arg_index = arg_index.saturating_add(1);
                     bound
                 };
                 self.bind_pattern(&parse_pat_text(param), bound);
@@ -11510,7 +12431,7 @@ mod tests {
                                         }
                                     }
                                 }
-                                at += 2;
+                                at = at.saturating_add(2);
                                 continue;
                             }
                             Some(proc_macro2::TokenTree::Group(group)) => {
@@ -11584,7 +12505,7 @@ mod tests {
                                         }
                                         out.extend(substitute(&inner, bindings, Some(index)));
                                     }
-                                    at += step;
+                                    at = at.saturating_add(step);
                                     continue;
                                 }
                             }
@@ -11601,7 +12522,7 @@ mod tests {
                         }
                         tree => out.extend([tree.clone()]),
                     }
-                    at += 1;
+                    at = at.saturating_add(1);
                 }
                 out
             }
@@ -11762,8 +12683,9 @@ mod tests {
         /// Update the frame holding `name`, else bind in
         /// the current frame.
         fn update_bound(&mut self, name: &str, update: impl FnOnce(&mut Bound)) {
-            self.env_version += 1;
-            *self.name_versions.entry(name.to_owned()).or_default() += 1;
+            self.env_version = self.env_version.saturating_add(1);
+            let version = self.name_versions.entry(name.to_owned()).or_default();
+            *version = version.saturating_add(1);
             let floor = self.barriers.last().copied().unwrap_or(0);
             for frame in self.env[floor..].iter_mut().rev() {
                 if let Some(bound) = frame.get_mut(name) {
@@ -13096,9 +14018,9 @@ mod tests {
                     return bound.clone();
                 }
             }
-            self.depth += 1;
+            self.depth = self.depth.saturating_add(1);
             let bound = self.classify_inner(expr);
-            self.depth -= 1;
+            self.depth = self.depth.saturating_sub(1);
             if let Some(key) = cache_key {
                 if self.classify_cache.len() > 32768 {
                     self.classify_cache.clear();
@@ -15768,7 +16690,9 @@ mod tests {
         if let Some(width) = width {
             let length = value.chars().count();
             if length < width {
-                let pad = width - length;
+                // A stray huge width rests capped instead
+                // of allocating an unbounded pad.
+                let pad = (width - length).min(4096);
                 value = match align {
                     Some('>') => format!("{}{value}", fill.to_string().repeat(pad)),
                     Some('^') => {
@@ -15816,7 +16740,7 @@ mod tests {
             };
             let value = if hole.is_empty() {
                 let value = positional.get(sequential).cloned().flatten();
-                sequential += 1;
+                sequential = sequential.saturating_add(1);
                 value
             } else if let Ok(index) = hole.parse::<usize>() {
                 positional.get(index).cloned().flatten()
@@ -17279,6 +18203,7 @@ mod tests {
         ("status.rs", include_str!("status.rs")),
         ("storage.rs", include_str!("storage.rs")),
         ("surfaces.rs", include_str!("surfaces.rs")),
+        ("text_font.rs", include_str!("text_font.rs")),
         ("theme.rs", include_str!("theme.rs")),
         ("update.rs", include_str!("update.rs")),
         ("video_stage.rs", include_str!("video_stage.rs")),
@@ -17311,6 +18236,14 @@ mod tests {
         // guard, whose own pattern and allowance literals
         // would otherwise inventory themselves.
         const NON_CATALOG: &[(&str, &str, usize)] = &[
+            ("asset_cache.rs", "garbage.png", 1),
+            ("asset_cache.rs", "inside.gif", 1),
+            ("asset_cache.rs", "missing.gif", 1),
+            ("asset_cache.rs", "missing.png", 1),
+            ("asset_cache.rs", "padded.png", 1),
+            ("asset_cache.rs", "past.gif", 1),
+            ("asset_cache.rs", "sound.png", 1),
+            ("asset_cache.rs", "wide.png", 1),
             ("backend.rs", "archive.db", 7),
             ("backend.rs", "db.key", 8),
             ("backend.rs", "look.png", 1),
@@ -17320,27 +18253,33 @@ mod tests {
             ("calls.rs", "call.whatsapp.com", 1),
             ("calls.rs", "no.such.key", 2),
             ("calls.rs", "wa.me", 1),
+            ("channels.rs", "draft.pending", 1),
             ("channels.rs", "s.whatsapp.net", 1),
+            ("communities.rs", "colors.badge_bg", 1),
             ("communities.rs", "no.such.key", 2),
             ("conversation.rs", "blog.example.com", 1),
             ("conversation.rs", "example.com", 3),
             ("conversation.rs", "report.pdf", 2),
+            ("desktop.rs", "com.apple.universalaccess", 1),
             ("desktop.rs", "instance.lock", 2),
-            ("desktop.rs", "org.freedesktop.appearance", 1),
+            ("desktop.rs", "org.freedesktop.appearance", 2),
+            ("desktop.rs", "whatnext.tmp", 1),
             ("diagnostics.rs", "dump.json", 1),
             ("diagnostics.rs", "timeline.json", 1),
             ("diagnostics.rs", "unrelated.txt", 2),
             ("i18n.rs", "no.such.key", 5),
+            ("info_dock.rs", "report.pdf", 3),
             ("live.rs", "archive.db", 4),
             ("live.rs", "emma.wilson", 2),
+            ("live.rs", "escape.jpg", 2),
             ("live.rs", "g.us", 1),
             ("live.rs", "jpg.tmp", 1),
             ("live.rs", "json.tmp", 5),
             ("live.rs", "loop.gif", 1),
             ("live.rs", "missing.json", 1),
             ("live.rs", "s.whatsapp.net", 2),
-            ("live.rs", "settings.json", 9),
-            ("live.rs", "wallpaper.jpg", 5),
+            ("live.rs", "settings.json", 10),
+            ("live.rs", "wallpaper.jpg", 6),
             ("main.rs", "archive.db", 1),
             ("main.rs", "settings.json", 2),
             ("media.rs", "a.pdf", 1),
@@ -17354,6 +18293,7 @@ mod tests {
             ("photo_editor.rs", "dot.png", 1),
             ("photo_editor.rs", "holiday.png", 1),
             ("photo_editor.rs", "s.webp", 1),
+            ("photo_editor.rs", "wide.png", 1),
             ("platform.rs", "a.gif", 1),
             ("platform.rs", "a.opus", 1),
             ("platform.rs", "a.pdf", 1),
@@ -17375,6 +18315,9 @@ mod tests {
             ("rich_text.rs", "example.xxx", 1),
             ("rich_text.rs", "example.zz", 1),
             ("rich_text.rs", "report.pdf", 1),
+            ("settings_deep.rs", "props.broadcast_lists", 1),
+            ("settings_deep.rs", "props.custom_lists", 1),
+            ("settings_deep.rs", "settings_deep.rs", 1),
             ("shell.rs", "a.png", 51),
             ("shell.rs", "archive.db", 1),
             ("shell.rs", "b.gif", 2),
@@ -17384,16 +18327,23 @@ mod tests {
             ("shell.rs", "boom.png", 5),
             ("shell.rs", "c.png", 2),
             ("shell.rs", "clip.mp4", 1),
+            ("shell.rs", "colors.nav_inactive_ink", 1),
+            ("shell.rs", "colors.nav_selected_glyph", 1),
+            ("shell.rs", "colors.text_secondary", 1),
             ("shell.rs", "deep.webm", 1),
             ("shell.rs", "empty.png", 4),
             ("shell.rs", "gone.png", 2),
             ("shell.rs", "holiday.png", 2),
             ("shell.rs", "later.png", 3),
-            ("shell.rs", "loop.gif", 2),
+            ("shell.rs", "loop.gif", 3),
             ("shell.rs", "missing.gif", 1),
             ("shell.rs", "name.txt", 1),
+            ("shell.rs", "notes.xyz", 1),
             ("shell.rs", "ok.png", 2),
             ("shell.rs", "photo.png", 6),
+            ("shell.rs", "report.pdf", 1),
+            ("shell.rs", "shell.rs", 4),
+            ("shell.rs", "shot.jpg", 1),
             ("shell.rs", "still.png", 1),
             ("shell.rs", "two.gif", 1),
             ("shots.rs", "icon.svg", 1),
@@ -17404,11 +18354,12 @@ mod tests {
             ("storage.rs", "loose.bin", 1),
             ("storage.rs", "session.db", 3),
             ("storage.rs", "settings.json", 3),
+            ("update.rs", "whatnext.exe", 1),
         ];
         let catalog: Vec<&str> =
             all_tables().iter().flat_map(|(_, en, _)| en.iter().map(|(key, _)| *key)).collect();
         let mut allowance: Vec<(&str, &str, usize)> = NON_CATALOG.to_vec();
-        let mut checked = 0;
+        let mut checked = 0usize;
         for (file, source) in SOURCES {
             let source = blank_comments(source);
             let source = if *file == "i18n.rs" {
@@ -17421,14 +18372,14 @@ mod tests {
             };
             for literal in string_literals(source).into_iter().filter(|literal| key_shaped(literal))
             {
-                checked += 1;
+                checked = checked.saturating_add(1);
                 if catalog.contains(&literal.as_str()) {
                     continue;
                 }
                 match allowance.iter_mut().find(|(name_file, name, left)| {
                     name_file == file && *name == literal && *left > 0
                 }) {
-                    Some((_, _, left)) => *left -= 1,
+                    Some((_, _, left)) => *left = (*left).saturating_sub(1),
                     None => panic!(
                         "{file} names {literal}, which no GPUI table carries; \
                          a dynamic lookup through it would paint the raw key"
@@ -17693,8 +18644,124 @@ mod tests {
         // pick lane: the attach send names the contact
         // unavailable key literal (+1) over the key
         // the catalog already carried, no catalog row
-        // added.
-        assert_eq!(checked, 7398, "key-shaped literal sites scanned");
+        // added. 7663 at the settings-copy lane, a
+        // recount over the lanes merged since the stale
+        // contact pin: the new-chat strings table names
+        // its 29 key literals and the 28 new catalog
+        // rows stand in both tables (+85), and the
+        // filename and fixture literals those lanes
+        // landed stand in the allowance above. 7707 at
+        // the surface-copy integration: the ten new
+        // catalog rows stand in both tables (+20), the
+        // connect strings table and its mapping rows
+        // name their ten keys (+20), and the channel and
+        // status labels name their four keys (+4). 7722 at
+        // the log-severity-copy lane: the five new catalog
+        // rows stand in both tables (+10) and the
+        // diagnostics severity table names its five label
+        // keys (+5). 7723 at the sheet focus lane: the
+        // calls link field focus stop names its paste
+        // hint key literal (+1) over the key the calls
+        // table already carried, no catalog row added.
+        // 7837 at the search-copy lane: the 28 new
+        // catalog rows stand in both tables (+56), the
+        // search strings table, counter and date
+        // picker name their 33 keys (+33), and the
+        // catalog-fields test names the strings
+        // table's 25 keys again (+25). 7838 at the
+        // modal focus trap lane: the media search
+        // clear focus stop names its clear key literal
+        // (+1) over the key the catalog already
+        // carried, no catalog row added. 8166 at the
+        // backend-voice-copy lane: the 56 new catalog
+        // rows stand in both tables (+112), the backend
+        // and live refusal sites name their keys (+198),
+        // and the voice failure sites name theirs (+22),
+        // over the retired channel mapping and
+        // lists-create key literals (-4). 8174 at the
+        // batch 52 viewer transport stops lane: the two
+        // new catalog rows stand in both tables (+4)
+        // and the stage toggle and arrow sites name
+        // their four keys (+4), the transport play and
+        // seek label literals moving at no net site.
+        // 8173 at the batch 63 settings dedup index
+        // lane: the phone copy row names its copy key
+        // once, at the joined label site, the second
+        // literal that named it for the accessible
+        // wording retiring with that wording read (-1),
+        // no catalog row added or removed. 8172 at the
+        // media placeholder lane: the undownloaded
+        // photo tile drops its kind label, retiring
+        // that literal site (-1), no catalog row added
+        // or removed. 8175 at the mobile search hint
+        // lane: the new catalog row stands in both
+        // tables (+2) and the search hint helper names
+        // its key (+1). 8183 at the batch 111 settings
+        // QR seat lane: the two new catalog rows stand
+        // in both tables (+4) and the QR door names its
+        // title and subtitle keys and the header seat
+        // names its title key twice (+4). 8427 at the
+        // batch 112 i18n guard lane: the guard stood
+        // failing on the shell filename literals, so
+        // the pin carried per-lane increments no full
+        // scan had checked; the first scan past the
+        // allowance reads 8427, no literal site added
+        // by the lane itself. 8503 at the batch 138
+        // system chip i18n lane: the four new catalog
+        // rows stand in both tables (+8) and the chip
+        // label match names its four keys (+4), over
+        // a pin the lanes since batch 112 had left 64
+        // sites stale, its non-catalog allowance three
+        // sites short; the first full scan since reads
+        // 8503. 8517 at the batch 138 integrator: the
+        // product, pack dialog and chip lanes land
+        // together and the combined scan reads 8517.
+        // 8707 at the batch 139 typed summary lane: the
+        // 58 new catalog rows stand in both tables
+        // (+116) and the summary match and its surfaces
+        // name their keys (+74 net). 8710 at the batch
+        // 140 integrator: the channel composer door and
+        // the invite summary name three standing keys
+        // (+3), no catalog row added or removed, and
+        // the combined scan reads 8710. 8714 at the
+        // batch 142 integrator: the staged document
+        // audit test names its four fixture files
+        // (+4), no catalog row added or removed, and
+        // the combined scan reads 8714. 8715 at the
+        // batch 143 audit lane: the labelled summary
+        // prefix table names the standing live location
+        // key (+1), no catalog row added or removed, and
+        // the combined scan reads 8715. 8728 at the batch
+        // 144 appearance lane: the three new catalog rows
+        // stand in both tables (+6) and the Appearance
+        // page and its tests name their keys (+7), and
+        // the combined scan reads 8728. 8773 at the
+        // batch 145 integrator: the wired settings doors,
+        // the account rows and the mobile notifications
+        // rows name their standing keys, and the doors
+        // test names its source file and the two props
+        // fields it reads, three non-catalog sites in
+        // the allowance above (+45 net), no catalog row
+        // added or removed, and the combined scan reads
+        // 8773. 8776 at the batch 146 audit lane: the
+        // mobile Appearance rows name their three
+        // standing row keys (+3), no catalog row added
+        // or removed, and the combined scan reads 8776.
+        // 8778 at the batch 150 settings lane: the
+        // preference round-trip test names its settings
+        // document and wallpaper photo files (+2), no
+        // catalog row added or removed, and the
+        // combined scan reads 8778. 8784 at batch 152:
+        // the increase contrast row names its two keys
+        // at the paint site and both catalog rows stand
+        // in both tables (+6). 8809 at batch 153: the
+        // three new notice rows stand in both tables
+        // and the paint and test sites name their keys
+        // and row ids (+25 net). 8811 at the batch 153
+        // union: the system accessibility probe names
+        // its portal namespace a second time and the
+        // macOS defaults domain once (+2).
+        assert_eq!(checked, 8811, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -17804,6 +18871,7 @@ mod tests {
             ("store", "dbkey.rs", "db.key.bak", 1usize),
             ("core", "debug_tests.rs", "timeline.json", 2usize),
             ("core", "debug_tests.rs", "app.log", 1usize),
+            ("core", "debug_tests.rs", "whatnext.log", 1usize),
             ("core", "net.rs", "example.com", 1usize),
             ("passkey", "engine.rs", "web.whatsapp.com", 5usize),
             ("passkey", "engine.rs", "webauthn.get", 1usize),
@@ -17981,7 +19049,7 @@ mod tests {
                             };
                             let value = if selector.is_empty() {
                                 let value = positional.get(next)?;
-                                next += 1;
+                                next = next.saturating_add(1);
                                 value
                             } else if let Ok(index) = selector.parse::<usize>() {
                                 positional.get(index)?
@@ -18058,7 +19126,7 @@ mod tests {
                                 }
                                 proc_macro2::TokenTree::Punct(_) => {}
                             }
-                            at += 1;
+                            at = at.saturating_add(1);
                         }
                     }
                 }
@@ -18266,7 +19334,7 @@ mod tests {
                     if !key_shaped(&literal) {
                         continue;
                     }
-                    checked += 1;
+                    checked = checked.saturating_add(1);
                     if let Some((_, _, _, left)) = allowance.iter_mut().find(
                         |(probe_crate, probe_file, probe_literal, left)| {
                             *probe_crate == crate_name
@@ -18275,10 +19343,10 @@ mod tests {
                                 && *left > 0
                         },
                     ) {
-                        *left -= 1;
+                        *left = (*left).saturating_sub(1);
                         continue;
                     }
-                    central += 1;
+                    central = central.saturating_add(1);
                     if try_t(&literal, Locale::En).is_none()
                         || try_t(&literal, Locale::Id).is_none()
                     {
@@ -18301,14 +19369,14 @@ mod tests {
             unused.is_empty(),
             "a workspace crate allowance went unused; update the exact counts: {unused:?}"
         );
-        assert_eq!(checked, 136, "key-shaped literals in the path dependencies");
+        assert_eq!(checked, 137, "key-shaped literals in the path dependencies");
         assert_eq!(central, 16, "central keys named in the path dependencies");
     }
 
     #[test]
     fn table_values_match_the_pinned_snapshot() {
-        // The locale-file lock above covers the 1482 copied
-        // keys; the 576 GPUI-only keys have no file to lock
+        // The locale-file lock above covers the 1483 copied
+        // keys; the 849 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -18332,6 +19400,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x7fd2_439d_52ba_5f15, "a table value changed; see the test note");
+        assert_eq!(hash, 0x4a8d_a3c7_0a3e_e371, "a table value changed; see the test note");
     }
 }

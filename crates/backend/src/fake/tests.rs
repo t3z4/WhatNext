@@ -1279,6 +1279,62 @@ fn channel_admin_powers_and_info() {
     ch.commands.send(BackendCommand::Shutdown).unwrap();
 }
 
+/// The directory pages two at a time behind its cursor,
+/// search narrows it, and an injected failure answers
+/// the typed failure with the ask echoed.
+#[test]
+fn channel_directory_pages_searches_and_fails_typed() {
+    let ch = start(FakeBackend::auto());
+    linked(&ch);
+    ch.commands.send(BackendCommand::FetchChannelDirectory { query: None, cursor: None }).unwrap();
+    let first = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelDirectoryFetched { .. }));
+    let BackendEvent::ChannelDirectoryFetched { entries, next_cursor, .. } =
+        &first[first.len() - 1]
+    else {
+        panic!("expected the first directory page: {first:?}");
+    };
+    assert_eq!(entries.len(), 2);
+    assert!(entries.iter().all(|c| c.role == crate::LiveChannelRole::Guest));
+    let cursor = next_cursor.clone().expect("a second page stands");
+    ch.commands
+        .send(BackendCommand::FetchChannelDirectory { query: None, cursor: Some(cursor) })
+        .unwrap();
+    let second = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelDirectoryFetched { .. }));
+    let BackendEvent::ChannelDirectoryFetched { entries, next_cursor, .. } =
+        &second[second.len() - 1]
+    else {
+        panic!("expected the second directory page: {second:?}");
+    };
+    assert_eq!(entries.len(), 1);
+    assert_eq!(*next_cursor, None, "the last page ends the paging");
+    ch.commands
+        .send(BackendCommand::FetchChannelDirectory {
+            query: Some("harbor".to_owned()),
+            cursor: None,
+        })
+        .unwrap();
+    let found = collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelDirectoryFetched { .. }));
+    let BackendEvent::ChannelDirectoryFetched { query, entries, .. } = &found[found.len() - 1]
+    else {
+        panic!("expected the directory search page: {found:?}");
+    };
+    assert_eq!(query.as_deref(), Some("harbor"), "the ask echoes");
+    assert_eq!(entries.len(), 2, "both harbor channels answer");
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+
+    let fake = FakeBackend { fail_next: vec!["FetchChannelDirectory"], ..FakeBackend::auto() };
+    let ch = start(fake);
+    linked(&ch);
+    ch.commands.send(BackendCommand::FetchChannelDirectory { query: None, cursor: None }).unwrap();
+    let failed =
+        collect_until(&ch, &|e| matches!(e, BackendEvent::ChannelDirectoryFetchFailed { .. }));
+    assert!(
+        matches!(&failed[failed.len() - 1], BackendEvent::ChannelDirectoryFetchFailed { .. }),
+        "the failure is typed: {failed:?}"
+    );
+    ch.commands.send(BackendCommand::Shutdown).unwrap();
+}
+
 /// Creating a channel answers with the created metadata
 /// (Owner role), files its chat row first, and lists it
 /// among the subscriptions afterwards.

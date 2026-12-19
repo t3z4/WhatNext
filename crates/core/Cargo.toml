@@ -2,7 +2,7 @@
 name = "core"
 version.workspace = true
 publish = false
-description = "whatNext core: data models, theme tokens, credentials, update checks, demo data. Pure logic, no window, fully tested."
+description = "WhatNext core: data models, theme tokens, credentials, update checks, demo data. Pure logic, no window, fully tested."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

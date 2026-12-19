@@ -105,10 +105,17 @@
 //! against native. The history detail page has
 //! no egui counterpart (the egui row click calls back and
 //! the opened chat carries the info); it follows the
-//! native phone call-info anatomy instead: identity,
-//! voice / video / message actions, then that peer's
-//! entries newest first. That page is UNVERIFIED against
-//! a native frame.
+//! native phone call-info anatomy instead: a Call info
+//! header over the identity, voice / video / message
+//! actions, then that peer's entries newest first, or
+//! the honest no-calls line when the peer has none.
+//! That page is UNVERIFIED against a native frame. The
+//! in-call discs carry no hover text yet (the egui stage
+//! paints the label on hover); their labels stand in the
+//! a11y nodes alone until a tooltip seat exists, and no
+//! screen-share or switch-camera disc is drawn, because
+//! no backend send stands behind either: an unavailable
+//! control is absent, never a disc that eats its tap.
 
 use std::time::{Duration, Instant};
 
@@ -122,6 +129,7 @@ use gpui::{
 use crate::a11y;
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
+use crate::primitives::contains_lowercased;
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -133,6 +141,29 @@ use crate::theme::{Color, Theme};
 /// The caller places the panel; this module never positions
 /// itself.
 pub const WIDTH: f32 = 440.0;
+
+/// The painted panel width for a caller width: the
+/// native panel measure, yielding to a narrower
+/// portrait pane instead of overflowing it, and
+/// never past the native measure on a wide pane.
+/// A non-finite caller width rests at the native
+/// measure, the communities panel rule.
+fn panel_width(width: f32) -> f32 {
+    if width.is_finite() {
+        width.clamp(0.0, WIDTH)
+    } else {
+        WIDTH
+    }
+}
+
+/// The dialog card width inside a panel of `width`:
+/// the native 392 pt card, yielding to the panel
+/// with a 16 pt scrim margin on each side so a
+/// narrow portrait pane never clips the card.
+fn sheet_card_width(width: f32) -> f32 {
+    (panel_width(width) - 32.0).clamp(0.0, 392.0)
+}
+
 /// History and favorite row height (the egui list row).
 pub const ROW_H: f32 = 64.0;
 /// Picker row height (the egui new-call picker).
@@ -145,6 +176,23 @@ pub const FAVORITES_COLLAPSED: usize = 3;
 pub const FAVORITE_CALL_KINDS: [CallKind; 2] = [CallKind::Video, CallKind::Voice];
 /// In-call control disc diameter (egui `CALL_DISC`).
 pub const DISC: f32 = 56.0;
+/// Reaction disc diameter as painted (the egui reaction
+/// seat); its hit seat keeps the 40pt floor below.
+pub const REACTION_DISC: f32 = 36.0;
+/// Reaction hit seat: the house touch-target floor,
+/// wider than the painted disc it centers.
+pub const REACTION_SEAT: f32 = 40.0;
+/// Hover groups for the six reaction seats, one per
+/// reaction, so the wash paints the disc inside the seat
+/// the pointer stands on and never its square corners.
+const REACTION_GROUPS: [&str; 6] = [
+    "calls-reaction-0",
+    "calls-reaction-1",
+    "calls-reaction-2",
+    "calls-reaction-3",
+    "calls-reaction-4",
+    "calls-reaction-5",
+];
 /// Stage identity avatar diameter (egui
 /// `STAGE_AVATAR_RADIUS` doubled).
 pub const STAGE_AVATAR: f32 = 96.0;
@@ -201,12 +249,14 @@ pub fn sf(key: &str, locale: Locale, name: &str, value: &str) -> String {
 }
 
 /// English copies from `crates/app/locales/`, for the keys
-/// the central catalog has not copied yet. Sorted by key. When
+/// the central catalog has not copied yet, plus the detail
+/// foot label the catalog has not grown. Sorted by key. When
 /// the central catalog grows a key, delete the copy here; the parity
 /// test below fails while a key lives in both places.
 pub const EN: &[(&str, &str)] = &[
     ("call.admit", "Admit"),
     ("call.answered_elsewhere", "Answered on another device"),
+    ("call.camera_preview_waiting", "Waiting for camera preview\u{2026}"),
     ("call.copy_link", "Copy link"),
     ("call.create_link", "Create a call link"),
     ("call.declined_elsewhere", "Declined on another device"),
@@ -241,9 +291,11 @@ pub const EN: &[(&str, &str)] = &[
     ("call.speaker", "Speaker"),
     ("call.unknown_caller", "No caller ID"),
     ("call.video", "Video"),
+    ("call.video_waiting", "Waiting for video\u{2026}"),
     ("call.waiting_for_host", "Waiting for the host to let you in\u{2026}"),
     ("call.waiting_room", "Waiting room"),
     ("calls.clear_history", "Delete call history?"),
+    ("calls.clear_history_action", "Delete call history"),
     ("calls.clear_history_body", "This peer's calls will be removed from your call history."),
     ("calls.history_detail", "Call info"),
     ("calls.no_match", "No calls match this filter."),
@@ -262,6 +314,7 @@ pub const EN: &[(&str, &str)] = &[
 pub const ID: &[(&str, &str)] = &[
     ("call.admit", "Izinkan masuk"),
     ("call.answered_elsewhere", "Dijawab di perangkat lain"),
+    ("call.camera_preview_waiting", "Menunggu pratinjau kamera\u{2026}"),
     ("call.copy_link", "Salin tautan"),
     ("call.create_link", "Buat tautan panggilan"),
     ("call.declined_elsewhere", "Ditolak di perangkat lain"),
@@ -305,9 +358,11 @@ pub const ID: &[(&str, &str)] = &[
     ("call.speaker", "Speaker"),
     ("call.unknown_caller", "Tidak ada ID penelepon"),
     ("call.video", "Video"),
+    ("call.video_waiting", "Menunggu video\u{2026}"),
     ("call.waiting_for_host", "Menunggu penyelenggara mengizinkan Anda masuk\u{2026}"),
     ("call.waiting_room", "Ruang tunggu"),
     ("calls.clear_history", "Hapus riwayat panggilan?"),
+    ("calls.clear_history_action", "Hapus riwayat panggilan"),
     (
         "calls.clear_history_body",
         "Panggilan dari kontak ini akan dihapus dari riwayat panggilan Anda.",
@@ -398,6 +453,9 @@ pub struct HistoryEntry {
     pub peer_id: String,
     /// Display name, when the roster still carries the peer.
     pub peer_name: Option<String>,
+    /// The peer chat's avatar tint seed, so the history
+    /// disc wears the chat list tint for that peer.
+    pub peer_avatar_seed: u8,
     /// Phone address for search matching, when known. A
     /// saved contact's name carries no digits, so without
     /// this its number could never match the search hint.
@@ -463,6 +521,9 @@ pub struct Contact {
     pub group: bool,
     /// A channel: never a favorite row, the egui rule.
     pub channel: bool,
+    /// The chat's avatar tint seed, so the default form
+    /// wears the chat list tint for that identity.
+    pub avatar_seed: u8,
     /// Profile photo once the caller fetched its bytes;
     /// `None` keeps the native default form, never a fake photo.
     pub avatar: Option<ImageSource>,
@@ -572,23 +633,23 @@ pub fn format_clock(seconds: u32) -> String {
 /// never guesses one.
 #[must_use]
 pub fn local_day(unix: i64, tz_offset_minutes: i32) -> i64 {
-    (unix + i64::from(tz_offset_minutes) * 60).div_euclid(86_400)
+    unix.saturating_add(i64::from(tz_offset_minutes) * 60).div_euclid(86_400)
 }
 
 /// Civil date for a day number (Howard Hinnant's
 /// algorithm): year, month 1..=12, day 1..=31.
 #[must_use]
 pub fn civil_from_days(day: i64) -> (i64, u32, u32) {
-    let z = day + 719_468;
+    let z = day.saturating_add(719_468);
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
+    let y = yoe.saturating_add(era.saturating_mul(400));
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
+    (if m <= 2 { y.saturating_add(1) } else { y }, m, d)
 }
 
 /// dd/mm/yyyy on the local day grid, the detail page's
@@ -603,7 +664,7 @@ pub fn date_label(unix: i64, tz_offset_minutes: i32) -> String {
 /// rows write it.
 #[must_use]
 pub fn time_label(unix: i64, tz_offset_minutes: i32) -> String {
-    let secs = (unix + i64::from(tz_offset_minutes) * 60).rem_euclid(86_400);
+    let secs = unix.saturating_add(i64::from(tz_offset_minutes) * 60).rem_euclid(86_400);
     format!("{:02}:{:02}", secs / 3600, (secs % 3600) / 60)
 }
 
@@ -615,11 +676,11 @@ pub fn time_label(unix: i64, tz_offset_minutes: i32) -> String {
 pub fn relative_day(unix: i64, now_unix: i64, tz_offset_minutes: i32, locale: Locale) -> String {
     let day = local_day(unix, tz_offset_minutes);
     let today = local_day(now_unix, tz_offset_minutes);
-    match day - today {
+    match day.saturating_sub(today) {
         0 => s("time.today", locale).to_owned(),
         -1 => s("time.yesterday", locale).to_owned(),
         // Epoch day 0 was a Thursday; names index from Sunday.
-        -6..=-2 => i18n::weekday_name(locale, (day + 4).rem_euclid(7) as u32).to_owned(),
+        -6..=-2 => i18n::weekday_name(locale, day.saturating_add(4).rem_euclid(7) as u32).to_owned(),
         _ => date_label(unix, tz_offset_minutes),
     }
 }
@@ -710,7 +771,7 @@ pub fn group_calls(entries: &[HistoryEntry]) -> Vec<GroupedRow> {
                     && last.entry.direction == entry.direction
                     && last.entry.missed == entry.missed =>
             {
-                last.count += 1;
+                last.count = last.count.saturating_add(1);
             }
             _ => rows.push(GroupedRow { entry: entry.clone(), count: 1 }),
         }
@@ -733,7 +794,7 @@ pub fn search_matches(name: &str, address: Option<&str>, query: &str) -> bool {
     if query.is_empty() {
         return true;
     }
-    if name.to_lowercase().contains(query) {
+    if contains_lowercased(name, query) {
         return true;
     }
     let digits: String = query.chars().filter(char::is_ascii_digit).collect();
@@ -873,6 +934,8 @@ pub fn fit_stage(frame_w: f32, frame_h: f32, avail_w: f32, avail_h: f32) -> (f32
     if !(frame_w > 0.0 && frame_h > 0.0 && avail_w > 0.0 && avail_h > 0.0)
         || !frame_w.is_finite()
         || !frame_h.is_finite()
+        || !avail_w.is_finite()
+        || !avail_h.is_finite()
     {
         return (0.0, 0.0);
     }
@@ -1146,6 +1209,10 @@ pub struct ActiveCall {
     pub peer_id: String,
     /// Stage title: peer or group name, caller-resolved.
     pub title: String,
+    /// The peer chat's avatar tint seed for the stage
+    /// disc; a link call keeps the name seed `fresh`
+    /// stands until the caller stamps the chat seed.
+    pub peer_avatar_seed: u8,
     /// Voice or video as placed or offered.
     pub kind: CallKind,
     /// Where the call stands.
@@ -1252,10 +1319,13 @@ impl ActiveCall {
         } else {
             CallPhase::Ringing
         };
+        let title = title.into();
+        let peer_avatar_seed = crate::avatar::seed_for(&title);
         Self {
             call_id: call_id.into(),
             peer_id: peer_id.into(),
-            title: title.into(),
+            title,
+            peer_avatar_seed,
             kind,
             phase,
             seconds: 0,
@@ -1320,6 +1390,31 @@ impl ActiveCall {
         }
     }
 
+    /// The honest media line under the status pill, when
+    /// a media path is claimed but no frame proves it yet:
+    /// the peer's video is on with no decoded frame
+    /// standing anywhere, or my camera is on with no
+    /// preview frame. A standing frame needs no line, a
+    /// camera that is simply off claims nothing, and the
+    /// incoming prompt and the ended stage say nothing
+    /// about media at all. The backend's own video note
+    /// outranks this line where both stand.
+    #[must_use]
+    pub fn media_note(&self, locale: Locale) -> Option<String> {
+        if matches!(self.phase, CallPhase::Incoming | CallPhase::Ended) {
+            return None;
+        }
+        let frame_standing =
+            self.stage_frame.is_some() || self.participants.iter().any(|p| p.frame.is_some());
+        if self.remote_video_on && !frame_standing {
+            return Some(s("call.video_waiting", locale).to_owned());
+        }
+        if self.camera_on && self.preview.is_none() {
+            return Some(s("call.camera_preview_waiting", locale).to_owned());
+        }
+        None
+    }
+
     /// How this call ended, from the answer flags.
     #[must_use]
     pub fn outcome(&self) -> CallOutcome {
@@ -1349,6 +1444,7 @@ impl ActiveCall {
             id: self.call_id.clone(),
             peer_id: self.peer_id.clone(),
             peer_name: Some(self.title.clone()),
+            peer_avatar_seed: self.peer_avatar_seed,
             address: None,
             kind: self.kind,
             direction: if self.shape.outgoing { Direction::Outgoing } else { Direction::Incoming },
@@ -1416,7 +1512,14 @@ impl ActiveCall {
                     );
                 }
             }
-            return self.stage_holder().map(|p| p.name.clone());
+            // The holder names the caption only while
+            // their frame actually stands: an avatar tile
+            // is not a picture, and captioning it as one
+            // claims media the backend has not delivered.
+            return self
+                .stage_holder()
+                .filter(|p| p.frame.is_some())
+                .map(|p| p.name.clone());
         }
         None
     }
@@ -1453,7 +1556,23 @@ impl ActiveCall {
     /// state cannot perform is not drawn, and a tap that
     /// races a phase change is eaten here).
     pub fn flip_control(&mut self, kind: ControlKind) -> Option<bool> {
-        if !matches!(self.phase, CallPhase::Connecting | CallPhase::Active) {
+        // The discs stand from the outgoing ring on, the
+        // native stage: mute, speaker and camera answer
+        // while the peer still rings, so the flip must too,
+        // or a drawn disc eats its tap in silence. The hand
+        // disc stands only on the group row (connecting or
+        // active), and its guard matches its drawing. While
+        // an accept, decline or end send stands latched,
+        // every disc rests, the pending row's rule.
+        let drawn = match kind {
+            ControlKind::Hand => {
+                self.shape.group && matches!(self.phase, CallPhase::Connecting | CallPhase::Active)
+            }
+            _ => {
+                matches!(self.phase, CallPhase::Ringing | CallPhase::Connecting | CallPhase::Active)
+            }
+        };
+        if self.action_pending || !drawn {
             return None;
         }
         let (current, queue) = match kind {
@@ -1584,11 +1703,18 @@ impl ActiveCall {
     /// to send (`None` inside clears), or `None` outside
     /// when the phase cannot perform it.
     pub fn send_reaction(&mut self, emoji: &str) -> Option<Option<String>> {
-        if self.phase != CallPhase::Active {
+        if self.action_pending || self.phase != CallPhase::Active {
             return None;
         }
-        let next =
-            if self.my_reaction.as_deref() == Some(emoji) { None } else { Some(emoji.to_owned()) };
+        let next = if self
+            .my_reaction
+            .as_deref()
+            .is_some_and(|mine| crate::model::same_reaction(mine, emoji))
+        {
+            None
+        } else {
+            Some(emoji.to_owned())
+        };
         self.reaction_queue.push(self.my_reaction.clone());
         self.my_reaction = next.clone();
         self.note_control_send(ControlKind::Reaction);
@@ -1867,6 +1993,8 @@ pub struct PendingIncoming {
     pub peer_id: String,
     /// Stage title, caller-resolved.
     pub title: String,
+    /// The peer chat's avatar tint seed.
+    pub peer_avatar_seed: u8,
     /// Voice or video as offered.
     pub kind: CallKind,
     /// A group call.
@@ -1879,14 +2007,16 @@ impl PendingIncoming {
     /// Presents it as the live call, incoming phase.
     #[must_use]
     pub fn present(self) -> ActiveCall {
-        ActiveCall::fresh(
+        let mut call = ActiveCall::fresh(
             self.call_id,
             self.peer_id,
             self.title,
             self.kind,
             CallShape { outgoing: false, group: self.group, link: false },
             self.started_at,
-        )
+        );
+        call.peer_avatar_seed = self.peer_avatar_seed;
+        call
     }
 }
 
@@ -1953,7 +2083,7 @@ impl CallsPage {
 /// Which dialog or menu stands above the panel. One at a
 /// time, the native modal rule; the send-link picker
 /// remembers whether closing returns to the join dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Sheet {
     /// Nothing above the panel.
     #[default]
@@ -2263,6 +2393,21 @@ pub struct CallsState {
     pub history_scroll: crate::r#virtual::ListScroll,
     /// The favorites page list's scroll position.
     pub favorites_scroll: crate::r#virtual::ListScroll,
+    /// Sheet scroll, keyed by the standing sheet, so
+    /// a Tab landing on a sheet row or control
+    /// reveals it and another sheet opens at the top.
+    pub sheet_scroll: crate::r#virtual::StandingScroll,
+    /// Standing panel scroll below the virtualization
+    /// line, keyed by the standing page, its subject,
+    /// filter and search, so a Tab landing on a
+    /// standing row or control reveals it and another
+    /// page opens at the top.
+    pub standing_scroll: crate::r#virtual::StandingScroll,
+    /// Stage sections scroll, keyed by the standing
+    /// call, so a Tab landing on a waiting-room
+    /// control reveals it and another call opens at
+    /// the top.
+    pub stage_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl CallsState {
@@ -2579,8 +2724,21 @@ impl CallsState {
                 false
             }
             CallsAction::OpenInvitePicker => {
-                self.invite_search.clear();
-                self.sheet = Sheet::InvitePicker;
+                // The add-people disc stands only on the
+                // group row, connecting or active, and rests
+                // while an accept, decline or end send is
+                // latched; a tap outside that drawing is
+                // eaten, never a sheet over a ringing or
+                // ending stage.
+                let drawn = self.active.as_ref().is_some_and(|call| {
+                    call.shape.group
+                        && !call.action_pending
+                        && matches!(call.phase, CallPhase::Connecting | CallPhase::Active)
+                });
+                if drawn {
+                    self.invite_search.clear();
+                    self.sheet = Sheet::InvitePicker;
+                }
                 true
             }
             CallsAction::AskClearPeerHistory => {
@@ -2724,6 +2882,726 @@ impl<'a> CallsProps<'a> {
     }
 }
 
+/// Each Recent row's contact seat, resolved for the
+/// whole run at once. The per-row roster scan this
+/// replaces stood rows-times-roster in front of the
+/// harvest cache, on the virtual list and the short
+/// list alike, so a repaint paid the product before
+/// the key walk could replay anything. A short run
+/// over a short roster keeps the plain scan and pays
+/// no hashing; past both lines one hash index over
+/// the roster answers every row, the first contact
+/// under a repeated id standing exactly as the
+/// scan's first match did.
+fn resolve_contacts<'a>(
+    contacts: &'a [Contact],
+    rows: &[GroupedRow],
+) -> Vec<Option<&'a Contact>> {
+    if rows.len() <= 8 || contacts.len() <= 32 {
+        return rows
+            .iter()
+            .map(|row| contacts.iter().find(|contact| contact.id == row.entry.peer_id))
+            .collect();
+    }
+    let mut by_id: std::collections::HashMap<&str, &Contact> =
+        std::collections::HashMap::with_capacity(contacts.len());
+    for contact in contacts {
+        by_id.entry(contact.id.as_str()).or_insert(contact);
+    }
+    rows.iter()
+        .map(|row| by_id.get(row.entry.peer_id.as_str()).copied())
+        .collect()
+}
+
+// ----------------------------------------------------------------
+// Keyboard focus stops
+// ----------------------------------------------------------------
+
+/// One keyboard focus stop on a calls sheet: the painted
+/// control's stable id, its accessible name, and the
+/// action Enter and Space dispatch, the same action its
+/// click fires. The sheet paints inside the panel (the
+/// invite sheet over the call stage), so its stops
+/// collect apart from the panel around them and the
+/// shell traps Tab on them in its dialog group, the
+/// channels sheet pattern. Panel and stage controls
+/// sharing the sheet helpers register into the outer
+/// collection the shell opens to carry the ring in,
+/// and the shell drops those stops: only the parked
+/// sheet stops enter the registry, so the panel paint
+/// and its virtualized rows stay exactly as they
+/// stood.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FocusStop {
+    /// Stable control id, the element id it paints with,
+    /// interned so a replayed stop registers by sharing
+    /// its allocation instead of cloning the string
+    /// into the standing collection or the registry
+    /// each frame.
+    pub id: std::rc::Rc<str>,
+    /// Accessible name, the control's own label,
+    /// interned the same way.
+    pub label: std::rc::Rc<str>,
+    /// The click action, dispatched whole on activation.
+    pub action: CallsAction,
+}
+
+thread_local! {
+    static FOCUS_COLLECT: std::cell::RefCell<
+        Option<(Option<String>, Vec<FocusStop>, crate::primitives::FocusIdIndex)>,
+    > =
+        const { std::cell::RefCell::new(None) };
+    static SHEET_FOCUS_STOPS: std::cell::RefCell<Vec<FocusStop>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Paint `render` while collecting the focus stops its
+/// controls register, in painted order, with
+/// `focused_stop` naming the shell's standing ring so
+/// the focused control paints its ring. Outside a
+/// collection registration is a no-op and no ring
+/// paints, so a panel, stage or screenshot paint that
+/// stands outside the sheet trap stays exact. A nested
+/// collection (the sheet inside the panel render)
+/// carries the ring in through
+/// [`collecting_focused_stop`] and restores the outer
+/// collection whole.
+pub fn collect_focus_stops<R>(
+    focused_stop: Option<&str>,
+    render: impl FnOnce() -> R,
+) -> (R, Vec<FocusStop>) {
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((
+            focused_stop.map(str::to_owned),
+            Vec::new(),
+            crate::primitives::FocusIdIndex::new(),
+        )))
+    });
+    let painted = render();
+    let stops = FOCUS_COLLECT.with(|slot| {
+        let collected = slot.replace(previous);
+        collected.map(|(_, stops, _)| stops).unwrap_or_default()
+    });
+    (painted, stops)
+}
+
+/// Register one painted control as a focus stop and
+/// answer whether the shell ring stands on it, so the
+/// caller paints the ring in the same breath. A second
+/// registration under one id keeps the first, the
+/// settings registry rule: one id, one stop, painted
+/// order preserved.
+fn register_focus_stop(id: &str, label: &str, action: CallsAction) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops, index)) = slot.as_mut() else {
+            return false;
+        };
+        if index.admits_at(id, stops.len(), |seat| &*stops[seat].id) {
+            // Intern only once the stop stands admitted,
+            // so an overlay paint collecting nothing and
+            // a duplicate id allocate nothing, and a
+            // blank label shares the id allocation.
+            let id: std::rc::Rc<str> = id.into();
+            let label: std::rc::Rc<str> =
+                if label.trim().is_empty() { id.clone() } else { label.into() };
+            stops.push(FocusStop { id, label, action });
+        }
+        focused.as_deref() == Some(id)
+    })
+}
+
+/// The shell ring the standing collection paints, for
+/// the sheet collection nested inside the panel or
+/// stage render to carry in. `None` outside a
+/// collection or with no ring standing.
+fn collecting_focused_stop() -> Option<String> {
+    FOCUS_COLLECT.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .and_then(|(focused, _, _)| focused.clone())
+    })
+}
+
+/// The identity of the stop the shell ring stands
+/// on in the standing collection, hashed whole over
+/// its id, its name and its action, so the reveal
+/// latch names the piece by the stop inside it: a
+/// piece swapped under the same index (a query
+/// reordering the rows, a post landing above the
+/// ring) and another stop inside the same piece (a
+/// reaction pill, a confirm button, a dialpad key)
+/// each queue their reveal again. Zero while no
+/// ring stands in the collection or its stop has
+/// not registered yet, the index alone naming the
+/// landing then.
+fn collecting_focused_name() -> u64 {
+    FOCUS_COLLECT.with(|slot| {
+        let slot = slot.borrow();
+        let Some((focused, stops, _)) = slot.as_ref() else {
+            return 0;
+        };
+        let Some(focused) = focused.as_deref() else {
+            return 0;
+        };
+        stops
+            .iter()
+            .find(|stop| &*stop.id == focused)
+            .map_or(0, |stop| {
+                crate::r#virtual::key_hash(&(
+                    &*stop.id,
+                    &*stop.label,
+                    format!("{:?}", stop.action),
+                ))
+            })
+    })
+}
+
+/// Register one stop whose id and label already stand
+/// interned, a replay's shape: the standing
+/// collection shares the harvested allocations, so a
+/// repaint clones no string however long the list
+/// stands. A blank label names its id, sharing that
+/// allocation, the registry rule whole.
+fn register_interned_stop(
+    id: std::rc::Rc<str>,
+    label: std::rc::Rc<str>,
+    action: CallsAction,
+) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops, index)) = slot.as_mut() else {
+            return false;
+        };
+        if index.admits_at(&id, stops.len(), |seat| &*stops[seat].id) {
+            let label = if label.trim().is_empty() { id.clone() } else { label };
+            stops.push(FocusStop { id: id.clone(), label, action });
+        }
+        focused.as_deref() == Some(&*id)
+    })
+}
+
+/// Whether a focus collection stands open, so a
+/// virtualized body harvests its row stops only for
+/// the shell registry, never for a screenshot paint.
+fn focus_collection_active() -> bool {
+    FOCUS_COLLECT.with(|slot| slot.borrow().is_some())
+}
+
+/// Build one virtualized row inside a ring-only
+/// collection naming the captured shell ring, so the
+/// focused row and its discs paint their ring in the
+/// window paint. The stops it registers drop: the
+/// standing collection already harvested every row
+/// in painted order before the list closure was
+/// built, off-screen rows included.
+fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R) -> R {
+    collect_focus_stops(focused_stop, build).0
+}
+
+/// Build one direct child of a sheet scroll body
+/// inside its own collection, replay its stops into
+/// the standing collection in painted order, and
+/// answer whether the shell ring stands on a stop
+/// inside it, so the caller reveals that child once
+/// per Tab landing. The child builds once and paints
+/// its ring under the captured ring exactly as a
+/// direct build does; a stop an earlier child already
+/// registered keeps its first place through the one
+/// registry rule. Outside a collection the child
+/// builds directly and rings nothing, the overlay
+/// and screenshot rule.
+fn standing_child<R>(build: impl FnOnce() -> R) -> (R, bool) {
+    if !focus_collection_active() {
+        return (build(), false);
+    }
+    let focused = collecting_focused_stop();
+    let (painted, stops) = collect_focus_stops(focused.as_deref(), build);
+    let mut ring = false;
+    for stop in stops {
+        if focused.as_deref() == Some(&*stop.id) {
+            ring = true;
+        }
+        register_interned_stop(stop.id, stop.label, stop.action);
+    }
+    (painted, ring)
+}
+
+/// Append one sheet child, naming the first child
+/// the Tab ring stands on: a later child registering
+/// the same stop id keeps the first child's place,
+/// the registry's first registration rule.
+fn push_standing_child(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    child: AnyElement,
+    ring: bool,
+) {
+    if ring && focused_child.is_none() {
+        *focused_child = Some(children.len());
+    }
+    children.push(child);
+}
+
+/// Build one piece of a sheet body as a direct child
+/// of the sheet scroll and append it, so a Tab
+/// landing on a stop inside it reveals that piece
+/// below the fold.
+fn push_standing_piece(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    build: impl FnOnce() -> AnyElement,
+) {
+    let (child, ring) = standing_child(build);
+    push_standing_child(children, focused_child, child, ring);
+}
+
+/// [`push_standing_piece`] for a sheet body that
+/// stood as one column with a gap between its
+/// pieces: each piece carries the gap above it, so
+/// the pieces stand direct in the sheet scroll at
+/// the same offsets the one column painted them.
+fn push_spaced_piece(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    gap: f32,
+    build: impl FnOnce() -> AnyElement,
+) {
+    let first = children.is_empty();
+    push_standing_piece(children, focused_child, move || {
+        div().pt(px(if first { 0.0 } else { gap })).child(build()).into_any_element()
+    });
+}
+
+/// Register one favorite row's own stop, ahead of
+/// its call discs in painted order, and answer
+/// whether the ring stands on it. The action is the
+/// row tap whole: open the chat. The standing paint
+/// and the virtual harvest register through here.
+fn register_favorite_row_stop(position: usize, contact: &Contact, locale: Locale) -> bool {
+    register_focus_stop(
+        &format!("calls-favorite-{position}"),
+        &favorite_name(contact, locale),
+        CallsAction::OpenChat(contact.id.clone()),
+    )
+}
+
+/// The Recent row label, the row aria name whole:
+/// the peer name with its grouped count, then the
+/// subtitle line under it.
+fn history_row_label(
+    row: &GroupedRow,
+    contact: Option<&Contact>,
+    locale: Locale,
+    now_unix: i64,
+    tz_offset_minutes: i32,
+) -> String {
+    let name = history_name(contact, Some(&row.entry), locale);
+    let subtitle = if row.entry.missed {
+        missed_subtitle(&row.entry, now_unix, tz_offset_minutes, locale)
+    } else {
+        day_time_line(&row.entry, now_unix, tz_offset_minutes, locale)
+    };
+    format!("{}{}, {}", name, row.count_suffix(), subtitle)
+}
+
+/// Register one Recent row's own stop, ahead of its
+/// info and call-back discs in painted order, and
+/// answer whether the ring stands on it. The action
+/// is the row tap whole: call the peer back in the
+/// entry's kind.
+fn register_history_row_stop(
+    position: usize,
+    row: &GroupedRow,
+    contact: Option<&Contact>,
+    locale: Locale,
+    now_unix: i64,
+    tz_offset_minutes: i32,
+) -> bool {
+    register_focus_stop(
+        &format!("calls-recent-{position}"),
+        &history_row_label(row, contact, locale, now_unix, tz_offset_minutes),
+        CallsAction::StartCall { peer_id: row.entry.peer_id.clone(), kind: row.entry.kind },
+    )
+}
+
+/// One call disc's label: the kind word, then who
+/// it calls, the row paint and the harvest reading
+/// the one derivation.
+fn call_disc_label(kind: CallKind, name: &str, locale: Locale) -> String {
+    format!("{}, {}", s(kind.label_key(), locale), name)
+}
+
+/// The Recent info disc's label, the call disc
+/// label's history twin.
+fn history_info_label(name: &str, locale: Locale) -> String {
+    format!("{}, {}", s("calls.history_detail", locale), name)
+}
+
+/// The Recent call-back disc's label.
+fn history_back_label(name: &str, locale: Locale) -> String {
+    format!("{}, {}", s("calls.call_back", locale), name)
+}
+
+/// Register one favorite row's call disc stops in
+/// painted order, the harvest twin of the discs the
+/// row paint builds through [`call_disc_button`]:
+/// same ids, labels and actions, no element built.
+fn register_favorite_disc_stops(position: usize, contact: &Contact, locale: Locale) {
+    let name = favorite_name(contact, locale);
+    for kind in FAVORITE_CALL_KINDS {
+        register_focus_stop(
+            &format!("calls-favorite-call-{}", position * 2 + usize::from(kind.is_video())),
+            &call_disc_label(kind, &name, locale),
+            CallsAction::StartCall { peer_id: contact.id.clone(), kind },
+        );
+    }
+}
+
+/// Register one Recent row's info and call-back disc
+/// stops in painted order, the harvest twin of the
+/// discs the row paint builds.
+fn register_history_disc_stops(
+    position: usize,
+    row: &GroupedRow,
+    contact: Option<&Contact>,
+    locale: Locale,
+) {
+    let name = history_name(contact, Some(&row.entry), locale);
+    register_focus_stop(
+        &format!("calls-recent-info-{position}"),
+        &history_info_label(&name, locale),
+        CallsAction::OpenHistoryDetail(row.entry.peer_id.clone()),
+    );
+    register_focus_stop(
+        &format!("calls-recent-back-{position}"),
+        &history_back_label(&name, locale),
+        CallsAction::StartCall { peer_id: row.entry.peer_id.clone(), kind: row.entry.kind },
+    );
+}
+
+/// The raw name leg a favorite stop label reads: the
+/// contact name whole, or empty when it stands blank,
+/// so the label falls to the no-caller-ID wording
+/// under the locale and a blank-to-whitespace move
+/// never invalidates a standing harvest.
+fn favorite_name_leg(contact: &Contact) -> &str {
+    if contact.name.trim().is_empty() {
+        ""
+    } else {
+        &contact.name
+    }
+}
+
+/// The duration leg a Recent row label reads: the
+/// talk time stands only on a connected row, so a
+/// missed row's recorded seconds never invalidate.
+fn recent_duration_leg(row: &GroupedRow) -> u32 {
+    if row.entry.missed {
+        0
+    } else {
+        row.entry.duration_secs
+    }
+}
+
+/// The count leg a Recent row label reads: the
+/// grouped suffix stands only past one call, so a
+/// single row's count never invalidates.
+fn recent_count_leg(row: &GroupedRow) -> usize {
+    if row.count > 1 {
+        row.count
+    } else {
+        0
+    }
+}
+
+/// The calls harvest cache key: every input a
+/// virtualized calls row's stops read, one variant
+/// per list shape, in painted order. A Recent row
+/// reads its position (the order here), the peer id
+/// and kind (its actions), and the row label: the
+/// resolved name leg, the grouped count leg, the
+/// missed flag, the start second and the duration
+/// leg under the locale, the zone offset and the
+/// standing local day, the one leg the clock feeds
+/// the relative day, so a repaint inside the day
+/// replays and midnight rebuilds once. A favorite
+/// row reads its position, the contact id (its
+/// actions) and the name leg under the locale, the
+/// disc kinds standing constant. Paint-only legs
+/// (avatars, addresses, subtitles, direction, the
+/// group flag, the entry id) never invalidate. The
+/// key stands whole and compares whole, never
+/// hashed, so a hit replays exactly the stops the
+/// standing rows would register. Each shape answers
+/// the standing key through a borrowed match, cheap
+/// legs first, and builds its owned key only on a
+/// miss, only past the virtualization line inside a
+/// collection, so a repaint clones no string and a
+/// short list or a sheet paint clones nothing.
+#[derive(Debug, Clone, PartialEq)]
+enum CallsHarvestKey {
+    Recent {
+        locale: Locale,
+        today: i64,
+        tz_offset_minutes: i32,
+        rows: Vec<RecentHarvestRow>,
+    },
+    Favorites {
+        locale: Locale,
+        contacts: Vec<FavoriteHarvestContact>,
+    },
+}
+
+/// One Recent row as the harvest cache key reads it.
+#[derive(Debug, Clone, PartialEq)]
+struct RecentHarvestRow {
+    peer_id: String,
+    name: String,
+    kind: CallKind,
+    missed: bool,
+    started_at: i64,
+    duration_secs: u32,
+    count: usize,
+}
+
+/// One favorite contact as the harvest cache key
+/// reads it.
+#[derive(Debug, Clone, PartialEq)]
+struct FavoriteHarvestContact {
+    id: String,
+    name: String,
+}
+
+thread_local! {
+    /// The last calls harvest: one list shape's key
+    /// and its stops, so a frame that repaints the
+    /// standing list (scroll, hover, ring move)
+    /// replays the stops instead of deriving every
+    /// row and disc label again beside the window
+    /// paint. One entry bounds it; the other shape
+    /// or a moved key leg evicts and rebuilds once,
+    /// the gallery harvest's rule.
+    static CALLS_HARVEST: std::cell::RefCell<
+        Option<(CallsHarvestKey, std::rc::Rc<[(FocusStop, usize)]>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+fn recent_harvest_key(
+    locale: Locale,
+    now_unix: i64,
+    tz_offset_minutes: i32,
+    rows: &[GroupedRow],
+    resolved: &[Option<&Contact>],
+) -> CallsHarvestKey {
+    CallsHarvestKey::Recent {
+        locale,
+        today: local_day(now_unix, tz_offset_minutes),
+        tz_offset_minutes,
+        rows: rows
+            .iter()
+            .zip(resolved.iter())
+            .map(|(row, contact)| RecentHarvestRow {
+                peer_id: row.entry.peer_id.clone(),
+                name: history_avatar_name(*contact, Some(&row.entry)).to_owned(),
+                kind: row.entry.kind,
+                missed: row.entry.missed,
+                started_at: row.entry.started_at,
+                duration_secs: recent_duration_leg(row),
+                count: recent_count_leg(row),
+            })
+            .collect(),
+    }
+}
+
+fn favorites_harvest_key(locale: Locale, favorites: &[&Contact]) -> CallsHarvestKey {
+    CallsHarvestKey::Favorites {
+        locale,
+        contacts: favorites
+            .iter()
+            .map(|contact| FavoriteHarvestContact {
+                id: contact.id.clone(),
+                name: favorite_name_leg(contact).to_owned(),
+            })
+            .collect(),
+    }
+}
+
+fn recent_harvest_matches(
+    key: &CallsHarvestKey,
+    locale: Locale,
+    now_unix: i64,
+    tz_offset_minutes: i32,
+    rows: &[GroupedRow],
+    resolved: &[Option<&Contact>],
+) -> bool {
+    let CallsHarvestKey::Recent {
+        locale: key_locale,
+        today,
+        tz_offset_minutes: key_tz,
+        rows: cached,
+    } = key
+    else {
+        return false;
+    };
+    // Cheap legs first, whole list: locale, the
+    // standing local day, the zone, length, the
+    // scalar legs and the string lengths answer
+    // before any string content compares, so a moved
+    // kind or start misses without walking a name.
+    // The string pass then compares whole, never
+    // hashed.
+    *key_locale == locale
+        && *today == local_day(now_unix, tz_offset_minutes)
+        && *key_tz == tz_offset_minutes
+        && cached.len() == rows.len()
+        && resolved.len() == rows.len()
+        && cached
+            .iter()
+            .zip(rows.iter().zip(resolved.iter()))
+            .all(|(cached, (row, contact))| {
+                cached.kind == row.entry.kind
+                    && cached.missed == row.entry.missed
+                    && cached.started_at == row.entry.started_at
+                    && cached.duration_secs == recent_duration_leg(row)
+                    && cached.count == recent_count_leg(row)
+                    && cached.peer_id.len() == row.entry.peer_id.len()
+                    && cached.name.len()
+                        == history_avatar_name(*contact, Some(&row.entry)).len()
+            })
+        && cached
+            .iter()
+            .zip(rows.iter().zip(resolved.iter()))
+            .all(|(cached, (row, contact))| {
+                cached.peer_id == row.entry.peer_id
+                    && cached.name == history_avatar_name(*contact, Some(&row.entry))
+            })
+}
+
+fn favorites_harvest_matches(
+    key: &CallsHarvestKey,
+    locale: Locale,
+    favorites: &[&Contact],
+) -> bool {
+    let CallsHarvestKey::Favorites { locale: key_locale, contacts } = key else {
+        return false;
+    };
+    // Cheap legs first, whole list, the Recent
+    // match's shape over the favorite legs: locale,
+    // length and the string lengths before any
+    // string content.
+    *key_locale == locale
+        && contacts.len() == favorites.len()
+        && contacts.iter().zip(favorites.iter()).all(|(cached, contact)| {
+            cached.id.len() == contact.id.len()
+                && cached.name.len() == favorite_name_leg(contact).len()
+        })
+        && contacts.iter().zip(favorites.iter()).all(|(cached, contact)| {
+            cached.id == contact.id && cached.name == favorite_name_leg(contact)
+        })
+}
+
+/// Harvest one virtualized calls list's stops into
+/// the standing collection, building each of the
+/// `items` items through `build` only when the cache
+/// key moved, the gallery harvest whole: `matches`
+/// answers the standing key against the borrowed
+/// item legs, cheap legs first, so a repaint builds
+/// no owned key and clones no string; `key` builds
+/// the owned key only on a miss. A miss harvests
+/// inside a nested collection and replays, so the
+/// standing collection sees the same sequence
+/// either way and a stop the chrome already
+/// registered keeps its first place. Each stop
+/// carries its item index, so the caller reveals
+/// the row a Tab landing rings however far
+/// off-screen it stands.
+fn harvest_calls_stops(
+    matches: impl Fn(&CallsHarvestKey) -> bool,
+    key: impl FnOnce() -> CallsHarvestKey,
+    items: usize,
+    build: impl FnMut(usize),
+) -> std::rc::Rc<[(FocusStop, usize)]> {
+    let cached = CALLS_HARVEST.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((standing, stops)) if matches(standing) => Some(stops.clone()),
+            _ => None,
+        }
+    });
+    let stops = match cached {
+        Some(stops) => stops,
+        None => {
+            let mut build = build;
+            let mut harvested = Vec::new();
+            for index in 0..items {
+                let (_, item_stops) = collect_focus_stops(None, || build(index));
+                harvested.extend(item_stops.into_iter().map(|stop| (stop, index)));
+            }
+            let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
+            CALLS_HARVEST.with(|slot| {
+                *slot.borrow_mut() = Some((key(), stops.clone()));
+            });
+            stops
+        }
+    };
+    for (stop, _) in stops.iter() {
+        register_interned_stop(stop.id.clone(), stop.label.clone(), stop.action.clone());
+    }
+    stops
+}
+
+/// Register one portrait filter chip as a focus
+/// stop and answer whether the ring stands on it.
+/// The position is the chip's one-based place in
+/// the strip, the element id's flat spelling, and
+/// the action is the tap action: pick the filter.
+fn register_filter_chip_stop(filter: CallFilter, position: usize, label: &str) -> bool {
+    register_focus_stop(
+        &format!("calls-filter-{position}"),
+        label,
+        CallsAction::SetFilter(filter),
+    )
+}
+
+/// Register the Favorites See all pill as a focus
+/// stop, ahead of the favorite rows it expands
+/// past in painted order.
+fn register_see_all_stop(label: &str) -> bool {
+    register_focus_stop("calls-see-all", label, CallsAction::SeeAllFavorites)
+}
+
+/// Register the wide header's green new-call
+/// circle as a focus stop. The portrait New call
+/// pill registers through the pill button under
+/// the same id and action, one door at a time.
+fn register_new_call_stop(label: &str) -> bool {
+    register_focus_stop("calls-new-call", label, CallsAction::OpenNewCallPicker)
+}
+
+/// Register one empty-state action tile as a
+/// focus stop, the tile's own id, label and tap
+/// action whole.
+fn register_action_tile_stop(id: &str, label: &str, action: CallsAction) -> bool {
+    register_focus_stop(id, label, action)
+}
+
+/// Park the sheet stops the last sheet render painted,
+/// so the shell can trap Tab on the sheet standing
+/// over its panel or the call stage. A render painting
+/// no sheet parks none, so no stale stop stands for a
+/// sheet already gone.
+fn store_sheet_focus_stops(stops: Vec<FocusStop>) {
+    SHEET_FOCUS_STOPS.with(|slot| *slot.borrow_mut() = stops);
+}
+
+/// Take the sheet stops the last sheet render parked,
+/// draining them so a later frame that paints no sheet
+/// reads none instead of the last sheet's rows.
+pub fn take_sheet_focus_stops() -> Vec<FocusStop> {
+    SHEET_FOCUS_STOPS.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -2738,7 +3616,7 @@ impl<'a> CallsProps<'a> {
 #[allow(clippy::too_many_arguments)]
 fn icon_button<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     icon: Icon,
     label: String,
     color: Color,
@@ -2746,6 +3624,8 @@ fn icon_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::button(label);
     let button = div()
         .id(id)
@@ -2757,6 +3637,9 @@ fn icon_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .when(focused, |button| {
+            button.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .child(icons::element(icon, icons::SIZE_MENU, color, false))
         .on_click(cx.listener(move |this, _event, _window, cx| {
             cx.stop_propagation();
@@ -2770,7 +3653,7 @@ fn icon_button<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn pill_button<T: 'static>(
     theme: Theme,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     label: String,
     enabled: bool,
     primary: bool,
@@ -2778,8 +3661,29 @@ fn pill_button<T: 'static>(
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
+    pill_button_named(theme, id, label.clone(), label, enabled, primary, action, cx, on_action)
+}
+
+/// [`pill_button`] whose stop and accessible name
+/// carry more than the painted word, the waiting
+/// room's Admit and Deny naming who they act on
+/// while the pill paints the short native word.
+#[allow(clippy::too_many_arguments)]
+fn pill_button_named<T: 'static>(
+    theme: Theme,
+    id: impl Into<String>,
+    label: String,
+    stop_label: String,
+    enabled: bool,
+    primary: bool,
+    action: CallsAction,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
     let colors = theme.colors;
-    let node = a11y::button(label.clone()).with_disabled(!enabled);
+    let id = id.into();
+    let focused = enabled && register_focus_stop(&id, &stop_label, action.clone());
+    let node = a11y::button(stop_label).with_disabled(!enabled);
     let button = div()
         .id(id)
         .min_h(px(40.0))
@@ -2790,6 +3694,7 @@ fn pill_button<T: 'static>(
         .items_center()
         .justify_center()
         .gap(px(theme.spacing.s2))
+        .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .child(label);
@@ -2825,14 +3730,17 @@ fn see_all_pill<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let label = s("calls.see_all", locale).to_owned();
+    let focused = register_see_all_stop(&label);
     let node = a11y::button(label.clone());
     let pill = div()
         .id("calls-see-all")
+        .flex_none()
         .h(px(28.0))
         .px(px(theme.spacing.s3))
         .rounded_full()
         .border_1()
         .border_color(colors.accent.gpui())
+        .when(focused, |pill| pill.border_2().border_color(colors.focus_ring.gpui()))
         .flex()
         .items_center()
         .justify_center()
@@ -2851,18 +3759,25 @@ fn see_all_pill<T: 'static>(
 /// when fetched, else the native default form. Never a
 /// fake photo, and the mark is decorative to assistive
 /// tech (the row names the person).
-fn avatar(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> AnyElement {
-    crate::avatar::element(theme, name, crate::avatar::AvatarKind::Person, photo, size)
+fn avatar(
+    theme: Theme,
+    name: &str,
+    seed: u8,
+    photo: Option<&ImageSource>,
+    size: f32,
+) -> AnyElement {
+    crate::avatar::seeded(theme, name, crate::avatar::AvatarKind::Person, photo, size, seed)
 }
 
 fn avatar_kind(
     theme: Theme,
     name: &str,
     kind: crate::avatar::AvatarKind,
+    seed: u8,
     photo: Option<&ImageSource>,
     size: f32,
 ) -> AnyElement {
-    crate::avatar::element(theme, name, kind, photo, size)
+    crate::avatar::seeded(theme, name, kind, photo, size, seed)
 }
 
 /// The default form a calls identity wears without a
@@ -2912,6 +3827,7 @@ fn search_field<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let empty = query.is_empty();
+    let ring_focused = register_focus_stop(id, placeholder, CallsAction::FocusField(field));
     let node = a11y::search_input(placeholder.to_owned(), query.to_owned(), placeholder.to_owned());
     let mut row = div()
         .id(id)
@@ -2924,6 +3840,7 @@ fn search_field<T: 'static>(
         .bg(colors.bg_search.gpui())
         .border_1()
         .border_color(if focused == Some(field) { colors.accent } else { colors.bg_search }.gpui())
+        .when(ring_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .cursor_pointer()
         .child(icons::element(Icon::Search, icons::SIZE_MENU, colors.text_secondary, false))
         .child(
@@ -2939,9 +3856,13 @@ fn search_field<T: 'static>(
             on_action(this, CallsAction::FocusField(field), cx);
         }));
     if !empty {
-        let clear_node = a11y::button(s("search.clear", locale).to_owned());
+        let clear_label = s("search.clear", locale).to_owned();
+        let clear_id = format!("{id}-clear");
+        let clear_focused =
+            register_focus_stop(&clear_id, &clear_label, CallsAction::ClearSearch(field));
+        let clear_node = a11y::button(clear_label);
         let clear = div()
-            .id((id, 1usize))
+            .id(clear_id)
             .size(px(40.0))
             .flex_none()
             .rounded_full()
@@ -2950,6 +3871,7 @@ fn search_field<T: 'static>(
             .justify_center()
             .cursor_pointer()
             .hover(|style| style.bg(colors.bg_tile.gpui()))
+            .when(clear_focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
             .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 // The clear disc nests in the focusable
@@ -2963,7 +3885,10 @@ fn search_field<T: 'static>(
 }
 
 /// Section header: semibold label, optional See all pill
-/// at the right edge.
+/// at the right edge. The label ellipsizes into the width
+/// the pill and the gap beside it leave, so a long locale
+/// label never pushes the pill out of the panel or runs
+/// into it.
 fn section_header<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -2979,8 +3904,13 @@ fn section_header<T: 'static>(
         .flex()
         .items_center()
         .justify_between()
+        .gap(px(theme.spacing.s3))
         .child(
             div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
                 .text_size(px(15.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme.colors.text_primary.gpui())
@@ -3005,9 +3935,11 @@ fn filter_chip<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let label = s(filter.label_key(), locale).to_owned();
+    let focused = register_filter_chip_stop(filter, position, &label);
     let node = a11y::tab(label.clone(), selected, position, CallFilter::ALL.len());
     let chip = div()
-        .id(("calls-filter", position))
+        .id(format!("calls-filter-{position}"))
+        .when(focused, |chip| chip.border_2().border_color(colors.focus_ring.gpui()))
         .min_h(px(32.0))
         .px(px(theme.spacing.s3))
         .py(px(theme.spacing.s1_5))
@@ -3064,6 +3996,7 @@ fn toggle_row<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = register_focus_stop(id, &label, action.clone());
     let node = a11y::switch(label.clone(), on);
     let row = div()
         .id(id)
@@ -3075,6 +4008,7 @@ fn toggle_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .flex_1()
@@ -3118,6 +4052,7 @@ fn radio_row<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = register_focus_stop(id, &label, action.clone());
     let node = a11y::radio(label.clone(), selected, position, size);
     let ring = div()
         .size(px(20.0))
@@ -3141,6 +4076,7 @@ fn radio_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(
             div()
                 .flex_1()
@@ -3158,20 +4094,34 @@ fn radio_row<T: 'static>(
 /// A dialog sheet over the panel: scrim, centered card at
 /// the dialog radius, title row with the close control.
 /// The X closes; Escape and backdrop dismissal are the
-/// shell's, through the same CloseSheet action.
+/// shell's, through the same CloseSheet action. The
+/// body pieces stand direct in the tracked sheet
+/// scroll, keyed by the standing sheet, so a Tab
+/// landing on a sheet row or control reveals it
+/// below the fold once per landing and another sheet
+/// opens at the top; a ring on the close control
+/// clears the landing.
 fn sheet<T: 'static>(
+    width: f32,
     theme: Theme,
     locale: Locale,
     title: String,
-    body: AnyElement,
+    body: (Vec<AnyElement>, Option<usize>),
+    scroll: &crate::r#virtual::StandingScroll,
+    identity: &Sheet,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Div {
     let colors = theme.colors;
+    let (body, focused_child) = body;
+    scroll.reset_for(identity);
+    if focus_collection_active() {
+        scroll.reveal_focused_child_named(focused_child, collecting_focused_name());
+    }
     let node = a11y::dialog(title.clone());
     let card = div()
         .id("calls-sheet-card")
-        .w(px(392.0))
+        .w(px(sheet_card_width(width)))
         .max_h(px(640.0))
         .flex()
         .flex_col()
@@ -3208,11 +4158,12 @@ fn sheet<T: 'static>(
             div()
                 .id("calls-sheet-scroll")
                 .overflow_y_scroll()
+                .track_scroll(scroll.handle())
                 .px(px(theme.spacing.s6))
                 .pb(px(theme.spacing.s6))
                 .flex()
                 .flex_col()
-                .child(body),
+                .children(body),
         );
     div()
         .absolute()
@@ -3264,10 +4215,10 @@ fn loading_rows(theme: Theme, count: usize) -> Div {
                     .flex_col()
                     .gap(px(theme.spacing.s2))
                     .child(
-                        div().h(px(12.0)).w(px(140.0)).rounded(px(6.0)).bg(colors.bg_tile.gpui()),
+                        div().h(px(12.0)).w(px(140.0)).rounded_full().bg(colors.bg_tile.gpui()),
                     )
                     .child(
-                        div().h(px(10.0)).w(px(90.0)).rounded(px(5.0)).bg(colors.bg_tile.gpui()),
+                        div().h(px(10.0)).w(px(90.0)).rounded_full().bg(colors.bg_tile.gpui()),
                     ),
             )
     }))
@@ -3287,12 +4238,19 @@ pub fn render<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let body: AnyElement = match &props.state.page {
-        CallsPage::List => list_body(props, cx, on_action).into_any_element(),
-        CallsPage::FavoritesAll => favorites_page(props, cx, on_action).into_any_element(),
-        CallsPage::HistoryDetail { peer_id } => {
-            history_detail(props, peer_id, cx, on_action).into_any_element()
-        }
+    // The header builds before the body so its
+    // stops register in painted order, header doors
+    // and chips ahead of the rows under them.
+    let header = panel_header(props, cx, on_action);
+    // The standing body stands as direct pieces in
+    // the panel scroll, each naming its landing, so
+    // a Tab ring on a standing row or control below
+    // the fold reveals its piece; a virtualized body
+    // stands as one list piece.
+    let (body, focused_child): (Vec<AnyElement>, Option<usize>) = match &props.state.page {
+        CallsPage::List => list_body(props, cx, on_action),
+        CallsPage::FavoritesAll => favorites_page(props, cx, on_action),
+        CallsPage::HistoryDetail { peer_id } => history_detail(props, peer_id, cx, on_action),
     };
     // Past the virtualization line the list and favorites
     // bodies own their scroller (the uniform row list);
@@ -3308,53 +4266,75 @@ pub fn render<T: 'static>(
         ),
         CallsPage::HistoryDetail { .. } => false,
     };
+    // Record the standing identity at any count, so
+    // a page that virtualized still breaks the
+    // standing key: coming back below the line to
+    // another page, subject, filter or search opens
+    // at the top, never stale.
+    props.state.standing_scroll.reset_for((
+        match &props.state.page {
+            CallsPage::List => "calls-list",
+            CallsPage::FavoritesAll => "calls-favorites",
+            CallsPage::HistoryDetail { .. } => "calls-detail",
+        },
+        match &props.state.page {
+            CallsPage::HistoryDetail { peer_id } => peer_id.as_str(),
+            _ => "",
+        },
+        props.state.filter,
+        props.state.search.as_str(),
+    ));
+    if !virtualized && focus_collection_active() {
+        // Reveal the piece the ring stands on, once
+        // per landing; a ring on the header clears
+        // the landing, so tabbing back into the body
+        // reveals again.
+        props
+            .state
+            .standing_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
+    }
     let mut panel = div()
         .relative()
-        .w(px(WIDTH))
+        .w(px(panel_width(props.width)))
         .h_full()
         .flex()
         .flex_col()
         .bg(theme.colors.bg_panel.gpui())
         .text_color(theme.colors.text_primary.gpui())
-        .child(panel_header(props, cx, on_action));
+        .child(header);
     panel = if virtualized {
-        panel.child(body)
+        panel.children(body)
     } else {
         panel.child(
             div()
                 .id("calls-scroll")
                 .flex_1()
                 .overflow_y_scroll()
+                .track_scroll(props.state.standing_scroll.handle())
                 .flex()
                 .flex_col()
                 .pb(px(theme.spacing.s6))
-                .child(body),
+                .children(body),
         )
     };
     if props.e2ee_footer && !props.portrait {
         panel = panel.child(e2ee_footer(props));
     }
-    if let Some(sheet) = render_sheet(props, cx, on_action) {
+    // The sheet paints inside the panel, so its stops
+    // collect apart from the panel around them: the
+    // nested collection carries the standing ring in,
+    // and the parked stops are the shell's dialog trap
+    // while the sheet stands over the panel.
+    let focused = collecting_focused_stop();
+    let (sheet, sheet_stops) = collect_focus_stops(focused.as_deref(), || {
+        render_sheet(props, cx, on_action)
+    });
+    store_sheet_focus_stops(if sheet.is_some() { sheet_stops } else { Vec::new() });
+    if let Some(sheet) = sheet {
         panel = panel.child(sheet);
     }
     panel
-}
-
-/// The history detail header title: the contact name,
-/// else the history peer name, else the no-caller-ID
-/// wording. A blank name is no name, the same rule
-/// `HistoryEntry::display_name` reads by, so a blank
-/// contact name falls through to the peer name and a
-/// blank pair never paints an empty title.
-fn history_detail_header_title(
-    contact_name: Option<&str>,
-    peer_name: Option<&str>,
-    locale: Locale,
-) -> String {
-    match [contact_name, peer_name].into_iter().flatten().find(|name| !name.trim().is_empty()) {
-        Some(name) => name.to_owned(),
-        None => s("call.unknown_caller", locale).to_owned(),
-    }
 }
 
 /// Panel header. Wide: title, kebab, green new-call
@@ -3362,7 +4342,9 @@ fn history_detail_header_title(
 /// icon and New call pill at the right, the pill unfolding
 /// under while search stands open, then the chip strip.
 /// Detail and favorites pages swap in a back arrow and
-/// their own title, the native drill.
+/// their own title, the native drill: the detail header
+/// names the page, Call info, while the identity block
+/// under it carries the peer name, never the name twice.
 fn panel_header<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
@@ -3375,15 +4357,7 @@ fn panel_header<T: 'static>(
     let (title, back) = match &state.page {
         CallsPage::List => (s("nav.calls", locale).to_owned(), false),
         CallsPage::FavoritesAll => (s("calls.favorites", locale).to_owned(), true),
-        CallsPage::HistoryDetail { peer_id } => {
-            let contact_name = props.contact(peer_id).map(|c| c.name.as_str());
-            let peer_name = props
-                .history
-                .iter()
-                .find(|e| &e.peer_id == peer_id)
-                .and_then(|e| e.peer_name.as_deref());
-            (history_detail_header_title(contact_name, peer_name, locale), true)
-        }
+        CallsPage::HistoryDetail { .. } => (s("calls.history_detail", locale).to_owned(), true),
     };
     let mut row = div()
         .px(px(theme.spacing.s4))
@@ -3407,6 +4381,7 @@ fn panel_header<T: 'static>(
     row = row.child(
         div()
             .flex_1()
+            .min_w(px(0.0))
             .overflow_hidden()
             .truncate()
             .text_size(px(theme.type_scale.heading))
@@ -3493,12 +4468,16 @@ fn new_call_circle<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let label = s("calls.new_call", props.locale).to_owned();
+    let focused = register_new_call_stop(&label);
     let node = a11y::button(label);
     let circle = div()
         .id("calls-new-call")
         .size(px(40.0))
         .flex_none()
         .rounded_full()
+        .when(focused, |circle| {
+            circle.border_2().border_color(colors.focus_ring.gpui())
+        })
         .bg(colors.accent.gpui())
         .flex()
         .items_center()
@@ -3562,7 +4541,7 @@ fn list_body<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let locale = props.locale;
     let state = props.state;
@@ -3572,38 +4551,115 @@ fn list_body<T: 'static>(
         favorite_contacts(props.contacts, &state.search)
     };
     let rows = visible_rows(props.history, props.contacts, state.filter, &state.search);
-    let mut body = div().flex().flex_col();
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
     if favorites_section_visible(props.portrait, favorites.len(), rows.len()) {
-        body = body.child(favorites_section(props, &favorites, cx, on_action));
+        favorites_section(props, &favorites, cx, on_action, &mut children, &mut focused_child);
     }
     if props.history.is_empty() {
-        return match props.history_load {
-            LoadState::Loading => body.child(loading_rows(theme, 6)),
-            LoadState::Failed(message) => body.child(failed_state(props, message, cx, on_action)),
-            LoadState::Ready => body.child(empty_state(props, cx, on_action)),
-        };
+        match props.history_load {
+            LoadState::Loading => {
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    loading_rows(theme, 6).into_any_element()
+                });
+            }
+            LoadState::Failed(message) => {
+                failed_state(props, message, cx, on_action, &mut children, &mut focused_child);
+            }
+            LoadState::Ready => {
+                empty_state(props, cx, on_action, &mut children, &mut focused_child);
+            }
+        }
+        return (children, focused_child);
     }
     if rows.is_empty() {
-        return body.child(no_match_state(props));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            no_match_state(props).into_any_element()
+        });
+        return (children, focused_child);
     }
-    body =
-        body.child(section_header(theme, locale, s("calls.recent", locale), false, cx, on_action));
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_header(theme, locale, s("calls.recent", locale), false, cx, on_action)
+            .into_any_element()
+    });
     let total = rows.len();
     if crate::r#virtual::virtualizes(total) {
+        // Resolve each row's contact seat once, for
+        // the whole run: the harvest key, the harvest
+        // build and the window snapshot all read the
+        // same seat, and no frame scans the roster
+        // per row in front of the harvest cache.
+        let resolved: Vec<Option<&Contact>> = resolve_contacts(props.contacts, &rows);
+        // The list closure runs after the shell
+        // collection closes, so harvest every Recent
+        // row and disc stop here in painted order,
+        // off-screen rows included, and reveal the
+        // row a Tab landing rings, its discs included.
+        // Registration is data only, no row element
+        // builds off-screen. The harvest cache replays
+        // the standing rows' stops, so a repaint
+        // derives no label again.
+        if focus_collection_active() {
+            let stops = harvest_calls_stops(
+                |key| {
+                    recent_harvest_matches(
+                        key,
+                        locale,
+                        props.now_unix,
+                        props.tz_offset_minutes,
+                        &rows,
+                        &resolved,
+                    )
+                },
+                || {
+                    recent_harvest_key(
+                        locale,
+                        props.now_unix,
+                        props.tz_offset_minutes,
+                        &rows,
+                        &resolved,
+                    )
+                },
+                rows.len(),
+                |index| {
+                    let _ = register_history_row_stop(
+                        index + 1,
+                        &rows[index],
+                        resolved[index],
+                        locale,
+                        props.now_unix,
+                        props.tz_offset_minutes,
+                    );
+                    register_history_disc_stops(index + 1, &rows[index], resolved[index], locale);
+                },
+            );
+            let focused = collecting_focused_stop();
+            let focused_row = focused.as_deref().and_then(|focused| {
+                stops
+                    .iter()
+                    .find(|(stop, _)| &*stop.id == focused)
+                    .map(|(_, index)| *index)
+            });
+            state
+                .history_scroll
+                .reveal_focused_named(focused_row, total, collecting_focused_name());
+        }
+        let focused_stop = collecting_focused_stop();
         // The chat list pattern: grouped rows snapshot
         // owned with their contact seat, only the visible
         // window builds; favorites and the Recent header
         // stand pinned while history scrolls under them.
         let snapshot: Rc<[(GroupedRow, Option<Contact>)]> = rows
             .into_iter()
-            .map(|row| {
-                let contact = props.contact(&row.entry.peer_id).cloned();
-                (row, contact)
-            })
+            .zip(resolved)
+            .map(|(row, contact)| (row, contact.cloned()))
             .collect::<Vec<_>>()
             .into();
         let (now_unix, tz) = (props.now_unix, props.tz_offset_minutes);
-        return body.flex_1().min_h(px(0.0)).child(
+        // The favorites and Recent header pieces
+        // stand pinned above the list piece, the
+        // standing column's shape whole.
+        children.push(
             div().flex_1().min_h(px(0.0)).child(
                 uniform_list(
                     "calls-recent-rows",
@@ -3612,66 +4668,79 @@ fn list_body<T: 'static>(
                         range
                             .map(|index| {
                                 let (row, contact) = &snapshot[index];
-                                history_row(
-                                    theme,
-                                    locale,
-                                    now_unix,
-                                    tz,
-                                    row,
-                                    contact.as_ref(),
-                                    index + 1,
-                                    total,
-                                    cx,
-                                    on_action,
-                                )
+                                collect_closure_ring(focused_stop.as_deref(), || {
+                                    history_row(
+                                        theme,
+                                        locale,
+                                        now_unix,
+                                        tz,
+                                        row,
+                                        contact.as_ref(),
+                                        index + 1,
+                                        total,
+                                        cx,
+                                        on_action,
+                                    )
+                                })
                             })
                             .collect::<Vec<_>>()
                     }),
                 )
                 .track_scroll(state.history_scroll.handle())
                 .size_full(),
-            ),
+            )
+            .into_any_element(),
         );
+        return (children, focused_child);
     }
-    body.children(rows.into_iter().enumerate().map(|(i, row)| {
-        history_row(
-            theme,
-            locale,
-            props.now_unix,
-            props.tz_offset_minutes,
-            &row,
-            props.contact(&row.entry.peer_id),
-            i + 1,
-            total,
-            cx,
-            on_action,
-        )
-    }))
+    // The short list resolves its seats for the
+    // whole run the virtual list's way, so a short
+    // Recent over a long roster pays no per-row scan
+    // in front of its direct paint either, each row
+    // still standing as its own piece.
+    let resolved = resolve_contacts(props.contacts, &rows);
+    for (i, (row, contact)) in rows.into_iter().zip(resolved).enumerate() {
+        push_standing_piece(&mut children, &mut focused_child, || {
+            history_row(
+                theme,
+                locale,
+                props.now_unix,
+                props.tz_offset_minutes,
+                &row,
+                contact,
+                i + 1,
+                total,
+                cx,
+                on_action,
+            )
+            .into_any_element()
+        });
+    }
+    (children, focused_child)
 }
 
-/// Favorites section: header with See all, three rows.
+/// Favorites section as standing pieces: header with
+/// See all, then three rows, each naming its landing.
 fn favorites_section<T: 'static>(
     props: &CallsProps<'_>,
     favorites: &[&Contact],
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+) {
     let theme = props.theme;
     let total = favorites.len().min(FAVORITES_COLLAPSED);
-    div()
-        .flex()
-        .flex_col()
-        .child(section_header(
-            theme,
-            props.locale,
-            s("calls.favorites", props.locale),
-            true,
-            cx,
-            on_action,
-        ))
-        .children(favorites.iter().take(FAVORITES_COLLAPSED).enumerate().map(|(i, contact)| {
+    push_standing_piece(children, focused_child, || {
+        section_header(theme, props.locale, s("calls.favorites", props.locale), true, cx, on_action)
+            .into_any_element()
+    });
+    for (i, contact) in favorites.iter().take(FAVORITES_COLLAPSED).enumerate() {
+        push_standing_piece(children, focused_child, || {
             favorite_row(theme, props.locale, contact, i + 1, total, cx, on_action)
-        }))
+                .into_any_element()
+        });
+    }
 }
 
 /// The full Favorites page: every favorite row, same
@@ -3680,16 +4749,49 @@ fn favorites_page<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let favorites = favorite_contacts(props.contacts, &props.state.search);
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
     if favorites.is_empty() {
-        return no_match_state(props);
+        push_standing_piece(&mut children, &mut focused_child, || {
+            no_match_state(props).into_any_element()
+        });
+        return (children, focused_child);
     }
     let total = favorites.len();
     let (theme, locale) = (props.theme, props.locale);
     if crate::r#virtual::virtualizes(total) {
+        // Harvest every favorite row and disc stop in
+        // painted order and reveal the row a Tab
+        // landing rings, the Recent harvest's twin,
+        // cache replay included.
+        if focus_collection_active() {
+            let stops = harvest_calls_stops(
+                |key| favorites_harvest_matches(key, locale, &favorites),
+                || favorites_harvest_key(locale, &favorites),
+                favorites.len(),
+                |index| {
+                    let _ = register_favorite_row_stop(index + 1, favorites[index], locale);
+                    register_favorite_disc_stops(index + 1, favorites[index], locale);
+                },
+            );
+            let focused = collecting_focused_stop();
+            let focused_row = focused.as_deref().and_then(|focused| {
+                stops
+                    .iter()
+                    .find(|(stop, _)| &*stop.id == focused)
+                    .map(|(_, index)| *index)
+            });
+            props.state.favorites_scroll.reveal_focused_named(
+                focused_row,
+                total,
+                collecting_focused_name(),
+            );
+        }
+        let focused_stop = collecting_focused_stop();
         let snapshot: Rc<[Contact]> = favorites.into_iter().cloned().collect::<Vec<_>>().into();
-        return div().flex_1().min_h(px(0.0)).flex().flex_col().child(
+        children.push(
             div().flex_1().min_h(px(0.0)).child(
                 uniform_list(
                     "calls-favorites-rows",
@@ -3697,35 +4799,57 @@ fn favorites_page<T: 'static>(
                     cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
                         range
                             .map(|index| {
-                                favorite_row(
-                                    theme,
-                                    locale,
-                                    &snapshot[index],
-                                    index + 1,
-                                    total,
-                                    cx,
-                                    on_action,
-                                )
+                                collect_closure_ring(focused_stop.as_deref(), || {
+                                    favorite_row(
+                                        theme,
+                                        locale,
+                                        &snapshot[index],
+                                        index + 1,
+                                        total,
+                                        cx,
+                                        on_action,
+                                    )
+                                })
                             })
                             .collect::<Vec<_>>()
                     }),
                 )
                 .track_scroll(props.state.favorites_scroll.handle())
                 .size_full(),
-            ),
+            )
+            .into_any_element(),
         );
+        return (children, focused_child);
     }
-    div().flex().flex_col().children(
-        favorites
-            .into_iter()
-            .enumerate()
-            .map(|(i, contact)| favorite_row(theme, locale, contact, i + 1, total, cx, on_action)),
-    )
+    for (i, contact) in favorites.into_iter().enumerate() {
+        push_standing_piece(&mut children, &mut focused_child, || {
+            favorite_row(theme, locale, contact, i + 1, total, cx, on_action).into_any_element()
+        });
+    }
+    (children, focused_child)
+}
+
+/// The name a favorite row paints: the contact name, or
+/// the no-caller-ID wording when the roster carries a
+/// blank one, the same rule the Recent rows read by, so
+/// a blank favorite never paints an empty row or an
+/// empty accessibility label.
+fn favorite_name(contact: &Contact, locale: Locale) -> String {
+    let name = favorite_name_leg(contact);
+    if name.is_empty() {
+        s("call.unknown_caller", locale).to_owned()
+    } else {
+        name.to_owned()
+    }
 }
 
 /// One favorite row: avatar, name, video and voice discs
 /// at the trailing edge. The row body opens the chat; the
-/// discs start real calls.
+/// discs start real calls. The name ellipsizes into the
+/// width the two discs leave instead of pushing them
+/// out of the row. The avatar reads the raw roster name,
+/// so a blank one paints the silhouette while the label
+/// and accessibility name read the no-caller-ID wording.
 #[allow(clippy::too_many_arguments)]
 fn favorite_row<T: 'static>(
     theme: Theme,
@@ -3737,7 +4861,9 @@ fn favorite_row<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    let node = a11y::list_item(contact.name.clone(), false, position, total);
+    let name = favorite_name(contact, locale);
+    let focused = register_favorite_row_stop(position, contact, locale);
+    let node = a11y::list_item(name.clone(), false, position, total);
     let peer_id = contact.id.clone();
     let mut row = div()
         .id(("calls-favorite", position))
@@ -3748,30 +4874,33 @@ fn favorite_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(avatar_kind(
             theme,
             &contact.name,
             contact_avatar_kind(contact),
+            contact.avatar_seed,
             contact.avatar.as_ref(),
             49.0,
         ))
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(15.0))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.text_primary.gpui())
-                .child(contact.name.clone()),
+                .child(name.clone()),
         );
     for kind in FAVORITE_CALL_KINDS {
         row = row.child(call_disc_button(
             theme,
             locale,
-            ("calls-favorite-call", position * 2 + usize::from(kind.is_video())),
+            format!("calls-favorite-call-{}", position * 2 + usize::from(kind.is_video())),
             kind,
-            &contact.name,
+            &name,
             CallsAction::StartCall { peer_id: peer_id.clone(), kind },
             cx,
             on_action,
@@ -3789,7 +4918,7 @@ fn favorite_row<T: 'static>(
 fn call_disc_button<T: 'static>(
     theme: Theme,
     locale: Locale,
-    id: impl Into<gpui::ElementId>,
+    id: impl Into<String>,
     kind: CallKind,
     name: &str,
     action: CallsAction,
@@ -3800,7 +4929,7 @@ fn call_disc_button<T: 'static>(
         theme,
         id,
         kind.icon(),
-        format!("{}, {}", s(kind.label_key(), locale), name),
+        call_disc_label(kind, name, locale),
         theme.colors.text_secondary,
         action,
         cx,
@@ -3815,7 +4944,12 @@ fn call_disc_button<T: 'static>(
 /// the entry's kind, and the info target that opens the
 /// history detail. The row body calls back, the egui
 /// click rule; the detail is its own target so the two
-/// never fight.
+/// never fight. Every text seat shrinks: the name
+/// ellipsizes before its count, the missed day ellipsizes
+/// after the red label, and the connected subtitle
+/// ellipsizes after the direction glyph, so no line ever
+/// pushes the trailing discs out of the row, the egui
+/// row's name and subtitle budgets.
 #[allow(clippy::too_many_arguments)]
 fn history_row<T: 'static>(
     theme: Theme,
@@ -3837,8 +4971,16 @@ fn history_row<T: 'static>(
     } else {
         day_time_line(entry, now_unix, tz_offset_minutes, locale)
     };
+    let focused = register_history_row_stop(
+        position,
+        row,
+        contact,
+        locale,
+        now_unix,
+        tz_offset_minutes,
+    );
     let node = a11y::list_item(
-        format!("{}{}, {}", name, row.count_suffix(), subtitle),
+        history_row_label(row, contact, locale, now_unix, tz_offset_minutes),
         false,
         position,
         total,
@@ -3846,17 +4988,24 @@ fn history_row<T: 'static>(
     let glyph_color = if entry.missed { colors.danger } else { colors.accent };
     let subtitle_el: AnyElement = if entry.missed {
         div()
+            .flex_1()
+            .min_w(px(0.0))
+            .overflow_hidden()
             .flex()
             .items_center()
             .gap(px(theme.spacing.s1))
             .child(
                 div()
+                    .flex_none()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.danger.gpui())
                     .child(s("calls.missed", locale).to_owned()),
             )
             .child(
                 div()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .truncate()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_secondary.gpui())
                     .child(format!(
@@ -3867,6 +5016,8 @@ fn history_row<T: 'static>(
             .into_any_element()
     } else {
         div()
+            .flex_1()
+            .min_w(px(0.0))
             .overflow_hidden()
             .truncate()
             .text_size(px(theme.type_scale.caption))
@@ -3885,26 +5036,32 @@ fn history_row<T: 'static>(
         .gap(px(theme.spacing.s3))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(avatar_kind(
             theme,
-            &name,
+            history_avatar_name(contact, Some(entry)),
             history_avatar_kind(entry, contact),
+            contact.map_or(entry.peer_avatar_seed, |c| c.avatar_seed),
             contact.and_then(|c| c.avatar.as_ref()),
             49.0,
         ))
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .flex()
                 .flex_col()
                 .gap(px(theme.spacing.half))
                 .child(
                     div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
                         .flex()
                         .items_center()
                         .child(
                             div()
+                                .min_w(px(0.0))
                                 .overflow_hidden()
                                 .truncate()
                                 .text_size(px(15.0))
@@ -3925,6 +5082,8 @@ fn history_row<T: 'static>(
                 )
                 .child(
                     div()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
                         .flex()
                         .items_center()
                         .gap(px(theme.spacing.s1_5))
@@ -3939,9 +5098,9 @@ fn history_row<T: 'static>(
         )
         .child(icon_button(
             theme,
-            ("calls-recent-info", position),
+            format!("calls-recent-info-{position}"),
             Icon::Info,
-            format!("{}, {}", s("calls.history_detail", locale), name),
+            history_info_label(&name, locale),
             colors.text_faint,
             CallsAction::OpenHistoryDetail(peer_id.clone()),
             cx,
@@ -3949,9 +5108,9 @@ fn history_row<T: 'static>(
         ))
         .child(icon_button(
             theme,
-            ("calls-recent-back", position),
+            format!("calls-recent-back-{position}"),
             kind.icon(),
-            format!("{}, {}", s("calls.call_back", locale), name),
+            history_back_label(&name, locale),
             colors.text_secondary,
             CallsAction::StartCall { peer_id: peer_id.clone(), kind },
             cx,
@@ -3980,96 +5139,160 @@ fn history_name(contact: Option<&Contact>, entry: Option<&HistoryEntry>, locale:
     }
 }
 
+/// The raw name a history row's and the detail identity's
+/// avatar reads: the same seat order [`history_name`]
+/// paints by, minus the no-caller-ID wording, so a peer
+/// with no real name paints the silhouette instead of
+/// that wording's initial. The label and accessibility
+/// name still read [`history_name`]. No entry at all, the
+/// detail page over an empty log, reads the same way.
+fn history_avatar_name<'a>(
+    contact: Option<&'a Contact>,
+    entry: Option<&'a HistoryEntry>,
+) -> &'a str {
+    if let Some(contact) = contact.filter(|c| !c.name.trim().is_empty()) {
+        return &contact.name;
+    }
+    match entry.and_then(|entry| entry.peer_name.as_deref()) {
+        Some(name) if !name.trim().is_empty() => name,
+        _ => "",
+    }
+}
+
 /// Empty log: the call glyph disc, title, hint, and the
 /// three action tiles (Start a call, New call link, Call
 /// a number) in the measured arrangement, shrinking as one
-/// piece in a narrower pane.
+/// piece in a narrower pane. Title and hint wrap to the
+/// pane and centre every line, the native empty label's
+/// shape, never reading from the left edge on a wrapped
+/// second line.
 fn empty_state<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
     let tile = tile_edge(props.width);
-    div()
-        .px(px(theme.spacing.s6))
-        .pt(px(theme.spacing.s6))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .child(
-            div()
-                .size(px(72.0))
-                .rounded_full()
-                .bg(colors.bg_tile.gpui())
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icons::element(Icon::Phone, icons::SIZE_DISPLAY, colors.accent, false)),
-        )
-        .child(
-            div()
-                .text_size(px(theme.type_scale.heading))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(colors.text_primary.gpui())
-                .child(s("calls.empty", locale).to_owned()),
-        )
-        .child(
-            div()
-                .text_size(px(theme.type_scale.body2))
-                .line_height(px(theme.type_scale.leading_body2))
-                .text_color(colors.text_secondary.gpui())
-                .child(s("calls.empty_hint", locale).to_owned()),
-        )
-        .child(
-            div()
-                .pt(px(theme.spacing.s4))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(theme.spacing.s5))
-                .child(
-                    div()
-                        .flex()
-                        .gap(px((tile * 0.75).max(16.0)))
-                        .child(action_tile(
-                            props,
-                            "calls-tile-start",
-                            Icon::VideoCall,
-                            s("empty.calls_start", locale),
-                            tile,
-                            CallsAction::OpenNewCallPicker,
-                            cx,
-                            on_action,
-                        ))
-                        .child(action_tile(
-                            props,
-                            "calls-tile-link",
-                            Icon::Link,
-                            s("empty.calls_link", locale),
-                            tile,
-                            CallsAction::OpenLinkCreate,
-                            cx,
-                            on_action,
-                        )),
-                )
-                .child(action_tile(
-                    props,
-                    "calls-tile-dial",
-                    Icon::Dialpad,
-                    s("empty.calls_dial", locale),
-                    tile,
-                    CallsAction::OpenDialpad,
-                    cx,
-                    on_action,
-                )),
-        )
+    // The centred column stands as pieces at the
+    // same offsets, spacers carrying its gaps, so a
+    // Tab landing on a tile reveals its row.
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .pt(px(theme.spacing.s6))
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .size(px(72.0))
+                    .rounded_full()
+                    .bg(colors.bg_tile.gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icons::element(
+                        Icon::Phone,
+                        icons::SIZE_DISPLAY,
+                        colors.accent,
+                        false,
+                    )),
+            )
+            .into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .max_w_full()
+            .text_center()
+            .text_size(px(theme.type_scale.heading))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colors.text_primary.gpui())
+            .child(s("calls.empty", locale).to_owned())
+            .into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .max_w_full()
+            .text_center()
+            .text_size(px(theme.type_scale.body2))
+            .line_height(px(theme.type_scale.leading_body2))
+            .text_color(colors.text_secondary.gpui())
+            .child(s("calls.empty_hint", locale).to_owned())
+            .into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .pt(px(theme.spacing.s4))
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .flex()
+                    .gap(px((tile * 0.75).max(16.0)))
+                    .child(action_tile(
+                        props,
+                        "calls-tile-start",
+                        Icon::VideoCall,
+                        s("empty.calls_start", locale),
+                        tile,
+                        CallsAction::OpenNewCallPicker,
+                        cx,
+                        on_action,
+                    ))
+                    .child(action_tile(
+                        props,
+                        "calls-tile-link",
+                        Icon::Link,
+                        s("empty.calls_link", locale),
+                        tile,
+                        CallsAction::OpenLinkCreate,
+                        cx,
+                        on_action,
+                    )),
+            )
+            .into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s5)).into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .flex()
+            .justify_center()
+            .child(action_tile(
+                props,
+                "calls-tile-dial",
+                Icon::Dialpad,
+                s("empty.calls_dial", locale),
+                tile,
+                CallsAction::OpenDialpad,
+                cx,
+                on_action,
+            ))
+            .into_any_element()
+    });
 }
 
 /// One empty-state action tile: glyph disc over its label.
+/// The label wraps to the tile width and centres every
+/// line instead of truncating, so a long locale label
+/// reads whole.
 #[allow(clippy::too_many_arguments)]
 fn action_tile<T: 'static>(
     props: &CallsProps<'_>,
@@ -4083,9 +5306,14 @@ fn action_tile<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
+    let tile = if tile.is_finite() { tile.clamp(0.0, 16_384.0) } else { 0.0 };
+    let focused = register_action_tile_stop(id, label, action.clone());
     let node = a11y::button(label.to_owned());
     let element = div()
         .id(id)
+        .when(focused, |element| {
+            element.border_2().border_color(colors.focus_ring.gpui())
+        })
         .w(px(tile.max(72.0)))
         .flex()
         .flex_col()
@@ -4104,7 +5332,10 @@ fn action_tile<T: 'static>(
         )
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.text_primary.gpui())
                 .child(label.to_owned()),
@@ -4116,7 +5347,8 @@ fn action_tile<T: 'static>(
 }
 
 /// Search or filter matched nothing: the search glyph,
-/// the no-match title and its caption. Never the empty-log
+/// the no-match title and its caption, wrapped and
+/// centred like the empty log's lines. Never the empty-log
 /// text; the log is not empty, the filter is.
 fn no_match_state(props: &CallsProps<'_>) -> Div {
     let theme = props.theme;
@@ -4140,6 +5372,8 @@ fn no_match_state(props: &CallsProps<'_>) -> Div {
         )
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.text_primary.gpui())
@@ -4147,7 +5381,10 @@ fn no_match_state(props: &CallsProps<'_>) -> Div {
         )
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
                 .text_color(colors.text_secondary.gpui())
                 .child(s("chats.no_match_caption", props.locale).to_owned()),
         )
@@ -4160,48 +5397,74 @@ fn failed_state<T: 'static>(
     message: &str,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+) {
     let theme = props.theme;
     let colors = theme.colors;
-    div()
-        .px(px(theme.spacing.s6))
-        .pt(px(theme.spacing.s6))
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .child(icons::element(Icon::Info, icons::SIZE_DISPLAY, colors.danger, false))
-        .child(
-            div()
-                .text_size(px(theme.type_scale.body2))
-                .line_height(px(theme.type_scale.leading_body2))
-                .text_color(colors.text_secondary.gpui())
-                .child(message.to_owned()),
-        )
-        .child(pill_button(
-            theme,
-            "calls-retry-history",
-            s("notice.retry", props.locale).to_owned(),
-            true,
-            false,
-            CallsAction::RetryHistory,
-            cx,
-            on_action,
-        ))
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .pt(px(theme.spacing.s6))
+            .flex()
+            .justify_center()
+            .child(icons::element(Icon::Info, icons::SIZE_DISPLAY, colors.danger, false))
+            .into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .max_w_full()
+            .text_center()
+            .text_size(px(theme.type_scale.body2))
+            .line_height(px(theme.type_scale.leading_body2))
+            .text_color(colors.text_secondary.gpui())
+            .child(message.to_owned())
+            .into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s3)).into_any_element()
+    });
+    push_standing_piece(children, focused_child, || {
+        div()
+            .px(px(theme.spacing.s6))
+            .flex()
+            .justify_center()
+            .child(pill_button(
+                theme,
+                "calls-retry-history",
+                s("notice.retry", props.locale).to_owned(),
+                true,
+                false,
+                CallsAction::RetryHistory,
+                cx,
+                on_action,
+            ))
+            .into_any_element()
+    });
 }
 
 /// One peer's history detail: identity block, voice /
 /// video / message actions, then that peer's entries
 /// newest first and ungrouped, each with its direction,
-/// day, time and duration, and the clear-history door at
-/// the foot. The native phone call-info anatomy; see the
-/// module note for its UNVERIFIED standing.
+/// day, time and duration, and the delete-history door
+/// at the foot. The avatar reads the raw peer name, so a
+/// blank one paints the silhouette while the identity
+/// label reads the no-caller-ID wording, and the name
+/// and address ellipsize centred inside the panel. A
+/// peer with no entries says so plainly, never the
+/// search filter's no-match line. The native phone
+/// call-info anatomy; see the module note for its
+/// UNVERIFIED standing.
 fn history_detail<T: 'static>(
     props: &CallsProps<'_>,
     peer_id: &str,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
@@ -4210,15 +5473,20 @@ fn history_detail<T: 'static>(
     let name = history_name(contact, entries.first().copied(), locale);
     let address = contact
         .and_then(|c| c.address.clone())
-        .or_else(|| entries.first().and_then(|e| e.address.clone()));
+        .filter(|address| !address.trim().is_empty())
+        .or_else(|| {
+            entries
+                .first()
+                .and_then(|e| e.address.clone())
+                .filter(|address| !address.trim().is_empty())
+        });
     let peer_kind = peer_avatar_kind(
         contact.is_some_and(|contact| contact.group) || entries.iter().any(|entry| entry.group),
     );
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .child(
-            div()
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
                 .px(px(theme.spacing.s6))
                 .pt(px(theme.spacing.s5))
                 .pb(px(theme.spacing.s4))
@@ -4228,13 +5496,26 @@ fn history_detail<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .child(avatar_kind(
                     theme,
-                    &name,
+                    history_avatar_name(contact, entries.first().copied()),
                     peer_kind,
+                    contact.map_or_else(
+                        || {
+                            entries.first().map_or_else(
+                                || crate::avatar::seed_for(&name),
+                                |e| e.peer_avatar_seed,
+                            )
+                        },
+                        |c| c.avatar_seed,
+                    ),
                     contact.and_then(|c| c.avatar.as_ref()),
                     80.0,
                 ))
                 .child(
                     div()
+                        .max_w_full()
+                        .overflow_hidden()
+                        .truncate()
+                        .text_center()
                         .text_size(px(theme.type_scale.heading))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(colors.text_primary.gpui())
@@ -4243,47 +5524,134 @@ fn history_detail<T: 'static>(
                 .when_some(address, |col, address| {
                     col.child(
                         div()
+                            .max_w_full()
+                            .overflow_hidden()
+                            .truncate()
+                            .text_center()
                             .text_size(px(theme.type_scale.body2))
                             .text_color(colors.text_secondary.gpui())
                             .child(address),
                     )
-                }),
-        )
-        .child(detail_actions(props, peer_id, cx, on_action));
+                })
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
+        detail_actions(props, peer_id, &name, cx, on_action).into_any_element()
+    });
     if entries.is_empty() {
-        return body.child(no_match_state(props));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            detail_empty_state(props).into_any_element()
+        });
+        return (children, focused_child);
     }
-    body =
-        body.child(section_header(theme, locale, s("calls.recent", locale), false, cx, on_action));
+    push_standing_piece(&mut children, &mut focused_child, || {
+        section_header(theme, locale, s("calls.recent", locale), false, cx, on_action)
+            .into_any_element()
+    });
     let total = entries.len();
-    body = body.children(
-        entries
-            .into_iter()
-            .enumerate()
-            .map(|(i, entry)| detail_entry_row(props, entry, i + 1, total, cx, on_action)),
-    );
-    body.child(
-        div().px(px(theme.spacing.s4)).pt(px(theme.spacing.s5)).flex().justify_center().child(
-            pill_button(
-                theme,
-                "calls-clear-peer-history",
-                s("common.delete", locale).to_owned(),
-                true,
-                false,
-                CallsAction::AskClearPeerHistory,
-                cx,
-                on_action,
-            ),
-        ),
-    )
+    for (i, entry) in entries.into_iter().enumerate() {
+        push_standing_piece(&mut children, &mut focused_child, || {
+            detail_entry_row(props, entry, i + 1, total, cx, on_action).into_any_element()
+        });
+    }
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .px(px(theme.spacing.s4))
+            .pt(px(theme.spacing.s5))
+            .child(detail_clear_row(props, cx, on_action))
+            .into_any_element()
+    });
+    (children, focused_child)
+}
+
+/// The delete-history door at the detail foot: the trash
+/// glyph and the full native wording in danger ink, a
+/// full-width row like the native destructive rows,
+/// never a bare Delete pill. It asks first; the sheet
+/// behind it carries the confirmation.
+fn detail_clear_row<T: 'static>(
+    props: &CallsProps<'_>,
+    cx: &mut Context<T>,
+    on_action: CallsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let colors = theme.colors;
+    let label = s("calls.clear_history_action", props.locale).to_owned();
+    let focused =
+        register_focus_stop("calls-clear-peer-history", &label, CallsAction::AskClearPeerHistory);
+    let node = a11y::button(label.clone());
+    let row = div()
+        .id("calls-clear-peer-history")
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
+        .min_h(px(48.0))
+        .px(px(theme.spacing.s3))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .rounded(px(theme.radius.micro))
+        .cursor_pointer()
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .child(icons::element(Icon::Delete, icons::SIZE_MENU, colors.danger, false))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.body))
+                .text_color(colors.danger.gpui())
+                .child(label),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, CallsAction::AskClearPeerHistory, cx);
+        }));
+    node.apply(row)
+}
+
+/// The detail page over a peer with no entries: the call
+/// glyph disc and the plain no-calls line, wrapped and
+/// centred. Never the no-match filter wording; no filter
+/// stands on this page, the log for this peer is empty.
+fn detail_empty_state(props: &CallsProps<'_>) -> Div {
+    let theme = props.theme;
+    let colors = theme.colors;
+    div()
+        .px(px(theme.spacing.s6))
+        .pt(px(theme.spacing.s6))
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .child(
+            div()
+                .size(px(72.0))
+                .rounded_full()
+                .bg(colors.bg_tile.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icons::element(Icon::Phone, icons::SIZE_DISPLAY, colors.accent, false)),
+        )
+        .child(
+            div()
+                .max_w_full()
+                .text_center()
+                .text_size(px(theme.type_scale.body))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(colors.text_primary.gpui())
+                .child(s("calls.empty", props.locale).to_owned()),
+        )
 }
 
 /// The detail page's action row: voice, video, message.
-/// Discs with labels under,
-/// the native identity-action construction.
+/// Discs with labels under in three equal seats, the
+/// native identity-action construction, so a long locale
+/// label ellipsizes in its own seat instead of pushing
+/// the row past the panel edge.
 fn detail_actions<T: 'static>(
     props: &CallsProps<'_>,
     peer_id: &str,
+    name: &str,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Div {
@@ -4291,13 +5659,12 @@ fn detail_actions<T: 'static>(
         .px(px(props.theme.spacing.s6))
         .pb(px(props.theme.spacing.s2))
         .flex()
-        .justify_center()
-        .gap(px(props.theme.spacing.s6))
         .child(detail_action(
             props,
             "calls-detail-voice",
             Icon::Phone,
             s("calls.voice", props.locale),
+            name,
             CallsAction::StartCall { peer_id: peer_id.to_owned(), kind: CallKind::Voice },
             cx,
             on_action,
@@ -4307,6 +5674,7 @@ fn detail_actions<T: 'static>(
             "calls-detail-video",
             Icon::Video,
             s("calls.video", props.locale),
+            name,
             CallsAction::StartCall { peer_id: peer_id.to_owned(), kind: CallKind::Video },
             cx,
             on_action,
@@ -4316,28 +5684,40 @@ fn detail_actions<T: 'static>(
         "calls-detail-message",
         Icon::Chat,
         s("profile.message", props.locale),
+        name,
         CallsAction::OpenChat(peer_id.to_owned()),
         cx,
         on_action,
     ))
 }
 
-/// One labeled action disc on the detail page.
+/// One labeled action disc on the detail page. The
+/// accessibility name carries the peer, the list discs'
+/// "Voice call, Name" rule, while the painted label
+/// stays the short native word.
 #[allow(clippy::too_many_arguments)]
 fn detail_action<T: 'static>(
     props: &CallsProps<'_>,
     id: &'static str,
     icon: Icon,
     label: &str,
+    name: &str,
     action: CallsAction,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
-    let node = a11y::button(label.to_owned());
+    let stop_label = format!("{label}, {name}");
+    let focused = register_focus_stop(id, &stop_label, action.clone());
+    let node = a11y::button(stop_label);
     let element = div()
         .id(id)
+        .when(focused, |element| {
+            element.border_2().border_color(colors.focus_ring.gpui())
+        })
+        .flex_1()
+        .min_w(px(0.0))
         .flex()
         .flex_col()
         .items_center()
@@ -4346,6 +5726,7 @@ fn detail_action<T: 'static>(
         .child(
             div()
                 .size(px(48.0))
+                .flex_none()
                 .rounded_full()
                 .bg(colors.bg_tile.gpui())
                 .flex()
@@ -4355,6 +5736,11 @@ fn detail_action<T: 'static>(
         )
         .child(
             div()
+                .max_w_full()
+                .overflow_hidden()
+                .truncate()
+                .text_center()
+                .px(px(theme.spacing.s1))
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
                 .child(label.to_owned()),
@@ -4367,7 +5753,10 @@ fn detail_action<T: 'static>(
 
 /// One ungrouped entry on the detail page: direction
 /// glyph, kind and outcome line, day and time at the
-/// right. Tapping calls back in the entry's kind.
+/// right. The kind line ellipsizes into the width the
+/// glyph and the day seat leave, so a long duration
+/// never pushes the day out of the panel. Tapping calls
+/// back in the entry's kind.
 fn detail_entry_row<T: 'static>(
     props: &CallsProps<'_>,
     entry: &HistoryEntry,
@@ -4397,11 +5786,20 @@ fn detail_entry_row<T: 'static>(
         relative_day(entry.started_at, props.now_unix, props.tz_offset_minutes, locale),
         time_label(entry.started_at, props.tz_offset_minutes)
     );
-    let node = a11y::list_item(format!("{title}, {when}"), false, position, total);
+    let stop_label = format!("{title}, {when}");
+    let focused = register_focus_stop(
+        &format!("calls-detail-entry-{position}"),
+        &stop_label,
+        CallsAction::StartCall { peer_id: entry.peer_id.clone(), kind: entry.kind },
+    );
+    let node = a11y::list_item(stop_label, false, position, total);
     let peer_id = entry.peer_id.clone();
     let kind = entry.kind;
     let element = div()
         .id(("calls-detail-entry", position))
+        .when(focused, |element| {
+            element.border_2().border_color(colors.focus_ring.gpui())
+        })
         .min_h(px(56.0))
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2))
@@ -4419,6 +5817,7 @@ fn detail_entry_row<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(15.0))
@@ -4452,7 +5851,10 @@ fn render_sheet<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Option<Div> {
     match props.state.sheet {
-        Sheet::None => None,
+        Sheet::None => {
+            props.state.sheet_scroll.reset_top();
+            None
+        }
         Sheet::Kebab => Some(kebab_sheet(props, cx, on_action)),
         Sheet::NewCallPicker => Some(picker_sheet(props, cx, on_action)),
         Sheet::Dialpad => Some(dialpad_sheet(props, cx, on_action)),
@@ -4478,6 +5880,7 @@ fn menu_row<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
+    let focused = register_focus_stop(id, &label, action.clone());
     let node = a11y::menu_item(label.clone(), false);
     let ink = if danger { colors.danger } else { colors.text_primary };
     let row = div()
@@ -4490,6 +5893,7 @@ fn menu_row<T: 'static>(
         .rounded(px(theme.radius.micro))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(icons::element(icon, icons::SIZE_MENU, ink, false))
         .child(
             div().flex_1().text_size(px(theme.type_scale.body)).text_color(ink.gpui()).child(label),
@@ -4514,44 +5918,40 @@ fn kebab_sheet<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let locale = props.locale;
-    let body = div()
-        .flex()
-        .flex_col()
-        .child(menu_row(
-            props,
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    for (id, icon, label, action) in [
+        (
             "calls-kebab-create",
             Icon::Link,
             s("call.create_link", locale).to_owned(),
-            false,
             CallsAction::OpenLinkCreate,
-            cx,
-            on_action,
-        ))
-        .child(menu_row(
-            props,
+        ),
+        (
             "calls-kebab-join",
             Icon::AddCall,
             s("call.join_link", locale).to_owned(),
-            false,
             CallsAction::OpenLinkJoin,
-            cx,
-            on_action,
-        ))
-        .child(menu_row(
-            props,
+        ),
+        (
             "calls-kebab-dial",
             Icon::Dialpad,
             s("empty.calls_dial", locale).to_owned(),
-            false,
             CallsAction::OpenDialpad,
-            cx,
-            on_action,
-        ));
+        ),
+    ] {
+        push_standing_piece(&mut children, &mut focused_child, || {
+            menu_row(props, id, icon, label, false, action, cx, on_action).into_any_element()
+        });
+    }
     sheet(
+        props.width,
         theme,
         locale,
         s("conversation.more_options", locale).to_owned(),
-        body.into_any_element(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
         cx,
         on_action,
     )
@@ -4570,19 +5970,24 @@ fn picker_sheet<T: 'static>(
     let locale = props.locale;
     let state = props.state;
     let targets = picker_targets(props.contacts, &state.picker_search);
-    let mut body = div().flex().flex_col().gap(px(theme.spacing.s2)).child(search_field(
-        theme,
-        locale,
-        "calls-picker-search",
-        &state.picker_search,
-        s("calls.search_hint", locale),
-        Field::PickerSearch,
-        state.focused,
-        cx,
-        on_action,
-    ));
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+        search_field(
+            theme,
+            locale,
+            "calls-picker-search",
+            &state.picker_search,
+            s("calls.search_hint", locale),
+            Field::PickerSearch,
+            state.focused,
+            cx,
+            on_action,
+        )
+        .into_any_element()
+    });
     if targets.is_empty() {
-        body = body.child(
+        push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
             div()
                 .py(px(theme.spacing.s5))
                 .flex()
@@ -4600,22 +6005,25 @@ fn picker_sheet<T: 'static>(
                         .text_size(px(theme.type_scale.body2))
                         .text_color(theme.colors.text_secondary.gpui())
                         .child(s("calls.picker_empty", locale).to_owned()),
-                ),
-        );
+                )
+                .into_any_element()
+        });
     } else {
         let total = targets.len();
-        body = body.children(
-            targets
-                .into_iter()
-                .enumerate()
-                .map(|(i, contact)| picker_row(props, contact, i + 1, total, cx, on_action)),
-        );
+        for (i, contact) in targets.into_iter().enumerate() {
+            push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+                picker_row(props, contact, i + 1, total, cx, on_action).into_any_element()
+            });
+        }
     }
     sheet(
+        props.width,
         theme,
         locale,
         s("calls.new_call", locale).to_owned(),
-        body.into_any_element(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
         cx,
         on_action,
     )
@@ -4634,10 +6042,16 @@ fn picker_row<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let selected = props.state.picker_selected.as_deref() == Some(contact.id.as_str());
-    let node = a11y::list_box_option(contact.name.clone(), selected, selected, position, total);
     let peer_id = contact.id.clone();
+    let row_id = format!("calls-picker-row-{position}");
+    let focused = register_focus_stop(
+        &row_id,
+        &contact.name,
+        CallsAction::SelectPickerContact(peer_id.clone()),
+    );
+    let node = a11y::list_box_option(contact.name.clone(), selected, selected, position, total);
     let mut row = div()
-        .id(("calls-picker-row", position))
+        .id(row_id)
         .h(px(PICKER_ROW_H))
         .px(px(theme.spacing.s2))
         .flex()
@@ -4647,10 +6061,12 @@ fn picker_row<T: 'static>(
         .cursor_pointer()
         .when(selected, |row| row.bg(colors.chip_active.gpui()))
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(avatar_kind(
             theme,
             &contact.name,
             contact_avatar_kind(contact),
+            contact.avatar_seed,
             contact.avatar.as_ref(),
             28.0,
         ))
@@ -4666,7 +6082,7 @@ fn picker_row<T: 'static>(
     row = row.child(call_disc_button(
         props.theme,
         props.locale,
-        ("calls-picker-voice", position),
+        format!("calls-picker-voice-{position}"),
         CallKind::Voice,
         &contact.name,
         CallsAction::StartCall { peer_id: peer_id.clone(), kind: CallKind::Voice },
@@ -4676,7 +6092,7 @@ fn picker_row<T: 'static>(
     row = row.child(call_disc_button(
         props.theme,
         props.locale,
-        ("calls-picker-video", position),
+        format!("calls-picker-video-{position}"),
         CallKind::Video,
         &contact.name,
         CallsAction::StartCall { peer_id: peer_id.clone(), kind: CallKind::Video },
@@ -4701,6 +6117,53 @@ fn picker_row<T: 'static>(
 const DIAL_FIELD_RADIUS: f32 = 10.0;
 const DIAL_SUBTITLE_SIZE: f32 = 13.0;
 const DIAL_KEY_SUB_SIZE: f32 = 11.0;
+/// The key glyph seats, the egui keypad's fixed centres:
+/// the main glyph sits 6 above the key centre and the
+/// letter group 14 below it, on every key. A 28 main
+/// leading over a 12 sub leading centres the pair on
+/// those seats, and the sub seat is reserved even where
+/// no letters stand, so `1`, `+` and `0` never ride
+/// higher than the lettered digits beside them.
+const DIAL_KEY_MAIN_LEADING: f32 = 28.0;
+const DIAL_KEY_SUB_LEADING: f32 = 12.0;
+/// One keypad row, the egui row height. Rows stand
+/// contiguous, no gap between them, the egui columns.
+const DIAL_KEY_H: f32 = 64.0;
+
+/// Whether the dialpad confirm may fire: a submittable
+/// number in live mode. In the offline demo the pill
+/// rests disabled and the sheet says why, instead of
+/// painting ready and refusing after the tap.
+fn dial_submit_enabled(live_mode: bool, can_submit: bool) -> bool {
+    live_mode && can_submit
+}
+
+/// Whether the create-link primary may fire: live mode
+/// and no create already in flight.
+fn link_create_enabled(live_mode: bool, busy: bool) -> bool {
+    live_mode && !busy
+}
+
+/// Whether the join-link primary may fire: live mode and
+/// no call already holding the stage.
+fn link_join_enabled(live_mode: bool, call_in_progress: bool) -> bool {
+    live_mode && !call_in_progress
+}
+
+/// The live-only note a link sheet paints without a live
+/// session, in the faint rung under its field or rows:
+/// the unavailable state said plainly in the dialog, the
+/// communities join sheet's rule, never a ready-looking
+/// primary that refuses after the tap.
+fn live_only_note(theme: Theme, locale: Locale) -> Div {
+    div()
+        .pt(px(theme.spacing.s2))
+        .max_w_full()
+        .text_size(px(theme.type_scale.caption))
+        .line_height(px(theme.type_scale.leading_caption))
+        .text_color(theme.colors.text_faint.gpui())
+        .child(s("call.live_mode_only", locale).to_owned())
+}
 
 /// The dialpad keys in native order: digit with its letter
 /// group, then plus, zero, backspace.
@@ -4721,10 +6184,13 @@ const DIAL_KEYS: [(&str, &str); 12] = [
 
 /// The call-a-number dialog: the shared dialpad
 /// construction. Number field with the accent outline,
-/// the subtitle, the lookup's reserved state slot so
-/// checking, not-found and error lines never shift the
-/// keys, the keypad, and the call confirm resting
-/// disabled until the number may submit.
+/// its number ellipsizing inside the field instead of
+/// widening it, the subtitle, the lookup's reserved
+/// state slot so checking, not-found and error lines
+/// never shift the keys, the keypad, and the call
+/// confirm resting disabled until the number may submit
+/// in live mode. Without a live session the slot carries
+/// the live-only note and the confirm never arms.
 fn dialpad_sheet<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
@@ -4734,31 +6200,68 @@ fn dialpad_sheet<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let dial = &props.state.dial;
+    // The lookup's line in its reserved slot, centred and
+    // wrapped to the sheet so a long not-found number or
+    // backend error never paints past the card. Checking
+    // carries its glyph beside the words, the egui
+    // loading row. Without a live session the slot says
+    // so instead of standing empty over a ready pill.
     let state_line: AnyElement = if dial.checking.is_some() {
-        div()
-            .text_size(px(theme.type_scale.caption))
-            .text_color(colors.text_secondary.gpui())
-            .child(s("chats.checking_number", locale).to_owned())
-            .into_any_element()
+        let label = s("chats.checking_number", locale).to_owned();
+        let node = a11y::status(label.clone());
+        node.apply(
+            div()
+                .id("calls-dial-checking")
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(icons::element(
+                    Icon::Update,
+                    icons::SIZE_ROW,
+                    colors.text_secondary,
+                    false,
+                ))
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(label),
+                ),
+        )
+        .into_any_element()
     } else if let Some(line) = dial.not_found_line(locale) {
         div()
+            .max_w_full()
+            .text_center()
             .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
             .text_color(colors.text_secondary.gpui())
             .child(line)
             .into_any_element()
     } else if let Some(error) = &dial.error {
         div()
+            .max_w_full()
+            .text_center()
             .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
             .text_color(colors.danger.gpui())
             .child(error.clone())
+            .into_any_element()
+    } else if !props.live_mode {
+        div()
+            .max_w_full()
+            .text_center()
+            .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
+            .text_color(colors.text_faint.gpui())
+            .child(s("call.live_mode_only", locale).to_owned())
             .into_any_element()
     } else {
         div().into_any_element()
     };
-    let body = div()
-        .flex()
-        .flex_col()
-        .child(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .min_h(px(48.0))
                 .px(px(theme.spacing.s3))
@@ -4770,6 +6273,7 @@ fn dialpad_sheet<T: 'static>(
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .overflow_hidden()
                         .truncate()
                         .text_size(px(theme.type_scale.dialog_body))
@@ -4786,41 +6290,56 @@ fn dialpad_sheet<T: 'static>(
                         } else {
                             dial.number.clone()
                         }),
-                ),
-        )
-        .child(
+                )
+                .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
             div().pt(px(theme.spacing.s2)).flex().justify_center().child(
                 div()
+                    .max_w_full()
+                    .text_center()
                     .text_size(px(DIAL_SUBTITLE_SIZE))
                     .text_color(colors.text_secondary.gpui())
                     .child(s("chats.enter_phone_start", locale).to_owned()),
-            ),
-        )
-        .child(
+            )
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
             div()
-                .h(px(20.0))
+                .min_h(px(20.0))
                 .pt(px(theme.spacing.s1))
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(state_line),
-        )
-        .child(dialpad_keys(props, cx, on_action))
-        .child(div().pt(px(theme.spacing.s4)).flex().justify_center().child(pill_button(
+                .child(state_line)
+                .into_any_element()
+    });
+    let (keys, keys_focused) = dialpad_keys(props, cx, on_action);
+    if let Some(index) = keys_focused {
+        focused_child = Some(children.len().saturating_add(index));
+    }
+    children.extend(keys);
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div().pt(px(theme.spacing.s4)).flex().justify_center().child(pill_button(
             theme,
             "calls-dial-submit",
             s("calls.voice", locale).to_owned(),
-            dial.can_submit(),
+            dial_submit_enabled(props.live_mode, dial.can_submit()),
             true,
             CallsAction::DialSubmit,
             cx,
             on_action,
-        )));
+        ))
+        .into_any_element()
+    });
     sheet(
+        props.width,
         theme,
         locale,
         s("empty.calls_dial", locale).to_owned(),
-        body.into_any_element(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
         cx,
         on_action,
     )
@@ -4828,20 +6347,29 @@ fn dialpad_sheet<T: 'static>(
 
 /// The keypad: three columns, digits carrying their letter
 /// groups. Keys are buttons; the number they build lives
-/// in [`DialState`].
+/// in [`DialState`]. Each row stands as its own sheet
+/// piece, the first carrying the pad above the keypad,
+/// so a Tab landing on a key reveals its row.
 fn dialpad_keys<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
-    div().pt(px(theme.spacing.s2)).flex().flex_col().gap(px(theme.spacing.s1)).children(
-        DIAL_KEYS.chunks(3).enumerate().map(|(row_i, keys)| {
-            div().flex().children(keys.iter().enumerate().map(|(col_i, (main, sub))| {
-                dial_key(props, row_i * 3 + col_i, main, sub, cx, on_action)
-            }))
-        }),
-    )
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    for (row_i, keys) in DIAL_KEYS.chunks(3).enumerate() {
+        push_standing_piece(&mut children, &mut focused_child, || {
+            div()
+                .when(row_i == 0, |row| row.pt(px(theme.spacing.s2)))
+                .flex()
+                .children(keys.iter().enumerate().map(|(col_i, (main, sub))| {
+                    dial_key(props, row_i * 3 + col_i, main, sub, cx, on_action)
+                }))
+                .into_any_element()
+        });
+    }
+    (children, focused_child)
 }
 
 /// One dialpad key.
@@ -4857,6 +6385,8 @@ fn dial_key<T: 'static>(
     let colors = theme.colors;
     let label =
         if main == "<" { s("common.delete", props.locale).to_owned() } else { main.to_owned() };
+    let key_id = format!("calls-dial-key-{index}");
+    let focused = register_focus_stop(&key_id, &label, CallsAction::DialKey(main));
     let node = a11y::button(label);
     let content: AnyElement = if main == "<" {
         icons::element(Icon::Backspace, 26.0, colors.text_primary, false)
@@ -4868,30 +6398,32 @@ fn dial_key<T: 'static>(
             .child(
                 div()
                     .text_size(px(theme.type_scale.headline1))
-                    .line_height(px(theme.type_scale.leading_title))
+                    .line_height(px(DIAL_KEY_MAIN_LEADING))
                     .text_color(colors.text_primary.gpui())
                     .child(main),
             )
-            .when(!sub.is_empty(), |col| {
-                col.child(
-                    div()
-                        .text_size(px(DIAL_KEY_SUB_SIZE))
-                        .text_color(colors.text_secondary.gpui())
-                        .child(sub),
-                )
-            })
+            .child(
+                div()
+                    .h(px(DIAL_KEY_SUB_LEADING))
+                    .text_size(px(DIAL_KEY_SUB_SIZE))
+                    .line_height(px(DIAL_KEY_SUB_LEADING))
+                    .text_color(colors.text_secondary.gpui())
+                    .child(sub),
+            )
             .into_any_element()
     };
     let key = div()
-        .id(("calls-dial-key", index))
+        .id(key_id)
         .flex_1()
-        .h(px(64.0))
+        .min_w(px(0.0))
+        .h(px(DIAL_KEY_H))
         .flex()
         .items_center()
         .justify_center()
         .rounded(px(theme.radius.micro))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |key| key.border_2().border_color(colors.focus_ring.gpui()))
         .child(content)
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, CallsAction::DialKey(main), cx);
@@ -4901,7 +6433,10 @@ fn dial_key<T: 'static>(
 
 #[cfg(test)]
 mod dialpad_metrics_tests {
-    use super::{DIAL_FIELD_RADIUS, DIAL_KEY_SUB_SIZE, DIAL_SUBTITLE_SIZE};
+    use super::{
+        DIAL_FIELD_RADIUS, DIAL_KEY_H, DIAL_KEY_MAIN_LEADING, DIAL_KEY_SUB_LEADING,
+        DIAL_KEY_SUB_SIZE, DIAL_SUBTITLE_SIZE,
+    };
     use crate::theme::Theme;
 
     #[test]
@@ -4911,6 +6446,16 @@ mod dialpad_metrics_tests {
         assert_eq!(DIAL_FIELD_RADIUS, 10.0);
         assert_eq!(DIAL_SUBTITLE_SIZE, 13.0);
         assert_eq!(DIAL_KEY_SUB_SIZE, 11.0);
+        assert_eq!(DIAL_KEY_H, 64.0);
+        // The glyph seats: the main and sub leadings
+        // centre the pair on the egui fixed centres, the
+        // main 6 above the key centre and the letters 14
+        // below it, on lettered and unlettered keys alike.
+        assert_eq!(DIAL_KEY_MAIN_LEADING, 28.0);
+        assert_eq!(DIAL_KEY_SUB_LEADING, 12.0);
+        let pair = DIAL_KEY_MAIN_LEADING + DIAL_KEY_SUB_LEADING;
+        assert_eq!(pair / 2.0 - DIAL_KEY_MAIN_LEADING / 2.0, 6.0);
+        assert_eq!(pair / 2.0 - DIAL_KEY_SUB_LEADING / 2.0, 14.0);
         let theme = Theme::dark();
         assert_ne!(DIAL_FIELD_RADIUS, theme.radius.small);
         assert_ne!(DIAL_SUBTITLE_SIZE, theme.type_scale.body2);
@@ -4920,9 +6465,11 @@ mod dialpad_metrics_tests {
 
 /// The create call-link dialog. Before creation: the kind
 /// radios (video at rest), the approval switch, the create
-/// button resting while a create stands in flight. After:
-/// the kind line, the URL, the anyone-with-the-link note,
-/// copy and send-via-WhatsApp.
+/// button resting while a create stands in flight or
+/// without a live session, the live-only note said in the
+/// dialog. After: the kind line, the URL ellipsizing
+/// inside the card, the anyone-with-the-link note, copy
+/// and send-via-WhatsApp.
 fn link_create_sheet<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
@@ -4932,12 +6479,15 @@ fn link_create_sheet<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let state = props.state;
-    let body: AnyElement = match &state.link_created {
-        Some(created) => div()
-            .flex()
-            .flex_col()
-            .child(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    match &state.link_created {
+        Some(created) => {
+            push_standing_piece(&mut children, &mut focused_child, || {
                 div()
+                    .max_w_full()
+                    .overflow_hidden()
+                    .truncate()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_secondary.gpui())
                     .child(
@@ -4950,29 +6500,37 @@ fn link_create_sheet<T: 'static>(
                             locale,
                         )
                         .to_owned(),
-                    ),
-            )
-            .child(
+                    )
+                    .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .pt(px(theme.spacing.s2))
+                    .max_w_full()
+                    .overflow_hidden()
+                    .truncate()
                     .text_size(px(15.0))
                     .text_color(colors.text_primary.gpui())
-                    .child(created.url.clone()),
-            )
-            .child(
+                    .child(created.url.clone())
+                    .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .pt(px(theme.spacing.s2))
                     .text_size(px(theme.type_scale.caption))
                     .line_height(px(theme.type_scale.leading_caption))
                     .text_color(colors.text_secondary.gpui())
-                    .child(s("call.link_created_note", locale).to_owned()),
-            )
-            .child(
+                    .child(s("call.link_created_note", locale).to_owned())
+                    .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .pt(px(theme.spacing.s6))
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
+                    .gap(px(theme.spacing.s2))
                     .child(pill_button(
                         theme,
                         "calls-link-copy",
@@ -4992,14 +6550,13 @@ fn link_create_sheet<T: 'static>(
                         CallsAction::OpenLinkSend { url: created.url.clone(), from_join: false },
                         cx,
                         on_action,
-                    )),
-            )
-            .into_any_element(),
+                    ))
+                    .into_any_element()
+            });
+        }
         None => {
-            let mut col = div()
-                .flex()
-                .flex_col()
-                .child(radio_row(
+            push_standing_piece(&mut children, &mut focused_child, || {
+                radio_row(
                     theme,
                     "calls-link-kind-video",
                     s("call.link_kind_video", locale).to_owned(),
@@ -5009,8 +6566,11 @@ fn link_create_sheet<T: 'static>(
                     CallsAction::SetLinkKind(CallKind::Video),
                     cx,
                     on_action,
-                ))
-                .child(radio_row(
+                )
+                .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                radio_row(
                     theme,
                     "calls-link-kind-audio",
                     s("call.link_kind_audio", locale).to_owned(),
@@ -5020,8 +6580,11 @@ fn link_create_sheet<T: 'static>(
                     CallsAction::SetLinkKind(CallKind::Voice),
                     cx,
                     on_action,
-                ))
-                .child(toggle_row(
+                )
+                .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                toggle_row(
                     theme,
                     "calls-link-approval",
                     s("call.require_approval", locale).to_owned(),
@@ -5030,31 +6593,59 @@ fn link_create_sheet<T: 'static>(
                     CallsAction::ToggleLinkApproval,
                     cx,
                     on_action,
-                ));
-            if let Some(error) = &state.link_error {
-                col = col.child(error_line(theme, locale, error));
+                )
+                .into_any_element()
+            });
+            if !props.live_mode {
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    live_only_note(theme, locale).into_any_element()
+                });
             }
-            col.child(div().pt(px(theme.spacing.s5)).flex().justify_end().child(pill_button(
-                theme,
-                "calls-link-create",
-                s("call.create_link", locale).to_owned(),
-                !state.link_busy,
-                true,
-                CallsAction::CreateLink,
-                cx,
-                on_action,
-            )))
-            .into_any_element()
+            if let Some(error) = &state.link_error {
+                push_standing_piece(&mut children, &mut focused_child, || {
+                    error_line(theme, locale, error).into_any_element()
+                });
+            }
+            push_standing_piece(&mut children, &mut focused_child, || {
+                div()
+                    .pt(px(theme.spacing.s5))
+                    .flex()
+                    .justify_end()
+                    .child(pill_button(
+                        theme,
+                        "calls-link-create",
+                        s("call.create_link", locale).to_owned(),
+                        link_create_enabled(props.live_mode, state.link_busy),
+                        true,
+                        CallsAction::CreateLink,
+                        cx,
+                        on_action,
+                    ))
+                    .into_any_element()
+            });
         }
-    };
-    sheet(theme, locale, s("call.create_link", locale).to_owned(), body, cx, on_action)
+    }
+    sheet(
+        props.width,
+        theme,
+        locale,
+        s("call.create_link", locale).to_owned(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
+        cx,
+        on_action,
+    )
 }
 
-/// The join with a link dialog: the paste field, then as
-/// the preview lands, the creator, the kind, the waiting
-/// note when the host must admit, and Share / Join. A
-/// resolving line stands while the backend checks; an
-/// error paints inside the dialog under the field.
+/// The join with a link dialog: the paste field, its
+/// link ellipsizing between the glyph and the clear
+/// disc, then as the preview lands, the creator, the
+/// kind, the waiting note when the host must admit, and
+/// Share / Join. A resolving line stands while the
+/// backend checks; an error paints inside the dialog
+/// under the field. Without a live session the live-only
+/// note stands under the field and Join never arms.
 fn link_join_sheet<T: 'static>(
     props: &CallsProps<'_>,
     cx: &mut Context<T>,
@@ -5064,43 +6655,81 @@ fn link_join_sheet<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let state = props.state;
-    let mut body = div().flex().flex_col().child(link_field(props, cx, on_action));
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        link_field(props, cx, on_action).into_any_element()
+    });
+    if !props.live_mode {
+        push_standing_piece(&mut children, &mut focused_child, || {
+            live_only_note(theme, locale).into_any_element()
+        });
+    }
     if state.link_busy {
-        body = body.child(
-            div()
-                .pt(px(theme.spacing.s3))
-                .text_size(px(theme.type_scale.body2))
-                .text_color(colors.text_secondary.gpui())
-                .child(s("call.link_resolving", locale).to_owned()),
-        );
+        let label = s("call.link_resolving", locale).to_owned();
+        let node = a11y::status(label.clone());
+        push_standing_piece(&mut children, &mut focused_child, || {
+            node.apply(
+                div()
+                    .id("calls-link-resolving")
+                    .pt(px(theme.spacing.s3))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s2))
+                    .child(icons::element(
+                        Icon::Update,
+                        icons::SIZE_ROW,
+                        colors.text_secondary,
+                        false,
+                    ))
+                    .child(
+                        div()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .truncate()
+                            .text_size(px(theme.type_scale.caption))
+                            .text_color(colors.text_secondary.gpui())
+                            .child(label),
+                    ),
+            )
+            .into_any_element()
+        });
     }
     if let Some(error) = &state.link_error {
-        body = body.child(error_line(theme, locale, error));
+        push_standing_piece(&mut children, &mut focused_child, || {
+            error_line(theme, locale, error).into_any_element()
+        });
     }
     if let Some(preview) = state.standing_preview() {
-        body = body
-            .child(
+        push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .pt(px(theme.spacing.s4))
                     .flex()
                     .items_center()
                     .gap(px(theme.spacing.s3))
-                    .child(avatar(theme, &preview.creator, None, 49.0))
+                    .child(div().flex_none().child(avatar(theme, &preview.creator, crate::avatar::seed_for(&preview.creator), None, 40.0)))
                     .child(
                         div()
                             .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
                             .flex()
                             .flex_col()
                             .gap(px(theme.spacing.half))
                             .child(
                                 div()
+                                    .min_w(px(0.0))
+                                    .overflow_hidden()
+                                    .truncate()
                                     .text_size(px(15.0))
-                                    .font_weight(FontWeight::MEDIUM)
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(colors.text_primary.gpui())
                                     .child(preview.creator.clone()),
                             )
                             .child(
                                 div()
+                                    .min_w(px(0.0))
+                                    .overflow_hidden()
                                     .flex()
                                     .items_center()
                                     .gap(px(theme.spacing.s1_5))
@@ -5116,6 +6745,9 @@ fn link_join_sheet<T: 'static>(
                                     ))
                                     .child(
                                         div()
+                                            .min_w(px(0.0))
+                                            .overflow_hidden()
+                                            .truncate()
                                             .text_size(px(theme.type_scale.caption))
                                             .text_color(colors.text_secondary.gpui())
                                             .child(
@@ -5131,23 +6763,29 @@ fn link_join_sheet<T: 'static>(
                                             ),
                                     ),
                             ),
-                    ),
-            )
-            .when(preview.waiting_room, |col| {
-                col.child(
+                    )
+                    .into_any_element()
+        });
+        if preview.waiting_room {
+            push_standing_piece(&mut children, &mut focused_child, || {
                     div()
                         .pt(px(theme.spacing.s2))
+                        .max_w_full()
                         .text_size(px(theme.type_scale.caption))
+                        .line_height(px(theme.type_scale.leading_caption))
                         .text_color(colors.text_secondary.gpui())
-                        .child(s("call.link_waiting_note", locale).to_owned()),
-                )
-            })
-            .child(
+                        .child(s("call.link_waiting_note", locale).to_owned())
+                        .into_any_element()
+            });
+        }
+        push_standing_piece(&mut children, &mut focused_child, || {
                 div()
                     .pt(px(theme.spacing.s5))
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .justify_between()
+                    .gap(px(theme.spacing.s2))
                     .child(pill_button(
                         theme,
                         "calls-link-share",
@@ -5162,19 +6800,23 @@ fn link_join_sheet<T: 'static>(
                         theme,
                         "calls-link-join",
                         s("call.join_call", locale).to_owned(),
-                        !props.call_in_progress(),
+                        link_join_enabled(props.live_mode, props.call_in_progress()),
                         true,
                         CallsAction::JoinLink,
                         cx,
                         on_action,
-                    )),
-            );
+                    ))
+                    .into_any_element()
+        });
     }
     sheet(
+        props.width,
         theme,
         locale,
         s("call.join_link", locale).to_owned(),
-        body.into_any_element(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
         cx,
         on_action,
     )
@@ -5202,6 +6844,11 @@ fn link_field<T: 'static>(
     let locale = props.locale;
     let state = props.state;
     let empty = state.link_input.is_empty();
+    let ring_focused = register_focus_stop(
+        "calls-link-input",
+        s("call.link_paste_hint", locale),
+        CallsAction::FocusField(Field::LinkInput),
+    );
     let node = a11y::text_input(
         s("call.link_paste_hint", locale).to_owned(),
         state.link_input.clone(),
@@ -5221,11 +6868,17 @@ fn link_field<T: 'static>(
             if state.focused == Some(Field::LinkInput) { colors.accent } else { colors.bg_search }
                 .gpui(),
         )
+        .when(ring_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .cursor_pointer()
-        .child(icons::element(Icon::Link, icons::SIZE_MENU, colors.text_secondary, false))
+        .child(
+            div()
+                .flex_none()
+                .child(icons::element(Icon::Link, icons::SIZE_MENU, colors.text_secondary, false)),
+        )
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
                 .text_size(px(theme.type_scale.body2))
@@ -5240,7 +6893,13 @@ fn link_field<T: 'static>(
             on_action(this, CallsAction::FocusField(Field::LinkInput), cx);
         }));
     if !empty {
-        let clear_node = a11y::button(s("search.clear", locale).to_owned());
+        let clear_label = s("search.clear", locale).to_owned();
+        let clear_focused = register_focus_stop(
+            "calls-link-input-clear",
+            &clear_label,
+            CallsAction::ClearSearch(Field::LinkInput),
+        );
+        let clear_node = a11y::button(clear_label);
         let clear = div()
             .id("calls-link-input-clear")
             .size(px(40.0))
@@ -5251,6 +6910,7 @@ fn link_field<T: 'static>(
             .justify_center()
             .cursor_pointer()
             .hover(|style| style.bg(colors.bg_tile.gpui()))
+            .when(clear_focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
             .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
             .on_click(cx.listener(move |this, _event, _window, cx| {
                 // The clear disc nests in the focusable
@@ -5275,19 +6935,20 @@ fn link_send_sheet<T: 'static>(
     let locale = props.locale;
     let state = props.state;
     let targets = picker_targets(props.contacts, &state.link_send_search);
-    let mut body = div()
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.s2))
-        .child(
-            div()
-                .overflow_hidden()
-                .truncate()
-                .text_size(px(theme.type_scale.caption))
-                .text_color(theme.colors.text_secondary.gpui())
-                .child(state.link_send_url.clone()),
-        )
-        .child(search_field(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+        div()
+            .max_w_full()
+            .overflow_hidden()
+            .truncate()
+            .text_size(px(theme.type_scale.caption))
+            .text_color(theme.colors.text_secondary.gpui())
+            .child(state.link_send_url.clone())
+            .into_any_element()
+    });
+    push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+        search_field(
             theme,
             locale,
             "calls-link-send-search",
@@ -5297,35 +6958,48 @@ fn link_send_sheet<T: 'static>(
             state.focused,
             cx,
             on_action,
-        ));
+        )
+        .into_any_element()
+    });
     if targets.is_empty() {
-        body = body.child(
-            div().py(px(theme.spacing.s5)).flex().justify_center().child(
-                div()
-                    .text_size(px(theme.type_scale.body2))
-                    .text_color(theme.colors.text_secondary.gpui())
-                    .child(s("calls.picker_empty", locale).to_owned()),
-            ),
-        );
+        push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+            div()
+                .py(px(theme.spacing.s5))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .child(s("calls.picker_empty", locale).to_owned()),
+                )
+                .into_any_element()
+        });
     } else {
         let total = targets.len();
-        body = body.children(targets.into_iter().enumerate().map(|(i, contact)| {
-            contact_pick_row(
-                props,
-                contact,
-                i + 1,
-                total,
-                CallsAction::SendLinkTo(contact.id.clone()),
-                cx,
-                on_action,
-            )
-        }));
+        for (i, contact) in targets.into_iter().enumerate() {
+            push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+                contact_pick_row(
+                    props,
+                    contact,
+                    i + 1,
+                    total,
+                    CallsAction::SendLinkTo(contact.id.clone()),
+                    cx,
+                    on_action,
+                )
+                .into_any_element()
+            });
+        }
     }
     sheet(
+        props.width,
         theme,
         locale,
         s("call.send_link_via_whatsapp", locale).to_owned(),
-        body.into_any_element(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
         cx,
         on_action,
     )
@@ -5364,55 +7038,71 @@ fn invite_sheet<T: 'static>(
         .map(|call| call.participants.iter().map(|p| p.id.as_str()).collect())
         .unwrap_or_default();
     let targets = invite_targets(props.contacts, &state.invite_search, &in_call);
-    let mut body = div().flex().flex_col().gap(px(theme.spacing.s2)).child(search_field(
-        theme,
-        locale,
-        "calls-invite-search",
-        &state.invite_search,
-        s("calls.search_hint", locale),
-        Field::InviteSearch,
-        state.focused,
-        cx,
-        on_action,
-    ));
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+        search_field(
+            theme,
+            locale,
+            "calls-invite-search",
+            &state.invite_search,
+            s("calls.search_hint", locale),
+            Field::InviteSearch,
+            state.focused,
+            cx,
+            on_action,
+        )
+        .into_any_element()
+    });
     if targets.is_empty() {
-        body = body.child(
-            div().py(px(theme.spacing.s5)).flex().justify_center().child(
-                div()
-                    .text_size(px(theme.type_scale.body2))
-                    .text_color(theme.colors.text_secondary.gpui())
-                    .child(
-                        s(
-                            if state.invite_search.trim().is_empty() {
-                                "call.everyone_here"
-                            } else {
-                                "calls.picker_empty"
-                            },
-                            locale,
-                        )
-                        .to_owned(),
-                    ),
-            ),
-        );
+        push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+            div()
+                .py(px(theme.spacing.s5))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .text_color(theme.colors.text_secondary.gpui())
+                        .child(
+                            s(
+                                if state.invite_search.trim().is_empty() {
+                                    "call.everyone_here"
+                                } else {
+                                    "calls.picker_empty"
+                                },
+                                locale,
+                            )
+                            .to_owned(),
+                        ),
+                )
+                .into_any_element()
+        });
     } else {
         let total = targets.len();
-        body = body.children(targets.into_iter().enumerate().map(|(i, contact)| {
-            contact_pick_row(
-                props,
-                contact,
-                i + 1,
-                total,
-                CallsAction::InviteParticipant(contact.id.clone()),
-                cx,
-                on_action,
-            )
-        }));
+        for (i, contact) in targets.into_iter().enumerate() {
+            push_spaced_piece(&mut children, &mut focused_child, theme.spacing.s2, || {
+                contact_pick_row(
+                    props,
+                    contact,
+                    i + 1,
+                    total,
+                    CallsAction::InviteParticipant(contact.id.clone()),
+                    cx,
+                    on_action,
+                )
+                .into_any_element()
+            });
+        }
     }
     sheet(
+        props.width,
         theme,
         locale,
         s("call.add_people", locale).to_owned(),
-        body.into_any_element(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
         cx,
         on_action,
     )
@@ -5431,9 +7121,11 @@ fn contact_pick_row<T: 'static>(
 ) -> Stateful<Div> {
     let theme = props.theme;
     let colors = theme.colors;
+    let row_id = format!("calls-pick-row-{position}");
+    let focused = register_focus_stop(&row_id, &contact.name, action.clone());
     let node = a11y::list_item(contact.name.clone(), false, position, total);
     let row = div()
-        .id(("calls-pick-row", position))
+        .id(row_id)
         .min_h(px(56.0))
         .px(px(theme.spacing.s2))
         .py(px(theme.spacing.s1))
@@ -5443,10 +7135,12 @@ fn contact_pick_row<T: 'static>(
         .rounded(px(theme.radius.micro))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(avatar_kind(
             theme,
             &contact.name,
             contact_avatar_kind(contact),
+            contact.avatar_seed,
             contact.avatar.as_ref(),
             40.0,
         ))
@@ -5496,17 +7190,17 @@ fn clear_history_sheet<T: 'static>(
         CallsPage::HistoryDetail { peer_id } => peer_id.clone(),
         _ => String::new(),
     };
-    let body = div()
-        .flex()
-        .flex_col()
-        .child(
-            div()
-                .text_size(px(theme.type_scale.dialog_body))
-                .line_height(px(theme.type_scale.leading_body))
-                .text_color(theme.colors.text_secondary.gpui())
-                .child(s("calls.clear_history_body", locale).to_owned()),
-        )
-        .child(
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_standing_piece(&mut children, &mut focused_child, || {
+        div()
+            .text_size(px(theme.type_scale.dialog_body))
+            .line_height(px(theme.type_scale.leading_body))
+            .text_color(theme.colors.text_secondary.gpui())
+            .child(s("calls.clear_history_body", locale).to_owned())
+            .into_any_element()
+    });
+    push_standing_piece(&mut children, &mut focused_child, || {
             div()
                 .pt(px(theme.spacing.s5))
                 .flex()
@@ -5531,13 +7225,17 @@ fn clear_history_sheet<T: 'static>(
                     CallsAction::ClearPeerHistory(peer_id),
                     cx,
                     on_action,
-                )),
-        );
+                ))
+                .into_any_element()
+    });
     sheet(
+        props.width,
         theme,
         locale,
         s("calls.clear_history", locale).to_owned(),
-        body.into_any_element(),
+        (children, focused_child),
+        &props.state.sheet_scroll,
+        &props.state.sheet,
         cx,
         on_action,
     )
@@ -5558,8 +7256,12 @@ pub fn render_overlay<T: 'static>(
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
 ) -> Option<Div> {
-    let call = props.state.active.as_ref()?;
+    let Some(call) = props.state.active.as_ref() else {
+        props.state.stage_scroll.reset_top();
+        return None;
+    };
     if call.phase == CallPhase::Ended {
+        props.state.stage_scroll.reset_top();
         return None;
     }
     let theme = props.theme;
@@ -5578,7 +7280,18 @@ pub fn render_overlay<T: 'static>(
         .child(stage_reactions(props, call, cx, on_action))
         .child(stage_discs(props, call, cx, on_action));
     if props.state.sheet == Sheet::InvitePicker {
-        stage = stage.child(invite_sheet(props, cx, on_action));
+        // The invite sheet rides over the stage, so its
+        // stops collect apart from the stage controls
+        // around them and park for the shell's dialog
+        // trap, the panel sheet's shape over the call.
+        let focused = collecting_focused_stop();
+        let (sheet, sheet_stops) = collect_focus_stops(focused.as_deref(), || {
+            invite_sheet(props, cx, on_action)
+        });
+        store_sheet_focus_stops(sheet_stops);
+        stage = stage.child(sheet);
+    } else if props.state.sheet == Sheet::None {
+        props.state.sheet_scroll.reset_top();
     }
     Some(stage)
 }
@@ -5616,6 +7329,8 @@ fn stage_identity(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
     let colors = theme.colors;
     let contact = props.contact(&call.peer_id);
     let mut block = div()
+        .w_full()
+        .max_w(px(STAGE_MAX_WIDTH))
         .pt(px(24.0))
         .px(px(theme.spacing.s6))
         .flex()
@@ -5623,17 +7338,39 @@ fn stage_identity(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
         .items_center()
         .gap(px(theme.spacing.s1));
     if !call.stage_on() {
-        block = block.child(avatar(
-            theme,
-            &call.title,
-            contact.and_then(|c| c.avatar.as_ref()),
-            STAGE_AVATAR,
-        ));
+        // The egui identity seat: an alt-panel disc with
+        // its hairline, 6pt proud of the avatar on every
+        // side, and the group glyph on a group call, never
+        // a person silhouette for a group.
+        block = block.child(
+            div()
+                .size(px(STAGE_AVATAR + 12.0))
+                .flex_none()
+                .rounded_full()
+                .bg(colors.bg_panel_alt.gpui())
+                .border_1()
+                .border_color(colors.hairline.gpui())
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(avatar_kind(
+                    theme,
+                    &call.title,
+                    peer_avatar_kind(call.shape.group),
+                    contact.map_or(call.peer_avatar_seed, |c| c.avatar_seed),
+                    contact.and_then(|c| c.avatar.as_ref()),
+                    STAGE_AVATAR,
+                )),
+        );
     }
     block = block
         .child(
             div()
+                .w_full()
                 .pt(px(theme.spacing.s2))
+                .overflow_hidden()
+                .truncate()
+                .text_center()
                 .text_size(px(theme.type_scale.title))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.text_primary.gpui())
@@ -5642,21 +7379,32 @@ fn stage_identity(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
         .child({
             let seat = status_seat(theme);
             div()
+                .max_w_full()
                 .px(px(seat.pad_x))
                 .py(px(seat.pad_y))
                 .rounded(px(theme.radius.panel))
                 .bg(seat.bg.gpui())
+                .overflow_hidden()
+                .truncate()
+                .text_center()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(seat.ink.gpui())
                 .child(call.status_line(props.locale))
         });
-    if let Some(note) = &call.video_note {
+    // The backend's video note first; failing that, the
+    // honest waiting line while a claimed media path has
+    // no frame to prove it. The note wraps whole and
+    // centered: a reason is read, never ellipsized away.
+    let note = call.video_note.clone().or_else(|| call.media_note(props.locale));
+    if let Some(note) = note {
         block = block.child(
             div()
+                .w_full()
                 .pt(px(theme.spacing.s1))
+                .text_center()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
-                .child(note.clone()),
+                .child(note),
         );
     }
     block
@@ -5702,10 +7450,14 @@ fn stage_video<T: 'static>(
         area = area.child(
             div().pt(px(theme.spacing.s2)).flex().justify_center().child(
                 div()
+                    .max_w_full()
                     .px(px(theme.spacing.s3))
                     .py(px(theme.spacing.s1))
                     .rounded_full()
                     .bg(theme.colors.bg_tile.gpui())
+                    .overflow_hidden()
+                    .truncate()
+                    .text_center()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(theme.colors.text_primary.gpui())
                     .child(caption),
@@ -5741,9 +7493,11 @@ fn stage_frame(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
             .flex()
             .items_center()
             .justify_center()
-            .child(avatar(
+            .child(avatar_kind(
                 theme,
                 &call.title,
+                peer_avatar_kind(call.shape.group),
+                contact.map_or(call.peer_avatar_seed, |c| c.avatar_seed),
                 contact.and_then(|c| c.avatar.as_ref()),
                 STAGE_AVATAR,
             ))
@@ -5760,14 +7514,28 @@ fn stage_frame(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
     if call.camera_on {
         let preview: AnyElement = match &call.preview {
             Some(source) => frame_image(theme, source.clone(), theme.radius.panel),
+            // Camera claimed on, no preview frame yet: the
+            // tile says it is waiting instead of wearing a
+            // camera glyph that reads as sending.
             None => div()
                 .size_full()
                 .rounded(px(theme.radius.panel))
                 .bg(colors.bg_tile_alt.gpui())
+                .px(px(theme.spacing.s2))
                 .flex()
+                .flex_col()
                 .items_center()
                 .justify_center()
+                .gap(px(theme.spacing.s1))
                 .child(icons::element(Icon::Videocam, icons::SIZE_LARGE, colors.text_faint, false))
+                .child(
+                    div()
+                        .max_w_full()
+                        .text_center()
+                        .text_size(px(theme.type_scale.caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(s("call.camera_preview_waiting", props.locale).to_owned()),
+                )
                 .into_any_element(),
         };
         frame = frame.child(
@@ -5792,6 +7560,9 @@ fn stage_frame(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
 /// letterbox rule lives in [`fit_stage`] for callers that
 /// size the box from the frame's aspect.
 fn frame_image(theme: Theme, source: ImageSource, radius: f32) -> AnyElement {
+    // A stray radius rests finite instead of rounding
+    // the frame and its placeholders without bound.
+    let radius = if radius.is_finite() { radius.clamp(0.0, 16_384.0) } else { 0.0 };
     crate::asset_cache::touch(&source, crate::asset_cache::ImageClass::Media);
     let loading = theme;
     img(source)
@@ -5837,10 +7608,10 @@ fn video_grid<T: 'static>(
                     cx,
                     on_action,
                 ));
-                index += 1;
+                index = index.saturating_add(1);
             } else if overflow > 0 {
                 row = row.child(overflow_tile(props, overflow));
-                index += 1;
+                index = index.saturating_add(1);
             } else {
                 row = row.child(div().flex_1());
             }
@@ -5873,7 +7644,7 @@ fn participant_tile<T: 'static>(
             .flex()
             .items_center()
             .justify_center()
-            .child(avatar(theme, &participant.name, participant.avatar.as_ref(), 64.0))
+            .child(avatar(theme, &participant.name, crate::avatar::seed_for_identity(&participant.id), participant.avatar.as_ref(), 64.0))
             .into_any_element(),
     };
     let mut marks = div().flex().items_center().gap(px(theme.spacing.s1));
@@ -5891,8 +7662,14 @@ fn participant_tile<T: 'static>(
         marks = marks.child(div().text_size(px(theme.type_scale.body)).child(reaction.clone()));
     }
     let participant_id = participant.id.clone();
+    let focused = register_focus_stop(
+        &format!("calls-tile-{position}"),
+        &participant.name,
+        CallsAction::PinStageParticipant(participant_id.clone()),
+    );
     let tile = div()
         .id(("calls-tile", position))
+        .when(focused, |tile| tile.border_2().border_color(colors.focus_ring.gpui()))
         .relative()
         .flex_1()
         .rounded(px(theme.radius.panel))
@@ -5904,6 +7681,7 @@ fn participant_tile<T: 'static>(
             div()
                 .absolute()
                 .left(px(theme.spacing.s2))
+                .right(px(theme.spacing.s2))
                 .bottom(px(theme.spacing.s2))
                 .px(px(theme.spacing.s2))
                 .py(px(theme.spacing.half))
@@ -5914,11 +7692,14 @@ fn participant_tile<T: 'static>(
                 .gap(px(theme.spacing.s1_5))
                 .child(
                     div()
+                        .flex_1()
+                        .overflow_hidden()
+                        .truncate()
                         .text_size(px(theme.type_scale.caption))
                         .text_color(Color::opaque(0xff_ff_ff).gpui())
                         .child(participant.name.clone()),
                 )
-                .child(marks),
+                .child(marks.flex_none()),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, CallsAction::PinStageParticipant(participant_id.clone()), cx);
@@ -5956,41 +7737,73 @@ fn stage_sections<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> gpui::Stateful<Div> {
     let theme = props.theme;
-    let mut sections = div()
-        .id("calls-stage-sections")
-        .w_full()
-        .max_w(px(STAGE_MAX_WIDTH))
-        .px(px(theme.spacing.s6))
-        .overflow_y_scroll()
-        .flex()
-        .flex_col();
+    // Roster and waiting pieces stand direct in the
+    // tracked sections scroll, keyed by the standing
+    // call, so a Tab landing on a waiting control
+    // reveals its row and another call opens at the
+    // top; a ring on the tiles, reactions or discs
+    // clears the landing.
+    let mut children: Vec<AnyElement> = Vec::new();
+    let mut focused_child = None;
     if call.shape.group
         && !call.participants.is_empty()
         && !matches!(call.phase, CallPhase::Incoming | CallPhase::Ended)
         && !call.stage_on()
     {
-        sections = sections.child(roster(props, call));
+        roster(props, call, &mut children, &mut focused_child);
     }
     if call.phase != CallPhase::Ended {
         if let Some(waiting) = &call.waiting {
             if waiting.is_admin {
-                sections = sections.child(waiting_room(props, call, waiting, cx, on_action));
+                waiting_room(
+                    props,
+                    call,
+                    waiting,
+                    cx,
+                    on_action,
+                    &mut children,
+                    &mut focused_child,
+                );
             }
         }
     }
-    sections
+    props.state.stage_scroll.reset_for(&call.call_id);
+    if focus_collection_active() {
+        props
+            .state
+            .stage_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
+    }
+    div()
+        .id("calls-stage-sections")
+        .w_full()
+        .max_w(px(STAGE_MAX_WIDTH))
+        .px(px(theme.spacing.s6))
+        .overflow_y_scroll()
+        .track_scroll(props.state.stage_scroll.handle())
+        .flex()
+        .flex_col()
+        .children(children)
 }
 
 /// The roster: one row per participant up to
 /// [`ROSTER_SHOWN`], then the more line. Avatar, name,
 /// connection word while not connected, and the live
 /// marks at the right.
-fn roster(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
+fn roster(
+    props: &CallsProps<'_>,
+    call: &ActiveCall,
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+) {
     let theme = props.theme;
     let colors = theme.colors;
     let shown = call.participants.len().min(ROSTER_SHOWN);
-    let mut list = div().pt(px(theme.spacing.s4)).flex().flex_col().children(
-        call.participants.iter().take(shown).enumerate().map(|(i, participant)| {
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s4)).into_any_element()
+    });
+    for (i, participant) in call.participants.iter().take(shown).enumerate() {
+        push_standing_piece(children, focused_child, || {
             let mut marks = div().flex().items_center().gap(px(theme.spacing.s2));
             if participant.sharing {
                 marks = marks.child(icons::element(
@@ -6026,7 +7839,7 @@ fn roster(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s3))
-                .child(avatar(theme, &participant.name, participant.avatar.as_ref(), 28.0))
+                .child(avatar(theme, &participant.name, crate::avatar::seed_for_identity(&participant.id), participant.avatar.as_ref(), 28.0))
                 .child(
                     div()
                         .flex_1()
@@ -6053,10 +7866,11 @@ fn roster(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
                         }),
                 )
                 .child(marks)
-        }),
-    );
+                .into_any_element()
+        });
+    }
     if call.participants.len() > shown {
-        list = list.child(
+        push_standing_piece(children, focused_child, || {
             div()
                 .pt(px(theme.spacing.s1))
                 .text_size(px(theme.type_scale.caption))
@@ -6065,10 +7879,10 @@ fn roster(props: &CallsProps<'_>, call: &ActiveCall) -> Div {
                     "+{} {}",
                     call.participants.len() - shown,
                     s("call.more_people", props.locale)
-                )),
-        );
+                ))
+                .into_any_element()
+        });
     }
-    list
 }
 
 /// The waiting room, host side: heading, one row per
@@ -6080,29 +7894,35 @@ fn waiting_room<T: 'static>(
     waiting: &WaitingRoom,
     cx: &mut Context<T>,
     on_action: CallsHandler<T>,
-) -> Div {
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
-    let mut section = div().pt(px(theme.spacing.s4)).flex().flex_col();
+    push_standing_piece(children, focused_child, || {
+        div().h(px(theme.spacing.s4)).into_any_element()
+    });
     if !waiting.users.is_empty() {
-        section = section.child(
+        push_standing_piece(children, focused_child, || {
             div()
                 .pb(px(theme.spacing.s2))
                 .text_size(px(15.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.text_primary.gpui())
-                .child(s("call.waiting_room", locale).to_owned()),
-        );
-        section = section.children(waiting.users.iter().enumerate().map(|(i, user)| {
-            let pending = call.waiting_pending(&user.id);
-            div()
+                .child(s("call.waiting_room", locale).to_owned())
+                .into_any_element()
+        });
+        for (i, user) in waiting.users.iter().enumerate() {
+            push_standing_piece(children, focused_child, || {
+                let pending = call.waiting_pending(&user.id);
+                div()
                 .id(("calls-waiting", i))
                 .min_h(px(44.0))
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s3))
-                .child(avatar(theme, &user.name, None, 32.0))
+                .child(avatar(theme, &user.name, crate::avatar::seed_for_identity(&user.id), None, 32.0))
                 .child(
                     div()
                         .flex_1()
@@ -6112,42 +7932,52 @@ fn waiting_room<T: 'static>(
                         .text_color(colors.text_primary.gpui())
                         .child(user.name.clone()),
                 )
-                .child(pill_button(
+                .child(pill_button_named(
                     theme,
-                    ("calls-waiting-deny", i),
+                    format!("calls-waiting-deny-{i}"),
                     s("call.deny", locale).to_owned(),
+                    format!("{}, {}", s("call.deny", locale), user.name),
                     !pending,
                     false,
                     CallsAction::DenyWaiting(user.id.clone()),
                     cx,
                     on_action,
                 ))
-                .child(pill_button(
+                .child(pill_button_named(
                     theme,
-                    ("calls-waiting-admit", i),
+                    format!("calls-waiting-admit-{i}"),
                     s("call.admit", locale).to_owned(),
+                    format!("{}, {}", s("call.admit", locale), user.name),
                     !pending,
                     true,
                     CallsAction::AdmitWaiting(user.id.clone()),
                     cx,
                     on_action,
                 ))
-        }));
+                .into_any_element()
+            });
+        }
     }
-    section.child(toggle_row(
-        theme,
-        "calls-waiting-approval",
-        s("call.require_approval", locale).to_owned(),
-        None,
-        waiting.approval_required,
-        CallsAction::ToggleApproval(!waiting.approval_required),
-        cx,
-        on_action,
-    ))
+    push_standing_piece(children, focused_child, || {
+        toggle_row(
+            theme,
+            "calls-waiting-approval",
+            s("call.require_approval", locale).to_owned(),
+            None,
+            waiting.approval_required,
+            CallsAction::ToggleApproval(!waiting.approval_required),
+            cx,
+            on_action,
+        )
+        .into_any_element()
+    });
 }
 
-/// The reaction row, Active only: six discs, mine ringed
-/// in the accent. Tapping mine again clears it.
+/// The reaction row, Active only: six painted 36pt discs
+/// centered in contiguous 40pt hit seats, mine ringed in
+/// the accent. Tapping mine again clears it. While an
+/// accept, decline or end send stands latched the row
+/// rests dimmed with the discs below it.
 fn stage_reactions<T: 'static>(
     props: &CallsProps<'_>,
     call: &ActiveCall,
@@ -6159,35 +7989,65 @@ fn stage_reactions<T: 'static>(
     if call.phase != CallPhase::Active {
         return div();
     }
-    div()
-        .pt(px(theme.spacing.s4))
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap(px(theme.spacing.s1))
-        .children(REACTIONS.into_iter().enumerate().map(|(i, emoji)| {
-            let mine = call.my_reaction.as_deref() == Some(emoji);
-            let node = a11y::toggle_button(emoji.to_owned(), mine);
-            let disc = div()
-                .id(("calls-reaction", i))
-                .size(px(40.0))
+    let pending = call.action_pending;
+    div().pt(px(theme.spacing.s4)).flex().items_center().justify_center().children(
+        REACTIONS.into_iter().enumerate().map(|(i, emoji)| {
+            let focused = !pending
+                && register_focus_stop(
+                    &format!("calls-reaction-{i}"),
+                    emoji,
+                    CallsAction::SendReaction(emoji.to_owned()),
+                );
+            let mine = call
+                .my_reaction
+                .as_deref()
+                .is_some_and(|mine| crate::model::same_reaction(mine, emoji));
+            let node = a11y::toggle_button(emoji.to_owned(), mine).with_disabled(pending);
+            // The painted disc dims toward the stage ground
+            // while pending, the control discs' rule; the
+            // seat itself never paints.
+            let wash = if pending {
+                colors.ground_step(0.045, 1.0).mix(colors.bg_app, 0.45)
+            } else {
+                colors.ground_step(0.045, 1.0)
+            };
+            let mut painted = div()
+                .size(px(REACTION_DISC))
+                .flex_none()
                 .rounded_full()
                 .flex()
                 .items_center()
                 .justify_center()
-                .cursor_pointer()
                 .when(mine, |disc| {
-                    disc.bg(colors.ground_step(0.045, 1.0).gpui())
-                        .border_1()
-                        .border_color(colors.accent.gpui())
+                    disc.bg(wash.gpui()).border_1().border_color(colors.accent.gpui())
                 })
-                .hover(|style| style.bg(colors.ground_step(0.045, 1.0).gpui()))
-                .child(div().text_size(px(theme.type_scale.heading)).child(emoji))
-                .on_click(cx.listener(move |this, _event, _window, cx| {
-                    on_action(this, CallsAction::SendReaction(emoji.to_owned()), cx);
-                }));
-            node.apply(disc)
-        }))
+                .child(div().text_size(px(theme.type_scale.heading)).child(emoji));
+            if !pending {
+                painted =
+                    painted.group_hover(REACTION_GROUPS[i], move |style| style.bg(wash.gpui()));
+            }
+            let mut seat = div()
+                .id(("calls-reaction", i))
+                .when(focused, |seat| {
+                    seat.border_2().border_color(colors.focus_ring.gpui())
+                })
+                .group(REACTION_GROUPS[i])
+                .size(px(REACTION_SEAT))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(painted);
+            if !pending {
+                seat = seat.cursor_pointer().on_click(cx.listener(
+                    move |this, _event, _window, cx| {
+                        on_action(this, CallsAction::SendReaction(emoji.to_owned()), cx);
+                    },
+                ));
+            }
+            node.apply(seat)
+        }),
+    )
 }
 
 /// One control disc before rendering.
@@ -6217,7 +8077,8 @@ fn stage_discs<T: 'static>(
     let locale = props.locale;
     let pending = call.action_pending;
     let mut rows = div()
-        .px(px(theme.spacing.s6))
+        .w_full()
+        .px(px(theme.spacing.s4))
         .pt(px(theme.spacing.s5))
         .pb(px(40.0))
         .flex()
@@ -6237,7 +8098,11 @@ fn stage_discs<T: 'static>(
             },
             Disc {
                 id: "calls-accept",
-                icon: if call.kind.is_video() { Icon::Videocam } else { Icon::Phone },
+                // The handset on every incoming call, the
+                // egui accept disc: the status line already
+                // names the kind, and a camera glyph would
+                // promise video answering itself.
+                icon: Icon::Phone,
                 label: s("call.accept", locale).to_owned(),
                 bg: colors.accent,
                 ink: colors.on_accent,
@@ -6252,14 +8117,21 @@ fn stage_discs<T: 'static>(
             id: "calls-mute",
             icon: if call.muted { Icon::MicOff } else { Icon::Mic },
             label: s(if call.muted { "common.unmute" } else { "common.mute" }, locale).to_owned(),
-            bg: if call.muted { colors.danger } else { colors.bg_panel_alt },
-            ink: if call.muted { colors.on_danger } else { colors.text_primary },
+            // Muted reads from the MicOff glyph alone on
+            // the resting fill, the egui disc: danger is
+            // the end and decline discs' fill, never a
+            // state tint on a toggle.
+            bg: colors.bg_panel_alt,
+            ink: colors.text_primary,
             pressed: Some(call.muted),
             action: CallsAction::ToggleControl(ControlKind::Mute),
         },
         Disc {
             id: "calls-speaker",
-            icon: if call.speaker { Icon::VolumeUp } else { Icon::VolumeOff },
+            // VolumeUp in both states, the egui disc: the
+            // accent fill carries the on state, and a
+            // crossed glyph would claim the call is silent.
+            icon: Icon::VolumeUp,
             label: s("call.speaker", locale).to_owned(),
             bg: if call.speaker { colors.accent } else { colors.bg_panel_alt },
             ink: if call.speaker { colors.on_accent } else { colors.text_primary },
@@ -6318,9 +8190,32 @@ fn stage_discs<T: 'static>(
     rows
 }
 
+/// The gap between control discs for `count` discs in
+/// `available` points: the egui disc row spreads its discs
+/// across the stage column with the gap clamped to
+/// 12..32, so a wide stage breathes and a narrow one
+/// tightens instead of wrapping a disc onto a second line
+/// native never paints.
+#[must_use]
+pub fn disc_gap(available: f32, count: usize) -> f32 {
+    if count < 2 {
+        return 0.0;
+    }
+    if available.is_nan() || available == f32::NEG_INFINITY {
+        return 12.0;
+    }
+    if available == f32::INFINITY {
+        return 32.0;
+    }
+    let n = count as f32;
+    ((available - n * DISC) / (n - 1.0)).clamp(12.0, 32.0)
+}
+
 /// One row of unlabeled discs. Pending dims the row and
-/// eats its taps; the label lives in the a11y node and
-/// the tooltip the shell hangs off it.
+/// eats its taps; the label lives in the a11y node. No
+/// hover text stands behind it yet, unlike the egui
+/// stage's hover label: that gap is stated, not papered
+/// over with a painted caption native does not carry.
 fn disc_row<T: 'static>(
     props: &CallsProps<'_>,
     discs: Vec<Disc>,
@@ -6329,11 +8224,13 @@ fn disc_row<T: 'static>(
     on_action: CallsHandler<T>,
 ) -> Div {
     let theme = props.theme;
+    let gap = disc_gap(props.width - 2.0 * theme.spacing.s4, discs.len());
     div()
+        .w_full()
         .flex()
         .items_center()
         .justify_center()
-        .gap(px(theme.spacing.s5))
+        .gap(px(gap))
         .children(discs.into_iter().map(|disc| control_disc(props, disc, pending, cx, on_action)))
 }
 
@@ -6365,12 +8262,21 @@ fn control_disc<T: 'static>(
         None => a11y::button(disc.label.clone()),
     }
     .with_disabled(pending);
+    let focused = !pending
+        && register_focus_stop(disc.id, &disc.label, disc.action.clone());
     let action = disc.action.clone();
     // Pending dims toward the stage ground, the egui
     // 55-percent disc, without an opacity builder.
     let bg = if pending { disc.bg.mix(props.theme.colors.bg_app, 0.45) } else { disc.bg };
+    // The glyph dims with the disc, the egui pending
+    // rule: a bright glyph on a dimmed disc still reads
+    // as an answering control.
+    let ink = if pending { disc.ink.mix(props.theme.colors.bg_app, 0.45) } else { disc.ink };
     let mut element = div()
         .id(disc.id)
+        .when(focused, |element| {
+            element.border_2().border_color(props.theme.colors.focus_ring.gpui())
+        })
         .size(px(DISC))
         .flex_none()
         .rounded_full()
@@ -6379,7 +8285,7 @@ fn control_disc<T: 'static>(
         .items_center()
         .justify_center()
         .shadow_lg()
-        .child(icons::element(disc.icon, icons::SIZE_TAB, disc.ink, disc.pressed.unwrap_or(false)));
+        .child(icons::element(disc.icon, icons::SIZE_TAB, ink, disc.pressed.unwrap_or(false)));
     if !pending {
         let hover = disc_hover_fill(disc.bg);
         element = element.cursor_pointer().hover(move |style| style.bg(hover.gpui())).on_click(
@@ -6412,6 +8318,7 @@ mod tests {
             id: id.to_owned(),
             peer_id: peer.to_owned(),
             peer_name: Some(format!("Peer {peer}")),
+            peer_avatar_seed: crate::avatar::seed_for(peer),
             address: None,
             kind,
             direction,
@@ -6432,8 +8339,49 @@ mod tests {
             locked: false,
             group: false,
             channel: false,
+            avatar_seed: crate::avatar::seed_for(name),
             avatar: None,
         }
+    }
+
+    #[test]
+    fn resolve_contacts_answers_the_roster_scan() {
+        // Both seats answer the per-row scan whole:
+        // the plain scan on a short run and the hash
+        // index past it, the first contact under a
+        // repeated id standing and a dropped peer
+        // resolving to nothing.
+        let mut contacts: Vec<Contact> = (0..40)
+            .map(|n| contact(&format!("peer-{n}"), &format!("Peer {n}")))
+            .collect();
+        contacts.push(contact("peer-7", "Later Duplicate"));
+        let row = |peer: &str| GroupedRow {
+            entry: entry("1", peer, CallKind::Voice, Direction::Incoming, false, 0, 0),
+            count: 1,
+        };
+        let short = vec![row("peer-7"), row("dropped")];
+        let resolved = resolve_contacts(&contacts, &short);
+        assert_eq!(resolved[0].map(|contact| contact.name.as_str()), Some("Peer 7"));
+        assert!(resolved[1].is_none());
+        let long: Vec<GroupedRow> = (0..20)
+            .map(|n| row(&format!("peer-{}", n * 2)))
+            .chain([row("peer-7"), row("dropped")])
+            .collect();
+        let resolved = resolve_contacts(&contacts, &long);
+        for (row, contact) in long.iter().zip(&resolved) {
+            assert_eq!(
+                contact.map(|contact| contact.id.as_str()),
+                contacts
+                    .iter()
+                    .find(|contact| contact.id == row.entry.peer_id)
+                    .map(|contact| contact.id.as_str())
+            );
+        }
+        assert_eq!(
+            resolved[20].map(|contact| contact.name.as_str()),
+            Some("Peer 7")
+        );
+        assert!(resolved[21].is_none());
     }
 
     #[test]
@@ -6456,6 +8404,27 @@ mod tests {
         assert_eq!(s("calls.favorites", Locale::Id), "Favorit");
         assert_eq!(s("call.accept", Locale::En), "Accept");
         assert_eq!(s("no.such.key", Locale::En), "no.such.key");
+    }
+
+    #[test]
+    fn panel_and_sheet_widths_yield_to_a_portrait_pane() {
+        // The native desktop measure stands whole, a
+        // 405 pt portrait pane paints at its own width
+        // instead of the fixed 440 pt panel overflowing
+        // it, a wide pane never stretches the panel past
+        // native, and a stray width rests at native.
+        assert_eq!(panel_width(WIDTH), WIDTH);
+        assert_eq!(panel_width(405.0), 405.0);
+        assert_eq!(panel_width(1440.0), WIDTH);
+        assert_eq!(panel_width(f32::NAN), WIDTH);
+        assert_eq!(panel_width(-10.0), 0.0);
+        // The dialog card keeps its native 392 pt on
+        // desktop and yields with a 16 pt scrim margin
+        // on each side in portrait, never clipping.
+        assert_eq!(sheet_card_width(WIDTH), 392.0);
+        assert_eq!(sheet_card_width(405.0), 373.0);
+        assert_eq!(sheet_card_width(320.0), 288.0);
+        assert_eq!(sheet_card_width(f32::NAN), 392.0);
     }
 
     #[test]
@@ -6486,6 +8455,8 @@ mod tests {
         let weekday = relative_day(unix - 3 * 86_400, unix, 480, Locale::En);
         assert_eq!(weekday, i18n::weekday_name(Locale::En, 3));
         assert_eq!(relative_day(unix - 30 * 86_400, unix, 480, Locale::En), "24/09/2026");
+        assert!(local_day(i64::MAX, 480) > 0);
+        assert!(relative_day(i64::MAX, i64::MIN, 480, Locale::En).contains('/'));
     }
 
     #[test]
@@ -6812,11 +8783,47 @@ mod tests {
     }
 
     #[test]
-    fn history_detail_header_title_never_paints_a_blank_name() {
-        assert_eq!(history_detail_header_title(Some(""), Some("   "), Locale::En), "No caller ID");
-        assert_eq!(history_detail_header_title(Some("  "), Some("Emma"), Locale::En), "Emma");
-        assert_eq!(history_detail_header_title(Some("Emma"), Some("Sofia"), Locale::En), "Emma");
-        assert_eq!(history_detail_header_title(None, None, Locale::En), "No caller ID");
+    fn detail_page_keeps_native_header_actions_and_honest_empty() {
+        // The detail header names the page, the identity
+        // avatar reads the raw name, the three actions
+        // keep equal shrink seats, the entry line
+        // ellipsizes, and an empty peer log says no calls
+        // yet, never the filter's no-match line.
+        assert_eq!(s("calls.history_detail", Locale::En), "Call info");
+        assert_eq!(s("calls.clear_history_action", Locale::En), "Delete call history");
+        assert_eq!(s("calls.clear_history_action", Locale::Id), "Hapus riwayat panggilan");
+        let source = include_str!(concat!("calls", ".rs"));
+        let slice = |start: &str, end: &str| {
+            source
+                .split(start)
+                .nth(1)
+                .and_then(|rest| rest.split(end).next())
+                .expect("the surface stands in this file")
+        };
+        let header = slice("fn panel_header<", "fn new_call_circle<");
+        assert!(header.contains("s(\"calls.history_detail\", locale)"), "Call info header");
+        assert!(header.contains(".min_w(px(0.0))"), "the header title ellipsizes");
+        let detail = slice("fn history_detail<", "fn detail_clear_row<");
+        assert!(
+            detail.contains("history_avatar_name(contact, entries.first().copied())"),
+            "the detail avatar reads the raw peer name, blank paints the silhouette"
+        );
+        assert_eq!(detail.matches(".max_w_full()").count(), 2, "name and address ellipsize");
+        assert!(detail.contains("detail_empty_state(props)"), "the empty log is honest");
+        assert!(!detail.contains("no_match_state"), "never the filter wording on detail");
+        let empty = slice("fn detail_empty_state(", "fn detail_actions<");
+        assert!(empty.contains("s(\"calls.empty\", props.locale)"), "no calls yet");
+        assert!(empty.contains(".text_center()"), "the empty line centres");
+        let action = slice("fn detail_action<", "fn detail_entry_row<");
+        assert!(action.contains(".flex_1()\n        .min_w(px(0.0))"), "equal action seats");
+        assert!(action.contains(".truncate()"), "the action label ellipsizes in its seat");
+        assert!(action.contains("format!(\"{label}, {name}\")"), "the action names the peer");
+        let row = slice("fn detail_entry_row<", "fn render_sheet<");
+        assert!(
+            row.contains(".flex_1()\n                .min_w(px(0.0))"),
+            "the entry line ellipsizes before the day seat"
+        );
+        assert!(row.contains(".flex_none()"), "the day and time hold their seat");
     }
 
     #[test]
@@ -6957,6 +8964,7 @@ mod tests {
             call_id: id.to_owned(),
             peer_id: "a".to_owned(),
             title: "Emma".to_owned(),
+            peer_avatar_seed: crate::avatar::seed_for("Emma"),
             kind: CallKind::Voice,
             group: false,
             started_at: 100,
@@ -7098,6 +9106,56 @@ mod tests {
     }
 
     #[test]
+    fn ringing_discs_answer_and_the_pending_latch_rests_every_control() {
+        let mut state = CallsState::new();
+        let mut call = ActiveCall::fresh(
+            "1",
+            "a",
+            "Emma",
+            CallKind::Voice,
+            CallShape { outgoing: true, group: false, link: false },
+            100,
+        );
+        // The outgoing ring draws mute, speaker and camera;
+        // each flip must answer there, never eat its tap.
+        assert_eq!(call.phase, CallPhase::Ringing);
+        state.active = Some(call);
+        for kind in [ControlKind::Mute, ControlKind::Speaker, ControlKind::Camera] {
+            assert!(!state.apply(CallsAction::ToggleControl(kind)), "{kind:?} answers ringing");
+        }
+        // The hand disc is not drawn on a 1:1 ring.
+        assert!(state.apply(CallsAction::ToggleControl(ControlKind::Hand)));
+        assert!(state.apply(CallsAction::OpenInvitePicker));
+        assert_eq!(state.sheet, Sheet::None, "no invite sheet over a 1:1 ring");
+        // Once the end send latches, flips and reactions
+        // rest with the dimmed discs.
+        let call = state.active.as_mut().unwrap();
+        call.phase = CallPhase::Active;
+        call.action_pending = true;
+        assert!(state.apply(CallsAction::ToggleControl(ControlKind::Mute)));
+        assert!(state.apply(CallsAction::SendReaction(REACTIONS[0].to_owned())));
+        assert!(state.active.as_ref().unwrap().my_reaction.is_none());
+    }
+
+    #[test]
+    fn disc_gap_spreads_and_clamps_like_the_native_row() {
+        assert_eq!(disc_gap(720.0, 1), 0.0);
+        assert_eq!(disc_gap(720.0, 4), 32.0, "a wide stage caps the gap");
+        assert_eq!(disc_gap(250.0, 4), 12.0, "a narrow stage floors the gap");
+        assert!(
+            (disc_gap(280.0, 4) - 56.0 / 3.0).abs() < f32::EPSILON,
+            "between floor and cap the spread is exact"
+        );
+        // Four discs in 320 points: (320 - 224) / 3 = 32,
+        // the cap; in 260 points the spread is exact.
+        assert_eq!(disc_gap(260.0, 4), 12.0);
+        assert!((disc_gap(290.0, 4) - 22.0).abs() < f32::EPSILON);
+        assert_eq!(disc_gap(f32::NAN, 4), 12.0);
+        assert_eq!(disc_gap(f32::INFINITY, 4), 32.0);
+        assert!(REACTION_DISC < REACTION_SEAT, "the seat keeps the hit floor");
+    }
+
+    #[test]
     fn roster_and_waiting_snapshots_settle_their_sends() {
         let mut call = ActiveCall::fresh(
             "1",
@@ -7229,6 +9287,80 @@ mod tests {
     }
 
     #[test]
+    fn media_note_waits_only_while_no_frame_proves_the_claim() {
+        fn frame() -> ImageSource {
+            ImageSource::Render(
+                crate::video_stage::frame_source(1, 1, &[0, 0, 0, 255]).expect("a 1x1 frame"),
+            )
+        }
+        let mut call = ActiveCall::fresh(
+            "1",
+            "peer",
+            "Emma",
+            CallKind::Video,
+            CallShape { outgoing: true, group: false, link: false },
+            100,
+        );
+        // Ringing with nothing claimed yet: the status
+        // line is the whole story.
+        assert_eq!(call.media_note(Locale::En), None);
+        call.phase = CallPhase::Active;
+        // A video call whose peer camera is off claims no
+        // media, so it waits for nothing.
+        assert_eq!(call.media_note(Locale::En), None);
+        // The peer's video is on but no frame has decoded:
+        // the stage says it is waiting, in both locales,
+        // instead of letting the avatar tile pass as video.
+        call.remote_video_on = true;
+        assert_eq!(call.media_note(Locale::En).as_deref(), Some("Waiting for video\u{2026}"));
+        assert_eq!(call.media_note(Locale::Id).as_deref(), Some("Menunggu video\u{2026}"));
+        // A standing frame retires the line.
+        call.stage_frame = Some(frame());
+        assert_eq!(call.media_note(Locale::En), None);
+        call.stage_frame = None;
+        call.remote_video_on = false;
+        // My camera on with no preview frame waits by name;
+        // the first preview frame retires that line too.
+        call.camera_on = true;
+        assert_eq!(
+            call.media_note(Locale::En).as_deref(),
+            Some("Waiting for camera preview\u{2026}")
+        );
+        call.preview = Some(frame());
+        assert_eq!(call.media_note(Locale::En), None);
+        // The incoming prompt never talks about media.
+        call.preview = None;
+        call.phase = CallPhase::Incoming;
+        assert_eq!(call.media_note(Locale::En), None);
+    }
+
+    #[test]
+    fn stage_caption_never_names_an_avatar_tile_as_a_picture() {
+        fn frame() -> ImageSource {
+            ImageSource::Render(
+                crate::video_stage::frame_source(1, 1, &[0, 0, 0, 255]).expect("a 1x1 frame"),
+            )
+        }
+        let mut call = ActiveCall::fresh(
+            "1",
+            "g",
+            "Group",
+            CallKind::Video,
+            CallShape { outgoing: true, group: true, link: false },
+            100,
+        );
+        call.phase = CallPhase::Active;
+        let mut emma = Participant::new("a", "Emma");
+        emma.video_on = true;
+        call.participants = vec![emma];
+        // Emma holds the stage rule but no frame stands:
+        // no caption claims her picture is on it.
+        assert_eq!(call.stage_caption(Locale::En), None);
+        call.participants[0].frame = Some(frame());
+        assert_eq!(call.stage_caption(Locale::En).as_deref(), Some("Emma"));
+    }
+
+    #[test]
     fn stale_frames_expire_back_to_the_avatar() {
         fn frame() -> ImageSource {
             ImageSource::Render(
@@ -7319,6 +9451,61 @@ mod tests {
     }
 
     #[test]
+    fn favorite_name_never_paints_a_blank_roster_name() {
+        assert_eq!(favorite_name(&contact("sofia", "Sofia"), Locale::En), "Sofia");
+        assert_eq!(favorite_name(&contact("sofia", "  "), Locale::En), "No caller ID");
+        assert_eq!(favorite_name(&contact("sofia", ""), Locale::En), "No caller ID");
+    }
+
+    #[test]
+    fn list_rows_keep_their_shrink_seats_and_empty_lines_centre() {
+        // The egui row budgets whole: every text seat in
+        // the favorite and Recent rows can shrink, so the
+        // name, count, missed day and subtitle ellipsize
+        // instead of pushing the trailing discs out, and
+        // the empty, no-match and failed lines wrap to
+        // the pane and centre every line.
+        let source = include_str!(concat!("calls", ".rs"));
+        let slice = |start: &str, end: &str| {
+            source
+                .split(start)
+                .nth(1)
+                .and_then(|rest| rest.split(end).next())
+                .expect("the surface stands in this file")
+        };
+        let favorite = slice("fn favorite_row<", "fn call_disc_button<");
+        assert!(favorite.contains(".flex_1()\n                .min_w(px(0.0))"));
+        assert!(favorite.contains("favorite_name(contact, locale)"));
+        assert!(
+            favorite.contains("&contact.name,\n            contact_avatar_kind(contact)"),
+            "the favorite avatar reads the raw roster name, blank paints the silhouette"
+        );
+        let history = slice("fn history_row<", "fn history_name(");
+        assert!(history.matches(".min_w(px(0.0))").count() >= 6, "every seat shrinks");
+        assert!(history.contains("colors.danger.gpui()"), "the missed label stays red");
+        assert!(history.contains("entry.direction_icon()"), "the direction glyph stands");
+        assert!(
+            history.contains("history_avatar_name(contact, Some(entry))"),
+            "the history avatar reads the raw peer name, never the no-caller-ID wording"
+        );
+        let tile = slice("fn action_tile<", "fn no_match_state(");
+        assert!(tile.contains(".max_w_full()"), "the tile label wraps to the tile");
+        assert!(tile.contains(".text_center()"), "every wrapped tile line centres");
+        assert!(!tile.contains(".truncate()"), "the tile label never truncates");
+        let empty = slice("fn empty_state<", "fn action_tile<");
+        assert_eq!(empty.matches(".max_w_full()").count(), 2);
+        assert_eq!(empty.matches(".text_center()").count(), 2);
+        let no_match = slice("fn no_match_state(", "fn failed_state<");
+        assert_eq!(no_match.matches(".text_center()").count(), 2);
+        let header = slice("fn section_header<", "fn filter_chip<");
+        assert!(header.contains(".min_w(px(0.0))"), "the section label ellipsizes");
+        assert!(
+            header.contains(".gap(px(theme.spacing.s3))"),
+            "the section label keeps its gap from the See all pill"
+        );
+    }
+
+    #[test]
     fn history_name_never_paints_a_blank_contact_or_peer_name() {
         let mut e = entry("1", "sofia", CallKind::Voice, Direction::Incoming, false, 100, 45);
         // A real roster name wins over the entry name.
@@ -7332,5 +9519,424 @@ mod tests {
         assert_eq!(history_name(Some(&contact("sofia", "")), Some(&e), Locale::En), "No caller ID");
         // No contact and no entry keeps the same wording.
         assert_eq!(history_name(None, None, Locale::En), "No caller ID");
+    }
+
+    #[test]
+    fn history_avatar_name_stays_blank_without_a_real_peer_name() {
+        let mut e = entry("1", "sofia", CallKind::Voice, Direction::Incoming, false, 100, 45);
+        // A real roster name wins, then the entry name.
+        assert_eq!(history_avatar_name(Some(&contact("sofia", "Sofia")), Some(&e)), "Sofia");
+        assert_eq!(history_avatar_name(Some(&contact("sofia", "  ")), Some(&e)), "Peer sofia");
+        assert_eq!(history_avatar_name(None, Some(&e)), "Peer sofia");
+        // No real name anywhere: blank, so the avatar
+        // paints the silhouette while the row label reads
+        // the no-caller-ID wording.
+        e.peer_name = Some(" \t".to_owned());
+        assert_eq!(history_avatar_name(None, Some(&e)), "");
+        assert_eq!(history_avatar_name(Some(&contact("sofia", "")), Some(&e)), "");
+        e.peer_name = None;
+        assert_eq!(history_avatar_name(None, Some(&e)), "");
+        // The detail page over an empty log: no entry at
+        // all reads the same, and a real roster name still
+        // wins without one.
+        assert_eq!(history_avatar_name(None, None), "");
+        assert_eq!(history_avatar_name(Some(&contact("sofia", "")), None), "");
+        assert_eq!(history_avatar_name(Some(&contact("sofia", "Sofia")), None), "Sofia");
+    }
+
+    #[test]
+    fn dialpad_and_link_primaries_never_arm_without_a_live_session() {
+        // The unavailable state is honest in the sheet:
+        // no primary paints ready in the offline demo,
+        // whatever the number, the busy flag or the stage
+        // say, and each arms only on its live terms.
+        assert!(!dial_submit_enabled(false, true));
+        assert!(!dial_submit_enabled(true, false));
+        assert!(dial_submit_enabled(true, true));
+        assert!(!link_create_enabled(false, false));
+        assert!(!link_create_enabled(true, true));
+        assert!(link_create_enabled(true, false));
+        assert!(!link_join_enabled(false, false));
+        assert!(!link_join_enabled(true, true));
+        assert!(link_join_enabled(true, false));
+    }
+
+    #[test]
+    fn dialpad_and_link_rows_keep_their_shrink_seats() {
+        // The number, the pasted link, the created URL
+        // and the preview name ellipsize inside their
+        // rows instead of pushing the clear disc, the
+        // avatar or the card edge out, and the keypad
+        // rows stand contiguous at the egui height.
+        let source = include_str!(concat!("calls", ".rs"));
+        let slice = |start: &str, end: &str| {
+            source
+                .split(start)
+                .nth(1)
+                .and_then(|rest| rest.split(end).next())
+                .expect("the surface stands in this file")
+        };
+        let dialpad = slice("fn dialpad_sheet<", "fn dialpad_keys<");
+        assert!(dialpad.contains(".flex_1()\n                        .min_w(px(0.0))"));
+        assert!(dialpad.contains("dial_submit_enabled(props.live_mode, dial.can_submit())"));
+        assert!(dialpad.contains("call.live_mode_only"), "the slot says why it rests");
+        let keys = slice("fn dialpad_keys<", "fn dial_key<");
+        assert!(!keys.contains(".gap("), "keypad rows stand contiguous");
+        let key = slice("fn dial_key<", "mod dialpad_metrics_tests");
+        assert!(key.contains(".h(px(DIAL_KEY_SUB_LEADING))"), "the sub seat is reserved");
+        assert!(key.contains(".h(px(DIAL_KEY_H))"));
+        let create = slice("fn link_create_sheet<", "fn link_join_sheet<");
+        assert!(create.matches(".truncate()").count() >= 2, "kind and URL ellipsize");
+        assert!(create.contains("link_create_enabled(props.live_mode, state.link_busy)"));
+        assert!(create.contains("live_only_note(theme, locale)"));
+        let join = slice("fn link_join_sheet<", "impl<'a> CallsProps<'a>");
+        assert!(join.contains("avatar(theme, &preview.creator, crate::avatar::seed_for(&preview.creator), None, 40.0)"));
+        assert!(join.contains("link_join_enabled(props.live_mode, props.call_in_progress())"));
+        assert!(join.contains("live_only_note(theme, locale)"));
+        let field = slice("fn link_field<", "fn link_send_sheet<");
+        assert!(field.contains(".flex_1()\n                .min_w(px(0.0))"));
+        assert!(field.contains(".flex_none()"), "glyph and clear disc hold their seats");
+    }
+
+    #[test]
+    fn calls_row_stops_register_ahead_of_their_discs() {
+        let favorite = contact("sofia", "Sofia");
+        let row = GroupedRow {
+            entry: entry("1", "sofia", CallKind::Voice, Direction::Incoming, false, 100, 45),
+            count: 2,
+        };
+        let (ring, stops) = collect_focus_stops(Some("calls-recent-back-1"), || {
+            register_favorite_row_stop(1, &favorite, Locale::En);
+            register_favorite_disc_stops(1, &favorite, Locale::En);
+            register_history_row_stop(1, &row, Some(&favorite), Locale::En, 200, 0);
+            register_history_disc_stops(1, &row, Some(&favorite), Locale::En);
+            collecting_focused_stop()
+        });
+        assert_eq!(ring.as_deref(), Some("calls-recent-back-1"));
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "calls-favorite-1",
+                "calls-favorite-call-3",
+                "calls-favorite-call-2",
+                "calls-recent-1",
+                "calls-recent-info-1",
+                "calls-recent-back-1",
+            ],
+            "row stops ahead of their discs, painted order"
+        );
+        assert_eq!(stops[0].action, CallsAction::OpenChat("sofia".to_owned()));
+        assert_eq!(
+            stops[3].action,
+            CallsAction::StartCall { peer_id: "sofia".to_owned(), kind: CallKind::Voice }
+        );
+        assert_eq!(stops[4].action, CallsAction::OpenHistoryDetail("sofia".to_owned()));
+        assert!(stops[3].label.starts_with("Sofia (2), "), "{}", stops[3].label);
+        assert!(!register_favorite_row_stop(1, &favorite, Locale::En), "no collection");
+    }
+
+    #[test]
+    fn calls_harvest_cache_replays_until_the_key_moves() {
+        // The standing Recent rows replay their
+        // harvested stops frame after frame, a clock
+        // move inside the local day included; a moved
+        // name, locale or list shape rebuilds once,
+        // and a replay into a collection that already
+        // holds a row id keeps the first stop, the
+        // direct harvest's rule.
+        let builds = std::cell::Cell::new(0usize);
+        let mut contacts = vec![contact("sofia", "Sofia"), contact("emma", "Emma")];
+        let rows = vec![
+            GroupedRow {
+                entry: entry("1", "sofia", CallKind::Voice, Direction::Incoming, false, 100, 45),
+                count: 2,
+            },
+            GroupedRow {
+                entry: entry("2", "emma", CallKind::Video, Direction::Incoming, true, 90, 0),
+                count: 1,
+            },
+        ];
+        let harvest_recent = |contacts: &[Contact], now_unix: i64, locale: Locale| {
+            let resolved: Vec<Option<&Contact>> = rows
+                .iter()
+                .map(|row| contacts.iter().find(|c| c.id == row.entry.peer_id))
+                .collect();
+            collect_focus_stops(None, || {
+                harvest_calls_stops(
+                    |key| recent_harvest_matches(key, locale, now_unix, 0, &rows, &resolved),
+                    || recent_harvest_key(locale, now_unix, 0, &rows, &resolved),
+                    rows.len(),
+                    |index| {
+                        builds.set(builds.get() + 1);
+                        let _ = register_history_row_stop(
+                            index + 1,
+                            &rows[index],
+                            resolved[index],
+                            locale,
+                            now_unix,
+                            0,
+                        );
+                        register_history_disc_stops(
+                            index + 1,
+                            &rows[index],
+                            resolved[index],
+                            locale,
+                        );
+                    },
+                )
+            })
+            .1
+        };
+        let first = harvest_recent(&contacts, 200, Locale::En);
+        assert_eq!(builds.get(), 2, "one build per row on a miss");
+        assert_eq!(first.len(), 6);
+        assert_eq!(harvest_recent(&contacts, 200, Locale::En), first);
+        assert_eq!(harvest_recent(&contacts, 3_600, Locale::En), first, "same local day");
+        assert_eq!(builds.get(), 2);
+        contacts[0].name = "Sofie".to_owned();
+        let moved = harvest_recent(&contacts, 200, Locale::En);
+        assert_eq!(builds.get(), 4);
+        assert_ne!(moved[0].label, first[0].label);
+        let resolved: Vec<Option<&Contact>> = rows
+            .iter()
+            .map(|row| contacts.iter().find(|c| c.id == row.entry.peer_id))
+            .collect();
+        let (_, deduped) = collect_focus_stops(None, || {
+            let _ = register_focus_stop("calls-recent-1", "Chrome first", CallsAction::Back);
+            harvest_calls_stops(
+                |key| recent_harvest_matches(key, Locale::En, 200, 0, &rows, &resolved),
+                || recent_harvest_key(Locale::En, 200, 0, &rows, &resolved),
+                rows.len(),
+                |_| builds.set(builds.get() + 1),
+            );
+        });
+        assert_eq!(builds.get(), 4);
+        assert_eq!(deduped.len(), moved.len());
+        assert_eq!(&*deduped[0].label, "Chrome first");
+        let _ = harvest_recent(&contacts, 200, Locale::Id);
+        assert_eq!(builds.get(), 6);
+        // The favorites shape evicts the Recent entry,
+        // one entry bounding the cache, and replays
+        // its own rows until a name leg moves.
+        let favorites: Vec<&Contact> = contacts.iter().collect();
+        let harvest_favorites = |favorites: &[&Contact]| {
+            collect_focus_stops(None, || {
+                harvest_calls_stops(
+                    |key| favorites_harvest_matches(key, Locale::En, favorites),
+                    || favorites_harvest_key(Locale::En, favorites),
+                    favorites.len(),
+                    |index| {
+                        builds.set(builds.get() + 1);
+                        let _ = register_favorite_row_stop(index + 1, favorites[index], Locale::En);
+                        register_favorite_disc_stops(index + 1, favorites[index], Locale::En);
+                    },
+                )
+            })
+            .1
+        };
+        let favorite_stops = harvest_favorites(&favorites);
+        assert_eq!(builds.get(), 8);
+        assert_eq!(favorite_stops.len(), 6);
+        assert_eq!(harvest_favorites(&favorites), favorite_stops);
+        assert_eq!(builds.get(), 8);
+        let _ = harvest_recent(&contacts, 200, Locale::En);
+        assert_eq!(builds.get(), 10, "the other shape evicted the entry");
+        // The keys answer their own legs whole: a
+        // missed row's duration and a single row's
+        // count stand behind no label, a blank name
+        // and a whitespace name read the one unknown
+        // wording, while the start second, the local
+        // day, the zone and a same-length name move
+        // each miss.
+        let resolved: Vec<Option<&Contact>> = rows
+            .iter()
+            .map(|row| contacts.iter().find(|c| c.id == row.entry.peer_id))
+            .collect();
+        let key = recent_harvest_key(Locale::En, 200, 0, &rows, &resolved);
+        assert!(recent_harvest_matches(&key, Locale::En, 200, 0, &rows, &resolved));
+        assert!(!recent_harvest_matches(&key, Locale::En, 86_400, 0, &rows, &resolved));
+        assert!(!recent_harvest_matches(&key, Locale::En, 200, 480, &rows, &resolved));
+        let mut standing = rows.clone();
+        standing[1].entry.duration_secs = 99;
+        standing[1].count = 0;
+        assert!(recent_harvest_matches(&key, Locale::En, 200, 0, &standing, &resolved));
+        standing[0].entry.started_at = 101;
+        assert!(!recent_harvest_matches(&key, Locale::En, 200, 0, &standing, &resolved));
+        let blank = contact("blank", "");
+        let spaced = contact("blank", "  ");
+        let favorites_key = favorites_harvest_key(Locale::En, &[&blank]);
+        assert!(favorites_harvest_matches(&favorites_key, Locale::En, &[&spaced]));
+        let renamed = contact("blank", "Sofia");
+        assert!(!favorites_harvest_matches(&favorites_key, Locale::En, &[&renamed]));
+        assert!(!recent_harvest_matches(&favorites_key, Locale::En, 200, 0, &rows, &resolved));
+    }
+
+    #[test]
+    fn calls_chrome_stops_register_in_painted_order() {
+        let (rings, stops) = collect_focus_stops(Some("calls-see-all"), || {
+            [
+                register_new_call_stop("New call"),
+                register_filter_chip_stop(CallFilter::All, 1, "All"),
+                register_filter_chip_stop(CallFilter::Missed, 2, "Missed"),
+                register_see_all_stop("See all"),
+                register_action_tile_stop(
+                    "calls-tile-start",
+                    "Start a call",
+                    CallsAction::OpenNewCallPicker,
+                ),
+                register_action_tile_stop(
+                    "calls-tile-link",
+                    "New call link",
+                    CallsAction::OpenLinkCreate,
+                ),
+                register_action_tile_stop(
+                    "calls-tile-dial",
+                    "Call a number",
+                    CallsAction::OpenDialpad,
+                ),
+            ]
+        });
+        assert_eq!(rings, [false, false, false, true, false, false, false]);
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "calls-new-call",
+                "calls-filter-1",
+                "calls-filter-2",
+                "calls-see-all",
+                "calls-tile-start",
+                "calls-tile-link",
+                "calls-tile-dial",
+            ]
+        );
+        assert_eq!(stops[0].action, CallsAction::OpenNewCallPicker);
+        assert_eq!(stops[1].action, CallsAction::SetFilter(CallFilter::All));
+        assert_eq!(stops[2].action, CallsAction::SetFilter(CallFilter::Missed));
+        assert_eq!(stops[3].action, CallsAction::SeeAllFavorites);
+        assert_eq!(stops[5].action, CallsAction::OpenLinkCreate);
+        assert_eq!(stops[6].action, CallsAction::OpenDialpad);
+        assert!(stops.iter().all(|stop| !stop.label.trim().is_empty()));
+        assert!(!register_see_all_stop("See all"), "no collection");
+    }
+
+    #[test]
+    fn sheet_focus_stops_collect_in_painted_order_and_drain() {
+        // Outside a collection registration paints no
+        // ring and records nothing, so the panel and
+        // stage controls sharing the sheet helpers stay
+        // pointer paint until a sheet collection stands.
+        assert!(!register_focus_stop("calls-outside", "Outside", CallsAction::CloseSheet));
+        let (rings, stops) = collect_focus_stops(Some("calls-sheet-close"), || {
+            [
+                register_focus_stop(
+                    "calls-kebab-create",
+                    "Create call link",
+                    CallsAction::OpenLinkCreate,
+                ),
+                register_focus_stop("calls-sheet-close", "Close", CallsAction::CloseSheet),
+                // A second registration under one id keeps
+                // the first stop and its painted place.
+                register_focus_stop("calls-kebab-create", "Again", CallsAction::OpenLinkJoin),
+                register_focus_stop("calls-blank", "  ", CallsAction::CloseSheet),
+            ]
+        });
+        assert_eq!(rings, [false, true, false, false]);
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(ids, ["calls-kebab-create", "calls-sheet-close", "calls-blank"]);
+        assert_eq!(&*stops[0].label, "Create call link");
+        // A blank label falls back to the id, so the
+        // registry never rejects the stop unnamed.
+        assert_eq!(&*stops[2].label, "calls-blank");
+        // The parked sheet stops drain on take, so a
+        // frame painting no sheet reads none instead of
+        // the last sheet's rows.
+        let _ = take_sheet_focus_stops();
+        store_sheet_focus_stops(stops);
+        assert_eq!(take_sheet_focus_stops().len(), 3);
+        assert!(take_sheet_focus_stops().is_empty());
+    }
+
+    #[test]
+    fn row_pieces_reveal_per_disc_tile_pill_and_key() {
+        // The detail discs, the empty-state tiles, the
+        // waiting Admit / Deny pills and each dialpad
+        // key row stand as their own standing pieces,
+        // apart from the identity, empty-state and
+        // waiting blocks above them, so a Tab landing
+        // on a disc, tile, pill or key reveals that
+        // row alone, the latch naming the stop inside
+        // it per landing.
+        let source = include_str!(concat!("calls", ".rs"));
+        let slice = |start: &str, end: &str| {
+            source
+                .split(start)
+                .nth(1)
+                .and_then(|rest| rest.split(end).next())
+                .unwrap_or_else(|| panic!("{start} stands in this file"))
+        };
+        let detail = slice("fn history_detail<", "fn detail_clear_row<");
+        assert!(
+            detail.contains(
+                "push_standing_piece(&mut children, &mut focused_child, || {\n        detail_actions(props, peer_id, &name, cx, on_action).into_any_element()\n    });"
+            ),
+            "the detail discs row is its own piece under the identity"
+        );
+        let empty = slice("fn empty_state<", "fn action_tile<");
+        assert!(empty.contains("\"calls-tile-start\""));
+        assert!(empty.contains("\"calls-tile-link\""));
+        assert!(empty.contains("\"calls-tile-dial\""));
+        assert!(
+            empty.matches("push_standing_piece(children, focused_child").count() >= 8,
+            "the empty column stands as pieces, tiles apart from its lines"
+        );
+        let waiting = slice("fn waiting_room<", "fn stage_reactions<");
+        assert!(waiting.contains("calls-waiting-deny-{i}"));
+        assert!(waiting.contains("calls-waiting-admit-{i}"));
+        assert!(
+            waiting.contains("for (i, user) in waiting.users.iter().enumerate() {\n            push_standing_piece(children, focused_child, || {"),
+            "each waiting row is its own piece"
+        );
+        let keys = slice("fn dialpad_keys<", "fn dial_key<");
+        assert!(
+            keys.contains("for (row_i, keys) in DIAL_KEYS.chunks(3).enumerate() {\n        push_standing_piece(&mut children, &mut focused_child, || {"),
+            "each dialpad key row is its own piece"
+        );
+    }
+
+    #[test]
+    fn sheet_piece_names_the_first_ringed_piece() {
+        // A sheet piece builds in its own collection
+        // and appends direct in the sheet scroll: the
+        // first piece holding the ring names the
+        // landing reveal, a later piece registering
+        // the same stop keeps the first piece's place,
+        // and the stops replay in painted order once
+        // each. Outside a collection the piece builds
+        // directly and rings nothing.
+        let (built, ring) = standing_child(|| {
+            assert!(!focus_collection_active());
+            register_focus_stop("calls-sheet-outside", "Outside", CallsAction::CloseSheet)
+        });
+        assert!(!built && !ring);
+        let (focused, stops) = collect_focus_stops(Some("calls-sheet-second"), || {
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("calls-sheet-first", "First", CallsAction::CloseSheet);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("calls-sheet-second", "Second", CallsAction::CloseSheet);
+                register_focus_stop("calls-sheet-first", "Again", CallsAction::CloseSheet);
+                div().into_any_element()
+            });
+            focused_child
+        });
+        assert_eq!(focused, Some(1));
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(ids, ["calls-sheet-first", "calls-sheet-second"]);
+        assert_eq!(&*stops[0].label, "First");
     }
 }

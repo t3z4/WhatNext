@@ -19,7 +19,8 @@
 //!   page inside a dark app, exactly as the egui palette does.
 //! * phone mode: the centred 400 pt form column, country pill
 //!   and number pill both 52 pt tall at radius 26, the green
-//!   pill Next button, then the eight 52 pt code tiles in two
+//!   pill Next button resting disabled until a digit stands
+//!   in the number field, then the eight 52 pt code tiles in two
 //!   rows of four. No caption under the tiles and no expiry
 //!   countdown, the native panel's rule.
 //! * passkey gate: `connect_passkey.rs`. The gate owns the
@@ -67,11 +68,10 @@
 //! one animated value, the loading bar's phase, arrives as a
 //! plain fraction.
 //!
-//! Strings arrive in [`ConnectStrings::for_locale`]: fields
-//! with a catalog key resolve through [`crate::i18n`], the
-//! rest carry paired English and Indonesian wording in the
-//! constructor. Pre-formatted lines (account subtitles, bug
-//! meta) ride in the view values.
+//! Strings arrive in [`ConnectStrings::for_locale`]: every
+//! field resolves through [`crate::i18n`]. Pre-formatted
+//! lines (account subtitles, bug meta) ride in the view
+//! values.
 //!
 //! Honesty notes: icons paint through the vector
 //! [`crate::icons`] facade; the brand bar and the QR centre
@@ -98,7 +98,7 @@ use crate::platform::{
     pair_code_tiles, BugArea, BugKind, ConnectPhase, ConnectState, IssueFilter, IssueState,
     PairMode, PasskeyStage, Severity, UpdatePhase, UpdateState,
 };
-use crate::theme::{Color, Theme};
+use crate::theme::{Color, Theme, TypeScale};
 use crate::{a11y, primitives};
 
 // ----------------------------------------------------------------
@@ -194,14 +194,23 @@ pub fn account_menu_height(
     app_lock_enabled: bool,
     area_h: f32,
 ) -> f32 {
+    // The rows scroll inside the menu, so the
+    // slot contribution caps far past any real
+    // account count instead of growing the
+    // height without bound on a stray count.
     let natural = (if can_log_out { 384.0 } else { 334.0 })
-        + other_slots as f32 * 50.0
+        + other_slots.min(64) as f32 * 50.0
         + if demo_active { 50.0 } else { 0.0 }
         + if app_lock_enabled { 50.0 } else { 0.0 };
     if area_h.is_finite() {
-        natural.min((area_h - 16.0).max(0.0))
-    } else {
+        natural.min((area_h.clamp(0.0, 16_384.0) - 16.0).max(0.0))
+    } else if natural.is_finite() {
         natural
+    } else {
+        // An extreme slot count beside a stray
+        // area reading rests at the base menu
+        // instead of an unbounded height.
+        if can_log_out { 384.0 } else { 334.0 }
     }
 }
 
@@ -417,7 +426,8 @@ pub struct ConnectStrings {
     /// with the server reason code (the catalog
     /// `connect.status_banned`), never a duration.
     pub status_banned: &'static str,
-    /// Status line prefix: the connection stopped.
+    /// Status line: the connection stopped, `{summary}`
+    /// filled (the catalog `connect.status_crashed`).
     pub status_crashed: &'static str,
     /// Loading screen title. UNVERIFIED wording, see module.
     pub loading_title: &'static str,
@@ -592,16 +602,13 @@ pub struct ConnectStrings {
 }
 
 impl ConnectStrings {
-    /// The table for a locale: fields with a catalog key
-    /// resolve through it, so the paint cannot drift from
-    /// the catalog the completion copied in; the rest pick
-    /// between the two wordings below, kept side by side so
-    /// the pair cannot drift apart. A field-to-key mapping
-    /// test below pins every catalog field.
+    /// The table for a locale: every field resolves through
+    /// the catalog, so the paint cannot drift from it. A
+    /// field-to-key mapping test below pins every field.
     #[must_use]
     pub fn for_locale(locale: Locale) -> Self {
         Self {
-            wordmark: "whatNext",
+            wordmark: "WhatNext",
             back: i18n::t("common.back", locale),
             title: i18n::t("connect.title", locale),
             step_open_phone: i18n::t("connect.step_open_phone", locale),
@@ -653,7 +660,7 @@ impl ConnectStrings {
             my_profile: i18n::t("profile.my_title", locale),
             manage_profiles: i18n::t("account.manage_profiles", locale),
             add_account: i18n::t("account.add_account", locale),
-            lock_now: pick(locale, "Lock now", "Kunci sekarang"),
+            lock_now: i18n::t("connect.lock_now", locale),
             exit_demo: i18n::t("account.exit_demo", locale),
             log_out: i18n::t("account.log_out", locale),
             quit: i18n::t("account.quit", locale),
@@ -666,23 +673,15 @@ impl ConnectStrings {
             status_linked: i18n::t("connect.status_linked", locale),
             status_logging_out: i18n::t("connect.status_logging_out", locale),
             status_logged_out: i18n::t("connect.status_logged_out", locale),
-            status_banned: pick(
-                locale,
-                "This account is temporarily banned (reason {code}).",
-                "Akun ini diblokir sementara (alasan {code}).",
-            ),
-            status_crashed: pick(locale, "The connection stopped", "Koneksi berhenti"),
-            loading_title: pick(locale, "Loading your chats", "Memuat chat Anda\u{2026}"),
-            syncing: pick(locale, "Syncing\u{2026}", "Menyinkronkan\u{2026}"),
+            status_banned: i18n::t("connect.status_banned", locale),
+            status_crashed: i18n::t("connect.status_crashed", locale),
+            loading_title: i18n::t("chats.loading", locale),
+            syncing: i18n::t("connect.syncing", locale),
             sync_paused: i18n::t("settings.sync_paused", locale),
             sync_paused_sub: i18n::t("settings.sync_paused_sub", locale),
-            offline_title: pick(locale, "No connection", "Tidak ada koneksi internet"),
-            offline_sub: pick(
-                locale,
-                "Check your internet connection.",
-                "Periksa koneksi Anda; whatNext akan menyambung lagi sendiri.",
-            ),
-            reconnecting: pick(locale, "Reconnecting\u{2026}", "Menyambung lagi\u{2026}"),
+            offline_title: i18n::t("connect.offline_title", locale),
+            offline_sub: i18n::t("connect.offline_sub", locale),
+            reconnecting: i18n::t("connect.reconnecting", locale),
             connection_stopped: i18n::t("chats.connection_stopped", locale),
             account_banned: i18n::t("chats.account_banned", locale),
             retry: i18n::t("notice.retry", locale),
@@ -712,7 +711,7 @@ impl ConnectStrings {
             update_system_package_body: i18n::t("about_page.system_package_body", locale),
             update_release_page: i18n::t("about_page.release_page", locale),
             crash_title: i18n::t("bug_center.crash", locale),
-            crash_restart: pick(locale, "Restart whatNext", "Mulai ulang whatNext"),
+            crash_restart: i18n::t("connect.crash_restart", locale),
             report: i18n::t("error.report", locale),
             copy_details: i18n::t("error.copy_details", locale),
             bug_center: i18n::t("nav.bug_center", locale),
@@ -755,21 +754,8 @@ impl ConnectStrings {
             bug_severity_action: i18n::t("bug_center.severity_action", locale),
             enter_number_first: i18n::t("connect.enter_number_first", locale),
             code_expired: i18n::t("connect.code_expired", locale),
-            account_not_stored: pick(
-                locale,
-                "That account is not stored on this device.",
-                "Akun itu tidak tersimpan di perangkat ini.",
-            ),
+            account_not_stored: i18n::t("account.not_stored", locale),
         }
-    }
-}
-
-/// One line with no catalog key yet, in the locale asked
-/// for, kept side by side so the pair cannot drift apart.
-fn pick(locale: Locale, en: &'static str, id: &'static str) -> &'static str {
-    match locale {
-        Locale::En => en,
-        Locale::Id => id,
     }
 }
 
@@ -939,7 +925,10 @@ impl QrMatrix {
     /// Whether the matrix is a paintable square.
     #[must_use]
     pub fn is_valid(&self) -> bool {
-        self.width > 0 && self.modules.len() == self.width * self.width
+        // Checked square: a stray huge width must read
+        // invalid, never wrap onto the module count.
+        self.width > 0
+            && self.width.checked_mul(self.width) == Some(self.modules.len())
     }
 
     /// The backend encoder's matrix, converted: the
@@ -962,7 +951,7 @@ impl QrMatrix {
         }
         let mut start: Option<usize> = None;
         for col in 0..self.width {
-            let dark = self.modules[row * self.width + col];
+            let dark = self.modules.get(row.saturating_mul(self.width).saturating_add(col)).copied().unwrap_or(false);
             match (dark, start) {
                 (true, None) => start = Some(col),
                 (false, Some(begin)) => {
@@ -1156,8 +1145,8 @@ pub struct ConnectFocusStop {
 fn focus_stop(
     stops: &mut Vec<ConnectFocusStop>,
     group: a11y::FocusGroup,
-    id: impl Into<String>,
-    label: impl Into<String>,
+    id: impl Into<std::rc::Rc<str>>,
+    label: impl Into<std::rc::Rc<str>>,
     action: ConnectAction,
 ) {
     let order = i32::try_from(stops.len()).unwrap_or(i32::MAX);
@@ -1253,13 +1242,15 @@ pub fn connect_focus_stops(
                     strings.enter_phone_number,
                     ConnectAction::FocusPhoneNumber,
                 );
-                focus_stop(
-                    &mut stops,
-                    group,
-                    "connect-next",
-                    strings.get_pairing_code,
-                    ConnectAction::RequestPairCode,
-                );
+                if pair_code_request_enabled(view.phone) {
+                    focus_stop(
+                        &mut stops,
+                        group,
+                        "connect-next",
+                        strings.get_pairing_code,
+                        ConnectAction::RequestPairCode,
+                    );
+                }
             }
             focus_stop(
                 &mut stops,
@@ -1332,7 +1323,14 @@ pub fn connect_focus_stops(
         strings.terms_privacy,
         ConnectAction::TermsPrivacy,
     );
-    focus_stop(&mut stops, group, "connect-demo", strings.try_demo, ConnectAction::TryDemo);
+    // The demo entry stands only inside a demo session
+    // (re-entry after exit demo on a `--demo` launch). A
+    // live pairing screen offers no path into demo data:
+    // demo is the explicit `--demo` flag alone (batch
+    // 122 audit, item 108).
+    if view.demo {
+        focus_stop(&mut stops, group, "connect-demo", strings.try_demo, ConnectAction::TryDemo);
+    }
     stops
 }
 
@@ -1429,6 +1427,124 @@ pub fn account_focus_stops(
     stops
 }
 
+thread_local! {
+    static FOCUS_COLLECT: std::cell::RefCell<
+        Option<(
+            Option<String>,
+            Color,
+            Vec<ConnectFocusStop>,
+            crate::primitives::FocusIdIndex,
+        )>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+/// Paint `render` while collecting the focus stops its
+/// controls register, in painted order, with
+/// `focused_stop` naming the shell's standing ring so
+/// the focused control paints its ring in `ring`. The
+/// shell collects the bug center and update dialog this
+/// way and registers the stops in its dialog group, so
+/// Tab traps inside the modal standing over the shell,
+/// the channels sheet pattern. Outside a collection
+/// registration is a no-op and no ring paints, so the
+/// connect screen, account switcher, crash dialog and
+/// screenshot paints that stand outside the shell
+/// registry stay exact.
+pub fn collect_focus_stops<R>(
+    focused_stop: Option<&str>,
+    ring: Color,
+    render: impl FnOnce() -> R,
+) -> (R, Vec<ConnectFocusStop>) {
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((
+            focused_stop.map(str::to_owned),
+            ring,
+            Vec::new(),
+            crate::primitives::FocusIdIndex::new(),
+        )))
+    });
+    let painted = render();
+    let stops = FOCUS_COLLECT.with(|slot| {
+        let collected = slot.replace(previous);
+        collected.map(|(_, _, stops, _)| stops).unwrap_or_default()
+    });
+    (painted, stops)
+}
+
+/// Register one painted control as a dialog-group focus
+/// stop and answer the ring color when the shell ring
+/// stands on it, so the caller paints the ring in the
+/// same breath. A second registration under one id
+/// keeps the first, the settings registry rule: one
+/// id, one stop, painted order preserved.
+fn register_focus_stop(id: &str, label: &str, action: ConnectAction) -> Option<Color> {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let (focused, ring, stops, index) = slot.as_mut()?;
+        if index.admits_at(id, stops.len(), |seat| &*stops[seat].entry.id) {
+            let label = if label.trim().is_empty() { id } else { label };
+            focus_stop(stops, a11y::FocusGroup::Dialog, id, label, action);
+        }
+        (focused.as_deref() == Some(id)).then_some(*ring)
+    })
+}
+
+/// Whether a focus collection stands open, so the bug
+/// list reveals its Tab landing only for the shell
+/// registry, never for a screenshot paint.
+fn focus_collection_active() -> bool {
+    FOCUS_COLLECT.with(|slot| slot.borrow().is_some())
+}
+
+/// The shell ring the standing collection paints, for
+/// the bug list to reveal the entry row it stands on.
+/// `None` outside a collection or with no ring.
+fn collecting_focused_stop() -> Option<String> {
+    FOCUS_COLLECT.with(|slot| {
+        slot.borrow().as_ref().and_then(|(focused, _, _, _)| focused.clone())
+    })
+}
+
+/// The identity of the stop the shell ring stands
+/// on in the standing collection, hashed whole over
+/// its id, its name and its action, so the reveal
+/// latch names the entry by the stop inside it: an
+/// entry swapped under the same index and another
+/// stop inside the same entry each queue their
+/// reveal again. Zero while no ring stands in the
+/// collection or its stop has not registered yet,
+/// the index alone naming the landing then.
+fn collecting_focused_name() -> u64 {
+    FOCUS_COLLECT.with(|slot| {
+        let slot = slot.borrow();
+        let Some((focused, _, stops, _)) = slot.as_ref() else {
+            return 0;
+        };
+        let Some(focused) = focused.as_deref() else {
+            return 0;
+        };
+        stops
+            .iter()
+            .find(|stop| &*stop.entry.id == focused)
+            .map_or(0, |stop| {
+                crate::r#virtual::key_hash(&(
+                    &*stop.entry.id,
+                    &*stop.entry.label,
+                    format!("{:?}", stop.action),
+                ))
+            })
+    })
+}
+
+/// The bug entry index a focus stop id names: the
+/// severity and dismiss stops carry it whole, the row
+/// actions carry it times eight plus their slot.
+fn bug_stop_entry(stop: Option<&str>) -> Option<usize> {
+    crate::r#virtual::stop_suffix(stop, &["bug-severity-", "bug-dismiss-"]).or_else(|| {
+        crate::r#virtual::stop_suffix(stop, &["bug-row-action-"]).map(|coded| coded / 8)
+    })
+}
+
 /// The status line for a phase, in the locale's voice. The
 /// card carries no standing status line while pairing; this
 /// speaks only where a state must name itself (the QR slot's
@@ -1449,7 +1565,7 @@ pub fn phase_label(phase: &ConnectPhase, strings: &ConnectStrings) -> String {
         // status line names, not seconds remaining.
         ConnectPhase::Banned(code) => strings.status_banned.replace("{code}", &code.to_string()),
         ConnectPhase::Lost(message) | ConnectPhase::Failed(message) => message.clone(),
-        ConnectPhase::Crashed(summary) => format!("{}: {summary}", strings.status_crashed),
+        ConnectPhase::Crashed(summary) => strings.status_crashed.replace("{summary}", summary),
     }
 }
 
@@ -1680,6 +1796,10 @@ pub struct BugCenterView<'a> {
     pub width: f32,
     /// Panel height in points; the entry list scrolls inside.
     pub height: f32,
+    /// The entry list scroll, kept by the caller across
+    /// frames so a Tab landing on an off-screen entry
+    /// row scrolls it into view.
+    pub scroll: &'a crate::r#virtual::StandingScroll,
 }
 
 /// Which bug center whole-set actions stand enabled, decided
@@ -1731,11 +1851,25 @@ fn pressable<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
-    node.apply(div().id(id).cursor_pointer().on_click(cx.listener(
-        move |this, _event, _window, cx| {
-            on_action(this, action.clone(), cx);
-        },
-    )))
+    // The update backdrop is a dismissal catcher, not a
+    // control Tab may land on: its safe action already
+    // stands as the dialog's own pill.
+    let ring = if id == "update-backdrop" {
+        None
+    } else {
+        register_focus_stop(id, node.label.as_deref().unwrap_or(id), action.clone())
+    };
+    node.apply(
+        div()
+            .id(id)
+            .cursor_pointer()
+            .when_some(ring, |control, ring| {
+                control.border_2().border_color(ring.gpui())
+            })
+            .on_click(cx.listener(move |this, _event, _window, cx| {
+                on_action(this, action.clone(), cx);
+            })),
+    )
 }
 
 /// The native page's primary button: a green pill, white
@@ -1751,7 +1885,15 @@ fn primary_pill<T: 'static>(
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
     let fill = if enabled { pal.button_green } else { pal.button_green.mix(pal.card, 0.55) };
-    let button = pressable(id, a11y::button(label).with_disabled(!enabled), action, cx, on_action)
+    // A disabled pill paints and announces itself disabled
+    // but never dispatches: the native button is inert, not
+    // a live click target in a faded fill.
+    let base = if enabled {
+        pressable(id, a11y::button(label), action, cx, on_action)
+    } else {
+        a11y::button(label).with_disabled(true).apply(div().id(id))
+    };
+    let button = base
         .h(px(40.0))
         .px(px(28.0))
         .flex()
@@ -1837,6 +1979,10 @@ fn underlined_link<T: 'static>(
 /// painting past the ends.
 fn progress_bar(theme: Theme, width: f32, height: f32, fraction: f32) -> Div {
     let fraction = if fraction.is_finite() { fraction.clamp(0.0, 1.0) } else { 0.0 };
+    // A stray size rests empty instead of painting a
+    // negative or non-finite track.
+    let width = if width.is_finite() { width.clamp(0.0, 16_384.0) } else { 0.0 };
+    let height = if height.is_finite() { height.clamp(0.0, 16_384.0) } else { 0.0 };
     div()
         .w(px(width))
         .h(px(height))
@@ -1856,6 +2002,7 @@ fn progress_bar(theme: Theme, width: f32, height: f32, fraction: f32) -> Div {
 /// animation clock stays with the shell.
 fn loading_bar(theme: Theme, width: f32, phase: f32) -> Div {
     let phase = if phase.is_finite() { phase.rem_euclid(1.0) } else { 0.0 };
+    let width = if width.is_finite() { width.clamp(0.0, 16_384.0) } else { 0.0 };
     let segment = width * 0.4;
     div()
         .w(px(width))
@@ -1888,9 +2035,9 @@ fn avatar_disc(theme: Theme, diameter: f32, label: &str) -> gpui::AnyElement {
 /// brand rule both shells paint from.
 fn brand_bytes(dark: bool) -> &'static [u8] {
     if dark {
-        include_bytes!("../../../packaging/icons/whatNext-white-256.png")
+        include_bytes!("../../../packaging/icons/whatnext-white-256.png")
     } else {
-        include_bytes!("../../../packaging/icons/whatNext-256.png")
+        include_bytes!("../../../packaging/icons/whatnext-256.png")
     }
 }
 
@@ -1899,7 +2046,16 @@ fn brand_bytes(dark: bool) -> &'static [u8] {
 /// a drawn stand-in; a sniff failure keeps the empty seat
 /// rather than improvising a glyph, the egui decode-failure
 /// rule.
+fn brand_mark_size(size: f32) -> f32 {
+    if size.is_finite() {
+        size.clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    }
+}
+
 fn brand_mark(dark: bool, size: f32) -> AnyElement {
+    let size = brand_mark_size(size);
     match crate::avatar::photo_source(brand_bytes(dark)) {
         Some(source) => img(source)
             .w(px(size))
@@ -1916,6 +2072,7 @@ fn brand_mark(dark: bool, size: f32) -> AnyElement {
 /// the egui `paint_qr_center` proportions (disc about 27
 /// percent of the code, mark about 21 percent).
 fn qr_center_geometry(side: f32) -> (f32, f32) {
+    let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
     (side * 0.27, side * 0.21)
 }
 
@@ -1942,7 +2099,7 @@ fn code_tiles(theme: Theme, tiles: [Option<char>; 8]) -> Div {
                     .border_1()
                     .border_color(Color::with_alpha(colors.border.hex, 100).gpui())
                     .text_color(colors.text_primary.gpui())
-                    .text_size(px(23.0))
+                    .text_size(px(TypeScale::NATIVE.headline1))
                     .child(ch.map(|c| c.to_string()).unwrap_or_default()),
             );
         }
@@ -1959,9 +2116,12 @@ fn code_tiles(theme: Theme, tiles: [Option<char>; 8]) -> Div {
 /// The caller guarantees the gate; this paints what it is
 /// handed and nothing code-shaped otherwise.
 fn qr_slot(pal: ConnectPalette, matrix: &QrMatrix, side: f32) -> Div {
+    // A stray slot side rests empty instead of painting
+    // a negative or non-finite code.
+    let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
     let cell = side / matrix.width.max(1) as f32;
     let mut rows = div().flex().flex_col().size(px(side));
-    for row in 0..matrix.width {
+    for row in 0..matrix.width.min(256) {
         let mut line = div().flex().h(px(cell)).w(px(side));
         let mut cursor = 0usize;
         for (start, length) in matrix.row_runs(row) {
@@ -1969,7 +2129,7 @@ fn qr_slot(pal: ConnectPalette, matrix: &QrMatrix, side: f32) -> Div {
                 line = line.child(div().w(px(cell * (start - cursor) as f32)).h(px(cell)));
             }
             line = line.child(div().w(px(cell * length as f32)).h(px(cell)).bg(pal.qr_ink.gpui()));
-            cursor = start + length;
+            cursor = start.saturating_add(length);
         }
         if cursor < matrix.width {
             line = line.child(div().w(px(cell * (matrix.width - cursor) as f32)).h(px(cell)));
@@ -2034,8 +2194,11 @@ pub fn connect_screen<T: 'static>(
         .child(card)
         .child(div().h(px(theme.spacing.s6)))
         .child(connect_footer(pal, strings, cx, on_action))
-        .child(div().h(px(theme.spacing.s2)))
-        .child(demo_entry(pal, strings, cx, on_action));
+        .when(view.demo, |column| {
+            column
+                .child(div().h(px(theme.spacing.s2)))
+                .child(demo_entry(pal, strings, cx, on_action))
+        });
     div()
         .size_full()
         .flex()
@@ -2083,7 +2246,7 @@ fn brand_bar<T: 'static>(
                 .child(
                     div()
                         .text_color(pal.ink.gpui())
-                        .text_size(px(19.0))
+                        .text_size(px(TypeScale::NATIVE.dialog_title))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(strings.wordmark),
                 ),
@@ -2158,8 +2321,8 @@ fn qr_card<T: 'static>(
     let complete = view.state.phase.is_linked();
     let title = div()
         .text_color(pal.ink.gpui())
-        .text_size(px(30.0))
-        .line_height(px(36.0))
+        .text_size(px(TypeScale::NATIVE.title))
+        .line_height(px(TypeScale::NATIVE.leading_title))
         .child(strings.title);
     let help = underlined_link(
         pal,
@@ -2171,6 +2334,10 @@ fn qr_card<T: 'static>(
         on_action,
     );
     let main = if two_column(card_w) {
+        // Stray card measures rest finite instead of
+        // painting the steps column at NaN geometry.
+        let card_w = if card_w.is_finite() { card_w.clamp(0.0, 16_384.0) } else { 0.0 };
+        let pad_x = if pad_x.is_finite() { pad_x.clamp(0.0, 16_384.0) } else { 0.0 };
         let left_w = (card_w - 2.0 * pad_x - QR_SLOT - 48.0).max(0.0);
         div()
             .flex()
@@ -2256,7 +2423,7 @@ fn steps(pal: ConnectPalette, strings: &ConnectStrings, complete: bool) -> Div {
                 .border_1()
                 .border_color(pal.hairline.gpui())
                 .text_color(pal.ink.gpui())
-                .text_size(px(14.5))
+                .text_size(px(TypeScale::NATIVE.dialog_body))
                 .child((index + 1).to_string())
         };
         let rail = div()
@@ -2276,8 +2443,8 @@ fn steps(pal: ConnectPalette, strings: &ConnectStrings, complete: bool) -> Div {
                     .flex()
                     .items_center()
                     .text_color(pal.ink.gpui())
-                    .text_size(px(16.5))
-                    .line_height(px(22.0))
+                    .text_size(px(TypeScale::NATIVE.body))
+                    .line_height(px(TypeScale::NATIVE.leading_body))
                     .child(*text),
             ),
         );
@@ -2467,11 +2634,11 @@ fn connect_footer<T: 'static>(
                 on_action,
             )
             .text_color(pal.ink_faint.gpui())
-            .text_size(px(12.5))
+            .text_size(px(TypeScale::NATIVE.caption))
             .child(strings.terms_privacy),
         )
         .child(div().h(px(FOOTER_GAPS[2])))
-        .child(div().text_color(pal.ink_faint.gpui()).text_size(px(11.5)).child(strings.disclaimer))
+        .child(div().text_color(pal.ink_faint.gpui()).text_size(px(TypeScale::NATIVE.caption)).child(strings.disclaimer))
 }
 
 /// The demo entry under the footer: a quiet pill in the
@@ -2494,7 +2661,7 @@ fn demo_entry<T: 'static>(
         .border_1()
         .border_color(pal.hairline.gpui())
         .text_color(pal.ink_secondary.gpui())
-        .text_size(px(13.0))
+        .text_size(px(TypeScale::NATIVE.caption))
         .hover(move |style| style.bg(pal.button_green.mix(pal.card, 0.88).gpui()))
         .child(div().size(px(DEMO_DOT)).flex_none().rounded_full().bg(pal.button_green.gpui()))
         .child(strings.try_demo)
@@ -2577,6 +2744,19 @@ fn code_tiles_panel(
     column
 }
 
+/// Whether the pairing-code request can fire. The digit
+/// threshold is the egui dispatch rule: the egui connect
+/// panel requests a code only when the national number
+/// holds an ASCII digit. Painting Next disabled below
+/// that threshold, and resting silent there on click and
+/// Enter alike, is this lane's reading of the native
+/// page and stands UNVERIFIED against a frozen
+/// reference; see PARITY.md. Validity of the full number
+/// is the request path's own check.
+pub(crate) fn pair_code_request_enabled(form: &PhoneForm) -> bool {
+    form.national_number.bytes().any(|byte| byte.is_ascii_digit())
+}
+
 /// The phone form: heading, instruction, country pill, number
 /// pill with its fixed dial prefix, and the green Next pill.
 /// The editors live with the caller; fields paint the value
@@ -2598,15 +2778,15 @@ fn phone_form<T: 'static>(
         .child(
             div()
                 .text_color(pal.ink.gpui())
-                .text_size(px(27.0))
-                .line_height(px(32.0))
+                .text_size(px(TypeScale::NATIVE.title))
+                .line_height(px(TypeScale::NATIVE.leading_title))
                 .child(strings.enter_phone_number),
         )
         .child(div().h(px(theme.spacing.s2)))
         .child(
             div()
                 .text_color(pal.ink_secondary.gpui())
-                .text_size(px(14.5))
+                .text_size(px(TypeScale::NATIVE.dialog_body))
                 .child(strings.phone_subtitle),
         )
         .child(div().h(px(18.0)))
@@ -2624,7 +2804,7 @@ fn phone_form<T: 'static>(
             pal,
             "connect-next",
             strings.get_pairing_code,
-            true,
+            pair_code_request_enabled(form),
             ConnectAction::RequestPairCode,
             cx,
             on_action,
@@ -2742,7 +2922,7 @@ fn country_picker<T: 'static>(
                             on_action(this, ConnectAction::PickCountry(iso.clone()), cx);
                         }
                     }))
-                    .child(div().text_size(px(19.0)).child(country.flag.clone()))
+                    .child(div().text_size(px(TypeScale::NATIVE.dialog_title)).child(country.flag.clone()))
                     .child(
                         div()
                             .flex_1()
@@ -2810,7 +2990,7 @@ fn phone_field<T: 'static>(
     .border_1()
     .border_color(pal.hairline.gpui())
     .child(
-        div().text_color(pal.ink.gpui()).text_size(px(15.5)).child(format!("+{}", form.dial_code)),
+        div().text_color(pal.ink.gpui()).text_size(px(TypeScale::NATIVE.body)).child(format!("+{}", form.dial_code)),
     )
     .child(
         div()
@@ -2820,7 +3000,7 @@ fn phone_field<T: 'static>(
             .text_color(
                 if form.national_number.is_empty() { pal.ink_faint } else { pal.ink }.gpui(),
             )
-            .text_size(px(15.5))
+            .text_size(px(TypeScale::NATIVE.body))
             .child(if form.national_number.is_empty() {
                 strings.phone_placeholder.to_owned()
             } else {
@@ -2955,7 +3135,7 @@ fn passkey_pin<T: 'static>(
         .child(
             div()
                 .text_color(pal.ink.gpui())
-                .text_size(px(13.0))
+                .text_size(px(TypeScale::NATIVE.body2))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(if prompt.set_new {
                     strings.passkey_pin_set_title
@@ -2971,7 +3151,7 @@ fn passkey_pin<T: 'static>(
         column = column.child(
             div()
                 .text_color(pal.ink_faint.gpui())
-                .text_size(px(11.0))
+                .text_size(px(TypeScale::NATIVE.caption))
                 .child(strings.passkey_pin_attempts.replace("{count}", &left.to_string())),
         );
     }
@@ -2998,7 +3178,7 @@ fn passkey_pin<T: 'static>(
             .border_1()
             .border_color(pal.hairline.gpui())
             .text_color(if prompt.draft_len == 0 { pal.ink_faint } else { pal.ink }.gpui())
-            .text_size(px(15.5))
+            .text_size(px(TypeScale::NATIVE.body))
             .child(if prompt.draft_len == 0 {
                 strings.passkey_pin_placeholder.to_owned()
             } else {
@@ -3058,7 +3238,7 @@ fn passkey_phase_line(
         column = column.child(
             div()
                 .text_color(pal.ink_faint.gpui())
-                .text_size(px(11.0))
+                .text_size(px(TypeScale::NATIVE.caption))
                 .child(strings.passkey_pin_attempts.replace("{count}", &left.to_string())),
         );
     }
@@ -3082,7 +3262,13 @@ pub fn account_switcher<T: 'static>(
     on_action: ConnectHandler<T>,
 ) -> Div {
     let colors = theme.colors;
-    let width = ACCOUNT_MENU_W.min((view.window_width - 24.0).max(0.0));
+    // A stray window width rests at the menu width
+    // instead of collapsing the account switcher.
+    let width = if view.window_width.is_finite() {
+        ACCOUNT_MENU_W.min((view.window_width.clamp(0.0, 16_384.0) - 24.0).max(0.0))
+    } else {
+        ACCOUNT_MENU_W
+    };
     let height = account_menu_height(
         view.can_log_out,
         view.others.len(),
@@ -3984,8 +4170,16 @@ fn text_action<T: 'static>(
             node = node.with_description(reason.to_owned());
         }
     }
-    let base =
-        node.apply(div().id(id)).text_size(px(theme.type_scale.caption)).child(label.to_owned());
+    let ring = if enabled {
+        register_focus_stop(id, label, action.clone())
+    } else {
+        None
+    };
+    let base = node
+        .apply(div().id(id))
+        .text_size(px(theme.type_scale.caption))
+        .when_some(ring, |control, ring| control.border_2().border_color(ring.gpui()))
+        .child(label.to_owned());
     if enabled {
         base.cursor_pointer()
             .text_color(
@@ -4220,6 +4414,7 @@ pub fn bug_center<T: 'static>(
             .id("bug-center-list")
             .flex_1()
             .overflow_y_scroll()
+            .track_scroll(view.scroll.handle())
             .flex()
             .flex_col()
             .gap(px(theme.spacing.s2));
@@ -4238,7 +4433,15 @@ pub fn bug_center<T: 'static>(
                 }
             }
         }
+        // The list child the Tab ring stands on, counted
+        // as headers and rows paint: the reveal below
+        // scrolls that child into view, so Enter never
+        // fires on a row below the fold.
+        let focused_entry = bug_stop_entry(collecting_focused_stop().as_deref());
+        let mut focused_child = None;
+        let mut child_index = 0usize;
         for (group, members) in &groups {
+            child_index = child_index.saturating_add(1);
             list = list.child(
                 div()
                     .flex()
@@ -4260,6 +4463,10 @@ pub fn bug_center<T: 'static>(
             );
             for &index in members {
                 if let Some(entry) = view.log.entries().get(index) {
+                    if focused_entry == Some(index) {
+                        focused_child = Some(child_index);
+                    }
+                    child_index = child_index.saturating_add(1);
                     list = list.child(bug_entry_row(
                         theme,
                         entry,
@@ -4273,6 +4480,10 @@ pub fn bug_center<T: 'static>(
                     ));
                 }
             }
+        }
+        if focus_collection_active() {
+            view.scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
         }
         panel = panel.child(list);
     }
@@ -4365,10 +4576,17 @@ fn bug_filter_chips<T: 'static>(
             IssueFilter::Fixed => strings.bug_filter_fixed,
         };
         let selected = view.filter == filter;
+        let chip_id = format!("bug-filter-{chip_index}");
+        let ring = register_focus_stop(
+            &chip_id,
+            &format!("{label} {count}"),
+            ConnectAction::SetBugFilter(filter),
+        );
         row = row.child(
             a11y::tab(label, selected, chip_index + 1, IssueFilter::ALL.len()).apply(
                 div()
-                    .id(("bug-filter", chip_index))
+                    .id(chip_id)
+                    .when_some(ring, |chip, ring| chip.border_2().border_color(ring.gpui()))
                     .h(px(28.0))
                     .px(px(theme.spacing.s3))
                     .flex()
@@ -4520,6 +4738,15 @@ fn bug_entry_row<T: 'static>(
         when(entry.first_unix)
     };
     let meta = bug_meta_line(entry, &seen, &when(entry.first_unix), locale, strings);
+    let severity_id = format!("bug-severity-{index}");
+    let severity_ring = register_focus_stop(
+        &severity_id,
+        severity_label,
+        ConnectAction::CycleBugSeverity(index),
+    );
+    let dismiss_id = format!("bug-dismiss-{index}");
+    let dismiss_ring =
+        register_focus_stop(&dismiss_id, strings.close, ConnectAction::DismissBug(index));
     let mut card = div()
         .p(px(theme.spacing.s3))
         .flex()
@@ -4537,7 +4764,10 @@ fn bug_entry_row<T: 'static>(
                         .with_description(strings.bug_change_severity.to_owned())
                         .apply(
                             div()
-                                .id(("bug-severity", index))
+                                .id(severity_id)
+                                .when_some(severity_ring, |chip, ring| {
+                                    chip.border_2().border_color(ring.gpui())
+                                })
                                 .h(px(20.0))
                                 .px(px(theme.spacing.s2))
                                 .flex()
@@ -4572,7 +4802,10 @@ fn bug_entry_row<T: 'static>(
                 .child(
                     a11y::button(strings.close).apply(
                         div()
-                            .id(("bug-dismiss", index))
+                            .id(dismiss_id)
+                            .when_some(dismiss_ring, |disc, ring| {
+                                disc.border_2().border_color(ring.gpui())
+                            })
                             .size(px(24.0))
                             .flex_none()
                             .rounded_full()
@@ -4744,9 +4977,15 @@ fn bug_row_action<T: 'static>(
     cx: &mut Context<T>,
     on_action: ConnectHandler<T>,
 ) -> Stateful<Div> {
+    let row_id = format!(
+        "bug-row-action-{}",
+        index.saturating_mul(8).saturating_add(slot)
+    );
+    let ring = register_focus_stop(&row_id, label, action.clone());
     a11y::button(label).apply(
         div()
-            .id(("bug-row-action", index * 8 + slot))
+            .id(row_id)
+            .when_some(ring, |control, ring| control.border_2().border_color(ring.gpui()))
             .cursor_pointer()
             .text_color(
                 if accent { theme.colors.accent } else { theme.colors.text_secondary }.gpui(),
@@ -4788,6 +5027,36 @@ mod tests {
     }
 
     #[test]
+    fn modal_focus_collection_registers_painted_order_once() {
+        let ring = Color::opaque(0x00_8000);
+        // Outside a collection a control registers
+        // nothing and paints no ring.
+        assert_eq!(
+            register_focus_stop("bug-close", "Close", ConnectAction::ClosePanel),
+            None
+        );
+        let (focused_ring, stops) = collect_focus_stops(Some("bug-search"), ring, || {
+            let first =
+                register_focus_stop("bug-close", "Close", ConnectAction::ClosePanel);
+            let second =
+                register_focus_stop("bug-search", "Search", ConnectAction::FocusBugSearch);
+            // A repeated id registers once, first wins.
+            let repeat =
+                register_focus_stop("bug-close", "Close again", ConnectAction::ClosePanel);
+            (first, second, repeat)
+        });
+        assert_eq!(focused_ring.0, None);
+        assert_eq!(focused_ring.1, Some(ring));
+        assert_eq!(focused_ring.2, None);
+        assert_eq!(stops.len(), 2);
+        assert_eq!(&*stops[0].entry.id, "bug-close");
+        assert_eq!(&*stops[0].entry.label, "Close");
+        assert_eq!(stops[0].entry.group, a11y::FocusGroup::Dialog);
+        assert_eq!(&*stops[1].entry.id, "bug-search");
+        assert_eq!(stops[1].action, ConnectAction::FocusBugSearch);
+    }
+
+    #[test]
     fn card_geometry_matches_the_native_page() {
         assert_eq!(card_width(1440.0), CARD_MAX_W);
         assert_eq!(card_width(800.0), 752.0);
@@ -4809,6 +5078,7 @@ mod tests {
         assert!((disc - 71.28).abs() < 0.01, "{disc}");
         assert!((mark - 55.44).abs() < 0.01, "{mark}");
         assert!(mark < disc);
+        assert_eq!(qr_center_geometry(f32::NAN), (0.0, 0.0));
         // Both grounds name a packaged raster the paint can
         // sniff, and the two variants are not one file
         // standing in for both.
@@ -4879,7 +5149,7 @@ mod tests {
     fn focus_stops_walk_the_painted_controls() {
         let strings = ConnectStrings::for_locale(Locale::En);
         let ids = |stops: &[ConnectFocusStop]| {
-            stops.iter().map(|stop| stop.entry.id.clone()).collect::<Vec<_>>()
+            stops.iter().map(|stop| stop.entry.id.to_string()).collect::<Vec<_>>()
         };
         // QR presentation: help and the mode switch,
         // then the footer; no field stops stand.
@@ -4892,15 +5162,18 @@ mod tests {
                 "connect-help",
                 "connect-to-phone",
                 "connect-get-started",
-                "connect-terms",
-                "connect-demo"
+                "connect-terms"
             ]
         );
         // Code form with the picker open: the country
         // selector, its search field, the number field
         // and Next, in painted order.
         let code = ConnectState { pair_mode: PairMode::Code, ..ConnectState::default() };
-        let picker = PhoneForm { picker_open: true, ..PhoneForm::default() };
+        let picker = PhoneForm {
+            picker_open: true,
+            national_number: "812 3456 7890".to_owned(),
+            ..PhoneForm::default()
+        };
         assert_eq!(
             ids(&connect_focus_stops(&view(&code, &picker, &ceremony), &strings)),
             [
@@ -4911,8 +5184,36 @@ mod tests {
                 "connect-to-qr",
                 "connect-get-started",
                 "connect-terms",
-                "connect-demo",
             ]
+        );
+        // With no digit typed Next rests disabled and
+        // leaves the Tab order entirely; one digit, the
+        // egui dispatch threshold, enables it again.
+        assert!(!pair_code_request_enabled(&phone));
+        assert!(!pair_code_request_enabled(&PhoneForm {
+            national_number: " - ".to_owned(),
+            ..PhoneForm::default()
+        }));
+        assert!(pair_code_request_enabled(&PhoneForm {
+            national_number: "8".to_owned(),
+            ..PhoneForm::default()
+        }));
+        assert!(pair_code_request_enabled(&picker));
+        assert!(
+            !ids(&connect_focus_stops(&view(&code, &phone, &ceremony), &strings))
+                .iter()
+                .any(|id| id == "connect-next")
+        );
+        // The demo entry stands only inside a demo
+        // session: a live pairing screen (demo false,
+        // asserted above) carries no path into demo
+        // data, a demo session keeps its re-entry.
+        let mut demo_view = view(&state, &phone, &ceremony);
+        demo_view.demo = true;
+        assert!(
+            ids(&connect_focus_stops(&demo_view, &strings))
+                .iter()
+                .any(|id| id == "connect-demo")
         );
         // A start failure leads with its recovery pair
         // and the switcher stands in the brand bar.
@@ -5022,12 +5323,12 @@ mod tests {
             ]
         );
         assert_eq!(
-            combined.next(Some("account-quit")).map(|e| e.id.as_str()),
+            combined.next(Some("account-quit")).map(|e| &*e.id),
             Some("account-switch-gpui-2"),
             "the trap wraps inside the switcher"
         );
         assert_eq!(
-            combined.next(Some("connect-accounts")).map(|e| e.id.as_str()),
+            combined.next(Some("connect-accounts")).map(|e| &*e.id),
             Some("account-switch-gpui-2"),
             "focus left on the connect pill lands on the first switcher row"
         );
@@ -5149,6 +5450,16 @@ mod tests {
         );
         assert!(phase_is_failure(&ConnectPhase::Lost("x".into())));
         assert!(!phase_is_failure(&ConnectPhase::WaitingQr));
+    }
+
+    #[test]
+    fn bug_stop_entry_reads_the_row_stops() {
+        assert_eq!(bug_stop_entry(Some("bug-severity-41")), Some(41));
+        assert_eq!(bug_stop_entry(Some("bug-dismiss-41")), Some(41));
+        assert_eq!(bug_stop_entry(Some("bug-row-action-331")), Some(41));
+        assert_eq!(bug_stop_entry(Some("bug-close")), None);
+        assert_eq!(bug_stop_entry(Some("bug-search")), None);
+        assert_eq!(bug_stop_entry(None), None);
     }
 
     #[test]
@@ -5555,6 +5866,7 @@ mod tests {
             ("my_profile", "profile.my_title", en.my_profile, id.my_profile),
             ("manage_profiles", "account.manage_profiles", en.manage_profiles, id.manage_profiles),
             ("add_account", "account.add_account", en.add_account, id.add_account),
+            ("lock_now", "connect.lock_now", en.lock_now, id.lock_now),
             ("exit_demo", "account.exit_demo", en.exit_demo, id.exit_demo),
             ("log_out", "account.log_out", en.log_out, id.log_out),
             ("quit", "account.quit", en.quit, id.quit),
@@ -5602,8 +5914,30 @@ mod tests {
                 en.status_logged_out,
                 id.status_logged_out,
             ),
+            ("status_banned", "connect.status_banned", en.status_banned, id.status_banned),
+            (
+                "status_crashed",
+                "connect.status_crashed",
+                en.status_crashed,
+                id.status_crashed,
+            ),
+            ("loading_title", "chats.loading", en.loading_title, id.loading_title),
+            ("syncing", "connect.syncing", en.syncing, id.syncing),
             ("sync_paused", "settings.sync_paused", en.sync_paused, id.sync_paused),
             ("sync_paused_sub", "settings.sync_paused_sub", en.sync_paused_sub, id.sync_paused_sub),
+            (
+                "offline_title",
+                "connect.offline_title",
+                en.offline_title,
+                id.offline_title,
+            ),
+            ("offline_sub", "connect.offline_sub", en.offline_sub, id.offline_sub),
+            (
+                "reconnecting",
+                "connect.reconnecting",
+                en.reconnecting,
+                id.reconnecting,
+            ),
             (
                 "connection_stopped",
                 "chats.connection_stopped",
@@ -5743,6 +6077,12 @@ mod tests {
                 id.update_release_page,
             ),
             ("crash_title", "bug_center.crash", en.crash_title, id.crash_title),
+            (
+                "crash_restart",
+                "connect.crash_restart",
+                en.crash_restart,
+                id.crash_restart,
+            ),
             ("report", "error.report", en.report, id.report),
             ("copy_details", "error.copy_details", en.copy_details, id.copy_details),
             ("bug_center", "nav.bug_center", en.bug_center, id.bug_center),
@@ -5870,10 +6210,16 @@ mod tests {
                 id.enter_number_first,
             ),
             ("code_expired", "connect.code_expired", en.code_expired, id.code_expired),
+            (
+                "account_not_stored",
+                "account.not_stored",
+                en.account_not_stored,
+                id.account_not_stored,
+            ),
         ];
-        let mut checked = 0;
+        let mut checked = 0usize;
         for (field, key, en_value, id_value) in entries {
-            checked += 1;
+            checked = checked.saturating_add(1);
             // `try_t` first: comparing against `t` alone
             // cannot catch a key that lives in a module table
             // instead of the central catalog, because both
@@ -5894,6 +6240,18 @@ mod tests {
         // The count is pinned so a catalog field added to
         // the struct without a mapping row fails here
         // instead of standing outside the guard.
-        assert_eq!(checked, 134, "catalog field mapping rows");
+        assert_eq!(checked, 144, "catalog field mapping rows");
+    }
+}
+
+#[cfg(test)]
+mod batch12_brand_mark_tests {
+    use super::*;
+
+    #[test]
+    fn stray_mark_size_rests_empty() {
+        assert_eq!(brand_mark_size(f32::NAN), 0.0);
+        assert_eq!(brand_mark_size(-4.0), 0.0);
+        assert_eq!(brand_mark_size(32.0), 32.0);
     }
 }

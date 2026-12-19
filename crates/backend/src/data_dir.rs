@@ -129,9 +129,10 @@ pub(crate) fn resolve() -> PathBuf {
         return dir;
     }
     // `from_path`, not `ProjectDirs::from`: on Linux the
-    // `from` constructor lowercases the application name, and
-    // the product name is camelCase, so the data directory
-    // must carry it verbatim.
+    // `from` constructor lowercases the application name.
+    // The directory keeps the legacy `whatNext` spelling so
+    // existing installs keep their data after the product
+    // rename to WhatNext (binary `whatnext`).
     let dir = directories::ProjectDirs::from_path(PathBuf::from("whatNext"))
         .map_or_else(|| PathBuf::from(".whatNext"), |d| d.data_dir().to_path_buf());
     dir

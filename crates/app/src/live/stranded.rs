@@ -26,7 +26,7 @@ pub(crate) fn key_decision(
         Ok(key) => KeyDecision::Run(*key),
         Err(_) if fake => KeyDecision::Run([0; 32]),
         Err(e) => KeyDecision::Abort(format!(
-            "whatNext could not unlock your saved chats, so it did not connect. \
+            "WhatNext could not unlock your saved chats, so it did not connect. \
              The unlock key stored on this device could not be read ({e}). \
              Nothing was changed. Make the key available again (the key file \
              in the app data folder, or unlock your keyring) and try connecting again."

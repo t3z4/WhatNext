@@ -1,4 +1,4 @@
-//! whatNext GPUI application library.
+//! WhatNext GPUI application library.
 //!
 //! The native WhatsApp interface rewritten on GPUI, surface by
 //! surface, behind the same backend and store contracts as the egui
@@ -55,6 +55,7 @@ pub mod shots;
 pub mod status;
 pub mod storage;
 pub mod surfaces;
+pub mod text_font;
 pub mod theme;
 pub mod update;
 pub mod video_stage;

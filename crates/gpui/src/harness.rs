@@ -689,14 +689,16 @@ impl FrameStats {
         }
         let mut sorted = samples.to_vec();
         sorted.sort_unstable();
-        let total: Duration = sorted.iter().sum();
+        let total: Duration = sorted
+            .iter()
+            .fold(Duration::ZERO, |acc, frame| acc.saturating_add(*frame));
         let percentile = |percent: usize| {
-            let rank = (percent * sorted.len()).div_ceil(100).max(1);
+            let rank = percent.saturating_mul(sorted.len()).div_ceil(100).max(1);
             sorted[rank.min(sorted.len()) - 1]
         };
         Some(Self {
             samples: sorted.len(),
-            mean: total / sorted.len() as u32,
+            mean: total / u32::try_from(sorted.len()).unwrap_or(u32::MAX),
             p50: percentile(50),
             p95: percentile(95),
             p99: percentile(99),
@@ -813,20 +815,14 @@ impl ScrollMetrics {
     /// and elapsed time the caller measured.
     #[must_use]
     pub fn fps(self) -> f32 {
-        if self.elapsed.is_zero() {
-            0.0
-        } else {
-            self.frames.samples as f32 / self.elapsed.as_secs_f32()
-        }
+        let rate = self.frames.samples as f32 / self.elapsed.as_secs_f32();
+        if self.elapsed.is_zero() || !rate.is_finite() { 0.0 } else { rate.clamp(0.0, 1_000_000.0) }
     }
 
     #[must_use]
     pub fn px_per_second(self) -> f32 {
-        if self.elapsed.is_zero() {
-            0.0
-        } else {
-            self.distance_px / self.elapsed.as_secs_f32()
-        }
+        let rate = self.distance_px / self.elapsed.as_secs_f32();
+        if self.elapsed.is_zero() || !rate.is_finite() { 0.0 } else { rate.clamp(0.0, 1_000_000.0) }
     }
 
     /// The scroll verdict is the frame budget verdict, plus
@@ -834,7 +830,7 @@ impl ScrollMetrics {
     /// rendered rows.
     #[must_use]
     pub fn verdict(self) -> Verdict {
-        if self.distance_px <= 0.0 || self.rows_rendered == 0 {
+        if !self.distance_px.is_finite() || self.distance_px <= 0.0 || self.rows_rendered == 0 {
             Verdict::InsufficientData
         } else {
             self.frames.verdict()
@@ -1206,7 +1202,7 @@ impl HarnessState {
         let frame_verdicts =
             self.results.iter().filter_map(|record| record.metrics.frame).map(FrameStats::verdict);
         let mut summary = HarnessSummary {
-            total: self.queue.len() + self.results.len(),
+            total: self.queue.len().saturating_add(self.results.len()),
             completed: self.results.len(),
             pending: self.queue.len(),
             screenshots: self.results.iter().filter(|record| record.screenshot.is_some()).count(),
@@ -1215,8 +1211,8 @@ impl HarnessState {
         };
         for verdict in frame_verdicts {
             match verdict {
-                Verdict::Pass => summary.frame_pass += 1,
-                Verdict::Fail => summary.frame_fail += 1,
+                Verdict::Pass => summary.frame_pass = summary.frame_pass.saturating_add(1),
+                Verdict::Fail => summary.frame_fail = summary.frame_fail.saturating_add(1),
                 _ => {}
             }
         }

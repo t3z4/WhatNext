@@ -46,8 +46,12 @@
 #   --package     on x86_64 Linux, also run the shared Linux
 #                 packaging script and stage the RPM, .deb,
 #                 and AppImage.
-#   --binary P    stage this binary instead of building one.
-#   --skip-build  stage target/release/whatNext as it stands.
+#   --binary P    stage this binary instead of building one,
+#                 under the canonical whatnext-* host asset.
+#                 The report records the staged source.
+#                 --package refuses --binary: the packaging
+#                 leg stages the built tree layout.
+#   --skip-build  stage target/release/whatnext as it stands.
 #   --out DIR     output directory (default rehearsal-out/,
 #                 which is gitignored).
 set -eu
@@ -72,12 +76,13 @@ done
 os="$(uname -s)"
 arch="$(uname -m)"
 case "$os/$arch" in
-    Linux/x86_64) host_asset="whatNext-linux-x86_64" ;;
-    Linux/aarch64|Linux/arm64) host_asset="whatNext-linux-arm64" ;;
-    Darwin/arm64) host_asset="whatNext-macos-arm64" ;;
+    Linux/x86_64) host_asset="whatnext-linux-x86_64" ;;
+    Linux/aarch64|Linux/arm64) host_asset="whatnext-linux-arm64" ;;
+    Darwin/arm64) host_asset="whatnext-macos-arm64" ;;
     *)
         echo "rehearsal: no release asset is defined for $os/$arch;" >&2
-        echo "the stable set is Linux x86_64, Windows x86_64, and macOS arm64," >&2
+        echo "the stable set is Linux x86_64, Linux arm64, Windows x86_64," >&2
+        echo "and macOS arm64," >&2
         echo "and this script covers the Linux and macOS host legs." >&2
         exit 2
         ;;
@@ -86,14 +91,24 @@ version="$(grep -m1 '^version = ' Cargo.toml | sed 's/.*\"\(.*\)\".*/\1/')"
 
 echo "release rehearsal: version $version, host $os/$arch, asset $host_asset"
 echo "output directory: $out"
-for tool in cargo openssl python3 sha256sum base64; do
+tools="openssl python3 sha256sum base64"
+if [ -z "$binary" ] && [ "$skip_build" -eq 0 ]; then
+    tools="cargo $tools"
+fi
+for tool in $tools; do
     command -v "$tool" >/dev/null 2>&1 || { echo "missing prerequisite: $tool" >&2; exit 2; }
 done
 scripts/ci/verify-binary-name.sh
 
 if [ "$dry_run" -eq 1 ]; then
     echo "dry run: prerequisites ok. Plan:"
-    echo "  1. build the release binary (cargo build --release -p app)"
+    if [ -n "$binary" ]; then
+        echo "  1. stage the named binary ($binary) as $host_asset; nothing is built"
+    elif [ "$skip_build" -eq 1 ]; then
+        echo "  1. stage target/release/whatnext as it stands (--skip-build)"
+    else
+        echo "  1. build the release binary (cargo build --locked --release -p gpui-app --features whatsapp)"
+    fi
     if [ "$do_package" -eq 1 ]; then
         echo "  2. package it (scripts/ci/package-linux.sh)"
     else
@@ -115,12 +130,12 @@ if [ -n "$binary" ]; then
     echo "staging the named binary: $binary"
     [ -f "$binary" ] || { echo "binary not found: $binary" >&2; exit 2; }
 elif [ "$skip_build" -eq 1 ]; then
-    binary="target/release/whatNext"
+    binary="target/release/whatnext"
     [ -f "$binary" ] || { echo "no built binary at $binary; build first or drop --skip-build" >&2; exit 2; }
 else
     echo "building the release binary (this is the slow step)"
-    cargo build --release -p app
-    binary="target/release/whatNext"
+    cargo build --locked --release -p gpui-app --features whatsapp
+    binary="target/release/whatnext"
 fi
 
 staged=""
@@ -129,7 +144,7 @@ if [ "$do_package" -eq 1 ]; then
         echo "--package is only defined for Linux x86_64 (the packaging script builds an x86_64 RPM)" >&2
         exit 2
     fi
-    [ "$binary" = "target/release/whatNext" ] || {
+    [ "$binary" = "target/release/whatnext" ] || {
         echo "--package needs the packaged tree layout: drop --binary" >&2; exit 2; }
     scripts/ci/package-linux.sh
 fi
@@ -145,30 +160,37 @@ cp install.sh "$out/release/install.sh"
 # RPM license directories, the Windows installer, and the
 # .app bundle Resources).
 if [ "$do_package" -eq 1 ]; then
-    cp dist/whatNext-linux-x86_64.rpm "$out/release/"
+    cp dist/whatnext-linux-x86_64.rpm "$out/release/"
     cp "dist/whatnext_${version}_amd64.deb" "$out/release/"
-    cp dist/whatNext-linux-x86_64.AppImage "$out/release/"
+    cp dist/whatnext-linux-x86_64.AppImage "$out/release/"
 fi
+# Legacy whatNext-* aliases, the release job's duplicates for
+# clients at 0.2.0 and older: one per staged whatnext-* asset.
+for f in "$out"/release/whatnext-*; do
+    [ -f "$f" ] || continue
+    base="$(basename "$f")"
+    cp "$f" "$out/release/whatNext-${base#whatnext-}"
+done
 
 # SHA256SUMS in the canonical order, restricted to staged files.
 sums_order=""
 while IFS= read -r name; do
+    case "$name" in ''|'#'*) continue ;; esac
     name="$(printf '%s' "$name" | sed "s/@VERSION@/$version/")"
     case "$name" in
-        whatNext-linux-x86_64)
-            # The Linux binary slot in the canonical order:
-            # on an arm64 host the arm64 asset name
-            # takes this slot (the stable set has no Linux
-            # arm64 asset; see the report note).
-            if [ "$host_asset" = "whatNext-linux-arm64" ]; then
-                sums_order="$sums_order $host_asset"
-            elif [ -f "$out/release/$name" ]; then
-                sums_order="$sums_order $name"
-            fi ;;
-        whatNext-linux-x86_64.rpm|whatnext_*_amd64.deb|whatNext-linux-x86_64.AppImage)
+        whatnext-linux-x86_64|whatnext-linux-arm64)
+            # The two Linux binary slots in the canonical
+            # order: this host stages only its own arch, so
+            # each name enters the sums only when staged.
             [ -f "$out/release/$name" ] && sums_order="$sums_order $name" ;;
-        whatNext-Setup.exe|whatNext-macos-arm64*)
+        whatnext-linux-x86_64.rpm|whatnext_*_amd64.deb|whatnext-linux-x86_64.AppImage)
+            [ -f "$out/release/$name" ] && sums_order="$sums_order $name" ;;
+        whatnext-Setup.exe|whatnext-macos-arm64*)
             : "not staged on this host" ;;
+        whatNext-Setup.exe|whatNext-macos-arm64*)
+            : "legacy alias, not staged on this host" ;;
+        whatNext-*)
+            [ -f "$out/release/$name" ] && sums_order="$sums_order $name" ;;
         *)
             sums_order="$sums_order $name" ;;
     esac
@@ -251,6 +273,7 @@ echo "negative controls pass: tampered sums and a wrong-key signature are both r
     echo "- Host: $os/$arch"
     echo "- Workspace version: $version"
     echo "- Host asset: $host_asset"
+    echo "- Staged binary source: $binary"
     echo "- Packaged (RPM, .deb, and AppImage staged): $do_package"
     echo "- Throwaway pubkey (hex, raw 32 bytes): $derived"
     echo "- Pinned release pubkey differs from the throwaway key: yes (checked)"
@@ -261,11 +284,11 @@ echo "negative controls pass: tampered sums and a wrong-key signature are both r
     echo "- Negative controls: tampered sums refused, wrong-key signature refused"
     echo "- The throwaway private key was deleted when the script exited."
     echo "- Nothing was tagged, published, or dispatched by this rehearsal."
-    if [ "$host_asset" = "whatNext-linux-arm64" ]; then
-        echo "- Note: the stable release set has no Linux arm64 asset;"
-        echo "  this host leg rehearses the Linux arm64"
-        echo "  asset name, and the canonical stable order is still"
-        echo "  the order SHA256SUMS was generated in."
+    if [ "$host_asset" = "whatnext-linux-arm64" ]; then
+        echo "- Note: this host leg staged the Linux arm64 asset"
+        echo "  (whatnext-linux-arm64 plus its legacy alias), the"
+        echo "  name the updater resolves for (linux, aarch64);"
+        echo "  the x86_64 Linux assets are not staged here."
     fi
 } > "$out/REHEARSAL-REPORT.md"
 cat "$out/REHEARSAL-REPORT.md"

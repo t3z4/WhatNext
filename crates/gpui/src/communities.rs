@@ -2,7 +2,12 @@
 //! WhatsApp native anatomy the settled egui shell already
 //! carries (`crates/app/src/panels/communities.rs` for the
 //! overview and the community home,
-//! `community_create.rs` for the create page,
+//! `community_create.rs` for the create page, the
+//! portrait overview in the frozen Android anatomy
+//! (title and one kebab, the grey New community tile
+//! with its green plus badge, then each community as
+//! a header over a full width divider and flush
+//! group rows, no connector indent),
 //! `crates/app/src/rich_ui/group_join.rs` for joining by
 //! link, and `crates/app/src/profile/community.rs` for the
 //! community info anatomy): the 440pt Communities panel
@@ -22,6 +27,15 @@
 //! notes, Cancel and Create community), and the Join
 //! group dialog (one invite link field, the two-step
 //! preview-then-join primary button, the preview card).
+//! For admins the home also carries the parent group's
+//! settings in the native group-settings anatomy (approve
+//! new members, then who can send messages, edit group
+//! info, add members and share the invite link), backed
+//! by the caller's observed permission record; with no
+//! record observed the section states its unavailable
+//! line instead of painting a standing choice nobody
+//! read, and an unreported field checks no radio and
+//! shows the unknown mark in place of a switch.
 //!
 //! Discipline, following `calls`, `media`, `business` and
 //! `settings_deep`: pure state the caller entity owns
@@ -152,6 +166,195 @@ pub const CREATE_PHOTO: f32 = 72.0;
 /// The help page the empty state's examples link opens,
 /// the native target the egui panel opens.
 pub const EXAMPLES_URL: &str = "https://faq.whatsapp.com/495856382464992";
+/// Mobile overview header height: the frozen Android
+/// frame's title row, the chat list's mobile header
+/// measure, over the desktop padded disc row.
+const MOBILE_HEADER_H: f32 = 48.0;
+/// Mobile header seat shift toward the right edge:
+/// the kebab disc rides this far into the panel pad
+/// so its ink rests at the frame's right inset. The
+/// shift stood copied from the chat list header at
+/// 13 pt until batch 115 measured this panel's own
+/// frozen frame 07: the capture kebab ink rested at
+/// x 379.5 to 384 pt against the frame's 379 to
+/// 383, a point past its right edge at the same ink
+/// height, so the row rides 12 pt into the panel
+/// pad and the ink lands at 378.5 to 383, the disc
+/// closing 4 pt from the panel edge with its centre
+/// 24 pt in, the chat list seat measured in batch
+/// 114.
+const MOBILE_HEADER_SEAT_SHIFT: f32 = 12.0;
+/// Mobile header glyph size: the frozen frame's kebab
+/// stands near 24 pt, over the desktop menu step.
+const MOBILE_HEADER_GLYPH: f32 = 24.0;
+/// Mobile New community tile edge: the batch 99
+/// anatomy measures the frozen frame's tile at
+/// 56 pt scaled to the 440 pt desktop capture; at
+/// the 405 pt portrait panel that seat is 51.5 pt,
+/// so the tile stands 52 pt, over the desktop 48.
+const MOBILE_TILE: f32 = 52.0;
+/// Mobile people glyph box on the tile: the anatomy
+/// measures the glyph ink 36.5 pt wide at the
+/// capture scale, 33.6 pt at the portrait panel, so
+/// the box stands 34 pt over the desktop share.
+const MOBILE_TILE_GLYPH: f32 = 34.0;
+/// Mobile plus badge diameter on the tile corner:
+/// the frozen frame's green disc measures 23 pt
+/// across inside a 1 pt panel ring, so a 25 pt
+/// badge overhangs the 52 pt tile 4 pt right and
+/// 2 pt below in the standing 56 by 54 pt
+/// assembly, its right and bottom edges on the
+/// assembly edges. The 22 pt badge with a 2 pt
+/// ring painted an 18 pt green disc, 5 pt under
+/// the frame (batch 107 region measure).
+const MOBILE_BADGE: f32 = 25.0;
+/// Mobile New community row seat under the header:
+/// the anatomy measures the title baseline to tile
+/// top gap at 41 pt at the capture scale, 37.7 pt
+/// at the portrait panel; the 48 pt header centres
+/// the title baseline near 31 pt, so the row stands
+/// 21 pt under the header and the tile top lands
+/// near 69 pt.
+const MOBILE_NEW_ROW_TOP: f32 = 21.0;
+/// Mobile row left pad: the batch 109 anatomy seat
+/// checks stand every tile a point right of the
+/// frozen frame (new and row tiles at x 16 and 20 pt
+/// against the frame 15 and 19 pt, the header tile a
+/// half point right), so the mobile rows pad 15 pt
+/// on the left where the desktop rows keep the 16 pt
+/// spacing step. The right pad keeps 16 pt. The
+/// people glyph stays centred in its tile whole;
+/// only the tile seat moves.
+const MOBILE_ROW_PAD_LEFT: f32 = 15.0;
+/// Mobile label seat past the tile assembly: the
+/// anatomy measures the label 90 pt from the panel
+/// edge at the capture scale, 82.8 pt at the
+/// portrait panel; the 15 pt row pad and the 56 pt
+/// assembly leave an 11 pt gap to that seat. A
+/// community header row keeps the same label seat
+/// past its 52 pt tile with a 15 pt gap.
+const MOBILE_LABEL_GAP: f32 = 11.0;
+const MOBILE_HEADER_LABEL_GAP: f32 = 15.0;
+/// Mobile community section rhythm, measured on the
+/// frozen Android frame at the 405 pt portrait panel
+/// (batch 103): the header tile stands 23 pt under
+/// the row above it (batch 110: at 24 pt the header
+/// and child tiles stood a point under the frame
+/// tops at 160, 247 and 333.5 pt), a full width
+/// divider closes the header 15 pt under the tile
+/// at 227 pt, and the announcement and group rows
+/// stand flush at an 86 pt pitch with a 44 pt
+/// avatar in the 52 pt tile column, so their labels
+/// share the header label seat. The child content
+/// stands 19 pt under its row top and 23 pt over
+/// its row bottom (batch 111: centred content put
+/// the divider at 225 pt to land the tiles, the
+/// whole worst anatomy band), so a 4 pt bottom pad
+/// seats it 2 pt over centre. The desktop
+/// connector indent does not paint here.
+const MOBILE_SECTION_TOP: f32 = 23.0;
+const MOBILE_SECTION_HEADER_BOTTOM: f32 = 15.0;
+const MOBILE_CHILD_ROW_H: f32 = 86.0;
+const MOBILE_CHILD_AVATAR: f32 = 44.0;
+const MOBILE_CHILD_BOTTOM_PAD: f32 = 4.0;
+/// Mobile See all row: the chevron centred in the
+/// tile column and the label on the group label
+/// seat, in the secondary ink, at the frame's 58 pt
+/// pitch under the last preview row.
+const MOBILE_SEE_ALL_H: f32 = 58.0;
+
+/// Whether the panel paints the mobile construction
+/// at the theme's list measure: below the native
+/// panel width the panel is the portrait phone or a
+/// yielded window, the chat list's own rule, so the
+/// two panels change construction at one width.
+fn mobile_panel(theme: Theme) -> bool {
+    crate::chat_list::mobile_panel_width(theme.layout.chat_list)
+}
+
+/// The painted panel width: the native measure at
+/// full width, the yielded measure below it, so the
+/// header kebab and the indented children land
+/// inside the panel the shell actually paints
+/// instead of clipping at the fixed 440 pt. A stray
+/// measure rests at the native width.
+fn panel_width(theme: Theme) -> f32 {
+    if theme.layout.chat_list.is_finite() {
+        theme.layout.chat_list.clamp(0.0, WIDTH)
+    } else {
+        WIDTH
+    }
+}
+
+/// The dialog card width inside the panel: the
+/// native 392 pt card, yielding to the panel with
+/// a 16 pt scrim margin on each side so a narrow
+/// portrait pane never clips the card.
+fn sheet_card_width(theme: Theme) -> f32 {
+    (panel_width(theme) - 32.0).clamp(0.0, 392.0)
+}
+
+/// The New community tile's fill and glyph ink: the
+/// desktop accent tile with its on-accent glyph at
+/// the native width, and below it the frozen
+/// frame's grey tile with its light glyph, measured
+/// #6D7578 (109,117,120) under #D8DBDE
+/// (216,219,222) in dark, the exact inverse of the
+/// desktop construction the capture painted. A
+/// custom accent stands: only the native dark
+/// accent takes the measured pair, a custom dark
+/// accent and light take the neutral own-account
+/// grey pair, no light phone frame stands to
+/// measure against.
+fn new_community_tile_pair(theme: Theme) -> (Color, Color) {
+    if mobile_panel(theme) && theme.is_dark() && theme.colors.accent.hex == 0x21_c063 {
+        (Color::opaque(0x6d_7578), Color::opaque(0xd8_dbde))
+    } else if mobile_panel(theme) {
+        let pair = theme.own_avatar_pair();
+        (pair.disc, pair.glyph)
+    } else {
+        (theme.colors.accent, theme.colors.on_accent)
+    }
+}
+
+/// The mobile plus badge fill: the frozen frame's
+/// bright green disc, measured #66CF72
+/// (102, 207, 114), over the dark badge token
+/// #21C063 the capture painted. The same guard as
+/// the tile pair: only the native dark accent
+/// takes the measured fill, a custom accent and
+/// light keep the badge token, and no light phone
+/// frame stands to measure against.
+fn mobile_badge_fill(theme: Theme) -> Color {
+    if mobile_panel(theme) && theme.is_dark() && theme.colors.accent.hex == 0x21_c063 {
+        Color::opaque(0x66_cf72)
+    } else {
+        theme.colors.badge_bg
+    }
+}
+
+/// The overview tile edge for the panel's
+/// construction, one seam for the New community
+/// tile and the community header tiles, which stand
+/// the same size in the frozen frame.
+fn overview_tile(theme: Theme) -> f32 {
+    if mobile_panel(theme) { MOBILE_TILE } else { TILE }
+}
+
+/// The announcement tile's fill and glyph ink: below
+/// the native width the frozen frame's teal tile
+/// under its pale megaphone, measured #2D6862 under
+/// #6BC3B7 in dark for the native accent only, the
+/// same guard as the New community tile pair; light,
+/// a custom accent and the desktop panel keep the
+/// neutral tile rung and secondary ink.
+fn announcement_tile_pair(theme: Theme) -> (Color, Color) {
+    if mobile_panel(theme) && theme.is_dark() && theme.colors.accent.hex == 0x21_c063 {
+        (Color::opaque(0x2d_6862), Color::opaque(0x6b_c3b7))
+    } else {
+        (theme.colors.bg_tile, theme.colors.text_secondary)
+    }
+}
 
 // ----------------------------------------------------------------
 // Strings
@@ -229,9 +432,11 @@ pub const EN: &[(&str, &str)] = &[
     ("community.link_group", "Link a group"),
     ("community.linking", "Linking group"),
     ("community.manage_groups", "Manage groups"),
+    ("community.members_count_one", "1 member"),
     ("community.name_label", "Community name"),
     ("community.name_required", "Give the community a name first."),
     ("community.new_subgroup", "New subgroup name"),
+    ("community.no_groups", "No groups in this community yet."),
     (
         "community.no_link_candidates",
         "No groups available to link. Groups you admin that have no community appear here.",
@@ -245,6 +450,7 @@ pub const EN: &[(&str, &str)] = &[
     ("community.show_less", "Show less"),
     ("community.shown_in_chat_list", "Shown together in the chat list"),
     ("community.subtitle", "Community \u{b7} {count} groups"),
+    ("community.subtitle_one", "Community \u{b7} 1 group"),
     ("community.unlink_confirm", "Unlink"),
     (
         "community.unlink_failed",
@@ -309,9 +515,11 @@ pub const ID: &[(&str, &str)] = &[
     ("community.link_group", "Tautkan grup"),
     ("community.linking", "Menautkan grup"),
     ("community.manage_groups", "Kelola grup"),
+    ("community.members_count_one", "1 anggota"),
     ("community.name_label", "Nama komunitas"),
     ("community.name_required", "Beri nama komunitas terlebih dahulu."),
     ("community.new_subgroup", "Nama subgrup baru"),
+    ("community.no_groups", "Belum ada grup di komunitas ini."),
     (
         "community.no_link_candidates",
         "Tidak ada grup yang tersedia untuk ditautkan. Grup yang Anda kelola sebagai admin dan tidak memiliki komunitas akan muncul di sini.",
@@ -331,6 +539,7 @@ pub const ID: &[(&str, &str)] = &[
         "Ditampilkan bersama di daftar chat",
     ),
     ("community.subtitle", "Komunitas \u{b7} {count} grup"),
+    ("community.subtitle_one", "Komunitas \u{b7} 1 grup"),
     ("community.unlink_confirm", "Putuskan tautan"),
     (
         "community.unlink_failed",
@@ -417,6 +626,9 @@ pub struct GroupRow {
     /// joinable row's member line reads it, and never
     /// guesses a count from free text.
     pub member_count: Option<u64>,
+    /// The group chat's avatar tint seed, so the disc
+    /// wears the chat list tint for that group.
+    pub avatar_seed: u8,
     /// Group photo once the caller fetched its bytes;
     /// `None` keeps the group glyph form, never a fake photo.
     pub photo: Option<ImageSource>,
@@ -480,6 +692,10 @@ pub struct Community {
     /// Description, when the server reported one; blank
     /// paints nothing.
     pub description: Option<String>,
+    /// The parent chat's avatar tint seed for the tile;
+    /// a community with no parent chat standing keeps
+    /// the name seed the caller stamps.
+    pub avatar_seed: u8,
     /// Community picture once fetched; `None` keeps the
     /// rounded-square tile with the communities glyph.
     pub photo: Option<ImageSource>,
@@ -507,6 +723,63 @@ pub struct Community {
     /// Groups that could be linked in: my admin groups
     /// carrying no community of their own.
     pub link_candidates: Vec<GroupRow>,
+    /// The parent group's permission standings, once
+    /// the caller observed any of them. `None` paints
+    /// the settings section's unavailable line; a
+    /// standing record with an unreported field checks
+    /// no radio for it and never invents its switch.
+    pub permissions: Option<CommunityPermissions>,
+}
+
+/// The community parent group's permission standings
+/// as the settings section paints them, the group
+/// settings record whole: `None` per field is
+/// unreported and paints no standing choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct CommunityPermissions {
+    /// Approve new members.
+    pub approval: Option<bool>,
+    /// Only admins can send messages.
+    pub announce: Option<bool>,
+    /// Only admins can edit group info.
+    pub locked: Option<bool>,
+    /// Only admins can add members.
+    pub member_add_admins_only: Option<bool>,
+    /// Only admins can share the invite link.
+    pub member_link_admins_only: Option<bool>,
+}
+
+impl CommunityPermissions {
+    /// Whether any standing was observed at all. A
+    /// record of pure unknowns is no record: the
+    /// section stands down behind its unavailable
+    /// line rather than offering blind writes.
+    #[must_use]
+    pub fn observed(&self) -> bool {
+        self.approval.is_some()
+            || self.announce.is_some()
+            || self.locked.is_some()
+            || self.member_add_admins_only.is_some()
+            || self.member_link_admins_only.is_some()
+    }
+}
+
+/// Which community permission a settings row writes.
+/// The value riding the action is the exact choice
+/// the row promised, never re-derived at write time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Permission {
+    /// Approve new members, on or off.
+    Approval,
+    /// Who can send messages, admins only or everyone.
+    Announce,
+    /// Who can edit group info, admins only or everyone.
+    Locked,
+    /// Who can add members, admins only or everyone.
+    MemberAddAdminsOnly,
+    /// Who can share the invite link, admins only or
+    /// everyone.
+    MemberLinkAdminsOnly,
 }
 
 impl std::fmt::Debug for Community {
@@ -527,7 +800,7 @@ impl Community {
     /// joinable, the egui total.
     #[must_use]
     pub fn total_groups(&self) -> usize {
-        self.groups.len() + self.other_groups.len()
+        self.groups.len().saturating_add(self.other_groups.len())
     }
 
     /// Joined groups outside the archive, in order.
@@ -561,6 +834,9 @@ impl Community {
     /// The header subtitle, "Community, N groups".
     #[must_use]
     pub fn subtitle(&self, locale: Locale) -> String {
+        if self.total_groups() == 1 {
+            return s("community.subtitle_one", locale).to_owned();
+        }
         sf("community.subtitle", locale, "count", &self.total_groups().to_string())
     }
 }
@@ -582,9 +858,17 @@ pub struct InvitePreview {
     /// Who created it, when the server reported a
     /// creator.
     pub creator_label: Option<String>,
-    /// The target's photo once fetched; `None` keeps
-    /// the native default form.
-    pub photo: Option<ImageSource>,
+    /// The target's picture state whole: landed bytes
+    /// paint, a fetch in flight paints the loading
+    /// disc, and only a target known to have no picture
+    /// keeps the native default form.
+    pub photo: crate::avatar::AvatarPhotoBytes,
+    /// The target's avatar tint seed, derived from its
+    /// wire identity by the caller.
+    pub avatar_seed: u8,
+    /// The target's wire address, so a landing picture
+    /// restamps this preview; never painted.
+    pub target_jid: String,
     /// The target is a community rather than a plain
     /// group: the tile wears the rounded square.
     pub community: bool,
@@ -745,12 +1029,34 @@ fn group_kebab_id(id: (&'static str, usize)) -> (&'static str, usize) {
 }
 
 /// The joinable row's member line: the reported count,
-/// or nothing. Never guessed from free text.
+/// or nothing. Never guessed from free text, and a
+/// reported zero is an unresolved count, never a
+/// painted "0 members" under a standing group.
 #[must_use]
 pub fn member_line(group: &GroupRow, locale: Locale) -> Option<String> {
+    match group.member_count {
+        Some(1) => Some(s("community.members_count_one", locale).to_owned()),
+        Some(count) if count > 1 => {
+            Some(sf("community.members_count", locale, "count", &count.to_string()))
+        }
+        _ => None,
+    }
+}
+
+/// A home group row's second line: its preview when one
+/// stands, else the reported member count. The
+/// announcement row in particular never paints as a
+/// bare repeat of the community name in the header
+/// while its member count is known, and a blank preview
+/// never blanks the line.
+fn group_subtitle(group: &GroupRow, locale: Locale) -> Option<String> {
     group
-        .member_count
-        .map(|count| sf("community.members_count", locale, "count", &count.to_string()))
+        .preview
+        .as_deref()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .or_else(|| member_line(group, locale))
 }
 
 // ----------------------------------------------------------------
@@ -786,13 +1092,17 @@ impl Page {
 }
 
 /// The dialog or menu above the panel, if any.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub enum Sheet {
     /// Nothing above the panel.
     #[default]
     None,
     /// The Join group dialog.
     JoinLink,
+    /// The mobile overview kebab menu: the create
+    /// and join doors the desktop header paints as
+    /// its plus and link seats.
+    OverviewMenu,
     /// A managed group row's kebab menu.
     GroupMenu {
         /// The group the menu acts on.
@@ -903,6 +1213,9 @@ pub enum CommunitiesAction {
     SubmitCreate,
     /// Open the Join group dialog.
     OpenJoinLink,
+    /// Mobile overview header kebab: open the menu
+    /// carrying the create and join doors.
+    OpenOverviewMenu,
     /// Join dialog primary button: preview first, join
     /// second, the label names the step.
     SubmitJoinLink,
@@ -968,6 +1281,9 @@ pub enum CommunitiesAction {
     AskExit,
     /// Confirmed: leave it.
     ExitCommunity,
+    /// A settings row's choice: write this permission
+    /// to exactly this value on the parent group.
+    SetPermission(Permission, bool),
 }
 
 /// Callback into the caller entity, one action per tap.
@@ -1044,6 +1360,11 @@ pub struct CommunitiesState {
     /// keyed by page identity so another community home
     /// opens at the top at any count.
     pub standing_scroll: crate::r#virtual::StandingScroll,
+    /// Sheet scroll, keyed by the standing sheet and
+    /// its subject, so a Tab landing on a sheet
+    /// control reveals it and another sheet opens at
+    /// the top.
+    pub sheet_scroll: crate::r#virtual::StandingScroll,
 }
 
 impl CommunitiesState {
@@ -1124,12 +1445,16 @@ impl CommunitiesState {
     }
 
     /// Whether the join dialog's primary button answers:
-    /// it paints only against a live session, and rests
-    /// while the typed link's preview check or the join
-    /// send is in flight, the egui dialog's rule.
+    /// it paints only against a live session, rests with
+    /// no link typed (the subgroup form's empty-name
+    /// rule), and rests while the typed link's preview
+    /// check or the join send is in flight.
     #[must_use]
     pub fn join_primary_enabled(&self, live_mode: bool) -> bool {
-        live_mode && !self.join_pending && !self.join_preview_pending()
+        live_mode
+            && !self.join_link.trim().is_empty()
+            && !self.join_pending
+            && !self.join_preview_pending()
     }
 
     /// The caller fetched an invite preview. Only the
@@ -1168,6 +1493,9 @@ impl CommunitiesState {
     /// draft clears, the egui order. The joined group
     /// arrives as a chat upsert from the caller.
     pub fn note_join_settled(&mut self) {
+        if !self.join_pending {
+            return;
+        }
         self.join_pending = false;
         self.join_link.clear();
         self.join_preview = None;
@@ -1179,6 +1507,9 @@ impl CommunitiesState {
     /// The join send failed; the preview stands so the
     /// user can retry the same step.
     pub fn note_join_failed(&mut self, message: String) {
+        if !self.join_pending {
+            return;
+        }
         self.join_pending = false;
         self.join_error = Some(message);
     }
@@ -1186,6 +1517,9 @@ impl CommunitiesState {
     /// The create settled: back to the overview with a
     /// clean draft.
     pub fn note_create_settled(&mut self) {
+        if !self.create_pending {
+            return;
+        }
         self.create_pending = false;
         self.create_name.clear();
         self.create_description.clear();
@@ -1196,6 +1530,9 @@ impl CommunitiesState {
 
     /// The create failed; the draft stands for a retry.
     pub fn note_create_failed(&mut self, message: String) {
+        if !self.create_pending {
+            return;
+        }
         self.create_pending = false;
         self.create_error = Some(message);
     }
@@ -1273,7 +1610,18 @@ impl CommunitiesState {
                 self.sheet = Sheet::JoinLink;
                 true
             }
+            A::OpenOverviewMenu => {
+                self.sheet = Sheet::OverviewMenu;
+                true
+            }
             A::CloseSheet => {
+                if self.sheet == Sheet::JoinLink && self.join_pending {
+                    // A join in flight holds its dialog,
+                    // the create page's pending rule: the
+                    // settlement closes it or fails in
+                    // place, never under a reopened draft.
+                    return true;
+                }
                 if self.sheet == Sheet::JoinLink {
                     // Closing the join dialog drops its
                     // error, preview and outstanding check,
@@ -1294,10 +1642,16 @@ impl CommunitiesState {
                 {
                     return true;
                 }
+                if self.join_pending && field == Field::JoinLink {
+                    return true;
+                }
                 self.focused = Some(field);
                 true
             }
             A::ClearJoinLink => {
+                if self.join_pending {
+                    return true;
+                }
                 self.join_link.clear();
                 self.join_preview = None;
                 self.join_error = None;
@@ -1365,12 +1719,12 @@ impl CommunitiesState {
                 false
             }
             A::SubmitJoinLink => {
+                if self.join_pending {
+                    return true;
+                }
                 let link = self.join_link.trim().to_owned();
                 if link.is_empty() {
                     self.join_error = Some("groups.join_empty".to_owned());
-                    return true;
-                }
-                if self.join_pending {
                     return true;
                 }
                 if !self.join_preview_showing() {
@@ -1420,6 +1774,7 @@ impl CommunitiesState {
             }
             A::PickCreatePhoto => self.create_pending,
             A::OpenChat(_)
+            | A::SetPermission(_, _)
             | A::RetryLoad
             | A::OpenExamples
             | A::FetchInvite
@@ -1496,6 +1851,1216 @@ impl<'a> CommunitiesProps<'a> {
     }
 }
 
+
+/// One keyboard focus stop on this surface: the painted
+/// control's stable id, its accessible name, and the
+/// action Enter and Space dispatch, the same action its
+/// click fires. The shell collects these while the panel
+/// paints and registers them in its focus registry in
+/// painted order, the toast and nav pattern, so no
+/// painted control stays pointer-only.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FocusStop {
+    /// Stable control id, the element id it paints with,
+    /// interned so a replayed stop registers by sharing
+    /// its allocation instead of cloning the string
+    /// into the standing collection or the registry
+    /// each frame.
+    pub id: std::rc::Rc<str>,
+    /// Accessible name, the control's own label,
+    /// interned the same way.
+    pub label: std::rc::Rc<str>,
+    /// The click action, dispatched whole on activation.
+    pub action: CommunitiesAction,
+}
+
+thread_local! {
+    static FOCUS_COLLECT: std::cell::RefCell<
+        Option<(Option<String>, Vec<FocusStop>, crate::primitives::FocusIdIndex)>,
+    > =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Paint `render` while collecting the focus stops its
+/// controls register, in painted order, with
+/// `focused_stop` naming the shell's standing ring so
+/// the focused control paints its ring. Outside a
+/// collection registration is a no-op and no ring
+/// paints, so an overlay or a screenshot paint that
+/// stands outside the shell registry stays exact.
+pub fn collect_focus_stops<R>(
+    focused_stop: Option<&str>,
+    render: impl FnOnce() -> R,
+) -> (R, Vec<FocusStop>) {
+    let previous = FOCUS_COLLECT.with(|slot| {
+        slot.replace(Some((
+            focused_stop.map(str::to_owned),
+            Vec::new(),
+            crate::primitives::FocusIdIndex::new(),
+        )))
+    });
+    let painted = render();
+    let stops = FOCUS_COLLECT.with(|slot| {
+        let collected = slot.replace(previous);
+        collected.map(|(_, stops, _)| stops).unwrap_or_default()
+    });
+    (painted, stops)
+}
+
+/// Register one painted control as a focus stop and
+/// answer whether the shell ring stands on it, so the
+/// caller paints the ring in the same breath. A second
+/// registration under one id keeps the first, the
+/// settings registry rule: one id, one stop, painted
+/// order preserved.
+fn register_focus_stop(id: &str, label: &str, action: CommunitiesAction) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops, index)) = slot.as_mut() else {
+            return false;
+        };
+        if index.admits_at(id, stops.len(), |seat| &*stops[seat].id) {
+            // Intern only once the stop stands admitted,
+            // so an overlay paint collecting nothing and
+            // a duplicate id allocate nothing, and a
+            // blank label shares the id allocation.
+            let id: std::rc::Rc<str> = id.into();
+            let label: std::rc::Rc<str> =
+                if label.trim().is_empty() { id.clone() } else { label.into() };
+            stops.push(FocusStop { id, label, action });
+        }
+        focused.as_deref() == Some(id)
+    })
+}
+
+/// Register one stop whose id and label already stand
+/// interned, a replay's shape: the standing
+/// collection shares the harvested allocations, so a
+/// repaint clones no string however long the list
+/// stands. A blank label names its id, sharing that
+/// allocation, the registry rule whole.
+fn register_interned_stop(
+    id: std::rc::Rc<str>,
+    label: std::rc::Rc<str>,
+    action: CommunitiesAction,
+) -> bool {
+    FOCUS_COLLECT.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let Some((focused, stops, index)) = slot.as_mut() else {
+            return false;
+        };
+        if index.admits_at(&id, stops.len(), |seat| &*stops[seat].id) {
+            let label = if label.trim().is_empty() { id.clone() } else { label };
+            stops.push(FocusStop { id: id.clone(), label, action });
+        }
+        focused.as_deref() == Some(&*id)
+    })
+}
+
+/// Whether a focus collection stands open, so a
+/// virtualized list harvests its rows' stops only for
+/// the shell registry, never for an overlay or
+/// screenshot paint that collects nothing.
+fn focus_collection_active() -> bool {
+    FOCUS_COLLECT.with(|slot| slot.borrow().is_some())
+}
+
+/// The shell ring the standing collection paints, for a
+/// virtualized list closure to carry into its window
+/// paint: the closure runs after the collection closes,
+/// so it captures the ring here and reopens a ring-only
+/// collection per row build (see
+/// [`collect_closure_ring`]). `None` outside a
+/// collection or with no ring standing.
+fn collecting_focused_stop() -> Option<String> {
+    FOCUS_COLLECT.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .and_then(|(focused, _, _)| focused.clone())
+    })
+}
+
+/// The identity of the stop the shell ring stands
+/// on in the standing collection, hashed whole over
+/// its id, its name and its action, so the reveal
+/// latch names the piece by the stop inside it: a
+/// piece swapped under the same index (a query
+/// reordering the rows, a post landing above the
+/// ring) and another stop inside the same piece (a
+/// reaction pill, a confirm button, a dialpad key)
+/// each queue their reveal again. Zero while no
+/// ring stands in the collection or its stop has
+/// not registered yet, the index alone naming the
+/// landing then.
+fn collecting_focused_name() -> u64 {
+    FOCUS_COLLECT.with(|slot| {
+        let slot = slot.borrow();
+        let Some((focused, stops, _)) = slot.as_ref() else {
+            return 0;
+        };
+        let Some(focused) = focused.as_deref() else {
+            return 0;
+        };
+        stops
+            .iter()
+            .find(|stop| &*stop.id == focused)
+            .map_or(0, |stop| {
+                crate::r#virtual::key_hash(&(
+                    &*stop.id,
+                    &*stop.label,
+                    format!("{:?}", stop.action),
+                ))
+            })
+    })
+}
+
+/// Build one virtualized row inside a ring-only
+/// collection naming the captured shell ring, so the
+/// focused row paints its ring in the window paint.
+/// The stops it registers drop: the standing collection
+/// already harvested every row in painted order before
+/// the list closure was built, off-screen rows
+/// included, so Tab reaches the whole list and the
+/// window build only answers the ring.
+fn collect_closure_ring<R>(focused_stop: Option<&str>, build: impl FnOnce() -> R) -> R {
+    collect_focus_stops(focused_stop, build).0
+}
+
+/// Build one direct child of the standing (below the
+/// virtualization line) scroll body inside its own
+/// collection, replay its stops into the standing
+/// collection in painted order, and answer whether the
+/// shell ring stands on a stop inside it, so the caller
+/// reveals that child once per Tab landing. The child
+/// builds once and paints its ring under the captured
+/// ring exactly as a direct build does; a stop an
+/// earlier child already registered keeps its first
+/// place through the one registry rule. Outside a
+/// collection the child builds directly and rings
+/// nothing, the overlay and screenshot rule.
+fn standing_child<R>(build: impl FnOnce() -> R) -> (R, bool) {
+    if !focus_collection_active() {
+        return (build(), false);
+    }
+    let focused = collecting_focused_stop();
+    let (painted, stops) = collect_focus_stops(focused.as_deref(), build);
+    let mut ring = false;
+    for stop in stops {
+        if focused.as_deref() == Some(&*stop.id) {
+            ring = true;
+        }
+        register_interned_stop(stop.id, stop.label, stop.action);
+    }
+    (painted, ring)
+}
+
+/// Append one standing child, naming the first child
+/// the Tab ring stands on: a later child registering
+/// the same stop id keeps the first child's place,
+/// the registry's first registration rule.
+fn push_standing_child(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    child: AnyElement,
+    ring: bool,
+) {
+    if ring && focused_child.is_none() {
+        *focused_child = Some(children.len());
+    }
+    children.push(child);
+}
+
+/// Build one piece of a non-list standing page as a
+/// direct child of the panel scroll and append it, so
+/// a Tab landing on a stop inside it reveals that
+/// piece below the fold, the short list rule carried
+/// to the standing pages whose body stood as one
+/// child with no landing to reveal.
+fn push_standing_piece(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    build: impl FnOnce() -> AnyElement,
+) {
+    let (child, ring) = standing_child(build);
+    push_standing_child(children, focused_child, child, ring);
+}
+
+/// [`push_standing_piece`] for a page whose body stood
+/// as one inset column with a top pad and a gap
+/// between its pieces: each piece carries the inset
+/// and the pad or gap above it, so the pieces stand
+/// direct in the panel scroll at the same offsets the
+/// one column painted them, and a trailing pad the
+/// column carried stands as its own spacer piece at
+/// the call site.
+fn push_spaced_piece(
+    children: &mut Vec<AnyElement>,
+    focused_child: &mut Option<usize>,
+    inset: f32,
+    top: f32,
+    gap: f32,
+    build: impl FnOnce() -> AnyElement,
+) {
+    let first = children.is_empty();
+    push_standing_piece(children, focused_child, move || {
+        div().px(px(inset)).pt(px(if first { top } else { gap })).child(build()).into_any_element()
+    });
+}
+
+/// One non-list standing page's pieces in the render
+/// dispatch shape: the pieces and the piece the Tab
+/// ring stands on, never virtualized, so the panel
+/// scroll reveals the landing piece.
+fn standing_page(page: (Vec<AnyElement>, Option<usize>)) -> (Vec<AnyElement>, Option<usize>, bool) {
+    (page.0, page.1, false)
+}
+
+thread_local! {
+    static SHEET_FOCUS_STOPS: std::cell::RefCell<Vec<FocusStop>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Park the sheet stops the last panel render painted,
+/// apart from the panel stops the standing collection
+/// gathered, so the shell can trap Tab on the sheet
+/// standing over its panel the way the channels sheet
+/// traps over every destination. A render painting no
+/// sheet parks none, so no stale stop stands for a
+/// sheet already gone.
+fn store_sheet_focus_stops(stops: Vec<FocusStop>) {
+    SHEET_FOCUS_STOPS.with(|slot| *slot.borrow_mut() = stops);
+}
+
+/// Take the sheet stops the last panel render parked,
+/// draining them so a later frame that paints no sheet
+/// reads none instead of the last sheet's rows.
+pub fn take_sheet_focus_stops() -> Vec<FocusStop> {
+    SHEET_FOCUS_STOPS.with(|slot| std::mem::take(&mut *slot.borrow_mut()))
+}
+
+/// One group row as the harvest cache keys read it:
+/// every field a group stop or its row builder reads,
+/// the photo alone left out because it paints the tile
+/// and never names or gates a stop. Standing whole, the
+/// key over-reads on purpose: a preview or time change
+/// rebuilds the harvest once rather than risking a stop
+/// the key forgot.
+struct GroupHarvestKey {
+    id: String,
+    title: String,
+    preview: Option<String>,
+    time: String,
+    unread: u32,
+    mentions: u32,
+    muted: bool,
+    pinned: bool,
+    archived: bool,
+    member_count: Option<u64>,
+    avatar_seed: u8,
+}
+
+fn group_harvest_key(group: &GroupRow) -> GroupHarvestKey {
+    GroupHarvestKey {
+        id: group.id.clone(),
+        title: group.title.clone(),
+        preview: group.preview.clone(),
+        time: group.time.clone(),
+        unread: group.unread,
+        mentions: group.mentions,
+        muted: group.muted,
+        pinned: group.pinned,
+        archived: group.archived,
+        member_count: group.member_count,
+        avatar_seed: group.avatar_seed,
+    }
+}
+
+fn group_harvest_matches(key: &GroupHarvestKey, group: &GroupRow) -> bool {
+    // Cheap legs first: the scalar legs and the string
+    // lengths answer before any string content
+    // compares, so a moved count misses without walking
+    // a title. The string pass then compares whole,
+    // never hashed.
+    key.unread == group.unread
+        && key.mentions == group.mentions
+        && key.muted == group.muted
+        && key.pinned == group.pinned
+        && key.archived == group.archived
+        && key.member_count == group.member_count
+        && key.avatar_seed == group.avatar_seed
+        && key.id.len() == group.id.len()
+        && key.title.len() == group.title.len()
+        && key.preview.as_ref().map(String::len) == group.preview.as_ref().map(String::len)
+        && key.time.len() == group.time.len()
+        && key.id == group.id
+        && key.title == group.title
+        && key.preview == group.preview
+        && key.time == group.time
+}
+
+/// One member row as the home harvest key reads it, the
+/// photo left out on the group key's rule.
+struct MemberHarvestKey {
+    address: String,
+    label: String,
+    detail: Option<String>,
+    admin: bool,
+    member_label: Option<String>,
+}
+
+fn member_harvest_key(member: &MemberRow) -> MemberHarvestKey {
+    MemberHarvestKey {
+        address: member.address.clone(),
+        label: member.label.clone(),
+        detail: member.detail.clone(),
+        admin: member.admin,
+        member_label: member.member_label.clone(),
+    }
+}
+
+fn member_harvest_matches(key: &MemberHarvestKey, member: &MemberRow) -> bool {
+    // The group rule: cheap legs and string lengths
+    // first, string content whole after.
+    key.admin == member.admin
+        && key.address.len() == member.address.len()
+        && key.label.len() == member.label.len()
+        && key.detail.as_ref().map(String::len) == member.detail.as_ref().map(String::len)
+        && key.member_label.as_ref().map(String::len)
+            == member.member_label.as_ref().map(String::len)
+        && key.address == member.address
+        && key.label == member.label
+        && key.detail == member.detail
+        && key.member_label == member.member_label
+}
+
+/// The overview harvest cache key: every input an
+/// overview block's stops read, in painted order. The
+/// header stop reads its index (the order here), the
+/// community name and id; each child row reads its
+/// group whole and the locale; See all reads the locale,
+/// the id, and whether more groups stand. Theme and
+/// photos paint only. The key stands whole and compares
+/// whole, never hashed, so a hit replays exactly the
+/// stops the standing blocks would register.
+struct OverviewHarvestKey {
+    locale: Locale,
+    blocks: Vec<OverviewBlockKey>,
+}
+
+struct OverviewBlockKey {
+    id: String,
+    name: String,
+    announcement: Option<GroupHarvestKey>,
+    preview: Vec<GroupHarvestKey>,
+    has_more: bool,
+}
+
+thread_local! {
+    /// The last overview harvest: one list's key, the
+    /// snapshot allocation the key was read from, and
+    /// its stops, so a frame that repaints the standing
+    /// overview (scroll, hover, ring move) replays the
+    /// stops instead of building every block element
+    /// again. The snapshot identity is the cheap leg:
+    /// the snapshot cache already walked its superset
+    /// key against the standing blocks this frame, so
+    /// the same allocation under the same locale proves
+    /// every harvest leg stands and the key walk below
+    /// never runs. Holding the allocation keeps its
+    /// address from standing for another list. One
+    /// entry bounds it; another list evicts and
+    /// rebuilds once.
+    static OVERVIEW_HARVEST: std::cell::RefCell<
+        Option<(
+            OverviewHarvestKey,
+            std::rc::Rc<[Community]>,
+            std::rc::Rc<[(FocusStop, usize)]>,
+        )>,
+    > = const { std::cell::RefCell::new(None) };
+
+    /// The last home harvest, the overview cache's twin
+    /// for the flattened home items, identity leg and
+    /// all.
+    static HOME_HARVEST: std::cell::RefCell<
+        Option<(
+            HomeHarvestKey,
+            std::rc::Rc<[HomeItem]>,
+            std::rc::Rc<[(FocusStop, usize)]>,
+        )>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+fn overview_harvest_key(locale: Locale, communities: &[Community]) -> OverviewHarvestKey {
+    OverviewHarvestKey {
+        locale,
+        blocks: communities
+            .iter()
+            .map(|community| OverviewBlockKey {
+                id: community.id.clone(),
+                name: community.name.clone(),
+                announcement: community.announcement.as_ref().map(group_harvest_key),
+                preview: community
+                    .preview_groups()
+                    .iter()
+                    .map(|group| group_harvest_key(group))
+                    .collect(),
+                has_more: community.has_more_groups(),
+            })
+            .collect(),
+    }
+}
+
+fn overview_harvest_matches(
+    key: &OverviewHarvestKey,
+    locale: Locale,
+    communities: &[Community],
+) -> bool {
+    // Cheap legs first, whole list: locale, block
+    // count, and per block the See all gate, the
+    // announcement shape, the preview count and the
+    // string lengths answer before any string content
+    // compares. The active run is counted and walked
+    // in place, so the fallback walk allocates no
+    // preview vector. The string pass then compares
+    // whole, never hashed.
+    key.locale == locale
+        && key.blocks.len() == communities.len()
+        && key.blocks.iter().zip(communities.iter()).all(|(cached, community)| {
+            let active = community.groups.iter().filter(|group| !group.archived);
+            cached.has_more
+                == (active.clone().take(INLINE_GROUP_PREVIEW + 1).count()
+                    > INLINE_GROUP_PREVIEW)
+                && cached.announcement.is_some() == community.announcement.is_some()
+                && cached.preview.len()
+                    == active.clone().take(INLINE_GROUP_PREVIEW).count()
+                && cached.id.len() == community.id.len()
+                && cached.name.len() == community.name.len()
+        })
+        && key.blocks.iter().zip(communities.iter()).all(|(cached, community)| {
+            if cached.id != community.id || cached.name != community.name {
+                return false;
+            }
+            let announcement = match (&cached.announcement, &community.announcement) {
+                (None, None) => true,
+                (Some(cached), Some(group)) => group_harvest_matches(cached, group),
+                _ => false,
+            };
+            announcement
+                && cached
+                    .preview
+                    .iter()
+                    .zip(
+                        community
+                            .groups
+                            .iter()
+                            .filter(|group| !group.archived)
+                            .take(INLINE_GROUP_PREVIEW),
+                    )
+                    .all(|(cached, group)| group_harvest_matches(cached, group))
+        })
+}
+
+/// Harvest the overview snapshot's stops into the
+/// standing collection, building each block through
+/// `build` only when the cache key moved. The snapshot
+/// identity and locale answer first; a fresh snapshot
+/// allocation (a photo seat moved) still replays when
+/// the whole key stands, and its identity then stands
+/// for the next frame. A miss harvests inside a nested
+/// collection and replays, so the standing collection
+/// sees the same sequence either way: the replay
+/// registers through the one registry rule, and a stop
+/// the chrome already registered keeps its first place
+/// exactly as a direct harvest would leave it. Each
+/// stop carries its block index, so the caller reveals
+/// the block a Tab landing rings however far
+/// off-screen it stands.
+fn harvest_overview_stops(
+    locale: Locale,
+    snapshot: &std::rc::Rc<[Community]>,
+    build: impl FnMut(usize),
+) -> std::rc::Rc<[(FocusStop, usize)]> {
+    let cached = OVERVIEW_HARVEST.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        match &mut *slot {
+            Some((key, standing, stops))
+                if key.locale == locale && std::rc::Rc::ptr_eq(standing, snapshot) =>
+            {
+                Some(stops.clone())
+            }
+            Some((key, standing, stops))
+                if overview_harvest_matches(key, locale, snapshot) =>
+            {
+                *standing = snapshot.clone();
+                Some(stops.clone())
+            }
+            _ => None,
+        }
+    });
+    let stops = match cached {
+        Some(stops) => stops,
+        None => {
+            let mut build = build;
+            let mut harvested = Vec::new();
+            for index in 0..snapshot.len() {
+                let (_, block_stops) = collect_focus_stops(None, || build(index));
+                harvested.extend(block_stops.into_iter().map(|stop| (stop, index)));
+            }
+            let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
+            OVERVIEW_HARVEST.with(|slot| {
+                *slot.borrow_mut() =
+                    Some((overview_harvest_key(locale, snapshot), snapshot.clone(), stops.clone()));
+            });
+            stops
+        }
+    };
+    for (stop, _) in stops.iter() {
+        register_interned_stop(stop.id.clone(), stop.label.clone(), stop.action.clone());
+    }
+    stops
+}
+
+/// One flattened home item as the harvest cache key
+/// reads it: the item whole, photos aside, because the
+/// home builder reads the theme, the locale and the
+/// item alone, and the theme never names or gates a
+/// stop. Standing whole, the key over-reads on purpose:
+/// a caption or description change rebuilds the harvest
+/// once rather than risking a stop the key forgot. The
+/// key compares whole, never hashed, so a hit replays
+/// exactly the stops the standing items would register.
+enum HomeHarvestItem {
+    Description {
+        shown: String,
+        expanded: bool,
+        needs_toggle: bool,
+    },
+    Section(String),
+    Caption(String),
+    Group {
+        id: (&'static str, usize),
+        group: GroupHarvestKey,
+        announcement: bool,
+        subtitle: Option<String>,
+        trailing: GroupTrailing,
+        action: CommunitiesAction,
+        position: usize,
+        total: usize,
+    },
+    ArchiveToggle {
+        open: bool,
+    },
+    GroupsEmpty(LoadState),
+    Member {
+        member: MemberHarvestKey,
+        own_admin: bool,
+        is_self: bool,
+        position: usize,
+        total: usize,
+    },
+    AndMore(String),
+    Exit,
+    Invite {
+        link: Option<String>,
+    },
+    Settings {
+        permissions: Option<CommunityPermissions>,
+    },
+    ManageHead,
+    NoCandidates,
+    SubgroupForm {
+        name: String,
+        pending: bool,
+        focused: Option<Field>,
+    },
+    Danger,
+}
+
+struct HomeHarvestKey {
+    locale: Locale,
+    items: Vec<HomeHarvestItem>,
+}
+
+fn home_harvest_key(locale: Locale, items: &[HomeItem]) -> HomeHarvestKey {
+    HomeHarvestKey {
+        locale,
+        items: items
+            .iter()
+            .map(|item| match item {
+                HomeItem::Description { shown, expanded, needs_toggle } => {
+                    HomeHarvestItem::Description {
+                        shown: shown.clone(),
+                        expanded: *expanded,
+                        needs_toggle: *needs_toggle,
+                    }
+                }
+                HomeItem::Section(text) => HomeHarvestItem::Section(text.clone()),
+                HomeItem::Caption(text) => HomeHarvestItem::Caption(text.clone()),
+                HomeItem::Group {
+                    id,
+                    group,
+                    announcement,
+                    subtitle,
+                    trailing,
+                    action,
+                    position,
+                    total,
+                } => HomeHarvestItem::Group {
+                    id: *id,
+                    group: group_harvest_key(group),
+                    announcement: *announcement,
+                    subtitle: subtitle.clone(),
+                    trailing: *trailing,
+                    action: action.clone(),
+                    position: *position,
+                    total: *total,
+                },
+                HomeItem::ArchiveToggle { open } => HomeHarvestItem::ArchiveToggle { open: *open },
+                HomeItem::GroupsEmpty(load) => HomeHarvestItem::GroupsEmpty(load.clone()),
+                HomeItem::Member { member, own_admin, is_self, position, total } => {
+                    HomeHarvestItem::Member {
+                        member: member_harvest_key(member),
+                        own_admin: *own_admin,
+                        is_self: *is_self,
+                        position: *position,
+                        total: *total,
+                    }
+                }
+                HomeItem::AndMore(text) => HomeHarvestItem::AndMore(text.clone()),
+                HomeItem::Exit => HomeHarvestItem::Exit,
+                HomeItem::Invite { link } => HomeHarvestItem::Invite { link: link.clone() },
+                HomeItem::Settings { permissions } => {
+                    HomeHarvestItem::Settings { permissions: *permissions }
+                }
+                HomeItem::ManageHead => HomeHarvestItem::ManageHead,
+                HomeItem::NoCandidates => HomeHarvestItem::NoCandidates,
+                HomeItem::SubgroupForm { name, pending, focused } => {
+                    HomeHarvestItem::SubgroupForm {
+                        name: name.clone(),
+                        pending: *pending,
+                        focused: *focused,
+                    }
+                }
+                HomeItem::Danger => HomeHarvestItem::Danger,
+            })
+            .collect(),
+    }
+}
+
+fn home_harvest_matches(key: &HomeHarvestKey, locale: Locale, items: &[HomeItem]) -> bool {
+    key.locale == locale
+        && key.items.len() == items.len()
+        && key.items.iter().zip(items.iter()).all(|(cached, item)| match (cached, item) {
+            (
+                HomeHarvestItem::Description { shown, expanded, needs_toggle },
+                HomeItem::Description {
+                    shown: standing,
+                    expanded: standing_expanded,
+                    needs_toggle: standing_toggle,
+                },
+            ) => {
+                shown == standing
+                    && expanded == standing_expanded
+                    && needs_toggle == standing_toggle
+            }
+            (HomeHarvestItem::Section(text), HomeItem::Section(standing)) => text == standing,
+            (HomeHarvestItem::Caption(text), HomeItem::Caption(standing)) => text == standing,
+            (
+                HomeHarvestItem::Group {
+                    id,
+                    group,
+                    announcement,
+                    subtitle,
+                    trailing,
+                    action,
+                    position,
+                    total,
+                },
+                HomeItem::Group {
+                    id: standing_id,
+                    group: standing_group,
+                    announcement: standing_announcement,
+                    subtitle: standing_subtitle,
+                    trailing: standing_trailing,
+                    action: standing_action,
+                    position: standing_position,
+                    total: standing_total,
+                },
+            ) => {
+                id == standing_id
+                    && group_harvest_matches(group, standing_group)
+                    && announcement == standing_announcement
+                    && subtitle == standing_subtitle
+                    && trailing == standing_trailing
+                    && action == standing_action
+                    && position == standing_position
+                    && total == standing_total
+            }
+            (
+                HomeHarvestItem::ArchiveToggle { open },
+                HomeItem::ArchiveToggle { open: standing },
+            ) => open == standing,
+            (HomeHarvestItem::GroupsEmpty(load), HomeItem::GroupsEmpty(standing)) => {
+                load == standing
+            }
+            (
+                HomeHarvestItem::Member { member, own_admin, is_self, position, total },
+                HomeItem::Member {
+                    member: standing_member,
+                    own_admin: standing_admin,
+                    is_self: standing_self,
+                    position: standing_position,
+                    total: standing_total,
+                },
+            ) => {
+                member_harvest_matches(member, standing_member)
+                    && own_admin == standing_admin
+                    && is_self == standing_self
+                    && position == standing_position
+                    && total == standing_total
+            }
+            (HomeHarvestItem::AndMore(text), HomeItem::AndMore(standing)) => text == standing,
+            (HomeHarvestItem::Exit, HomeItem::Exit) => true,
+            (HomeHarvestItem::Invite { link }, HomeItem::Invite { link: standing }) => {
+                link == standing
+            }
+            (
+                HomeHarvestItem::Settings { permissions },
+                HomeItem::Settings { permissions: standing },
+            ) => permissions == standing,
+            (HomeHarvestItem::ManageHead, HomeItem::ManageHead) => true,
+            (HomeHarvestItem::NoCandidates, HomeItem::NoCandidates) => true,
+            (
+                HomeHarvestItem::SubgroupForm { name, pending, focused },
+                HomeItem::SubgroupForm {
+                    name: standing_name,
+                    pending: standing_pending,
+                    focused: standing_focused,
+                },
+            ) => {
+                name == standing_name && pending == standing_pending && focused == standing_focused
+            }
+            (HomeHarvestItem::Danger, HomeItem::Danger) => true,
+            _ => false,
+        })
+}
+
+/// Harvest the home items' stops into the standing
+/// collection, building each item through `build` only
+/// when the cache key moved, the overview harvest's
+/// rule whole, identity leg and item index tagging
+/// included.
+fn harvest_home_stops(
+    locale: Locale,
+    items: &std::rc::Rc<[HomeItem]>,
+    build: impl FnMut(usize),
+) -> std::rc::Rc<[(FocusStop, usize)]> {
+    let cached = HOME_HARVEST.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        match &mut *slot {
+            Some((key, standing, stops))
+                if key.locale == locale && std::rc::Rc::ptr_eq(standing, items) =>
+            {
+                Some(stops.clone())
+            }
+            Some((key, standing, stops)) if home_harvest_matches(key, locale, items) => {
+                *standing = items.clone();
+                Some(stops.clone())
+            }
+            _ => None,
+        }
+    });
+    let stops = match cached {
+        Some(stops) => stops,
+        None => {
+            let mut build = build;
+            let mut harvested = Vec::new();
+            for index in 0..items.len() {
+                let (_, item_stops) = collect_focus_stops(None, || build(index));
+                harvested.extend(item_stops.into_iter().map(|stop| (stop, index)));
+            }
+            let stops: std::rc::Rc<[(FocusStop, usize)]> = harvested.into();
+            HOME_HARVEST.with(|slot| {
+                *slot.borrow_mut() =
+                    Some((home_harvest_key(locale, items), items.clone(), stops.clone()));
+            });
+            stops
+        }
+    };
+    for (stop, _) in stops.iter() {
+        register_interned_stop(stop.id.clone(), stop.label.clone(), stop.action.clone());
+    }
+    stops
+}
+
+/// Whether two photo seats hold the one picture: the
+/// same delivered image allocation, or no picture on
+/// either side. A fresh allocation rebuilds rather than
+/// risking a stale tile, and a seat form this rule does
+/// not name never matches, so it rebuilds too.
+fn photo_same(a: &Option<ImageSource>, b: &Option<ImageSource>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(ImageSource::Image(x)), Some(ImageSource::Image(y))) => std::sync::Arc::ptr_eq(x, y),
+        _ => false,
+    }
+}
+
+/// One group row as the snapshot caches read it: the
+/// harvest key whole, plus the photo seat the harvest
+/// leaves out because no stop reads it and the window
+/// row paints it.
+struct GroupSnapshotKey {
+    harvest: GroupHarvestKey,
+    photo: Option<ImageSource>,
+}
+
+fn group_snapshot_key(group: &GroupRow) -> GroupSnapshotKey {
+    GroupSnapshotKey { harvest: group_harvest_key(group), photo: group.photo.clone() }
+}
+
+fn group_snapshot_matches(key: &GroupSnapshotKey, group: &GroupRow) -> bool {
+    // The photo identity is the cheapest leg: a moved
+    // seat misses before the harvest legs walk at all.
+    photo_same(&key.photo, &group.photo) && group_harvest_matches(&key.harvest, group)
+}
+
+/// One member row as the home items cache reads it:
+/// the harvest key whole, plus the photo seat.
+struct MemberSnapshotKey {
+    harvest: MemberHarvestKey,
+    photo: Option<ImageSource>,
+}
+
+fn member_snapshot_key(member: &MemberRow) -> MemberSnapshotKey {
+    MemberSnapshotKey { harvest: member_harvest_key(member), photo: member.photo.clone() }
+}
+
+fn member_snapshot_matches(key: &MemberSnapshotKey, member: &MemberRow) -> bool {
+    // The group rule: photo identity before the walk.
+    photo_same(&key.photo, &member.photo) && member_harvest_matches(&key.harvest, member)
+}
+
+/// The overview snapshot cache key: every input an
+/// overview block paints, in painted order, the harvest
+/// key's legs plus the photo seats. The key stands
+/// whole and compares whole, never hashed, so a hit
+/// reuses exactly the snapshot the standing blocks
+/// would clone. Legs the overview never paints
+/// (description, members, invite, permissions) never
+/// invalidate.
+struct OverviewSnapshotKey {
+    blocks: Vec<OverviewSnapshotBlock>,
+}
+
+struct OverviewSnapshotBlock {
+    id: String,
+    name: String,
+    avatar_seed: u8,
+    photo: Option<ImageSource>,
+    announcement: Option<GroupSnapshotKey>,
+    preview: Vec<GroupSnapshotKey>,
+    has_more: bool,
+}
+
+thread_local! {
+    /// The last overview snapshot: one list's key and
+    /// its slim blocks, so a frame that repaints the
+    /// standing overview (scroll, hover, ring move)
+    /// hands the window closure the standing snapshot
+    /// instead of cloning every block again. One entry
+    /// bounds it; another list evicts and rebuilds
+    /// once.
+    static OVERVIEW_SNAPSHOT: std::cell::RefCell<
+        Option<(OverviewSnapshotKey, std::rc::Rc<[Community]>)>,
+    > = const { std::cell::RefCell::new(None) };
+
+    /// The last flattened home: one home's key and its
+    /// items, the overview snapshot's twin for the
+    /// flattening that stands in front of the home
+    /// harvest.
+    static HOME_ITEMS: std::cell::RefCell<
+        Option<(HomeItemsKey, std::rc::Rc<[HomeItem]>)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+fn overview_snapshot_key(communities: &[Community]) -> OverviewSnapshotKey {
+    OverviewSnapshotKey {
+        blocks: communities
+            .iter()
+            .map(|community| OverviewSnapshotBlock {
+                id: community.id.clone(),
+                name: community.name.clone(),
+                avatar_seed: community.avatar_seed,
+                photo: community.photo.clone(),
+                announcement: community.announcement.as_ref().map(group_snapshot_key),
+                preview: community
+                    .groups
+                    .iter()
+                    .filter(|group| !group.archived)
+                    .take(INLINE_GROUP_PREVIEW)
+                    .map(group_snapshot_key)
+                    .collect(),
+                has_more: community
+                    .groups
+                    .iter()
+                    .filter(|group| !group.archived)
+                    .take(INLINE_GROUP_PREVIEW + 1)
+                    .count()
+                    > INLINE_GROUP_PREVIEW,
+            })
+            .collect(),
+    }
+}
+
+fn overview_snapshot_matches(key: &OverviewSnapshotKey, communities: &[Community]) -> bool {
+    // Cheap legs first, whole list: per block the See
+    // all gate, the announcement shape, the preview
+    // count, the string lengths and the photo identity
+    // answer before any string content compares. The
+    // active run is counted and walked in place, so
+    // the walk allocates no preview vector, the
+    // harvest fallback rule carried to the snapshot in
+    // front of it. The string pass then compares
+    // whole, never hashed.
+    key.blocks.len() == communities.len()
+        && key.blocks.iter().zip(communities.iter()).all(|(cached, community)| {
+            let active = community.groups.iter().filter(|group| !group.archived);
+            cached.has_more
+                == (active.clone().take(INLINE_GROUP_PREVIEW + 1).count()
+                    > INLINE_GROUP_PREVIEW)
+                && cached.announcement.is_some() == community.announcement.is_some()
+                && cached.preview.len()
+                    == active.clone().take(INLINE_GROUP_PREVIEW).count()
+                && cached.id.len() == community.id.len()
+                && cached.name.len() == community.name.len()
+                && cached.avatar_seed == community.avatar_seed
+                && photo_same(&cached.photo, &community.photo)
+        })
+        && key.blocks.iter().zip(communities.iter()).all(|(cached, community)| {
+            if cached.id != community.id || cached.name != community.name {
+                return false;
+            }
+            let announcement = match (&cached.announcement, &community.announcement) {
+                (None, None) => true,
+                (Some(cached), Some(group)) => group_snapshot_matches(cached, group),
+                _ => false,
+            };
+            announcement
+                && cached
+                    .preview
+                    .iter()
+                    .zip(
+                        community
+                            .groups
+                            .iter()
+                            .filter(|group| !group.archived)
+                            .take(INLINE_GROUP_PREVIEW),
+                    )
+                    .all(|(cached, group)| group_snapshot_matches(cached, group))
+        })
+}
+
+/// The overview blocks owned for the window closure,
+/// cloned through `build` only when the snapshot key
+/// moved, the harvest cache's rule carried to the
+/// snapshot that stands in front of it.
+fn overview_snapshot_cached(
+    communities: &[Community],
+    build: impl FnOnce() -> Vec<Community>,
+) -> std::rc::Rc<[Community]> {
+    let cached = OVERVIEW_SNAPSHOT.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((key, snapshot)) if overview_snapshot_matches(key, communities) => {
+                Some(snapshot.clone())
+            }
+            _ => None,
+        }
+    });
+    match cached {
+        Some(snapshot) => snapshot,
+        None => {
+            let snapshot: std::rc::Rc<[Community]> = build().into();
+            OVERVIEW_SNAPSHOT.with(|slot| {
+                *slot.borrow_mut() =
+                    Some((overview_snapshot_key(communities), snapshot.clone()));
+            });
+            snapshot
+        }
+    }
+}
+
+/// The home items cache key: every input the flattening
+/// reads, whole. The community legs stand whole (group
+/// and member rows with their photo seats), the section
+/// words under the locale, the empty-groups row under
+/// the load, the expanders and the subgroup form under
+/// their state legs, the joinable rows under their
+/// joining flags in painted order, and the self member
+/// row under the own addresses. The key stands whole
+/// and compares whole, never hashed, so a hit reuses
+/// exactly the items the standing home would flatten.
+struct HomeItemsKey {
+    locale: Locale,
+    load: LoadState,
+    id: String,
+    description: Option<String>,
+    own_admin: bool,
+    announcement: Option<GroupSnapshotKey>,
+    groups: Vec<GroupSnapshotKey>,
+    other_groups: Vec<GroupSnapshotKey>,
+    members: Vec<MemberSnapshotKey>,
+    invite_link: Option<String>,
+    permissions: Option<CommunityPermissions>,
+    link_candidates: Vec<GroupSnapshotKey>,
+    desc_expanded: bool,
+    archive_open: bool,
+    add_group_open: bool,
+    link_picker_open: bool,
+    subgroup_name: String,
+    subgroup_pending: bool,
+    focused: Option<Field>,
+    joining: Vec<bool>,
+    own_addresses: Vec<String>,
+}
+
+fn home_items_key(props: &CommunitiesProps<'_>, community: &Community) -> HomeItemsKey {
+    let state = props.state;
+    HomeItemsKey {
+        locale: props.locale,
+        load: props.load.clone(),
+        id: community.id.clone(),
+        description: community.description.clone(),
+        own_admin: community.own_admin,
+        announcement: community.announcement.as_ref().map(group_snapshot_key),
+        groups: community.groups.iter().map(group_snapshot_key).collect(),
+        other_groups: community.other_groups.iter().map(group_snapshot_key).collect(),
+        members: community.members.iter().map(member_snapshot_key).collect(),
+        invite_link: community.invite_link.clone(),
+        permissions: community.permissions,
+        link_candidates: community.link_candidates.iter().map(group_snapshot_key).collect(),
+        desc_expanded: state.desc_expanded(&community.id),
+        archive_open: state.archive_open(&community.id),
+        add_group_open: state.add_group_open(&community.id),
+        link_picker_open: state.link_picker_open,
+        subgroup_name: state.subgroup_name.clone(),
+        subgroup_pending: state.subgroup_pending,
+        focused: state.focused,
+        joining: community.other_groups.iter().map(|group| state.is_joining(&group.id)).collect(),
+        own_addresses: props.own_addresses.to_vec(),
+    }
+}
+
+fn group_snapshot_list_matches(keys: &[GroupSnapshotKey], groups: &[GroupRow]) -> bool {
+    keys.len() == groups.len()
+        && keys.iter().zip(groups.iter()).all(|(key, group)| group_snapshot_matches(key, group))
+}
+
+fn home_items_matches(
+    key: &HomeItemsKey,
+    props: &CommunitiesProps<'_>,
+    community: &Community,
+) -> bool {
+    let state = props.state;
+    // Cheap legs first, whole home: locale, the load
+    // shape and its message length, the state and
+    // scalar legs, every list length, the announcement
+    // shape and the string lengths answer before any
+    // group, member or string content walks, so an
+    // expander flip or a moved count misses without
+    // walking a roster. The content pass then compares
+    // whole, never hashed, the harvest walk rule
+    // carried to the flattening in front of it.
+    key.locale == props.locale
+        && match (&key.load, props.load) {
+            (LoadState::Ready, LoadState::Ready) => true,
+            (LoadState::Loading, LoadState::Loading) => true,
+            (LoadState::Failed(cached), LoadState::Failed(standing)) => {
+                cached.len() == standing.len()
+            }
+            _ => false,
+        }
+        && key.own_admin == community.own_admin
+        && key.permissions == community.permissions
+        && key.desc_expanded == state.desc_expanded(&community.id)
+        && key.archive_open == state.archive_open(&community.id)
+        && key.add_group_open == state.add_group_open(&community.id)
+        && key.link_picker_open == state.link_picker_open
+        && key.subgroup_pending == state.subgroup_pending
+        && key.focused == state.focused
+        && key.announcement.is_some() == community.announcement.is_some()
+        && key.groups.len() == community.groups.len()
+        && key.other_groups.len() == community.other_groups.len()
+        && key.members.len() == community.members.len()
+        && key.link_candidates.len() == community.link_candidates.len()
+        && key.joining.len() == community.other_groups.len()
+        && key.own_addresses.len() == props.own_addresses.len()
+        && key.id.len() == community.id.len()
+        && key.description.as_ref().map(String::len)
+            == community.description.as_ref().map(String::len)
+        && key.invite_link.as_ref().map(String::len)
+            == community.invite_link.as_ref().map(String::len)
+        && key.subgroup_name.len() == state.subgroup_name.len()
+        && key
+            .own_addresses
+            .iter()
+            .zip(props.own_addresses.iter())
+            .all(|(cached, standing)| cached.len() == standing.len())
+        && key.load == *props.load
+        && key.id == community.id
+        && key.description == community.description
+        && match (&key.announcement, &community.announcement) {
+            (None, None) => true,
+            (Some(cached), Some(group)) => group_snapshot_matches(cached, group),
+            _ => false,
+        }
+        && group_snapshot_list_matches(&key.groups, &community.groups)
+        && group_snapshot_list_matches(&key.other_groups, &community.other_groups)
+        && key
+            .members
+            .iter()
+            .zip(community.members.iter())
+            .all(|(cached, member)| member_snapshot_matches(cached, member))
+        && key.invite_link == community.invite_link
+        && group_snapshot_list_matches(&key.link_candidates, &community.link_candidates)
+        && key.subgroup_name == state.subgroup_name
+        && key
+            .joining
+            .iter()
+            .zip(community.other_groups.iter())
+            .all(|(joining, group)| *joining == state.is_joining(&group.id))
+        && key.own_addresses.as_slice() == props.own_addresses
+}
+
+/// The flattened home items owned for the window
+/// closure, built through `build` only when the items
+/// key moved, the overview snapshot's rule whole.
+fn home_items_cached(
+    props: &CommunitiesProps<'_>,
+    community: &Community,
+    build: impl FnOnce() -> Vec<HomeItem>,
+) -> std::rc::Rc<[HomeItem]> {
+    let cached = HOME_ITEMS.with(|slot| {
+        let slot = slot.borrow();
+        match &*slot {
+            Some((key, items)) if home_items_matches(key, props, community) => Some(items.clone()),
+            _ => None,
+        }
+    });
+    match cached {
+        Some(items) => items,
+        None => {
+            let items: std::rc::Rc<[HomeItem]> = build().into();
+            HOME_ITEMS.with(|slot| {
+                *slot.borrow_mut() =
+                    Some((home_items_key(props, community), items.clone()));
+            });
+            items
+        }
+    }
+}
+
 // ----------------------------------------------------------------
 // Render helpers
 // ----------------------------------------------------------------
@@ -1505,7 +3070,7 @@ impl<'a> CommunitiesProps<'a> {
 #[allow(clippy::too_many_arguments)]
 fn icon_button<T: 'static>(
     theme: Theme,
-    id: (&'static str, usize),
+    id: impl Into<String>,
     icon: Icon,
     label: String,
     color: Color,
@@ -1513,6 +3078,8 @@ fn icon_button<T: 'static>(
     weak: &gpui::WeakEntity<T>,
     on_action: CommunitiesHandler<T>,
 ) -> Stateful<Div> {
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::button(label);
     let button = div()
         .id(id)
@@ -1524,6 +3091,7 @@ fn icon_button<T: 'static>(
         .justify_center()
         .cursor_pointer()
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .when(focused, |button| button.border_2().border_color(theme.colors.focus_ring.gpui()))
         .child(icons::element(icon, icons::SIZE_MENU, color, false))
         .on_click(crate::r#virtual::dispatch(weak, on_action, action, true));
     node.apply(button)
@@ -1545,6 +3113,7 @@ fn pill_button<T: 'static>(
     on_action: CommunitiesHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let focused = enabled && register_focus_stop(id, &label, action.clone());
     let node = a11y::button(label.clone()).with_disabled(!enabled);
     let button = div()
         .id(id)
@@ -1556,9 +3125,10 @@ fn pill_button<T: 'static>(
         .items_center()
         .justify_center()
         .gap(px(theme.spacing.s2))
+        .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
-        .child(label);
+        .child(div().min_w(px(0.0)).overflow_hidden().truncate().whitespace_nowrap().child(label));
     let button = if !enabled {
         button.bg(colors.bg_search.gpui()).text_color(colors.text_faint.gpui())
     } else if primary && danger {
@@ -1587,26 +3157,39 @@ fn pill_button<T: 'static>(
 /// when fetched, else the native default form. Never a
 /// fake photo, and the mark is decorative to assistive
 /// tech (the row names the person or group).
-fn avatar(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> AnyElement {
-    crate::avatar::element(theme, name, crate::avatar::AvatarKind::Person, photo, size)
+fn avatar(
+    theme: Theme,
+    name: &str,
+    seed: u8,
+    photo: Option<&ImageSource>,
+    size: f32,
+) -> AnyElement {
+    crate::avatar::seeded(theme, name, crate::avatar::AvatarKind::Person, photo, size, seed)
 }
 
 fn avatar_kind(
     theme: Theme,
     name: &str,
     kind: crate::avatar::AvatarKind,
+    seed: u8,
     photo: Option<&ImageSource>,
     size: f32,
 ) -> AnyElement {
-    crate::avatar::element(theme, name, kind, photo, size)
+    crate::avatar::seeded(theme, name, kind, photo, size, seed)
 }
 
 /// The community tile: the picture on the rounded
 /// square when fetched, else the communities glyph in
 /// the identity tint pair. Communities wear the square, groups
 /// and people wear the circle, the native distinction.
-fn community_tile(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> AnyElement {
-    crate::avatar::element(theme, name, crate::avatar::AvatarKind::Community, photo, size)
+fn community_tile(
+    theme: Theme,
+    name: &str,
+    seed: u8,
+    photo: Option<&ImageSource>,
+    size: f32,
+) -> AnyElement {
+    crate::avatar::seeded(theme, name, crate::avatar::AvatarKind::Community, photo, size, seed)
 }
 
 /// Section header: semibold label at the panel inset.
@@ -1615,7 +3198,10 @@ fn section_label(theme: Theme, label: String) -> Div {
         .px(px(theme.spacing.s4))
         .pt(px(theme.spacing.s4))
         .pb(px(theme.spacing.s1))
-        .text_size(px(15.0))
+        .overflow_hidden()
+        .truncate()
+        .whitespace_nowrap()
+        .text_size(px(theme.type_scale.dialog_body))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.colors.text_primary.gpui())
         .child(label)
@@ -1625,7 +3211,7 @@ fn section_label(theme: Theme, label: String) -> Div {
 /// at caption size. A stored locale key resolves here
 /// so a locale switch rewords it; a backend message
 /// paints verbatim.
-fn error_line(theme: Theme, locale: Locale, error: &str) -> Div {
+fn error_line(theme: Theme, locale: Locale, id: &'static str, error: &str) -> Stateful<Div> {
     let text = if error.starts_with("community.")
         || error.starts_with("groups.")
         || error.starts_with("communities.")
@@ -1634,12 +3220,17 @@ fn error_line(theme: Theme, locale: Locale, error: &str) -> Div {
     } else {
         error.to_owned()
     };
-    div()
-        .pt(px(theme.spacing.s2))
-        .text_size(px(theme.type_scale.caption))
-        .line_height(px(theme.type_scale.leading_caption))
-        .text_color(theme.colors.danger.gpui())
-        .child(text)
+    let node = a11y::alert(text.clone());
+    node.apply(
+        div()
+            .id(id)
+            .pt(px(theme.spacing.s2))
+            .min_w(px(0.0))
+            .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
+            .text_color(theme.colors.danger.gpui())
+            .child(text),
+    )
 }
 
 /// Loading rows: neutral bars at row rhythm, never the
@@ -1668,10 +3259,10 @@ fn loading_rows(theme: Theme, count: usize) -> Div {
                     .flex_col()
                     .gap(px(theme.spacing.s2))
                     .child(
-                        div().h(px(12.0)).w(px(140.0)).rounded(px(6.0)).bg(colors.bg_tile.gpui()),
+                        div().h(px(12.0)).w(px(140.0)).rounded_full().bg(colors.bg_tile.gpui()),
                     )
                     .child(
-                        div().h(px(10.0)).w(px(90.0)).rounded(px(5.0)).bg(colors.bg_tile.gpui()),
+                        div().h(px(10.0)).w(px(90.0)).rounded_full().bg(colors.bg_tile.gpui()),
                     ),
             )
     }))
@@ -1680,8 +3271,12 @@ fn loading_rows(theme: Theme, count: usize) -> Div {
 /// A labeled text field row: caption label over the
 /// field, the caller's value or the field's own
 /// placeholder in the search rung, never the label
-/// repeated inside. Editing is the caller's text field;
-/// the row asks for focus.
+/// repeated inside. A single-line value ellipsizes
+/// inside the field instead of widening or wrapping
+/// the form; a multiline value wraps. A disabled field
+/// (its submit is in flight) rests: no focus ask, no
+/// clear control, and the a11y node says so. Editing
+/// is the caller's text field; the row asks for focus.
 #[allow(clippy::too_many_arguments)]
 fn text_field<T: 'static>(
     theme: Theme,
@@ -1691,6 +3286,7 @@ fn text_field<T: 'static>(
     placeholder: &str,
     value: &str,
     multiline: bool,
+    enabled: bool,
     field: Field,
     focused: Option<Field>,
     weak: &gpui::WeakEntity<T>,
@@ -1698,11 +3294,14 @@ fn text_field<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let empty = value.is_empty();
+    let ring_focused =
+        enabled && register_focus_stop(id, &label, CommunitiesAction::FocusField(field));
     let node = if multiline {
         a11y::multiline_input(label.clone(), value.to_owned(), placeholder.to_owned())
     } else {
         a11y::text_input(label.clone(), value.to_owned(), placeholder.to_owned())
-    };
+    }
+    .with_disabled(!enabled);
     let mut row = div()
         .id(id)
         .min_h(px(if multiline { 76.0 } else { theme.layout.search_pill }))
@@ -1714,27 +3313,44 @@ fn text_field<T: 'static>(
         .rounded(px(theme.radius.small))
         .bg(colors.bg_search.gpui())
         .border_1()
-        .border_color(if focused == Some(field) { colors.accent } else { colors.bg_search }.gpui())
-        .cursor_pointer()
-        .child(
-            div()
+        .border_color(
+            if enabled && focused == Some(field) { colors.accent } else { colors.bg_search }
+                .gpui(),
+        )
+        .when(ring_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
+        .child({
+            let mut painted = div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
-                .text_color(if empty { colors.text_secondary } else { colors.text_primary }.gpui())
-                .child(if empty { placeholder.to_owned() } else { value.to_owned() }),
-        )
-        .on_click(crate::r#virtual::dispatch(
+                .text_color(
+                    if empty || !enabled { colors.text_secondary } else { colors.text_primary }
+                        .gpui(),
+                )
+                .child(if empty { placeholder.to_owned() } else { value.to_owned() });
+            if !multiline {
+                painted = painted.truncate().whitespace_nowrap();
+            }
+            painted
+        });
+    if enabled {
+        row = row.cursor_pointer().on_click(crate::r#virtual::dispatch(
             weak,
             on_action,
             CommunitiesAction::FocusField(field),
             false,
         ));
-    if field == Field::JoinLink && !empty {
-        let clear_node = a11y::button(s("search.clear", locale).to_owned());
+    }
+    if field == Field::JoinLink && !empty && enabled {
+        let clear_label = s("search.clear", locale).to_owned();
+        let clear_id = format!("{id}-clear");
+        let clear_focused =
+            register_focus_stop(&clear_id, &clear_label, CommunitiesAction::ClearJoinLink);
+        let clear_node = a11y::button(clear_label);
         let clear = div()
-            .id((id, 1usize))
+            .id(clear_id)
             .size(px(40.0))
             .flex_none()
             .rounded_full()
@@ -1743,6 +3359,7 @@ fn text_field<T: 'static>(
             .justify_center()
             .cursor_pointer()
             .hover(|style| style.bg(colors.bg_tile.gpui()))
+            .when(clear_focused, |disc| disc.border_2().border_color(colors.focus_ring.gpui()))
             .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
             .on_click(crate::r#virtual::dispatch(
                 weak,
@@ -1758,6 +3375,10 @@ fn text_field<T: 'static>(
         .gap(px(theme.spacing.s1_5))
         .child(
             div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_secondary.gpui())
                 .child(label),
@@ -1778,11 +3399,32 @@ enum GroupTrailing {
     None,
 }
 
-/// One group row: avatar or announcement tile, title,
-/// preview or member line, and the trailing slot. The
-/// whole row takes the tap except where a kebab stands;
-/// there the open target stops short of it so the two
-/// never compete, the egui construction.
+/// The unread badge height and minimum width, the chat
+/// row's `BADGE_H`; the mention circle stands at the
+/// same height, its circle form.
+const BADGE_H: f32 = 20.0;
+
+/// The unread pill's count form, the shared badge
+/// formatter the chat list reads: exact below a
+/// thousand, then the floored `K+` or `M+` form, never
+/// the raw count widening the pill without bound.
+fn unread_label(count: u32) -> String {
+    crate::platform::format_count(u64::from(count))
+}
+
+/// One group row: avatar or announcement tile, then the
+/// shared chat row's two lines. A chat row carries the
+/// title beside the time and mute bell, and the preview
+/// or member line beside the pin, the mention circle
+/// and the unread pill at the right edge, so each line
+/// truncates into the width its own trailing cluster
+/// leaves instead of both lines truncating against one
+/// stacked trailing column. A managed or joinable row
+/// keeps the plain title over preview, its kebab or
+/// Link pill at the right edge, the egui construction.
+/// The whole row takes the tap except where a kebab
+/// stands; there the open target stops short of it so
+/// the two never compete.
 #[allow(clippy::too_many_arguments)]
 fn group_row<T: 'static>(
     theme: Theme,
@@ -1795,6 +3437,7 @@ fn group_row<T: 'static>(
     action: CommunitiesAction,
     position: usize,
     total: usize,
+    overview: bool,
     weak: &gpui::WeakEntity<T>,
     on_action: CommunitiesHandler<T>,
 ) -> Div {
@@ -1807,74 +3450,96 @@ fn group_row<T: 'static>(
         group.pinned,
         locale,
     );
+    let row_id = format!("{}-{}", id.0, id.1);
+    let focused = trailing != GroupTrailing::LinkPill
+        && register_focus_stop(&row_id, &label, action.clone());
     let node = a11y::list_item(label, false, position, total);
+    let mobile = mobile_panel(theme);
+    let leading_size = if mobile { MOBILE_CHILD_AVATAR } else { AVATAR };
     let leading: AnyElement = if announcement {
         // The announcement group wears the community's
         // rounded-square tile with the megaphone, as in
         // WhatsApp; its own photo never paints here.
+        let (tile_fill, tile_glyph) = announcement_tile_pair(theme);
         div()
-            .size(px(AVATAR))
+            .size(px(leading_size))
             .flex_none()
             .rounded(px(theme.radius.small))
-            .bg(colors.bg_tile.gpui())
+            .bg(tile_fill.gpui())
             .flex()
             .items_center()
             .justify_center()
-            .child(icons::element(Icon::Megaphone, icons::SIZE_LARGE, colors.text_secondary, false))
+            .child(icons::element(Icon::Megaphone, icons::SIZE_LARGE, tile_glyph, false))
             .into_any_element()
     } else {
         avatar_kind(
             theme,
             &group.title,
             crate::avatar::AvatarKind::Group,
+            group.avatar_seed,
             group.photo.as_ref(),
-            AVATAR,
+            leading_size,
         )
     };
+    // Below the native width the avatar centres in
+    // the 52 pt tile column, so the label lands on
+    // the community header label seat; the desktop
+    // row paints the avatar at its own edge.
+    let leading: AnyElement = if mobile {
+        div()
+            .w(px(MOBILE_TILE))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(leading)
+            .into_any_element()
+    } else {
+        leading
+    };
+    let subtitle = subtitle.filter(|line| !line.is_empty());
+    let title = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .truncate()
+        .whitespace_nowrap()
+        .text_size(px(theme.type_scale.body))
+        .line_height(px(theme.type_scale.leading_body))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(colors.text_primary.gpui())
+        .child(group.title.clone());
+    let preview = subtitle.map(|line| {
+        div()
+            .flex_1()
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .truncate()
+            .whitespace_nowrap()
+            .text_size(px(theme.type_scale.body2))
+            .line_height(px(theme.type_scale.leading_body2))
+            .text_color(colors.text_secondary.gpui())
+            .child(line)
+    });
     let mut text = div()
         .flex_1()
         .min_w(px(0.0))
         .overflow_hidden()
         .flex()
         .flex_col()
-        .gap(px(theme.spacing.half))
-        .child(
-            div()
-                .overflow_hidden()
-                .truncate()
-                .text_size(px(theme.type_scale.body))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.text_primary.gpui())
-                .child(group.title.clone()),
-        );
-    if let Some(line) = subtitle.filter(|line| !line.is_empty()) {
-        text = text.child(
-            div()
-                .overflow_hidden()
-                .truncate()
-                .text_size(px(theme.type_scale.body2))
-                .text_color(colors.text_secondary.gpui())
-                .child(line),
-        );
-    }
-    let mut row = div()
-        .id(id)
-        .min_h(px(ROW_H))
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s2))
-        .flex()
-        .items_center()
-        .gap(px(theme.spacing.s3))
-        .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(leading)
-        .child(text);
-    match trailing {
-        GroupTrailing::Chat => {
-            let mut side =
-                div().flex_none().flex().flex_col().items_end().gap(px(theme.spacing.s1));
+        .gap(px(theme.spacing.half));
+    if trailing == GroupTrailing::Chat {
+        // Title line: the title ellipsizes into the width
+        // the time and mute bell leave, the chat row's
+        // own cluster at the right edge.
+        let mut title_line = div().flex().items_center().gap(px(theme.spacing.s2)).child(title);
+        if !group.time.is_empty() || group.muted {
+            let mut cluster = div().flex_none().flex().items_center().gap(px(theme.spacing.s2));
             if !group.time.is_empty() {
-                side = side.child(
+                cluster = cluster.child(
                     div()
+                        .flex_none()
+                        .whitespace_nowrap()
                         .text_size(px(theme.type_scale.caption))
                         .text_color(
                             if group.unread > 0 && !group.muted {
@@ -1887,55 +3552,114 @@ fn group_row<T: 'static>(
                         .child(group.time.clone()),
                 );
             }
-            let mut marks = div().flex().items_center().gap(px(theme.spacing.s1));
-            if group.pinned {
-                marks = marks.child(icons::element(
-                    Icon::Pin,
-                    icons::SIZE_ROW,
-                    colors.text_faint,
-                    false,
-                ));
-            }
             if group.muted {
-                marks = marks.child(icons::element(
+                cluster = cluster.child(icons::element(
                     Icon::BellOff,
                     icons::SIZE_ROW,
                     colors.text_faint,
                     false,
                 ));
             }
+            title_line = title_line.child(cluster);
+        }
+        text = text.child(title_line);
+        // Preview line: the preview ellipsizes into the
+        // width the pin, mention circle and unread pill
+        // leave. The line stands while marks stand even
+        // with no preview, so the pill keeps its seat
+        // under the time instead of rising beside the
+        // title.
+        let has_marks = group.pinned || group.mentions > 0 || group.unread > 0;
+        if preview.is_some() || has_marks {
+            let mut line = div().flex().items_center().gap(px(theme.spacing.s1_5));
+            line = match preview {
+                Some(preview) => line.child(preview),
+                None => line.child(div().flex_1()),
+            };
+            if group.pinned {
+                line = line.child(icons::element(
+                    Icon::Pin,
+                    icons::SIZE_BADGE,
+                    colors.text_faint,
+                    false,
+                ));
+            }
             if group.mentions > 0 {
-                marks = marks.child(
+                // The mention circle, the badge component's
+                // circle form in the badge fill and ink
+                // even on a muted group, the chat row's
+                // treatment; never a bare accent at-sign.
+                line = line.child(
                     div()
-                        .text_size(px(theme.type_scale.body2))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(colors.accent.gpui())
+                        .size(px(BADGE_H))
+                        .flex_none()
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(colors.badge_bg.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(colors.badge_text.gpui())
                         .child("@"),
                 );
             }
             if group.unread > 0 {
-                marks = marks.child(
+                // Muted groups wear the grey muted
+                // derivation, the chat row's treatment
+                // (`Colors::muted_badge`).
+                let (fill, ink) = if group.muted {
+                    colors.muted_badge()
+                } else {
+                    (colors.badge_bg, colors.badge_text)
+                };
+                line = line.child(
                     div()
-                        .min_w(px(20.0))
-                        .h(px(20.0))
+                        .min_w(px(BADGE_H))
+                        .h(px(BADGE_H))
+                        .flex_none()
                         .px(px(theme.spacing.s1_5))
                         .rounded_full()
                         .flex()
                         .items_center()
                         .justify_center()
-                        .bg(if group.muted { colors.bg_tile_alt } else { colors.badge_bg }.gpui())
+                        .bg(fill.gpui())
                         .text_size(px(theme.type_scale.caption))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(
-                            if group.muted { colors.text_secondary } else { colors.badge_text }
-                                .gpui(),
-                        )
-                        .child(group.unread.to_string()),
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(ink.gpui())
+                        .child(unread_label(group.unread)),
                 );
             }
-            side = side.child(marks);
-            row = row.child(side);
+            text = text.child(line);
         }
+    } else {
+        text = text.child(title);
+        if let Some(preview) = preview {
+            text = text.child(preview);
+        }
+    }
+    let mut row = div()
+        .id(row_id)
+        .min_h(px(if mobile { MOBILE_CHILD_ROW_H } else { ROW_H }))
+        .pl(px(if mobile { MOBILE_ROW_PAD_LEFT } else { theme.spacing.s4 }))
+        .pr(px(theme.spacing.s4))
+        .when(!mobile, |row| row.py(px(theme.spacing.s2)))
+        .when(mobile && overview, |row| row.pb(px(MOBILE_CHILD_BOTTOM_PAD)))
+        .flex()
+        .items_center()
+        .gap(px(if mobile {
+            MOBILE_HEADER_LABEL_GAP
+        } else {
+            theme.spacing.s3
+        }))
+        .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
+        .child(leading)
+        .child(text);
+    match trailing {
+        // The chat row's marks ride its two lines above;
+        // no trailing column stands beside them.
+        GroupTrailing::Chat => {}
         GroupTrailing::LinkPill => {
             // A quiet tinted outline pill, never a filled
             // button sitting inside a list row. The pill
@@ -1943,9 +3667,14 @@ fn group_row<T: 'static>(
             // row itself takes no tap, so a stray click
             // on the candidate never links it.
             let pill_label = format!("{}: {}", s("community.link", locale), group.title);
+            let pill_focused = register_focus_stop(
+                &format!("communities-link-pill-{}", id.1),
+                &pill_label,
+                action.clone(),
+            );
             let node = a11y::button(pill_label);
             let pill = div()
-                .id(("communities-link-pill", id.1))
+                .id(format!("communities-link-pill-{}", id.1))
                 .flex_none()
                 .min_h(px(40.0))
                 .px(px(theme.spacing.s3))
@@ -1957,6 +3686,7 @@ fn group_row<T: 'static>(
                 .justify_center()
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.chip_active.gpui()))
+                .when(pill_focused, |pill| pill.border_2().border_color(colors.focus_ring.gpui()))
                 .text_size(px(theme.type_scale.body2))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.accent.gpui())
@@ -1967,7 +3697,7 @@ fn group_row<T: 'static>(
         GroupTrailing::Kebab => {
             row = row.child(icon_button(
                 theme,
-                group_kebab_id(id),
+                format!("{}-{}", group_kebab_id(id).0, group_kebab_id(id).1),
                 Icon::MoreVert,
                 format!("{}: {}", s("conversation.more_options", locale), group.title),
                 colors.text_secondary,
@@ -2048,7 +3778,9 @@ fn member_row<T: 'static>(
             .min_w(px(0.0))
             .overflow_hidden()
             .truncate()
+            .whitespace_nowrap()
             .text_size(px(theme.type_scale.body))
+            .line_height(px(theme.type_scale.leading_body))
             .font_weight(FontWeight::MEDIUM)
             .text_color(colors.text_primary.gpui())
             .child(name),
@@ -2063,6 +3795,7 @@ fn member_row<T: 'static>(
                 .max_w(px(140.0))
                 .overflow_hidden()
                 .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.accent.gpui())
                 .child(label),
@@ -2077,7 +3810,7 @@ fn member_row<T: 'static>(
         .flex()
         .items_center()
         .gap(px(theme.spacing.s3))
-        .child(avatar(theme, &member.label, member.photo.as_ref(), AVATAR))
+        .child(avatar(theme, &member.label, crate::avatar::seed_for_identity(&member.address), member.photo.as_ref(), AVATAR))
         .child(text);
     let trailing = member_trailing(member.admin, detail);
     if !trailing.is_empty() {
@@ -2093,12 +3826,21 @@ fn member_row<T: 'static>(
                     .bg(colors.accent.gpui())
                     .flex()
                     .items_center()
+                    .whitespace_nowrap()
                     .text_size(px(MEMBER_ADMIN_PILL_TEXT))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(colors.on_accent.gpui())
                     .child(s("profile.group_admin", locale).to_owned()),
+                // The number truncates inside its own cap
+                // instead of driving the name out of the
+                // row or pushing the admin pill and kebab
+                // past the panel edge.
                 MemberTrailing::Number(number) => div()
                     .flex_none()
+                    .max_w(px(140.0))
+                    .overflow_hidden()
+                    .truncate()
+                    .whitespace_nowrap()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_faint.gpui())
                     .child(number),
@@ -2109,7 +3851,7 @@ fn member_row<T: 'static>(
     if own_admin && !is_self {
         row = row.child(icon_button(
             theme,
-            ("communities-member-kebab", position),
+            format!("communities-member-kebab-{position}"),
             Icon::MoreVert,
             format!("{}: {}", s("conversation.more_options", locale), member.label),
             colors.text_secondary,
@@ -2125,10 +3867,15 @@ fn member_row<T: 'static>(
 // Overview
 // ----------------------------------------------------------------
 
-/// The lead row: New community, an accent squircle
-/// carrying the communities glyph where the cover thumbs
-/// sit, no trailing chevron. It opens the create page;
-/// the backend exposes a real creation command, so the
+/// The lead row: New community, a squircle carrying
+/// the communities glyph where the cover thumbs sit,
+/// no trailing chevron. At the native width the tile
+/// is the accent squircle; below it the frozen
+/// Android construction stands: the larger grey
+/// tile, its light glyph, and the green plus badge
+/// on the corner, seated under the title at the
+/// frame's rhythm. It opens the create page; the
+/// backend exposes a real creation command, so the
 /// row is a working entry, not a placeholder.
 fn new_community_row<T: 'static>(
     theme: Theme,
@@ -2137,34 +3884,88 @@ fn new_community_row<T: 'static>(
     on_action: CommunitiesHandler<T>,
 ) -> Div {
     let colors = theme.colors;
+    let mobile = mobile_panel(theme);
     let label = s("community.new", locale).to_owned();
+    let focused =
+        register_focus_stop("communities-new-row", &label, CommunitiesAction::OpenCreate);
     let node = a11y::button(label.clone());
+    let (tile_fill, tile_glyph) = new_community_tile_pair(theme);
+    let tile = div()
+        .size(px(overview_tile(theme)))
+        .flex_none()
+        .rounded(px(theme.radius.small))
+        .bg(tile_fill.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icons::element(
+            Icon::Communities,
+            if mobile { MOBILE_TILE_GLYPH } else { TILE * 0.57 },
+            tile_glyph,
+            true,
+        ));
+    // The badge assembly: the tile with the green
+    // plus disc overhanging its bottom right corner
+    // inside a panel-coloured ring, the frozen
+    // frame's seat. Desktop paints the tile alone.
+    let leading = if mobile {
+        div()
+            .relative()
+            .flex_none()
+            .w(px(MOBILE_TILE + 4.0))
+            .h(px(MOBILE_TILE + 2.0))
+            .child(tile)
+            .child(
+                div()
+                    .absolute()
+                    .left(px(MOBILE_TILE + 4.0 - MOBILE_BADGE))
+                    .top(px(MOBILE_TILE + 2.0 - MOBILE_BADGE))
+                    .size(px(MOBILE_BADGE))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(colors.bg_panel.gpui())
+                    .bg(mobile_badge_fill(theme).gpui())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icons::element(
+                        Icon::Plus,
+                        icons::SIZE_ROW - 2.0,
+                        colors.on_accent,
+                        true,
+                    )),
+            )
+    } else {
+        tile
+    };
     let row = div()
         .id("communities-new-row")
         .min_h(px(ROW_H))
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s2))
+        .pl(px(if mobile { MOBILE_ROW_PAD_LEFT } else { theme.spacing.s4 }))
+        .pr(px(theme.spacing.s4))
+        .when(mobile, |row| row.pt(px(MOBILE_NEW_ROW_TOP)).pb(px(theme.spacing.s3_5)))
+        .when(!mobile, |row| row.py(px(theme.spacing.s2)))
         .flex()
         .items_center()
-        .gap(px(theme.spacing.s3))
+        .gap(px(if mobile { MOBILE_LABEL_GAP } else { theme.spacing.s3 }))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(
-            div()
-                .size(px(TILE))
-                .flex_none()
-                .rounded(px(theme.radius.small))
-                .bg(colors.accent.gpui())
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icons::element(Icon::Communities, TILE * 0.57, colors.on_accent, true)),
-        )
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
+        .child(leading)
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.body))
-                .font_weight(FontWeight::MEDIUM)
+                .line_height(px(theme.type_scale.leading_body))
+                // The frozen frame's label stands at
+                // regular weight (3 px median stem at
+                // the capture scale); medium painted
+                // 4 px stems. Desktop keeps medium.
+                .font_weight(if mobile { FontWeight::NORMAL } else { FontWeight::MEDIUM })
                 .text_color(colors.text_primary.gpui())
                 .child(label),
         )
@@ -2182,7 +3983,11 @@ fn new_community_row<T: 'static>(
 /// child row's trailing time and badge always land inside
 /// the panel edge.
 fn overview_child_width(panel: f32, inset: f32) -> f32 {
-    (panel - CHILD_INDENT - inset).max(0.0)
+    if panel.is_finite() && inset.is_finite() {
+        (panel.clamp(0.0, 16_384.0) - CHILD_INDENT - inset.clamp(0.0, 16_384.0)).clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    }
 }
 
 /// See all row height in the overview (egui 36, the
@@ -2201,7 +4006,11 @@ fn see_all_text_inset(theme: Theme) -> f32 {
 /// One community in the overview: the header row, then
 /// its announcement row and preview groups indented on
 /// the connector hairline, then See all while more
-/// groups stand behind it.
+/// groups stand behind it. Below the native width the
+/// frozen Android section stands instead: the header
+/// at the measured rhythm over a full width divider,
+/// the rows flush under it, and See all as a chevron
+/// row on the group label seat.
 fn overview_community<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -2212,25 +4021,50 @@ fn overview_community<T: 'static>(
     on_action: CommunitiesHandler<T>,
 ) -> Div {
     let colors = theme.colors;
+    let mobile = mobile_panel(theme);
+    let header_focused = register_focus_stop(
+        &format!("communities-header-{index}"),
+        &community.name,
+        CommunitiesAction::OpenHome(community.id.clone()),
+    );
     let node = a11y::list_item(community.name.clone(), false, index + 1, total);
     let header = div()
-        .id(("communities-header", index))
+        .id(format!("communities-header-{index}"))
         .min_h(px(HEADER_ROW_H))
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s2))
+        .pl(px(if mobile { MOBILE_ROW_PAD_LEFT } else { theme.spacing.s4 }))
+        .pr(px(theme.spacing.s4))
+        .when(mobile, |header| {
+            header
+                .pt(px(MOBILE_SECTION_TOP))
+                .pb(px(MOBILE_SECTION_HEADER_BOTTOM))
+        })
+        .when(!mobile, |header| header.py(px(theme.spacing.s2)))
         .flex()
         .items_center()
-        .gap(px(theme.spacing.s3))
+        .gap(px(if mobile_panel(theme) {
+            MOBILE_HEADER_LABEL_GAP
+        } else {
+            theme.spacing.s3
+        }))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
-        .child(community_tile(theme, &community.name, community.photo.as_ref(), TILE))
+        .when(header_focused, |header| header.border_2().border_color(colors.focus_ring.gpui()))
+        .child(community_tile(
+            theme,
+            &community.name,
+            community.avatar_seed,
+            community.photo.as_ref(),
+            overview_tile(theme),
+        ))
         .child(
             div()
                 .flex_1()
                 .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.body))
+                .line_height(px(theme.type_scale.leading_body))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.text_primary.gpui())
                 .child(community.name.clone()),
@@ -2246,11 +4080,11 @@ fn overview_community<T: 'static>(
     let mut children = div().flex().flex_col();
     let mut position = 0usize;
     if let Some(announcement) = &community.announcement {
-        position += 1;
+        position = position.saturating_add(1);
         children = children.child(group_row(
             theme,
             locale,
-            ("communities-child", index * 100 + position),
+            ("communities-child", index.saturating_mul(100).saturating_add(position)),
             announcement,
             true,
             announcement.preview.clone(),
@@ -2258,16 +4092,17 @@ fn overview_community<T: 'static>(
             CommunitiesAction::OpenChat(announcement.id.clone()),
             position,
             child_total,
+            true,
             weak,
             on_action,
         ));
     }
     for group in &preview {
-        position += 1;
+        position = position.saturating_add(1);
         children = children.child(group_row(
             theme,
             locale,
-            ("communities-child", index * 100 + position),
+            ("communities-child", index.saturating_mul(100).saturating_add(position)),
             group,
             false,
             group.preview.clone(),
@@ -2275,24 +4110,57 @@ fn overview_community<T: 'static>(
             CommunitiesAction::OpenChat(group.id.clone()),
             position,
             child_total,
+            true,
             weak,
             on_action,
         ));
     }
     if community.has_more_groups() {
         let label = s("community.see_all", locale).to_owned();
+        let see_all_focused = register_focus_stop(
+            &format!("communities-see-all-{index}"),
+            &label,
+            CommunitiesAction::OpenHome(community.id.clone()),
+        );
         let see_all_node = a11y::button(label.clone());
         let see_all = div()
-            .id(("communities-see-all", index))
-            .min_h(px(SEE_ALL_ROW_H))
-            .pl(px(see_all_text_inset(theme)))
+            .id(format!("communities-see-all-{index}"))
+            .min_h(px(if mobile { MOBILE_SEE_ALL_H } else { SEE_ALL_ROW_H }))
+            .when(mobile, |row| row.pl(px(MOBILE_ROW_PAD_LEFT)))
+            .when(!mobile, |row| row.pl(px(see_all_text_inset(theme))))
             .pr(px(theme.spacing.s4))
             .flex()
             .items_center()
+            .when(mobile, |row| row.gap(px(MOBILE_HEADER_LABEL_GAP)))
             .cursor_pointer()
             .hover(|style| style.bg(colors.bg_search.gpui()))
-            .text_size(px(theme.type_scale.body2))
-            .text_color(colors.accent.gpui())
+            .when(see_all_focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
+            .text_size(px(if mobile {
+                theme.type_scale.body
+            } else {
+                theme.type_scale.body2
+            }))
+            .text_color(if mobile {
+                colors.text_secondary.gpui()
+            } else {
+                colors.accent.gpui()
+            })
+            .when(mobile, |row| {
+                row.child(
+                    div()
+                        .w(px(MOBILE_TILE))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icons::element(
+                            Icon::ChevronRight,
+                            MOBILE_HEADER_GLYPH,
+                            colors.text_secondary,
+                            false,
+                        )),
+                )
+            })
             .child(label)
             .on_click(crate::r#virtual::dispatch(
                 weak,
@@ -2301,6 +4169,19 @@ fn overview_community<T: 'static>(
                 false,
             ));
         children = children.child(see_all_node.apply(see_all));
+    }
+    if mobile {
+        // The frozen Android section whole: a full
+        // width divider under the header, then the
+        // announcement and preview rows flush at the
+        // panel edge. No connector indent paints.
+        let divider = div().h(px(1.0)).flex_none().bg(colors.border.gpui());
+        return div()
+            .flex()
+            .flex_col()
+            .child(node.apply(header))
+            .child(divider)
+            .child(children);
     }
     // The connector: one hairline on the header tile's
     // axis running through the children, so they read as
@@ -2325,7 +4206,7 @@ fn overview_community<T: 'static>(
         // preview truncate instead.
         .child(
             div()
-                .w(px(overview_child_width(WIDTH, theme.spacing.s4)))
+                .w(px(overview_child_width(panel_width(theme), theme.spacing.s4)))
                 .flex_none()
                 .min_w(px(0.0))
                 .child(children),
@@ -2334,9 +4215,13 @@ fn overview_community<T: 'static>(
 }
 
 /// The overview empty state: glyph tile, heading,
-/// paragraph and the examples link, centered. Native
-/// shows no create row in this state; creation lives in
-/// the New chat page, as it does here.
+/// paragraph and the examples link, centered. Heading
+/// and paragraph wrap to the panel and centre every
+/// line, the native empty block's shape; centring the
+/// text box alone would leave a wrapped second line
+/// reading from the left edge. Native shows no create
+/// row in this state; creation lives in the New chat
+/// page, as it does here.
 fn overview_empty<T: 'static>(
     props: &CommunitiesProps<'_>,
     cx: &mut Context<T>,
@@ -2346,6 +4231,11 @@ fn overview_empty<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let link_label = s("communities.see_examples", locale).to_owned();
+    let link_focused = register_focus_stop(
+        "communities-see-examples",
+        &link_label,
+        CommunitiesAction::OpenExamples,
+    );
     let link_node = a11y::link(link_label.clone());
     let link = div()
         .id("communities-see-examples")
@@ -2355,6 +4245,7 @@ fn overview_empty<T: 'static>(
         .items_center()
         .justify_center()
         .cursor_pointer()
+        .when(link_focused, |link| link.border_2().border_color(colors.focus_ring.gpui()))
         .text_size(px(theme.type_scale.body2))
         .font_weight(FontWeight::MEDIUM)
         .text_color(colors.accent.gpui())
@@ -2369,9 +4260,11 @@ fn overview_empty<T: 'static>(
         .flex_col()
         .items_center()
         .gap(px(theme.spacing.s3))
-        .child(community_tile(theme, "", None, 96.0))
+        .child(community_tile(theme, "", crate::avatar::seed_for(""), None, 96.0))
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.heading))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(colors.text_primary.gpui())
@@ -2379,6 +4272,8 @@ fn overview_empty<T: 'static>(
         )
         .child(
             div()
+                .max_w_full()
+                .text_center()
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
                 .text_color(colors.text_secondary.gpui())
@@ -2390,19 +4285,21 @@ fn overview_empty<T: 'static>(
 /// The overview body under the header. The bool says the
 /// body owns its scroller (the variable height window
 /// past the virtualization line, the New community row
-/// pinned above it); below the line the standing paint
-/// walks every community block in the panel scroll.
+/// pinned above it, standing as the one child); below
+/// the line the New community row and every community
+/// block stand as direct children of the panel scroll
+/// with the child the Tab ring stands on.
 fn overview_body<T: 'static>(
     props: &CommunitiesProps<'_>,
     cx: &mut Context<T>,
     on_action: CommunitiesHandler<T>,
-) -> (Div, bool) {
+) -> (Vec<AnyElement>, Option<usize>, bool) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
     let weak = cx.entity().downgrade();
     if props.communities.is_empty() {
-        let body = match props.load {
+        let (body, ring) = standing_child(|| match props.load {
             LoadState::Loading => loading_rows(theme, 5),
             LoadState::Failed(message) => div()
                 .px(px(theme.spacing.s6))
@@ -2413,6 +4310,8 @@ fn overview_body<T: 'static>(
                 .gap(px(theme.spacing.s3))
                 .child(
                     div()
+                        .max_w_full()
+                        .text_center()
                         .text_size(px(theme.type_scale.body2))
                         .line_height(px(theme.type_scale.leading_body2))
                         .text_color(colors.text_secondary.gpui())
@@ -2430,8 +4329,8 @@ fn overview_body<T: 'static>(
                     on_action,
                 )),
             LoadState::Ready => overview_empty(props, cx, on_action),
-        };
-        return (body, false);
+        });
+        return (vec![body.into_any_element()], ring.then_some(0), false);
     }
     let total = props.communities.len();
     if crate::r#virtual::virtualizes(total) {
@@ -2439,8 +4338,12 @@ fn overview_body<T: 'static>(
         // paints (header, announcement, preview run, the
         // See all gate), so cloning the window's source
         // never copies member rosters it never shows.
-        let snapshot: std::rc::Rc<[Community]> =
-            props.communities.iter().map(overview_snapshot).collect::<Vec<_>>().into();
+        // The snapshot cache reuses the standing blocks
+        // while every paint leg stands, so a repaint
+        // clones no block.
+        let snapshot: std::rc::Rc<[Community]> = overview_snapshot_cached(props.communities, || {
+            props.communities.iter().map(overview_snapshot).collect()
+        });
         // One overview identity; the revision remeasures
         // when a block changes at the same community
         // count (preview run, announcement, unread).
@@ -2464,6 +4367,9 @@ fn overview_body<T: 'static>(
             })
             .collect();
         props.state.overview_scroll.sync_keyed(total, "communities-overview", revision);
+        let focused_stop = collecting_focused_stop();
+        let harvest = snapshot.clone();
+        let harvest_weak = weak.clone();
         let body = div()
             .flex_1()
             .min_h(px(0.0))
@@ -2473,29 +4379,78 @@ fn overview_body<T: 'static>(
             .child(
                 div().flex_1().min_h(px(0.0)).child(
                     gpui::list(props.state.overview_scroll.state(), move |index, _window, _app| {
-                        overview_community(
-                            theme,
-                            locale,
-                            &snapshot[index],
-                            index,
-                            total,
-                            &weak,
-                            on_action,
-                        )
-                        .into_any_element()
+                        collect_closure_ring(focused_stop.as_deref(), || {
+                            overview_community(
+                                theme,
+                                locale,
+                                &snapshot[index],
+                                index,
+                                total,
+                                &weak,
+                                on_action,
+                            )
+                            .into_any_element()
+                        })
                     })
                     .size_full(),
                 ),
             );
-        return (body, true);
+        // The list closure runs after the shell
+        // collection closes, so harvest every block's
+        // focus stops here in painted order, off-screen
+        // blocks included. The harvest cache builds each
+        // block once per standing overview and replays
+        // its stops on later frames, the snapshot
+        // identity answering before any key walk; the
+        // window paint then only answers the captured
+        // ring. The New
+        // community row above registered first, as it
+        // paints.
+        if focus_collection_active() {
+            let build_snapshot = harvest.clone();
+            let stops = harvest_overview_stops(locale, &harvest, move |index| {
+                let _ = overview_community(
+                    theme,
+                    locale,
+                    &build_snapshot[index],
+                    index,
+                    total,
+                    &harvest_weak,
+                    on_action,
+                );
+            });
+            // Tab landing on a block stop reveals that
+            // block, the followed rows' rule.
+            let focused = collecting_focused_stop();
+            let focused_block = focused
+                .as_deref()
+                .and_then(|id| {
+                    stops.iter().find(|(stop, _)| &*stop.id == id).map(|(_, block)| *block)
+                });
+            props
+            .state
+            .overview_scroll
+            .reveal_focused_named(focused_block, collecting_focused_name());
+        }
+        return (vec![body.into_any_element()], None, true);
     }
-    let mut body = div().flex().flex_col();
-    body = body.child(new_community_row(theme, locale, &weak, on_action));
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    let (new_row, ring) = standing_child(|| new_community_row(theme, locale, &weak, on_action));
+    if ring {
+        focused_child = Some(0);
+    }
+    children.push(new_row.into_any_element());
     for (index, community) in props.communities.iter().enumerate() {
-        body = body
-            .child(overview_community(theme, locale, community, index, total, &weak, on_action));
+        let (block, ring) = standing_child(|| {
+            overview_community(theme, locale, community, index, total, &weak, on_action)
+        });
+        if ring && focused_child.is_none() {
+            focused_child = Some(children.len());
+        }
+        children.push(block.into_any_element());
     }
-    (body, false)
+    (children, focused_child, false)
 }
 
 /// The overview's paint inputs for one community, slimmed
@@ -2509,7 +4464,7 @@ fn overview_snapshot(community: &Community) -> Community {
         if group.archived {
             return false;
         }
-        active += 1;
+        active = active.saturating_add(1);
         active <= INLINE_GROUP_PREVIEW + 1
     });
     slim.other_groups.clear();
@@ -2517,6 +4472,7 @@ fn overview_snapshot(community: &Community) -> Community {
     slim.link_candidates.clear();
     slim.description = None;
     slim.invite_link = None;
+    slim.permissions = None;
     slim
 }
 
@@ -2550,6 +4506,11 @@ enum HomeItem {
     ArchiveToggle {
         open: bool,
     },
+    /// No announcement, joined, archived or joinable
+    /// group stands: the load state decides whether
+    /// that reads as loading, failed or honestly empty,
+    /// never as a blank page over the exit row.
+    GroupsEmpty(LoadState),
     Member {
         member: MemberRow,
         own_admin: bool,
@@ -2561,6 +4522,12 @@ enum HomeItem {
     Exit,
     Invite {
         link: Option<String>,
+    },
+    /// The parent group's settings, admin only: the
+    /// observed record, or `None` for the unavailable
+    /// line in its place.
+    Settings {
+        permissions: Option<CommunityPermissions>,
     },
     ManageHead,
     NoCandidates,
@@ -2608,16 +4575,23 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
             items.push(HomeItem::Caption(s("community.shown_in_chat_list", locale).to_owned()));
         }
     }
+    if community.announcement.is_none()
+        && active.is_empty()
+        && archived.is_empty()
+        && community.other_groups.is_empty()
+    {
+        items.push(HomeItem::GroupsEmpty(props.load.clone()));
+    }
     if let Some(announcement) = &community.announcement {
         items.push(HomeItem::Group {
             id: ("communities-announcement", 0),
             group: announcement.clone(),
             announcement: true,
-            subtitle: announcement.preview.clone(),
+            subtitle: group_subtitle(announcement, locale),
             trailing: GroupTrailing::Chat,
             action: CommunitiesAction::OpenChat(announcement.id.clone()),
             position: 1,
-            total: 1 + active.len(),
+            total: active.len().saturating_add(1),
         });
     }
     // The announcement row opens this set, so the joined
@@ -2626,11 +4600,12 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
     let announcement_offset = usize::from(community.announcement.is_some());
     push_group_run(
         &mut items,
+        locale,
         &active,
         admin_view,
         0,
         announcement_offset,
-        announcement_offset + active.len(),
+        announcement_offset.saturating_add(active.len()),
     );
     // Archived subgroups sit behind the See archive
     // expander, the native partition: still the user's
@@ -2639,7 +4614,7 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
         let open = state.archive_open(&community.id);
         items.push(HomeItem::ArchiveToggle { open });
         if open {
-            push_group_run(&mut items, &archived, admin_view, 1000, 0, archived.len());
+            push_group_run(&mut items, locale, &archived, admin_view, 1000, 0, archived.len());
         }
     }
     // The member and management sections.
@@ -2677,6 +4652,14 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
         // dock's; copy and reset act on the last reported
         // link.
         items.push(HomeItem::Invite { link: community.invite_link.clone() });
+        // Parent group settings in the native anatomy,
+        // backed by the observed record alone: an
+        // unobserved record stands the section down
+        // behind its unavailable line, never a checked
+        // radio or a switch painted from a default.
+        items.push(HomeItem::Settings {
+            permissions: community.permissions.filter(|record| record.observed()),
+        });
         // Group management behind the pinned Add group
         // bar: native reaches group adding from that
         // action, not from a section always on the page.
@@ -2691,7 +4674,7 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
                         id: ("communities-candidate", index),
                         group: candidate.clone(),
                         announcement: false,
-                        subtitle: candidate.preview.clone(),
+                        subtitle: group_subtitle(candidate, locale),
                         trailing: GroupTrailing::LinkPill,
                         action: CommunitiesAction::LinkGroup(candidate.id.clone()),
                         position: index + 1,
@@ -2741,6 +4724,7 @@ fn home_items(props: &CommunitiesProps<'_>, community: &Community) -> Vec<HomeIt
 /// archive expander's list.
 fn push_group_run(
     items: &mut Vec<HomeItem>,
+    locale: Locale,
     groups: &[&GroupRow],
     admin_view: bool,
     id_base: usize,
@@ -2749,16 +4733,239 @@ fn push_group_run(
 ) {
     for (index, group) in groups.iter().enumerate() {
         items.push(HomeItem::Group {
-            id: ("communities-joined", id_base + index),
+            id: ("communities-joined", id_base.saturating_add(index)),
             group: (*group).clone(),
             announcement: false,
-            subtitle: group.preview.clone(),
+            subtitle: group_subtitle(group, locale),
             trailing: if admin_view { GroupTrailing::Kebab } else { GroupTrailing::Chat },
             action: CommunitiesAction::OpenChat(group.id.clone()),
-            position: position_offset + index + 1,
+            position: position_offset.saturating_add(index).saturating_add(1),
             total,
         });
     }
+}
+
+/// The native switch, the info dock's construction:
+/// accent track when on, search-rung track when off,
+/// panel knob riding the active end.
+fn switch(theme: Theme, on: bool) -> Div {
+    div()
+        .w(px(40.0))
+        .h(px(22.0))
+        .rounded_full()
+        .px(px(theme.spacing.half))
+        .flex()
+        .items_center()
+        .when(on, |track| track.justify_end())
+        .bg(if on { theme.colors.accent } else { theme.colors.bg_search }.gpui())
+        .child(
+            div().size(px(18.0)).rounded_full().bg(if on {
+                theme.colors.on_accent
+            } else {
+                theme.colors.text_secondary
+            }
+            .gpui()),
+        )
+}
+
+/// Radio ring for a permission choice, accent-filled
+/// with a panel dot when selected, the info dock's
+/// construction.
+fn radio(theme: Theme, selected: bool) -> Div {
+    div()
+        .size(px(20.0))
+        .rounded_full()
+        .border_1()
+        .border_color(if selected { theme.colors.accent } else { theme.colors.text_faint }.gpui())
+        .bg(if selected { theme.colors.accent } else { theme.colors.bg_panel }.gpui())
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(selected, |ring| {
+            ring.child(div().size(px(8.0)).rounded_full().bg(theme.colors.on_accent.gpui()))
+        })
+}
+
+/// One admins-only permission choice block: the native
+/// title over Everyone and Only admins radios. An
+/// unreported standing checks neither radio; either
+/// tap writes exactly the choice it names.
+#[allow(clippy::too_many_arguments)]
+fn permission_radios<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    id: &'static str,
+    title_key: &'static str,
+    permission: Permission,
+    current: Option<bool>,
+    weak: &gpui::WeakEntity<T>,
+    on_action: CommunitiesHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let title = s(title_key, locale).to_owned();
+    let mut block = div().flex().flex_col().child(section_label(theme, title.clone()));
+    for (index, (label_key, admins_only)) in
+        [("profile.everyone", false), ("profile.only_admins", true)].into_iter().enumerate()
+    {
+        let label = s(label_key, locale).to_owned();
+        let selected = current == Some(admins_only);
+        let focused = register_focus_stop(
+            &format!("{id}-{index}"),
+            &format!("{title}: {label}"),
+            CommunitiesAction::SetPermission(permission, admins_only),
+        );
+        let node = a11y::radio(format!("{title}: {label}"), selected, index + 1, 2);
+        block = block.child(
+            node.apply(
+                div()
+                    .id(format!("{id}-{index}"))
+                    .min_h(px(40.0))
+                    .px(px(theme.spacing.s4))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .cursor_pointer()
+                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
+                    .child(radio(theme, selected))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .truncate()
+                            .whitespace_nowrap()
+                            .text_size(px(theme.type_scale.body))
+                            .text_color(colors.text_primary.gpui())
+                            .child(label),
+                    )
+                    .on_click(crate::r#virtual::dispatch(
+                        weak,
+                        on_action,
+                        CommunitiesAction::SetPermission(permission, admins_only),
+                        false,
+                    )),
+            ),
+        );
+    }
+    block
+}
+
+/// The parent group's settings section, admin only:
+/// approve new members, then the four who-can choices,
+/// the native group settings order. No observed record
+/// paints the unavailable line alone; an unreported
+/// approval reads the unknown mark with no switch to
+/// flip from a standing nobody read.
+fn settings_section<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    permissions: Option<CommunityPermissions>,
+    weak: &gpui::WeakEntity<T>,
+    on_action: CommunitiesHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let mut body = div()
+        .flex()
+        .flex_col()
+        .child(section_label(theme, s("profile.group_settings", locale).to_owned()));
+    let Some(permissions) = permissions else {
+        return body.child(
+            div()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s2))
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .text_color(colors.text_secondary.gpui())
+                .child(s("profile.group_settings_empty", locale).to_owned()),
+        );
+    };
+    let approval_label = s("profile.approve_members", locale).to_owned();
+    let approval_row = div()
+        .id("communities-settings-approval")
+        .min_h(px(ROW_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s2))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
+                .text_size(px(theme.type_scale.body))
+                .text_color(colors.text_primary.gpui())
+                .child(approval_label.clone()),
+        );
+    body = body.child(match permissions.approval {
+        Some(on) => {
+            let focused = register_focus_stop(
+                "communities-settings-approval",
+                &approval_label,
+                CommunitiesAction::SetPermission(Permission::Approval, !on),
+            );
+            let node = a11y::switch(approval_label, on);
+            node.apply(
+                approval_row
+                    .cursor_pointer()
+                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
+                    .child(switch(theme, on))
+                    .on_click(crate::r#virtual::dispatch(
+                        weak,
+                        on_action,
+                        CommunitiesAction::SetPermission(Permission::Approval, !on),
+                        false,
+                    )),
+            )
+            .into_any_element()
+        }
+        // Unreported: the unknown mark stands where the
+        // switch would, and the row answers no tap.
+        None => approval_row
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(colors.text_faint.gpui())
+                    .child("-"),
+            )
+            .into_any_element(),
+    });
+    for (id, title_key, permission, current) in [
+        (
+            "communities-settings-announce",
+            "profile.send_messages_permission",
+            Permission::Announce,
+            permissions.announce,
+        ),
+        (
+            "communities-settings-locked",
+            "profile.edit_group_info_permission",
+            Permission::Locked,
+            permissions.locked,
+        ),
+        (
+            "communities-settings-add",
+            "profile.add_members_permission",
+            Permission::MemberAddAdminsOnly,
+            permissions.member_add_admins_only,
+        ),
+        (
+            "communities-settings-link",
+            "profile.share_link_permission",
+            Permission::MemberLinkAdminsOnly,
+            permissions.member_link_admins_only,
+        ),
+    ] {
+        body = body.child(permission_radios(
+            theme, locale, id, title_key, permission, current, weak, on_action,
+        ));
+    }
+    body
 }
 
 fn home_item<T: 'static>(
@@ -2792,6 +4999,7 @@ fn home_item<T: 'static>(
                 )]);
             }
             let block = div()
+                .max_w_full()
                 .px(px(theme.spacing.s4))
                 .pt(px(theme.spacing.s3))
                 .text_size(px(theme.type_scale.body2))
@@ -2800,15 +5008,24 @@ fn home_item<T: 'static>(
                 .child(styled);
             match label {
                 Some(label) => {
+                    let focused = register_focus_stop(
+                        "communities-desc-toggle",
+                        &label,
+                        CommunitiesAction::ToggleDescription,
+                    );
                     let node = a11y::disclosure_button(label, *expanded);
-                    let block = block.id("communities-desc-toggle").cursor_pointer().on_click(
-                        crate::r#virtual::dispatch(
+                    let block = block
+                        .id("communities-desc-toggle")
+                        .cursor_pointer()
+                        .when(focused, |block| {
+                            block.border_2().border_color(colors.focus_ring.gpui())
+                        })
+                        .on_click(crate::r#virtual::dispatch(
                             weak,
                             on_action,
                             CommunitiesAction::ToggleDescription,
                             false,
-                        ),
-                    );
+                        ));
                     node.apply(block).into_any_element()
                 }
                 None => block.into_any_element(),
@@ -2816,9 +5033,11 @@ fn home_item<T: 'static>(
         }
         HomeItem::Section(label) => section_label(theme, label.clone()).into_any_element(),
         HomeItem::Caption(text) => div()
+            .max_w_full()
             .px(px(theme.spacing.s4))
             .pb(px(theme.spacing.s1))
             .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
             .text_color(colors.text_faint.gpui())
             .child(text.clone())
             .into_any_element(),
@@ -2842,12 +5061,18 @@ fn home_item<T: 'static>(
             action.clone(),
             *position,
             *total,
+            false,
             weak,
             on_action,
         )
         .into_any_element(),
         HomeItem::ArchiveToggle { open } => {
             let label = s("community.see_archive", locale).to_owned();
+            let focused = register_focus_stop(
+                "communities-see-archive",
+                &label,
+                CommunitiesAction::ToggleArchive,
+            );
             let node = a11y::disclosure_button(label.clone(), *open);
             let expander = div()
                 .id("communities-see-archive")
@@ -2858,6 +5083,7 @@ fn home_item<T: 'static>(
                 .gap(px(theme.spacing.s3))
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_search.gpui()))
+                .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
                 .child(icons::element(
                     if *open { Icon::ChevronUp } else { Icon::ChevronDown },
                     icons::SIZE_MENU,
@@ -2866,6 +5092,11 @@ fn home_item<T: 'static>(
                 ))
                 .child(
                     div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .whitespace_nowrap()
                         .text_size(px(theme.type_scale.body2))
                         .text_color(colors.text_secondary.gpui())
                         .child(label),
@@ -2878,6 +5109,54 @@ fn home_item<T: 'static>(
                 ));
             node.apply(expander).into_any_element()
         }
+        HomeItem::GroupsEmpty(load) => match load {
+            LoadState::Loading => loading_rows(theme, 3).into_any_element(),
+            LoadState::Failed(message) => div()
+                .px(px(theme.spacing.s6))
+                .py(px(theme.spacing.s5))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(
+                    div()
+                        .max_w_full()
+                        .text_center()
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(message.clone()),
+                )
+                .child(pill_button(
+                    theme,
+                    "communities-home-retry",
+                    s("notice.retry", locale).to_owned(),
+                    true,
+                    false,
+                    false,
+                    CommunitiesAction::RetryLoad,
+                    weak,
+                    on_action,
+                ))
+                .into_any_element(),
+            LoadState::Ready => div()
+                .px(px(theme.spacing.s4))
+                .py(px(theme.spacing.s3))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s3))
+                .child(icons::element(Icon::Group, icons::SIZE_LARGE, colors.text_faint, false))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(s("community.no_groups", locale).to_owned()),
+                )
+                .into_any_element(),
+        },
         HomeItem::Member { member, own_admin, is_self, position, total } => member_row(
             theme, locale, member, *own_admin, *is_self, *position, *total, weak, on_action,
         )
@@ -2885,7 +5164,11 @@ fn home_item<T: 'static>(
         HomeItem::AndMore(text) => div()
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s2))
+            .overflow_hidden()
+            .truncate()
+            .whitespace_nowrap()
             .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
             .text_color(colors.text_faint.gpui())
             .child(text.clone())
             .into_any_element(),
@@ -2916,7 +5199,11 @@ fn home_item<T: 'static>(
                         div()
                             .px(px(theme.spacing.s4))
                             .pb(px(theme.spacing.s2))
+                            .overflow_hidden()
+                            .truncate()
+                            .whitespace_nowrap()
                             .text_size(px(theme.type_scale.caption))
+                            .line_height(px(theme.type_scale.leading_caption))
                             .text_color(colors.text_faint.gpui())
                             .child(link.clone()),
                     )
@@ -2924,6 +5211,7 @@ fn home_item<T: 'static>(
                         div()
                             .px(px(theme.spacing.s4))
                             .flex()
+                            .flex_wrap()
                             .gap(px(theme.spacing.s2))
                             .child(pill_button(
                                 theme,
@@ -2962,6 +5250,9 @@ fn home_item<T: 'static>(
             };
             body.into_any_element()
         }
+        HomeItem::Settings { permissions } => {
+            settings_section(theme, locale, *permissions, weak, on_action).into_any_element()
+        }
         HomeItem::ManageHead => div()
             .flex()
             .flex_col()
@@ -2988,6 +5279,7 @@ fn home_item<T: 'static>(
             .child(
                 div()
                     .flex_1()
+                    .min_w(px(0.0))
                     .text_size(px(theme.type_scale.body2))
                     .line_height(px(theme.type_scale.leading_body2))
                     .text_color(colors.text_secondary.gpui())
@@ -3008,6 +5300,7 @@ fn home_item<T: 'static>(
                 "",
                 name,
                 false,
+                !pending,
                 Field::SubgroupName,
                 *focused,
                 weak,
@@ -3029,6 +5322,7 @@ fn home_item<T: 'static>(
             .px(px(theme.spacing.s4))
             .pt(px(theme.spacing.s5))
             .flex()
+            .flex_wrap()
             .gap(px(theme.spacing.s2))
             .child(pill_button(
                 theme,
@@ -3059,20 +5353,23 @@ fn home_item<T: 'static>(
 /// The community home body under its header. The bool
 /// carries the same scroller contract as the overview:
 /// past the virtualization line the flattened items ride
-/// the variable height window, below it the standing
-/// paint walks them in the panel scroll.
+/// the variable height window as the one child, below
+/// it they stand as direct children of the panel
+/// scroll with the child the Tab ring stands on.
 fn home_body<T: 'static>(
     props: &CommunitiesProps<'_>,
     community: &Community,
     cx: &mut Context<T>,
     on_action: CommunitiesHandler<T>,
-) -> (Div, bool) {
+) -> (Vec<AnyElement>, Option<usize>, bool) {
     let theme = props.theme;
     let locale = props.locale;
     let weak = cx.entity().downgrade();
-    let items = home_items(props, community);
+    // The items cache reuses the standing flattening
+    // while every leg it reads stands, so a repaint
+    // clones no group or member row.
+    let items = home_items_cached(props, community, || home_items(props, community));
     if crate::r#virtual::virtualizes(items.len()) {
-        let items: std::rc::Rc<[HomeItem]> = items.into();
         // Keyed by community: another home opens at the
         // top; the revision remeasures the same-length
         // changes (description expanded above all).
@@ -3083,6 +5380,7 @@ fn home_body<T: 'static>(
             props.state.link_picker_open,
             community.description.as_deref(),
             community.invite_link.is_some(),
+            community.permissions,
             community
                 .groups
                 .iter()
@@ -3093,50 +5391,127 @@ fn home_body<T: 'static>(
             props.state.joining_groups.clone(),
         );
         props.state.home_scroll.sync_keyed(items.len(), community.id.as_str(), revision);
+        let focused_stop = collecting_focused_stop();
+        let harvest = items.clone();
+        let harvest_weak = weak.clone();
         let body = div().flex_1().min_h(px(0.0)).child(
             gpui::list(props.state.home_scroll.state(), move |index, _window, _app| {
-                home_item(theme, locale, &items[index], &weak, on_action)
+                collect_closure_ring(focused_stop.as_deref(), || {
+                    home_item(theme, locale, &items[index], &weak, on_action)
+                })
             })
             .size_full(),
         );
-        return (body, true);
+        // The list closure runs after the shell
+        // collection closes, so harvest every item's
+        // focus stops here in painted order, off-screen
+        // items included. The harvest cache builds each
+        // item once per standing home and replays its
+        // stops on later frames, the items identity
+        // answering before any key walk; the window
+        // paint then only answers the captured ring.
+        if focus_collection_active() {
+            let build_items = harvest.clone();
+            let stops = harvest_home_stops(locale, &harvest, move |index| {
+                let _ = home_item(theme, locale, &build_items[index], &harvest_weak, on_action);
+            });
+            // Tab landing on a home item stop reveals
+            // that item, the overview blocks' rule.
+            let focused = collecting_focused_stop();
+            let focused_item = focused
+                .as_deref()
+                .and_then(|id| stops.iter().find(|(stop, _)| &*stop.id == id).map(|(_, item)| *item));
+            props
+            .state
+            .home_scroll
+            .reveal_focused_named(focused_item, collecting_focused_name());
+        }
+        return (vec![body.into_any_element()], None, true);
     }
-    let mut body = div().flex().flex_col();
-    for item in &items {
-        body = body.child(home_item(theme, locale, item, &weak, on_action));
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    for item in items.iter() {
+        let (child, ring) = standing_child(|| home_item(theme, locale, item, &weak, on_action));
+        if ring && focused_child.is_none() {
+            focused_child = Some(children.len());
+        }
+        children.push(child);
     }
-    (body, false)
+    (children, focused_child, false)
 }
 
 // ----------------------------------------------------------------
 // Create page
 // ----------------------------------------------------------------
 
+/// An in-flight form's status line: the operation in
+/// its own catalog words, ellipsized, announced as a
+/// status. The honest in-place signal while a submit
+/// runs, never a toast claiming an outcome early.
+fn pending_line(theme: Theme, id: &'static str, text: String) -> Stateful<Div> {
+    let node = a11y::status(text.clone());
+    node.apply(
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap(px(theme.spacing.s2))
+            .child(icons::element(
+                Icon::Update,
+                icons::SIZE_ROW,
+                theme.colors.text_secondary,
+                false,
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .truncate()
+                    .whitespace_nowrap()
+                    .text_size(px(theme.type_scale.body2))
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .child(text),
+            ),
+    )
+}
+
 /// The New community page: photo step, name,
 /// description, the two native notes, Cancel and Create
 /// community. The photo step paints only with a backend
 /// behind it, the egui rule; in the demo the form stands
-/// without it.
+/// without it. Create rests until a name stands and
+/// while a create is in flight, whose status line
+/// stands in place of any outcome claim.
 fn create_body<T: 'static>(
     props: &CommunitiesProps<'_>,
     cx: &mut Context<T>,
     on_action: CommunitiesHandler<T>,
-) -> Div {
+) -> (Vec<AnyElement>, Option<usize>) {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
     let state = props.state;
-    let mut body = div()
-        .px(px(theme.spacing.s4))
-        .pt(px(theme.spacing.s3))
-        .flex()
-        .flex_col()
-        .gap(px(theme.spacing.s3));
+    let mut children = Vec::new();
+    let mut focused_child = None;
     if props.live_mode {
+        push_spaced_piece(
+            &mut children,
+            &mut focused_child,
+            theme.spacing.s4,
+            theme.spacing.s3,
+            theme.spacing.s3,
+            || {
         let label = s("community.add_photo", locale).to_owned();
+        let photo_focused = !state.create_pending
+            && register_focus_stop(
+                "communities-create-photo",
+                &label,
+                CommunitiesAction::PickCreatePhoto,
+            );
         let node = a11y::button(label.clone()).with_disabled(state.create_pending);
         let disc: AnyElement = match props.create_photo {
-            Some(source) => avatar(theme, "", Some(source), CREATE_PHOTO),
+            Some(source) => avatar(theme, "", crate::avatar::seed_for(""), Some(source), CREATE_PHOTO),
             None => div()
                 .size(px(CREATE_PHOTO))
                 .flex_none()
@@ -3159,22 +5534,40 @@ fn create_body<T: 'static>(
             .flex_col()
             .items_center()
             .gap(px(theme.spacing.s1))
+                    .when(photo_focused, |step| {
+                        step.border_2().border_color(colors.focus_ring.gpui())
+                    })
             .child(disc)
             .child(
                 div()
+                    .max_w_full()
+                    .overflow_hidden()
+                    .truncate()
+                    .whitespace_nowrap()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.accent.gpui())
                     .child(label),
             );
         if !state.create_pending {
-            step = step.cursor_pointer().on_click(cx.listener(move |this, _event, _window, cx| {
+                    step = step.cursor_pointer().on_click(cx.listener(
+                        move |this, _event, _window, cx| {
                 on_action(this, CommunitiesAction::PickCreatePhoto, cx);
-            }));
+                        },
+                    ));
         }
-        body = body.child(node.apply(step));
+
+                node.apply(step).into_any_element()
+            },
+        );
     }
-    body = body
-        .child(text_field(
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s3,
+        || {
+            text_field(
             theme,
             locale,
             "communities-create-name",
@@ -3182,12 +5575,23 @@ fn create_body<T: 'static>(
             "",
             &state.create_name,
             false,
+            !state.create_pending,
             Field::CreateName,
             state.focused,
             &cx.entity().downgrade(),
             on_action,
-        ))
-        .child(text_field(
+            )
+            .into_any_element()
+        },
+    );
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s3,
+        || {
+            text_field(
             theme,
             locale,
             "communities-create-description",
@@ -3195,16 +5599,26 @@ fn create_body<T: 'static>(
             "",
             &state.create_description,
             true,
+            !state.create_pending,
             Field::CreateDescription,
             state.focused,
             &cx.entity().downgrade(),
             on_action,
-        ));
+            )
+            .into_any_element()
+        },
+    );
     for (icon, key) in [
         (Icon::Megaphone, "community.create_note_announcements"),
         (Icon::Group, "community.create_note_groups"),
     ] {
-        body = body.child(
+        push_spaced_piece(
+            &mut children,
+            &mut focused_child,
+            theme.spacing.s4,
+            theme.spacing.s3,
+            theme.spacing.s3,
+            || {
             div()
                 .flex()
                 .items_start()
@@ -3213,17 +5627,50 @@ fn create_body<T: 'static>(
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .text_size(px(theme.type_scale.caption))
                         .line_height(px(theme.type_scale.leading_caption))
                         .text_color(colors.text_secondary.gpui())
                         .child(s(key, locale).to_owned()),
-                ),
+                    )
+                    .into_any_element()
+            },
         );
     }
     if let Some(error) = &state.create_error {
-        body = body.child(error_line(theme, locale, error));
+        push_spaced_piece(
+            &mut children,
+            &mut focused_child,
+            theme.spacing.s4,
+            theme.spacing.s3,
+            theme.spacing.s3,
+            || error_line(theme, locale, "communities-create-error", error).into_any_element(),
+        );
     }
-    body.child(
+    if state.create_pending {
+        push_spaced_piece(
+            &mut children,
+            &mut focused_child,
+            theme.spacing.s4,
+            theme.spacing.s3,
+            theme.spacing.s3,
+            || {
+                pending_line(
+            theme,
+            "communities-create-pending",
+            sf("community.creating", locale, "name", state.create_name.trim()),
+                )
+                .into_any_element()
+            },
+        );
+    }
+    push_spaced_piece(
+        &mut children,
+        &mut focused_child,
+        theme.spacing.s4,
+        theme.spacing.s3,
+        theme.spacing.s3,
+        || {
         div()
             .pt(px(theme.spacing.s5))
             .flex()
@@ -3244,14 +5691,17 @@ fn create_body<T: 'static>(
                 theme,
                 "communities-create-submit",
                 s("community.create", locale).to_owned(),
-                !state.create_pending,
+                !state.create_pending && state.create_draft().is_some(),
                 true,
                 false,
                 CommunitiesAction::SubmitCreate,
                 &cx.entity().downgrade(),
                 on_action,
-            )),
-    )
+                ))
+                .into_any_element()
+        },
+    );
+    (children, focused_child)
 }
 
 // ----------------------------------------------------------------
@@ -3262,20 +5712,34 @@ fn create_body<T: 'static>(
 /// at the dialog radius, title row with the close
 /// control. The X closes; Escape and backdrop dismissal
 /// are the shell's, through the same CloseSheet action.
+/// The body pieces stand direct in the tracked sheet
+/// scroll, keyed by the standing sheet and its
+/// subject, so a Tab landing on a sheet control
+/// reveals it below the fold once per landing and
+/// another sheet opens at the top; a ring on the
+/// close control clears the landing.
 fn sheet<T: 'static>(
     props: &CommunitiesProps<'_>,
     title: String,
     alert: bool,
-    body: AnyElement,
+    body: (Vec<AnyElement>, Option<usize>),
     cx: &mut Context<T>,
     on_action: CommunitiesHandler<T>,
 ) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
+    let (body, focused_child) = body;
+    props.state.sheet_scroll.reset_for(&props.state.sheet);
+    if focus_collection_active() {
+        props
+            .state
+            .sheet_scroll
+            .reveal_focused_child_named(focused_child, collecting_focused_name());
+    }
     let node = if alert { a11y::alert_dialog(title.clone()) } else { a11y::dialog(title.clone()) };
     let card = div()
         .id("communities-sheet-card")
-        .w(px(392.0))
+        .w(px(sheet_card_width(theme)))
         .max_h(px(640.0))
         .flex()
         .flex_col()
@@ -3294,8 +5758,10 @@ fn sheet<T: 'static>(
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .overflow_hidden()
                         .truncate()
+                        .whitespace_nowrap()
                         .text_size(px(theme.type_scale.dialog_title))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(colors.text_primary.gpui())
@@ -3303,7 +5769,7 @@ fn sheet<T: 'static>(
                 )
                 .child(icon_button(
                     theme,
-                    ("communities-sheet-close", 0),
+                    "communities-sheet-close-0",
                     Icon::X,
                     s("common.close", props.locale).to_owned(),
                     colors.text_secondary,
@@ -3316,11 +5782,12 @@ fn sheet<T: 'static>(
             div()
                 .id("communities-sheet-scroll")
                 .overflow_y_scroll()
+                .track_scroll(props.state.sheet_scroll.handle())
                 .px(px(theme.spacing.s6))
                 .pb(px(theme.spacing.s6))
                 .flex()
                 .flex_col()
-                .child(body),
+                .children(body),
         );
     div()
         .absolute()
@@ -3338,7 +5805,7 @@ fn sheet<T: 'static>(
 #[allow(clippy::too_many_arguments)]
 fn menu_row<T: 'static>(
     props: &CommunitiesProps<'_>,
-    id: (&'static str, usize),
+    id: impl Into<String>,
     icon: Icon,
     label: String,
     danger: bool,
@@ -3348,6 +5815,8 @@ fn menu_row<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
+    let id = id.into();
+    let focused = register_focus_stop(&id, &label, action.clone());
     let node = a11y::menu_item(label.clone(), false);
     let ink = if danger { colors.danger } else { colors.text_primary };
     let row = div()
@@ -3360,6 +5829,7 @@ fn menu_row<T: 'static>(
         .rounded(px(theme.radius.micro))
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
+        .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
         .child(icons::element(icon, icons::SIZE_MENU, ink, false))
         .child(
             div().flex_1().text_size(px(theme.type_scale.body)).text_color(ink.gpui()).child(label),
@@ -3372,23 +5842,33 @@ fn menu_row<T: 'static>(
 
 /// The invite preview card: photo or tile, name, member
 /// count, description and creator, in that order. It
-/// paints only for the exact link typed.
+/// paints only for the exact link typed. The name and
+/// creator ellipsize on one line and the description
+/// collapses with an ellipsis at the home description's
+/// cap, so a long invite never widens or floods the
+/// dialog; a blank title or creator paints no line at
+/// all rather than an invented name.
 fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> Div {
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
-    let leading: AnyElement = if preview.community {
-        community_tile(theme, &preview.title, preview.photo.as_ref(), 44.0)
-    } else {
-        avatar_kind(
-            theme,
-            &preview.title,
-            crate::avatar::AvatarKind::Group,
-            preview.photo.as_ref(),
-            44.0,
-        )
-    };
+    let leading: AnyElement = crate::avatar::seeded_bytes_state(
+        theme,
+        &preview.title,
+        if preview.community {
+            crate::avatar::AvatarKind::Community
+        } else {
+            crate::avatar::AvatarKind::Group
+        },
+        &preview.photo,
+        44.0,
+        preview.avatar_seed,
+    );
+    let title = preview.title.trim();
     let mut card = div()
+        .w_full()
+        .min_w(px(0.0))
+        .overflow_hidden()
         .p(px(theme.spacing.s3))
         .rounded(px(theme.radius.panel))
         .bg(colors.bg_panel_alt.gpui())
@@ -3399,21 +5879,28 @@ fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> D
             div().flex().items_center().gap(px(theme.spacing.s3)).child(leading).child(
                 div()
                     .flex_1()
+                    .min_w(px(0.0))
                     .overflow_hidden()
                     .flex()
                     .flex_col()
                     .gap(px(theme.spacing.half))
-                    .child(
+                    .children((!title.is_empty()).then(|| {
                         div()
+                            .min_w(px(0.0))
                             .overflow_hidden()
                             .truncate()
+                            .whitespace_nowrap()
                             .text_size(px(theme.type_scale.body2))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(colors.text_primary.gpui())
-                            .child(preview.title.clone()),
-                    )
+                            .child(title.to_owned())
+                    }))
                     .child(
                         div()
+                            .min_w(px(0.0))
+                            .overflow_hidden()
+                            .truncate()
+                            .whitespace_nowrap()
                             .text_size(px(theme.type_scale.caption))
                             .text_color(colors.text_secondary.gpui())
                             .child(sf(
@@ -3430,15 +5917,23 @@ fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> D
     {
         card = card.child(
             div()
+                .min_w(px(0.0))
+                .overflow_hidden()
                 .text_size(px(theme.type_scale.caption))
                 .line_height(px(theme.type_scale.leading_caption))
                 .text_color(colors.text_secondary.gpui())
-                .child(description.to_owned()),
+                .child(collapsed_description(description)),
         );
     }
-    if let Some(creator) = &preview.creator_label {
+    if let Some(creator) =
+        preview.creator_label.as_deref().map(str::trim).filter(|text| !text.is_empty())
+    {
         card = card.child(
             div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.caption))
                 .text_color(colors.text_faint.gpui())
                 .child(sf("groups.join_preview_creator", locale, "name", creator)),
@@ -3448,10 +5943,13 @@ fn join_preview_card(props: &CommunitiesProps<'_>, preview: &InvitePreview) -> D
 }
 
 /// The Join group dialog: one invite link field, the
-/// live-only note under it without a session, the
-/// checking line, the preview card and the inline error
-/// in that order, then Cancel and, live only, the
-/// two-step primary resting while its check runs.
+/// live-only note under it without a session (the
+/// unavailable state stated in place, with no primary
+/// button at all), the checking or joining line, the
+/// preview card and the inline error in that order,
+/// then Cancel and, live only, the two-step primary
+/// resting with no link typed or while its check or
+/// the join itself runs.
 fn join_sheet<T: 'static>(
     props: &CommunitiesProps<'_>,
     cx: &mut Context<T>,
@@ -3461,96 +5959,121 @@ fn join_sheet<T: 'static>(
     let colors = theme.colors;
     let locale = props.locale;
     let state = props.state;
-    let mut body = div().flex().flex_col().gap(px(theme.spacing.s3));
-    body = body.child(text_field(
-        theme,
-        locale,
-        "communities-join-link",
-        s("groups.join_label", locale).to_owned(),
-        "https://chat.whatsapp.com/...",
-        &state.join_link,
-        false,
-        Field::JoinLink,
-        state.focused,
-        &cx.entity().downgrade(),
-        on_action,
-    ));
+    let mut children = Vec::new();
+    let mut focused_child = None;
+    push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
+        text_field(
+            theme,
+            locale,
+            "communities-join-link",
+            s("groups.join_label", locale).to_owned(),
+            "https://chat.whatsapp.com/...",
+            &state.join_link,
+            false,
+            !state.join_pending,
+            Field::JoinLink,
+            state.focused,
+            &cx.entity().downgrade(),
+            on_action,
+        )
+        .into_any_element()
+    });
     if !props.live_mode {
         // The live-only note under the field in the faint
         // rung, the egui dialog; the primary button does
         // not paint at all without a live session, it
         // never stands disabled.
-        body = body.child(
+        push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
             div()
                 .text_size(px(theme.type_scale.caption))
                 .line_height(px(theme.type_scale.leading_caption))
                 .text_color(colors.text_faint.gpui())
-                .child(s("groups.join_live_only", locale).to_owned()),
-        );
+                .child(s("groups.join_live_only", locale).to_owned())
+                .into_any_element()
+        });
     }
     if state.join_preview_pending() {
-        let node = a11y::status(s("groups.join_preview_checking", locale).to_owned());
-        body = body.child(
-            node.apply(
-                div()
-                    .id("communities-join-checking")
-                    .flex()
-                    .items_center()
-                    .gap(px(theme.spacing.s2))
-                    .child(icons::element(
-                        Icon::Update,
-                        icons::SIZE_ROW,
-                        colors.text_secondary,
-                        false,
-                    ))
-                    .child(
-                        div()
-                            .text_size(px(theme.type_scale.body2))
-                            .text_color(colors.text_secondary.gpui())
-                            .child(s("groups.join_preview_checking", locale).to_owned()),
-                    ),
-            ),
-        );
+        push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
+            pending_line(
+                theme,
+                "communities-join-checking",
+                s("groups.join_preview_checking", locale).to_owned(),
+            )
+            .into_any_element()
+        });
+    }
+    if state.join_pending {
+        let name = state
+            .join_preview
+            .as_ref()
+            .map(|preview| preview.title.trim())
+            .filter(|title| !title.is_empty());
+        push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
+            pending_line(
+                theme,
+                "communities-join-pending",
+                match name {
+                    Some(name) => sf("community.joining", locale, "name", name),
+                    None => s("groups.join", locale).to_owned(),
+                },
+            )
+            .into_any_element()
+        });
     }
     if state.join_preview_showing() {
         if let Some(preview) = &state.join_preview {
-            body = body.child(join_preview_card(props, preview));
+            push_spaced_piece(
+                &mut children,
+                &mut focused_child,
+                0.0,
+                0.0,
+                theme.spacing.s3,
+                || join_preview_card(props, preview).into_any_element(),
+            );
         }
     }
     if let Some(error) = &state.join_error {
-        body = body.child(error_line(theme, locale, error));
+        push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
+            error_line(theme, locale, "communities-join-error", error).into_any_element()
+        });
     }
-    let mut footer =
-        div().pt(px(theme.spacing.s2)).flex().items_center().justify_between().child(pill_button(
-            theme,
-            "communities-join-cancel",
-            s("common.cancel", locale).to_owned(),
-            !state.join_pending,
-            false,
-            false,
-            CommunitiesAction::CloseSheet,
-            &cx.entity().downgrade(),
-            on_action,
-        ));
-    if props.live_mode {
-        footer = footer.child(pill_button(
-            theme,
-            "communities-join-submit",
-            s(state.join_primary_key(), locale).to_owned(),
-            state.join_primary_enabled(props.live_mode),
-            true,
-            false,
-            CommunitiesAction::SubmitJoinLink,
-            &cx.entity().downgrade(),
-            on_action,
-        ));
-    }
-    body = body.child(footer);
+    push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
+        let mut footer = div()
+            .pt(px(theme.spacing.s2))
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(pill_button(
+                theme,
+                "communities-join-cancel",
+                s("common.cancel", locale).to_owned(),
+                !state.join_pending,
+                false,
+                false,
+                CommunitiesAction::CloseSheet,
+                &cx.entity().downgrade(),
+                on_action,
+            ));
+        if props.live_mode {
+            footer = footer.child(pill_button(
+                theme,
+                "communities-join-submit",
+                s(state.join_primary_key(), locale).to_owned(),
+                state.join_primary_enabled(props.live_mode),
+                true,
+                false,
+                CommunitiesAction::SubmitJoinLink,
+                &cx.entity().downgrade(),
+                on_action,
+            ));
+        }
+        footer.into_any_element()
+    });
     sheet(
         props,
         s("groups.join_title", locale).to_owned(),
         false,
-        body.into_any_element(),
+        (children, focused_child),
         cx,
         on_action,
     )
@@ -3571,17 +6094,19 @@ fn confirm_sheet<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let locale = props.locale;
-    let mut body = div().flex().flex_col().gap(px(theme.spacing.s3));
+    let mut children = Vec::new();
+    let mut focused_child = None;
     if let Some(text) = body_text {
-        body = body.child(
+        push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
             div()
                 .text_size(px(theme.type_scale.dialog_body))
                 .line_height(px(theme.type_scale.leading_body))
                 .text_color(colors.text_secondary.gpui())
-                .child(text),
-        );
+                .child(text)
+                .into_any_element()
+        });
     }
-    body = body.child(
+    push_spaced_piece(&mut children, &mut focused_child, 0.0, 0.0, theme.spacing.s3, || {
         div()
             .pt(px(theme.spacing.s2))
             .flex()
@@ -3608,9 +6133,10 @@ fn confirm_sheet<T: 'static>(
                 action,
                 &cx.entity().downgrade(),
                 on_action,
-            )),
-    );
-    sheet(props, title, true, body.into_any_element(), cx, on_action)
+            ))
+            .into_any_element()
+    });
+    sheet(props, title, true, (children, focused_child), cx, on_action)
 }
 
 /// Whether a parked sheet's subject and the authority
@@ -3644,7 +6170,7 @@ fn sheet_subject_stands(
         })
     };
     match sheet {
-        Sheet::None | Sheet::JoinLink => true,
+        Sheet::None | Sheet::JoinLink | Sheet::OverviewMenu => true,
         Sheet::GroupMenu { group_id } | Sheet::ConfirmUnlink { group_id, .. } => {
             group_stands(group_id)
         }
@@ -3665,28 +6191,86 @@ fn render_sheet<T: 'static>(
     if !sheet_subject_stands(&props.state.sheet, props.open_community(), |address| {
         props.is_self(address)
     }) {
+        props.state.sheet_scroll.reset_top();
         return None;
     }
     match &props.state.sheet {
-        Sheet::None => None,
+        Sheet::None => {
+            props.state.sheet_scroll.reset_top();
+            None
+        }
         Sheet::JoinLink => Some(join_sheet(props, cx, on_action)),
+        Sheet::OverviewMenu => {
+            // The mobile kebab menu whole: the create
+            // and join doors the desktop header paints
+            // as its outline plus and link seats, so
+            // the one kebab seat loses neither door.
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                menu_row(
+                    props,
+                    "communities-overview-menu-0",
+                    Icon::Plus,
+                    s("community.new", locale).to_owned(),
+                    false,
+                    CommunitiesAction::OpenCreate,
+                    cx,
+                    on_action,
+                )
+                .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                menu_row(
+                    props,
+                    "communities-overview-menu-1",
+                    Icon::Link,
+                    s("groups.join_title", locale).to_owned(),
+                    false,
+                    CommunitiesAction::OpenJoinLink,
+                    cx,
+                    on_action,
+                )
+                .into_any_element()
+            });
+            Some(sheet(
+                props,
+                s("communities.title", locale).to_owned(),
+                false,
+                (children, focused_child),
+                cx,
+                on_action,
+            ))
+        }
         Sheet::GroupMenu { group_id } => {
             let community = props.open_community()?;
             let group = community.groups.iter().find(|g| &g.id == group_id)?;
-            let body = div().flex().flex_col().child(menu_row(
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                menu_row(
+                    props,
+                    "communities-group-menu-0",
+                    Icon::Delete,
+                    s("community.unlink_group", locale).to_owned(),
+                    true,
+                    CommunitiesAction::AskUnlink {
+                        group_id: group.id.clone(),
+                        name: group.title.clone(),
+                    },
+                    cx,
+                    on_action,
+                )
+                .into_any_element()
+            });
+            Some(sheet(
                 props,
-                ("communities-group-menu", 0),
-                Icon::Delete,
-                s("community.unlink_group", locale).to_owned(),
-                true,
-                CommunitiesAction::AskUnlink {
-                    group_id: group.id.clone(),
-                    name: group.title.clone(),
-                },
+                group.title.clone(),
+                false,
+                (children, focused_child),
                 cx,
                 on_action,
-            ));
-            Some(sheet(props, group.title.clone(), false, body.into_any_element(), cx, on_action))
+            ))
         }
         Sheet::MemberMenu { address } => {
             let community = props.open_community()?;
@@ -3696,22 +6280,25 @@ fn render_sheet<T: 'static>(
             } else {
                 ("profile.make_admin", MemberOp::Promote)
             };
-            let body = div()
-                .flex()
-                .flex_col()
-                .child(menu_row(
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                menu_row(
                     props,
-                    ("communities-member-menu", 0),
+                    "communities-member-menu-0",
                     Icon::Shield,
                     s(label_key, locale).to_owned(),
                     false,
                     CommunitiesAction::MemberOp { address: member.address.clone(), op },
                     cx,
                     on_action,
-                ))
-                .child(menu_row(
+                )
+                .into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                menu_row(
                     props,
-                    ("communities-member-menu", 1),
+                    "communities-member-menu-1",
                     Icon::Delete,
                     s("community.remove_from_community", locale).to_owned(),
                     true,
@@ -3721,8 +6308,17 @@ fn render_sheet<T: 'static>(
                     },
                     cx,
                     on_action,
-                ));
-            Some(sheet(props, member.label.clone(), false, body.into_any_element(), cx, on_action))
+                )
+                .into_any_element()
+            });
+            Some(sheet(
+                props,
+                member.label.clone(),
+                false,
+                (children, focused_child),
+                cx,
+                on_action,
+            ))
         }
         Sheet::ConfirmUnlink { .. }
         | Sheet::ConfirmRemoveMember { .. }
@@ -3751,8 +6347,10 @@ fn render_sheet<T: 'static>(
 // ----------------------------------------------------------------
 
 /// Panel header. Overview: title and, while any
-/// community stands, the outline plus at the right edge
-/// (the empty state carries no create door). Home: back,
+/// community stands, the link seat and outline plus
+/// at the right edge at the native width, the one
+/// kebab seat below it (the empty state carries no
+/// create door in either construction). Home: back,
 /// the tile, name and group-count line. Create: back
 /// and the page title.
 fn panel_header<T: 'static>(
@@ -3779,7 +6377,7 @@ fn panel_header<T: 'static>(
                     .gap(px(theme.spacing.s2))
                     .child(icon_button(
                         theme,
-                        ("communities-back", 0),
+                        "communities-back-0",
                         Icon::ChevronLeft,
                         s("common.back", locale).to_owned(),
                         colors.text_primary,
@@ -3804,7 +6402,7 @@ fn panel_header<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .child(icon_button(
                     theme,
-                    ("communities-back", 0),
+                    "communities-back-0",
                     Icon::ChevronLeft,
                     s("common.back", locale).to_owned(),
                     colors.text_primary,
@@ -3812,33 +6410,41 @@ fn panel_header<T: 'static>(
                     &cx.entity().downgrade(),
                     on_action,
                 ))
-                .child(community_tile(theme, &community.name, community.photo.as_ref(), TILE))
+                .child(community_tile(theme, &community.name, community.avatar_seed, community.photo.as_ref(), TILE))
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .overflow_hidden()
                         .flex()
                         .flex_col()
                         .gap(px(theme.spacing.half))
                         .child(
                             div()
+                                .min_w(px(0.0))
                                 .overflow_hidden()
                                 .truncate()
-                                .text_size(px(theme.type_scale.heading))
+                                .whitespace_nowrap()
+                                .text_size(px(theme.type_scale.dialog_title))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(colors.text_primary.gpui())
                                 .child(community.name.clone()),
                         )
                         .child(
                             div()
-                                .text_size(px(theme.type_scale.caption))
+                                .min_w(px(0.0))
+                                .overflow_hidden()
+                                .truncate()
+                                .whitespace_nowrap()
+                                .text_size(px(theme.type_scale.body2))
+                                .line_height(px(theme.type_scale.leading_body2))
                                 .text_color(colors.text_faint.gpui())
                                 .child(community.subtitle(locale)),
                         ),
                 )
                 .child(icon_button(
                     theme,
-                    ("communities-join-link", 0),
+                    "communities-join-link-0",
                     Icon::Link,
                     s("groups.join_title", locale).to_owned(),
                     colors.text_secondary,
@@ -3846,6 +6452,78 @@ fn panel_header<T: 'static>(
                     &cx.entity().downgrade(),
                     on_action,
                 ))
+        }
+        Page::Overview if mobile_panel(theme) => {
+            // The mobile overview header whole, measured
+            // against the frozen Android frame: the
+            // title at the dialog-title step on the
+            // wider left seat, centred in the 48 pt
+            // row with no top pad, and while any
+            // community stands the one kebab seat at
+            // the right edge in the primary ink, its
+            // disc riding into the panel pad at the
+            // frame's inset. The desktop link and
+            // outline plus seats do not paint here;
+            // their doors stand in the kebab menu.
+            let mut row = div()
+                .h(px(MOBILE_HEADER_H))
+                .pl(px(theme.spacing.s4_5))
+                .pr(px(theme.spacing.s4))
+                .mr(px(-MOBILE_HEADER_SEAT_SHIFT))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .whitespace_nowrap()
+                        .text_size(px(theme.type_scale.dialog_title))
+                        // Regular, as the frozen frame
+                        // stands (3 px median stem);
+                        // semibold painted 5 px stems.
+                        // The chat list brand title is
+                        // the bold exception, not this
+                        // destination title.
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(colors.text_primary.gpui())
+                        .child(s("communities.title", locale).to_owned()),
+                );
+            if !props.communities.is_empty() {
+                let label = i18n::t("conversation.more_options", locale).to_owned();
+                let kebab_focused = register_focus_stop(
+                    "communities-header-kebab",
+                    &label,
+                    CommunitiesAction::OpenOverviewMenu,
+                );
+                let node = a11y::button(label);
+                let kebab = div()
+                    .id("communities-header-kebab")
+                    .size(px(40.0))
+                    .flex_none()
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .when(kebab_focused, |kebab| {
+                        kebab.border_2().border_color(colors.focus_ring.gpui())
+                    })
+                    .child(icons::element(
+                        Icon::MoreVert,
+                        MOBILE_HEADER_GLYPH,
+                        colors.text_primary,
+                        false,
+                    ))
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        on_action(this, CommunitiesAction::OpenOverviewMenu, cx);
+                    }));
+                row = row.child(node.apply(kebab));
+            }
+            row
         }
         Page::Overview | Page::Create => {
             let title_key = props.state.page.title_key().unwrap_or("communities.title");
@@ -3859,7 +6537,7 @@ fn panel_header<T: 'static>(
             if matches!(props.state.page, Page::Create) {
                 row = row.child(icon_button(
                     theme,
-                    ("communities-back", 0),
+                    "communities-back-0",
                     Icon::ChevronLeft,
                     s("common.back", locale).to_owned(),
                     colors.text_primary,
@@ -3882,6 +6560,11 @@ fn panel_header<T: 'static>(
                 // The outline plus circle, the native
                 // create door beside the title.
                 let label = s("community.new", locale).to_owned();
+                let plus_focused = register_focus_stop(
+                    "communities-header-plus",
+                    &label,
+                    CommunitiesAction::OpenCreate,
+                );
                 let node = a11y::button(label);
                 let plus = div()
                     .id("communities-header-plus")
@@ -3895,6 +6578,9 @@ fn panel_header<T: 'static>(
                     .justify_center()
                     .cursor_pointer()
                     .hover(|style| style.bg(colors.bg_search.gpui()))
+                    .when(plus_focused, |plus| {
+                        plus.border_2().border_color(colors.focus_ring.gpui())
+                    })
                     .child(icons::element(Icon::Plus, icons::SIZE_MENU, colors.text_primary, false))
                     .on_click(cx.listener(move |this, _event, _window, cx| {
                         on_action(this, CommunitiesAction::OpenCreate, cx);
@@ -3902,7 +6588,7 @@ fn panel_header<T: 'static>(
                 row = row
                     .child(icon_button(
                         theme,
-                        ("communities-join-link", 0),
+                        "communities-join-link-0",
                         Icon::Link,
                         s("groups.join_title", locale).to_owned(),
                         colors.text_secondary,
@@ -3963,23 +6649,26 @@ pub fn render<T: 'static>(
     on_action: CommunitiesHandler<T>,
 ) -> Div {
     let theme = props.theme;
-    let (body, virtualized): (AnyElement, bool) = match &props.state.page {
-        Page::Overview => {
-            let (body, virtualized) = overview_body(props, cx, on_action);
-            (body.into_any_element(), virtualized)
-        }
-        Page::Create => (create_body(props, cx, on_action).into_any_element(), false),
-        Page::Home { .. } => match props.open_community() {
-            Some(community) => {
-                let (body, virtualized) = home_body(props, community, cx, on_action);
-                (body.into_any_element(), virtualized)
-            }
-            None => (loading_rows(theme, 5).into_any_element(), false),
-        },
-    };
+    // The overview and home hand back their standing
+    // children and the child the Tab ring stands on
+    // below the virtualization line, or their one
+    // virtual body past it; the create page hands
+    // back its pieces direct in the panel scroll the
+    // same way, so a Tab landing reveals the piece
+    // it rings, and the loading home stands as one
+    // child with no landing to reveal.
+    let (body, focused_child, virtualized): (Vec<AnyElement>, Option<usize>, bool) =
+        match &props.state.page {
+            Page::Overview => overview_body(props, cx, on_action),
+            Page::Create => standing_page(create_body(props, cx, on_action)),
+            Page::Home { .. } => match props.open_community() {
+                Some(community) => home_body(props, community, cx, on_action),
+                None => (vec![loading_rows(theme, 5).into_any_element()], None, false),
+            },
+        };
     let mut panel = div()
         .relative()
-        .w(px(WIDTH))
+        .w(px(panel_width(theme)))
         .h_full()
         .flex()
         .flex_col()
@@ -3995,14 +6684,26 @@ pub fn render<T: 'static>(
         Page::Create => ("communities-create", ""),
         Page::Home { community_id } => ("communities-home", community_id.as_str()),
     });
+    if focus_collection_active() {
+        // Tab landing on a standing child or create
+        // piece reveals it once, the virtual body's
+        // rule; a virtualized body, the loading home
+        // and a ring outside the children clear the
+        // landing instead.
+        props.state.standing_scroll.reveal_focused_child_named(
+            if virtualized { None } else { focused_child },
+            collecting_focused_name(),
+        );
+    }
     // A virtualized body owns its scroller; wrapping it
     // in the panel scroll would nest two scrollers and
     // paint the window at content height.
     panel = if virtualized {
-        panel.child(body)
+        panel.children(body)
     } else {
-        // Below the line the standing paint scrolls here
-        // on the keyed handle above.
+        // Below the line the standing children scroll
+        // here on the keyed handle above, direct in the
+        // scroll body so the reveal answers for them.
         panel.child(
             div()
                 .id("communities-scroll")
@@ -4012,7 +6713,7 @@ pub fn render<T: 'static>(
                 .flex()
                 .flex_col()
                 .pb(px(theme.spacing.s6))
-                .child(body),
+                .children(body),
         )
     };
     if matches!(props.state.page, Page::Home { .. }) {
@@ -4020,7 +6721,16 @@ pub fn render<T: 'static>(
             panel = panel.child(bar);
         }
     }
-    if let Some(sheet) = render_sheet(props, cx, on_action) {
+    // The sheet paints inside the panel, so its stops
+    // collect apart from the panel stops around them:
+    // the nested collection carries the standing ring
+    // in, and the parked stops are the shell's dialog
+    // trap while the sheet stands over the panel.
+    let focused = collecting_focused_stop();
+    let (sheet, sheet_stops) =
+        collect_focus_stops(focused.as_deref(), || render_sheet(props, cx, on_action));
+    store_sheet_focus_stops(if sheet.is_some() { sheet_stops } else { Vec::new() });
+    if let Some(sheet) = sheet {
         panel = panel.child(sheet);
     }
     panel
@@ -4046,6 +6756,7 @@ mod tests {
             pinned: false,
             archived,
             member_count: Some(12),
+            avatar_seed: crate::avatar::seed_for(id),
             photo: None,
         }
     }
@@ -4055,6 +6766,7 @@ mod tests {
             id: "c1".to_owned(),
             name: "Weekend".to_owned(),
             description: None,
+            avatar_seed: crate::avatar::seed_for("Weekend"),
             photo: None,
             announcement: Some(group("ann", false)),
             groups: vec![
@@ -4068,6 +6780,7 @@ mod tests {
             own_admin: false,
             invite_link: None,
             link_candidates: Vec::new(),
+            permissions: None,
         }
     }
 
@@ -4103,6 +6816,191 @@ mod tests {
     }
 
     #[test]
+    fn mobile_overview_paints_the_grey_tile_badge_and_kebab() {
+        // The batch 99 anatomy against the frozen
+        // Android frame, scaled from the 440 pt
+        // desktop capture to the 405 pt portrait
+        // panel: the New community tile stood solid
+        // accent green at 48 pt with a dark glyph and
+        // no badge, under a desktop link and outline
+        // plus header, against the frame's grey 52 pt
+        // tile, light glyph, green plus badge and one
+        // kebab seat. The desktop construction stands
+        // byte for byte at the native width.
+        let desktop = Theme::dark();
+        assert!(!mobile_panel(desktop));
+        assert_eq!(panel_width(desktop), WIDTH);
+        assert_eq!(overview_tile(desktop), TILE);
+        assert_eq!(
+            new_community_tile_pair(desktop),
+            (desktop.colors.accent, desktop.colors.on_accent)
+        );
+        let mut mobile = Theme::dark().portrait_ground();
+        mobile.layout.chat_list = 405.0;
+        assert!(mobile_panel(mobile));
+        assert_eq!(panel_width(mobile), 405.0);
+        assert_eq!(overview_tile(mobile), 52.0);
+        assert_eq!(MOBILE_TILE_GLYPH, 34.0);
+        assert_eq!(MOBILE_BADGE, 25.0);
+        assert_eq!(mobile_badge_fill(mobile).hex, 0x66_cf72);
+        assert_eq!(mobile_badge_fill(desktop), desktop.colors.badge_bg);
+        assert_eq!(MOBILE_TILE + 4.0, 56.0, "the badge assembly width");
+        assert_eq!(MOBILE_TILE + 2.0, 54.0, "the badge assembly height");
+        assert_eq!(MOBILE_HEADER_H + MOBILE_NEW_ROW_TOP, 69.0, "the tile top seat");
+        // The kebab seat rides 12 pt into the panel
+        // pad, measured on this panel's own frame in
+        // batch 115: at the copied 13 pt shift the ink
+        // rested a point past the frame's right edge.
+        assert_eq!(MOBILE_HEADER_SEAT_SHIFT, 12.0);
+        assert_eq!(mobile.spacing.s4 - MOBILE_HEADER_SEAT_SHIFT, 4.0);
+        assert_eq!(MOBILE_ROW_PAD_LEFT, 15.0, "the mobile tile seat");
+        assert_eq!(
+            MOBILE_ROW_PAD_LEFT + MOBILE_TILE + 4.0 + MOBILE_LABEL_GAP,
+            82.0,
+            "the label seat past the assembly"
+        );
+        assert_eq!(
+            MOBILE_ROW_PAD_LEFT + MOBILE_TILE + MOBILE_HEADER_LABEL_GAP,
+            82.0,
+            "the community header label seat"
+        );
+        let (fill, glyph) = new_community_tile_pair(mobile);
+        assert_eq!(fill.hex, 0x6d_7578);
+        assert_eq!(glyph.hex, 0xd8_dbde);
+        // Light and a custom dark accent take the
+        // neutral own-account grey pair, never the
+        // measured dark pair or the desktop accent.
+        let mut light = Theme::light();
+        light.layout.chat_list = 405.0;
+        assert_eq!(
+            new_community_tile_pair(light),
+            (light.own_avatar_pair().disc, light.own_avatar_pair().glyph)
+        );
+        let mut custom = mobile;
+        custom.colors.accent = Color::opaque(0x53_bdeb);
+        assert_eq!(
+            new_community_tile_pair(custom),
+            (custom.own_avatar_pair().disc, custom.own_avatar_pair().glyph)
+        );
+        // A stray panel measure rests at the native
+        // width instead of painting unbounded.
+        let mut stray = desktop;
+        stray.layout.chat_list = f32::NAN;
+        assert_eq!(panel_width(stray), WIDTH);
+        // The dialog card keeps its native 392 pt on
+        // desktop and yields with a 16 pt scrim margin
+        // on each side in portrait, never clipping.
+        assert_eq!(sheet_card_width(desktop), 392.0);
+        assert_eq!(sheet_card_width(mobile), 373.0);
+        // The kebab menu carries both desktop header
+        // doors, and choosing one settles through the
+        // standing actions.
+        let mut state = CommunitiesState::default();
+        assert!(state.apply(CommunitiesAction::OpenOverviewMenu));
+        assert_eq!(state.sheet, Sheet::OverviewMenu);
+        assert!(state.apply(CommunitiesAction::OpenJoinLink));
+        assert_eq!(state.sheet, Sheet::JoinLink);
+        assert!(state.apply(CommunitiesAction::OpenOverviewMenu));
+        assert!(state.apply(CommunitiesAction::OpenCreate));
+        assert_eq!(state.page, Page::Create);
+        assert_eq!(state.sheet, Sheet::None);
+        let source = include_str!(concat!("communities", ".rs"));
+        let header = source
+            .split("fn panel_header<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn add_group_bar<").next())
+            .expect("the panel header stands in this file");
+        assert!(header.contains("communities-header-kebab"), "the mobile kebab seat");
+        assert!(header.contains("Icon::MoreVert"), "the kebab glyph");
+        assert!(
+            header.contains("communities-header-plus"),
+            "the desktop outline plus stands"
+        );
+        let row = source
+            .split("fn new_community_row<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn overview_child_width").next())
+            .expect("the New community row stands in this file");
+        assert!(row.contains("mobile_badge_fill(theme)"), "the green plus badge");
+        assert!(row.contains("FontWeight::NORMAL"), "the regular label weight");
+        assert!(row.contains("Icon::Plus"), "the badge plus glyph");
+        assert!(row.contains("new_community_tile_pair(theme)"), "the tile pair seam");
+    }
+
+    #[test]
+    fn mobile_overview_section_stands_flush_under_a_divider() {
+        // Batch 103: the first true mobile capture
+        // (405x720, portrait ground) measured 39/39 on
+        // the header and New community chrome, and
+        // showed the section body still painting the
+        // desktop construction: announcement and group
+        // rows indented 36 pt on a connector hairline
+        // with 49 pt avatars at a 64 pt pitch, against
+        // the frozen frame's flush rows under a full
+        // width divider. The measures below are the
+        // frame's at the 405 pt panel: header tile
+        // 160 pt, divider 227 pt, child avatar tops
+        // 247, 333.5 and 420 pt, See all glyph centre
+        // near 512 pt, next header tile 567 pt.
+        let mut mobile = Theme::dark().portrait_ground();
+        mobile.layout.chat_list = 405.0;
+        assert_eq!(MOBILE_SECTION_TOP, 23.0);
+        assert_eq!(MOBILE_SECTION_HEADER_BOTTOM, 15.0);
+        assert_eq!(MOBILE_CHILD_ROW_H, 86.0);
+        assert_eq!(MOBILE_CHILD_AVATAR, 44.0);
+        assert_eq!(MOBILE_SEE_ALL_H, 58.0);
+        // The child label seat is the header label
+        // seat: row inset, tile column, label gap.
+        assert_eq!(
+            MOBILE_ROW_PAD_LEFT + MOBILE_TILE + MOBILE_HEADER_LABEL_GAP,
+            82.0,
+            "the child and See all label seat"
+        );
+        // The section rhythm lands the divider and the
+        // first avatar on the frame seats: New
+        // community row end, section top, tile, header
+        // bottom, divider, then the child content
+        // centred in the row less its bottom pad.
+        let new_row_end = MOBILE_HEADER_H + MOBILE_NEW_ROW_TOP + MOBILE_TILE + 2.0 + 14.0;
+        let divider = new_row_end + MOBILE_SECTION_TOP + MOBILE_TILE + MOBILE_SECTION_HEADER_BOTTOM;
+        assert_eq!(divider, 227.0, "the frame divider seat");
+        let avatar_top = divider
+            + 1.0
+            + (MOBILE_CHILD_ROW_H - MOBILE_CHILD_BOTTOM_PAD - MOBILE_CHILD_AVATAR) / 2.0;
+        assert_eq!(avatar_top, 247.0, "the frame avatar seat");
+        // The header tile top stands on the frame seat:
+        // new row end plus the section top is 160 pt.
+        assert_eq!(new_row_end + MOBILE_SECTION_TOP, 160.0, "the header tile seat");
+        // The announcement tile pair stands measured
+        // in dark for the native accent only.
+        let (fill, glyph) = announcement_tile_pair(mobile);
+        assert_eq!(fill.hex, 0x2d_6862);
+        assert_eq!(glyph.hex, 0x6b_c3b7);
+        let desktop = Theme::dark();
+        assert_eq!(
+            announcement_tile_pair(desktop),
+            (desktop.colors.bg_tile, desktop.colors.text_secondary)
+        );
+        let mut light = Theme::light();
+        light.layout.chat_list = 405.0;
+        assert_eq!(
+            announcement_tile_pair(light),
+            (light.colors.bg_tile, light.colors.text_secondary)
+        );
+        // The mobile section paints the divider and
+        // flush children; the desktop connector stands.
+        let source = include_str!(concat!("communities", ".rs"));
+        let section = source
+            .split("fn overview_community<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn overview_empty<").next())
+            .expect("the overview section stands in this file");
+        assert!(section.contains("MOBILE_SECTION_TOP"), "the section rhythm");
+        assert!(section.contains("Icon::ChevronRight"), "the See all chevron");
+        assert!(section.contains("CHILD_INDENT"), "the desktop connector stands");
+    }
+
+    #[test]
     fn see_all_label_stands_on_the_group_name_column() {
         // The group row name column: 16 row inset, the
         // 49 avatar and the 12 gap. The See all label
@@ -4112,6 +7010,59 @@ mod tests {
         assert_eq!(see_all_text_inset(theme), 77.0);
         assert_eq!(see_all_text_inset(theme), theme.spacing.s4 + AVATAR + theme.spacing.s3);
         assert_eq!(SEE_ALL_ROW_H, 36.0);
+    }
+
+    #[test]
+    fn group_row_paints_the_native_chat_row_lines() {
+        // The announcement and preview rows are shared
+        // chat rows: time and mute bell share the title
+        // line, pin, mention circle and unread pill share
+        // the preview line, and each text line truncates
+        // into its own cluster's width. The old stacked
+        // trailing column truncated both lines against
+        // the widest cluster and painted a bare accent
+        // at-sign and the raw unread count.
+        let source = include_str!(concat!("communities", ".rs"));
+        let row = source
+            .split("fn group_row<")
+            .nth(1)
+            .and_then(|rest| rest.split("const MEMBER_ADMIN_PILL_H").next())
+            .expect("the group row stands in this file");
+        assert!(row.contains("unread_label(group.unread)"), "pill reads the shared count form");
+        assert!(!row.contains("group.unread.to_string()"), "never the raw count");
+        assert!(row.contains("colors.badge_bg"), "mention circle wears the badge fill");
+        assert!(
+            row.contains("Icon::Pin,\n                    icons::SIZE_BADGE"),
+            "pin at badge size"
+        );
+        assert_eq!(row.matches(".truncate()").count(), 2, "title and preview ellipsize");
+        assert!(!row.contains(".items_end()"), "no stacked trailing column");
+        assert_eq!(BADGE_H, 20.0, "the chat row badge height");
+        assert_eq!(unread_label(7), "7");
+        assert_eq!(unread_label(999), "999");
+        assert_eq!(unread_label(1_000), "1K+");
+    }
+
+    #[test]
+    fn empty_and_failed_lines_wrap_centred() {
+        // The native empty paragraph centres line by
+        // line; centring the box alone leaves wrapped
+        // lines reading from the left edge. The failed
+        // message above its retry follows the same shape.
+        let source = include_str!(concat!("communities", ".rs"));
+        let empty = source
+            .split("fn overview_empty<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn overview_body<").next())
+            .expect("the empty state stands in this file");
+        assert_eq!(empty.matches(".max_w_full()").count(), 2, "heading and paragraph wrap");
+        assert_eq!(empty.matches(".text_center()").count(), 2, "both centre every line");
+        let body = source
+            .split("fn overview_body<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn overview_snapshot").next())
+            .expect("the overview body stands in this file");
+        assert_eq!(body.matches(".text_center()").count(), 1, "the failed message centres");
     }
 
     #[test]
@@ -4151,6 +7102,10 @@ mod tests {
         small.groups.truncate(2);
         assert!(!small.has_more_groups());
         assert_eq!(community.subtitle(Locale::Id), "Komunitas \u{b7} 5 grup");
+        let mut one = community.clone();
+        one.groups.truncate(1);
+        one.other_groups.clear();
+        assert_eq!(one.subtitle(Locale::En), "Community \u{b7} 1 group");
     }
 
     #[test]
@@ -4195,8 +7150,19 @@ mod tests {
     fn member_line_never_guesses_a_count() {
         let mut row = group("g", false);
         assert_eq!(member_line(&row, Locale::En).as_deref(), Some("12 members"));
+        row.member_count = Some(1);
+        assert_eq!(member_line(&row, Locale::En).as_deref(), Some("1 member"));
+        row.member_count = Some(0);
+        assert_eq!(member_line(&row, Locale::En), None, "zero is unresolved, never painted");
         row.member_count = None;
         assert_eq!(member_line(&row, Locale::En), None);
+        // A blank preview falls back to the member line
+        // instead of blanking the row's second line.
+        row.preview = Some("  ".to_owned());
+        row.member_count = Some(38);
+        assert_eq!(group_subtitle(&row, Locale::En).as_deref(), Some("38 members"));
+        row.preview = Some("Meetup next month".to_owned());
+        assert_eq!(group_subtitle(&row, Locale::En).as_deref(), Some("Meetup next month"));
     }
 
     #[test]
@@ -4250,6 +7216,13 @@ mod tests {
         state.note_create_settled();
         assert_eq!(state.page, Page::Overview);
         assert!(state.create_name.is_empty());
+        // A stale second settlement never clears a later
+        // draft or fails it in place.
+        state.create_name = "Later".to_owned();
+        state.note_create_settled();
+        state.note_create_failed("stale".to_owned());
+        assert_eq!(state.create_name, "Later");
+        assert!(state.create_error.is_none());
     }
 
     #[test]
@@ -4272,7 +7245,9 @@ mod tests {
             member_count: 42,
             description: None,
             creator_label: None,
-            photo: None,
+            photo: crate::avatar::AvatarPhotoBytes::Absent,
+            avatar_seed: 0,
+            target_jid: String::new(),
             community: true,
         });
         assert!(state.join_preview_showing());
@@ -4280,10 +7255,26 @@ mod tests {
         assert!(!state.apply(CommunitiesAction::SubmitJoinLink));
         assert!(state.join_pending);
         assert!(state.apply(CommunitiesAction::SubmitJoinLink));
+        // The join in flight holds its dialog, field and
+        // clear control until it settles in place.
+        assert!(state.apply(CommunitiesAction::CloseSheet));
+        assert_eq!(state.sheet, Sheet::JoinLink, "close waits for the settlement");
+        assert!(state.apply(CommunitiesAction::FocusField(Field::JoinLink)));
+        assert_eq!(state.focused, None, "the link field rests while joining");
+        assert!(state.apply(CommunitiesAction::ClearJoinLink));
+        assert_eq!(state.join_link, "https://chat.whatsapp.com/abc");
+        assert!(state.join_preview_showing());
         state.note_join_settled();
         assert_eq!(state.sheet, Sheet::None);
         assert!(state.join_link.is_empty());
         assert!(state.join_preview.is_none());
+        // A stale second settlement never clears a later
+        // link or fails it in place.
+        state.join_link = "https://chat.whatsapp.com/later".to_owned();
+        state.note_join_settled();
+        state.note_join_failed("stale".to_owned());
+        assert_eq!(state.join_link, "https://chat.whatsapp.com/later");
+        assert!(state.join_error.is_none());
     }
 
     #[test]
@@ -4299,7 +7290,9 @@ mod tests {
             member_count: 1,
             description: None,
             creator_label: None,
-            photo: None,
+            photo: crate::avatar::AvatarPhotoBytes::Absent,
+            avatar_seed: 0,
+            target_jid: String::new(),
             community: false,
         });
         assert!(!state.join_preview_showing());
@@ -4313,7 +7306,9 @@ mod tests {
             member_count: 2,
             description: None,
             creator_label: None,
-            photo: None,
+            photo: crate::avatar::AvatarPhotoBytes::Absent,
+            avatar_seed: 0,
+            target_jid: String::new(),
             community: false,
         });
         assert!(state.join_preview_showing());
@@ -4326,6 +7321,9 @@ mod tests {
     fn join_dialog_close_drops_claim_and_primary_rests_while_checking() {
         let mut state = CommunitiesState::default();
         assert!(state.apply(CommunitiesAction::OpenJoinLink));
+        assert!(!state.join_primary_enabled(true), "no link, no primary press");
+        state.join_link = "   ".to_owned();
+        assert!(!state.join_primary_enabled(true), "a blank link rests too");
         state.join_link = "https://chat.whatsapp.com/abc".to_owned();
         assert!(state.join_primary_enabled(true));
         assert!(!state.join_primary_enabled(false), "no primary without a session");
@@ -4350,7 +7348,9 @@ mod tests {
             member_count: 42,
             description: None,
             creator_label: None,
-            photo: None,
+            photo: crate::avatar::AvatarPhotoBytes::Absent,
+            avatar_seed: 0,
+            target_jid: String::new(),
             community: true,
         });
         assert!(state.join_preview.is_none(), "a late preview never lands");
@@ -4363,7 +7363,9 @@ mod tests {
             member_count: 1,
             description: None,
             creator_label: None,
-            photo: None,
+            photo: crate::avatar::AvatarPhotoBytes::Absent,
+            avatar_seed: 0,
+            target_jid: String::new(),
             community: false,
         });
         state.join_preview_pending = Some("https://chat.whatsapp.com/abc".to_owned());
@@ -4373,6 +7375,50 @@ mod tests {
         // An unclaimed failure moves nothing.
         state.note_join_preview_failed("https://chat.whatsapp.com/other", "stale".to_owned());
         assert_eq!(state.join_error.as_deref(), Some("link refused"));
+    }
+
+    #[test]
+    fn create_and_join_forms_ellipsize_and_speak_in_place() {
+        // Long names, descriptions and creators ellipsize
+        // inside their form or preview card; an in-flight
+        // submit speaks through its inline status line;
+        // the offline join states its unavailable note in
+        // place and paints no primary at all.
+        let source = include_str!(concat!("communities", ".rs"));
+        let field = source
+            .split("fn text_field<")
+            .nth(1)
+            .and_then(|rest| rest.split("enum GroupTrailing").next())
+            .expect("the form field stands in this file");
+        assert!(field.contains("painted.truncate().whitespace_nowrap()"), "single line ellipsizes");
+        assert!(field.contains(".with_disabled(!enabled)"), "a resting field says so");
+        let create = source
+            .split("fn create_body<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn sheet<").next())
+            .expect("the create page stands in this file");
+        assert!(
+            create.contains("!state.create_pending && state.create_draft().is_some()"),
+            "create rests with no name"
+        );
+        assert!(create.contains("community.creating"), "the creating line stands in place");
+        let preview = source
+            .split("fn join_preview_card(")
+            .nth(1)
+            .and_then(|rest| rest.split("fn join_sheet<").next())
+            .expect("the preview card stands in this file");
+        assert!(preview.contains("collapsed_description(description)"), "description ellipsizes");
+        assert!(preview.matches(".truncate()").count() >= 3, "name, members and creator ellipsize");
+        let join = source
+            .split("fn join_sheet<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn confirm_sheet<").next())
+            .expect("the join dialog stands in this file");
+        assert!(join.contains("groups.join_live_only"), "offline unavailable stated in place");
+        assert!(join.contains("if props.live_mode {"), "no primary without a session");
+        assert!(join.contains("community.joining"), "the joining line stands in place");
+        assert!(!join.contains("toast"), "no outcome claimed by toast");
+        assert!(!create.contains("toast"), "no outcome claimed by toast");
     }
 
     #[test]
@@ -4598,19 +7644,22 @@ mod tests {
                     HomeItem::Section(_) => "section",
                     HomeItem::Caption(_) => "caption",
                     HomeItem::ArchiveToggle { .. } => "archive",
+                    HomeItem::GroupsEmpty(LoadState::Ready) => "empty",
+                    HomeItem::GroupsEmpty(_) => "empty-unresolved",
                     HomeItem::Exit => "exit",
                     _ => "other",
                 })
                 .collect::<Vec<_>>()
         };
-        // Nothing resolved yet: no announcement, no joined
-        // or archived group, so no section or caption
-        // stands over an empty run.
+        // No group stands and the load is ready: no
+        // section or caption stands over an empty run,
+        // and the honest empty line stands instead of a
+        // blank page over the exit row.
         let mut empty = community();
         empty.announcement = None;
         empty.groups = Vec::new();
         empty.other_groups = Vec::new();
-        assert_eq!(kinds(&empty), ["exit"]);
+        assert_eq!(kinds(&empty), ["empty", "exit"]);
         // Archived groups alone keep the section and the
         // expander, but archived rows are not shown in
         // the chat list, so the caption stays away.
@@ -4730,6 +7779,7 @@ mod tests {
                     GroupTrailing::None => "group-joinable",
                 },
                 HomeItem::ArchiveToggle { .. } => "archive",
+                HomeItem::GroupsEmpty(_) => "groups-empty",
                 HomeItem::Member { own_admin, .. } => {
                     if *own_admin {
                         "member-admin-view"
@@ -4740,17 +7790,19 @@ mod tests {
                 HomeItem::AndMore(_) => "and-more",
                 HomeItem::Exit => "exit",
                 HomeItem::Invite { .. } => "invite",
+                HomeItem::Settings { .. } => "settings",
                 HomeItem::ManageHead => "manage",
                 HomeItem::NoCandidates => "no-candidates",
                 HomeItem::SubgroupForm { .. } => "subgroup-form",
                 HomeItem::Danger => "danger",
             })
             .collect();
-        // Admin order, the egui home: joined groups with
-        // kebabs (archived included), members, invite,
-        // manage with the link candidate, subgroup form,
-        // danger, then the joinable groups. No exit-only
-        // row stands in for management.
+        // Admin order: joined groups with kebabs
+        // (archived included), members, invite, the
+        // parent group settings, manage with the link
+        // candidate, subgroup form, danger, then the
+        // joinable groups. No exit-only row stands in
+        // for management.
         assert_eq!(
             kinds,
             [
@@ -4765,6 +7817,7 @@ mod tests {
                 "section",
                 "member-admin-view",
                 "invite",
+                "settings",
                 "manage",
                 "group-link-pill",
                 "subgroup-form",
@@ -4789,14 +7842,15 @@ mod tests {
         unique.dedup();
         assert_eq!(kebab_ids.len(), unique.len());
 
-        // A plain member gets no invite, manage or danger
-        // section; the exit row stands instead.
+        // A plain member gets no invite, settings, manage
+        // or danger section; the exit row stands instead.
         let member = community();
         let props = CommunitiesProps { communities: std::slice::from_ref(&member), ..props };
         let kinds: Vec<&str> = home_items(&props, &member)
             .iter()
             .filter_map(|item| match item {
                 HomeItem::Invite { .. } => Some("invite"),
+                HomeItem::Settings { .. } => Some("settings"),
                 HomeItem::ManageHead => Some("manage"),
                 HomeItem::Danger => Some("danger"),
                 HomeItem::Exit => Some("exit"),
@@ -4804,6 +7858,57 @@ mod tests {
             })
             .collect();
         assert_eq!(kinds, ["exit"]);
+    }
+
+    #[test]
+    fn settings_section_waits_for_an_observed_record() {
+        // No record, and a record of pure unknowns, both
+        // stand the section down: the item carries no
+        // permissions, so the unavailable line paints in
+        // place of any standing choice. One observed
+        // field stands the whole record up, its
+        // unreported neighbours still unknown.
+        let state = CommunitiesState::default();
+        let load = LoadState::Ready;
+        let settings_of = |community: &Community| {
+            let props = CommunitiesProps {
+                theme: Theme::dark(),
+                locale: Locale::En,
+                state: &state,
+                communities: std::slice::from_ref(community),
+                load: &load,
+                own_addresses: &[],
+                live_mode: true,
+                create_photo: None,
+            };
+            home_items(&props, community).into_iter().find_map(|item| match item {
+                HomeItem::Settings { permissions } => Some(permissions),
+                _ => None,
+            })
+        };
+        let mut admin = community();
+        admin.own_admin = true;
+        assert_eq!(settings_of(&admin), Some(None), "no record, unavailable line");
+        admin.permissions = Some(CommunityPermissions::default());
+        assert_eq!(settings_of(&admin), Some(None), "pure unknowns, unavailable line");
+        let record = CommunityPermissions { announce: Some(true), ..Default::default() };
+        admin.permissions = Some(record);
+        assert_eq!(settings_of(&admin), Some(Some(record)));
+        assert!(!CommunityPermissions::default().observed());
+        assert!(record.observed());
+        // A plain member never reaches the section, even
+        // with a record standing.
+        let mut member = community();
+        member.permissions = Some(record);
+        assert_eq!(settings_of(&member), None);
+        // A settings choice is the caller's to run, with
+        // the exact value the row promised.
+        let mut state = CommunitiesState::default();
+        assert!(!state.apply(CommunitiesAction::SetPermission(Permission::Announce, true)));
+        assert!(!state.apply(CommunitiesAction::SetPermission(Permission::Approval, false)));
+        // The overview snapshot drops the record with the
+        // rest of the home-only data.
+        assert_eq!(overview_snapshot(&admin).permissions, None);
     }
 
     #[test]
@@ -4824,5 +7929,350 @@ mod tests {
         assert_eq!(nodes[1].expanded, Some(true));
         assert_eq!(nodes[2].position_in_set, Some(1));
         assert_eq!(nodes[2].size_of_set, Some(3));
+    }
+    #[test]
+    fn overview_and_home_harvest_caches_replay_until_the_key_moves() {
+        // The standing overview and home replay their
+        // harvested stops frame after frame, the
+        // snapshot and items identities answering first
+        // and a fresh allocation over the same legs
+        // replaying through the whole key; a preview
+        // unread, a home item standing differently, and
+        // the locale each rebuild once.
+        let builds = std::cell::Cell::new(0usize);
+        let mut block = community();
+        block.id = "cache-community".to_owned();
+        block.name = "Cache Weekend".to_owned();
+        let harvest_overview = |locale: Locale, blocks: &std::rc::Rc<[Community]>| {
+            collect_focus_stops(None, || {
+                harvest_overview_stops(locale, blocks, |index| {
+                    builds.set(builds.get() + 1);
+                    let _ = register_focus_stop(
+                        "communities-header-0",
+                        &blocks[index].name,
+                        CommunitiesAction::OpenHome(blocks[index].id.clone()),
+                    );
+                });
+            })
+            .1
+        };
+        let blocks: std::rc::Rc<[Community]> = vec![block.clone()].into();
+        let first = harvest_overview(Locale::En, &blocks);
+        assert_eq!(builds.get(), 1);
+        assert_eq!(harvest_overview(Locale::En, &blocks), first);
+        assert_eq!(builds.get(), 1);
+        let fresh: std::rc::Rc<[Community]> = vec![block.clone()].into();
+        assert_eq!(harvest_overview(Locale::En, &fresh), first);
+        assert_eq!(builds.get(), 1);
+        block.groups[0].unread = 9;
+        let blocks: std::rc::Rc<[Community]> = vec![block].into();
+        let _ = harvest_overview(Locale::En, &blocks);
+        assert_eq!(builds.get(), 2);
+        let _ = harvest_overview(Locale::Id, &blocks);
+        assert_eq!(builds.get(), 3);
+
+        let harvest_home = |locale: Locale, items: &std::rc::Rc<[HomeItem]>| {
+            collect_focus_stops(None, || {
+                harvest_home_stops(locale, items, |index| {
+                    builds.set(builds.get() + 1);
+                    if index == 2 {
+                        let _ = register_focus_stop(
+                            "communities-exit",
+                            "Exit community",
+                            CommunitiesAction::AskExit,
+                        );
+                    }
+                });
+            })
+            .1
+        };
+        let items: std::rc::Rc<[HomeItem]> = vec![
+            HomeItem::Section("Cache section".to_owned()),
+            HomeItem::ArchiveToggle { open: false },
+            HomeItem::Exit,
+        ]
+        .into();
+        let first = harvest_home(Locale::En, &items);
+        assert_eq!(builds.get(), 6, "one build per item on a miss");
+        assert_eq!(harvest_home(Locale::En, &items), first);
+        assert_eq!(builds.get(), 6);
+        let fresh: std::rc::Rc<[HomeItem]> = vec![
+            HomeItem::Section("Cache section".to_owned()),
+            HomeItem::ArchiveToggle { open: false },
+            HomeItem::Exit,
+        ]
+        .into();
+        assert_eq!(harvest_home(Locale::En, &fresh), first);
+        assert_eq!(builds.get(), 6);
+        let items: std::rc::Rc<[HomeItem]> = vec![
+            HomeItem::Section("Cache section".to_owned()),
+            HomeItem::ArchiveToggle { open: true },
+            HomeItem::Exit,
+        ]
+        .into();
+        let _ = harvest_home(Locale::En, &items);
+        assert_eq!(builds.get(), 9);
+        let _ = harvest_home(Locale::Id, &items);
+        assert_eq!(builds.get(), 12);
+    }
+
+    #[test]
+    fn overview_and_home_snapshot_matches_answer_the_whole_key() {
+        // The cheap pass never stands for the key: a
+        // same length name or description move and a
+        // scalar move both miss, the standing blocks
+        // and home alone hit.
+        let mut block = community();
+        block.description = Some("Alpha".to_owned());
+        let key = overview_snapshot_key(std::slice::from_ref(&block));
+        assert!(overview_snapshot_matches(&key, std::slice::from_ref(&block)));
+        block.name = "Weekene".to_owned();
+        assert!(!overview_snapshot_matches(&key, std::slice::from_ref(&block)));
+        block.name = "Weekend".to_owned();
+        block.groups[0].unread += 1;
+        assert!(!overview_snapshot_matches(&key, std::slice::from_ref(&block)));
+        block.groups[0].unread -= 1;
+
+        let state = CommunitiesState::default();
+        let load = LoadState::Ready;
+        let props = CommunitiesProps {
+            theme: Theme::dark(),
+            locale: Locale::En,
+            state: &state,
+            communities: &[],
+            load: &load,
+            own_addresses: &[],
+            live_mode: true,
+            create_photo: None,
+        };
+        let key = home_items_key(&props, &block);
+        assert!(home_items_matches(&key, &props, &block));
+        block.description = Some("Alphb".to_owned());
+        assert!(!home_items_matches(&key, &props, &block));
+    }
+
+    #[test]
+    fn overview_and_home_snapshot_caches_reuse_until_a_leg_moves() {
+        // The standing overview and home reuse their
+        // owned snapshot and flattened items frame after
+        // frame; a preview leg or a home leg moving
+        // rebuilds once, and one entry bounds each
+        // cache, so another list evicts and coming back
+        // rebuilds again.
+        let mut block = community();
+        block.id = "snapshot-community".to_owned();
+        block.name = "Snapshot Weekend".to_owned();
+        let blocks = vec![block.clone()];
+        let snapshot = |blocks: &[Community]| {
+            overview_snapshot_cached(blocks, || blocks.iter().map(overview_snapshot).collect())
+        };
+        let first = snapshot(&blocks);
+        assert!(std::rc::Rc::ptr_eq(&first, &snapshot(&blocks)));
+        block.groups[0].preview = Some("Moved preview".to_owned());
+        let blocks = vec![block.clone()];
+        let moved = snapshot(&blocks);
+        assert!(!std::rc::Rc::ptr_eq(&first, &moved));
+        assert_eq!(moved[0].groups[0].preview.as_deref(), Some("Moved preview"));
+        let _ = snapshot(&[]);
+        assert!(!std::rc::Rc::ptr_eq(&moved, &snapshot(&blocks)));
+
+        let state = CommunitiesState::default();
+        let load = LoadState::Ready;
+        let props = || CommunitiesProps {
+            theme: Theme::dark(),
+            locale: Locale::En,
+            state: &state,
+            communities: &[],
+            load: &load,
+            own_addresses: &[],
+            live_mode: true,
+            create_photo: None,
+        };
+        let items = |community: &Community| {
+            let props = props();
+            home_items_cached(&props, community, || home_items(&props, community))
+        };
+        let first = items(&block);
+        assert!(std::rc::Rc::ptr_eq(&first, &items(&block)));
+        block.description = Some("Moved description".to_owned());
+        let moved = items(&block);
+        assert!(!std::rc::Rc::ptr_eq(&first, &moved));
+        let other = community();
+        let _ = items(&other);
+        assert!(!std::rc::Rc::ptr_eq(&moved, &items(&block)));
+    }
+}
+
+#[cfg(test)]
+mod batch12_child_width_tests {
+    use super::*;
+
+    #[test]
+    fn stray_panel_rests_empty() {
+        assert_eq!(overview_child_width(f32::INFINITY, 16.0), 0.0);
+        assert_eq!(overview_child_width(440.0, f32::NAN), 0.0);
+        assert!(overview_child_width(440.0, 16.0) > 0.0);
+    }
+
+    #[test]
+    fn standing_child_replays_stops_and_names_the_ring() {
+        // Below the virtualization line each direct
+        // child of the standing scroll builds once in
+        // its own collection: its stops replay into the
+        // standing collection in painted order, a stop
+        // an earlier child already registered keeps its
+        // first place, and the child holding the ring
+        // names itself for the landing reveal. Outside
+        // a collection the child builds directly, opens
+        // no collection and rings nothing.
+        let (built, ring) = standing_child(|| {
+            assert!(!focus_collection_active());
+            register_focus_stop("communities-standing-outside", "Outside", CommunitiesAction::Back)
+        });
+        assert!(!built && !ring);
+        let (children, stops) = collect_focus_stops(Some("communities-standing-second"), || {
+            (
+                standing_child(|| {
+                    register_focus_stop(
+                        "communities-standing-first",
+                        "First",
+                        CommunitiesAction::Back,
+                    )
+                }),
+                standing_child(|| {
+                    [
+                        register_focus_stop(
+                            "communities-standing-second",
+                            "Second",
+                            CommunitiesAction::OpenCreate,
+                        ),
+                        register_focus_stop(
+                            "communities-standing-first",
+                            "Again",
+                            CommunitiesAction::OpenCreate,
+                        ),
+                    ]
+                }),
+            )
+        });
+        assert_eq!(children.0, (false, false));
+        assert_eq!(children.1, ([true, false], true));
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(ids, ["communities-standing-first", "communities-standing-second"]);
+        assert_eq!(&*stops[0].label, "First");
+    }
+
+
+    #[test]
+    fn standing_piece_names_the_first_ringed_piece() {
+        // A non-list page piece builds in its own
+        // collection and appends direct in the panel
+        // scroll: the first piece holding the ring
+        // names the landing reveal, a later piece
+        // registering the same stop keeps the first
+        // piece's place, and the stops replay in
+        // painted order once each.
+        let (focused, stops) = collect_focus_stops(Some("communities-piece-second"), || {
+            let mut children = Vec::new();
+            let mut focused_child = None;
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("communities-piece-first", "First", CommunitiesAction::Back);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("communities-piece-second", "Second", CommunitiesAction::SubmitCreate);
+                div().into_any_element()
+            });
+            push_standing_piece(&mut children, &mut focused_child, || {
+                register_focus_stop("communities-piece-second", "Again", CommunitiesAction::Back);
+                div().into_any_element()
+            });
+            assert_eq!(children.len(), 3);
+            focused_child
+        });
+        assert_eq!(focused, Some(1));
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(ids, ["communities-piece-first", "communities-piece-second"]);
+        assert_eq!(&*stops[1].label, "Second");
+    }
+
+    #[test]
+    fn focus_stops_collect_in_painted_order_once() {
+        // Outside a collection registration paints no
+        // ring and records nothing.
+        assert!(!register_focus_stop("communities-outside", "Outside", CommunitiesAction::Back));
+        let (rings, stops) = collect_focus_stops(Some("communities-second"), || {
+            [
+                register_focus_stop("communities-first", "First", CommunitiesAction::Back),
+                register_focus_stop("communities-second", "Second", CommunitiesAction::OpenCreate),
+                // A second registration under one id keeps
+                // the first stop and its painted place.
+                register_focus_stop("communities-first", "Again", CommunitiesAction::OpenCreate),
+                register_focus_stop("communities-blank", "  ", CommunitiesAction::Back),
+            ]
+        });
+        assert_eq!(rings, [false, true, false, false]);
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(ids, ["communities-first", "communities-second", "communities-blank"]);
+        assert_eq!(&*stops[0].label, "First");
+        // A blank label falls back to the id, so the
+        // registry never rejects the stop unnamed.
+        assert_eq!(&*stops[2].label, "communities-blank");
+    }
+
+    #[test]
+    fn virtual_row_stops_harvest_and_ring_in_the_closure() {
+        // Past the virtualization line the row builds
+        // inside a list closure after the shell
+        // collection closes: the standing collection
+        // harvests its stop in painted order first, and
+        // the closure build answers only the captured
+        // ring, registering nothing that outlives it.
+        assert!(!focus_collection_active());
+        let (focused_stop, stops) = collect_focus_stops(Some("communities-header-41"), || {
+            assert!(focus_collection_active());
+            assert!(register_focus_stop(
+                "communities-header-41",
+                "Row 41",
+                CommunitiesAction::Back
+            ));
+            collecting_focused_stop()
+        });
+        assert_eq!(focused_stop.as_deref(), Some("communities-header-41"));
+        let ids: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
+        assert_eq!(ids, ["communities-header-41"]);
+        assert!(!focus_collection_active());
+        let ring = collect_closure_ring(focused_stop.as_deref(), || {
+            register_focus_stop("communities-header-41", "Row 41", CommunitiesAction::Back)
+        });
+        assert!(ring);
+        assert!(!focus_collection_active());
+        // A closure paint with no ring captured rests
+        // unringed, the overlay and screenshot rule.
+        assert!(!collect_closure_ring(None, || {
+            register_focus_stop("communities-header-41", "Row 41", CommunitiesAction::Back)
+        }));
+    }
+
+    #[test]
+    fn sheet_focus_stops_park_apart_and_drain() {
+        // The sheet stops park apart from the panel
+        // collection, so the shell traps Tab on the
+        // sheet alone, and taking them drains the park:
+        // a frame painting no sheet reads none instead
+        // of the last sheet's rows.
+        let _ = take_sheet_focus_stops();
+        let (_, stops) = collect_focus_stops(Some("communities-sheet-close-0"), || {
+            assert!(register_focus_stop(
+                "communities-sheet-close-0",
+                "Close",
+                CommunitiesAction::CloseSheet
+            ));
+        });
+        store_sheet_focus_stops(stops);
+        let parked = take_sheet_focus_stops();
+        assert_eq!(parked.len(), 1);
+        assert_eq!(&*parked[0].id, "communities-sheet-close-0");
+        assert!(take_sheet_focus_stops().is_empty());
     }
 }

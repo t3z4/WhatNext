@@ -80,9 +80,16 @@ pub fn derive_info_sections(
 ) -> MessageInfoSections {
     let mut out = MessageInfoSections::default();
     for entry in entries {
+        // A blank actor or peer label names nobody: the
+        // receipt stands as an aggregate status row
+        // instead of painting an empty person row.
+        let named = |label: &str| {
+            let label = label.trim();
+            (!label.is_empty()).then(|| label.to_owned())
+        };
         let person: Option<String> = match &entry.actor {
-            Some(actor) => Some(actor.clone()),
-            None if kind == ChatKind::Direct => peer_label.map(str::to_owned),
+            Some(actor) => named(actor),
+            None if kind == ChatKind::Direct => peer_label.and_then(named),
             None => None,
         };
         match (entry.kind, person) {
@@ -190,7 +197,13 @@ pub fn forget_receipt(
 /// own 16 pt padding on both sides back.
 #[must_use]
 pub fn message_info_card_width(window_width: f32) -> f32 {
-    272.0_f32.min((window_width - 80.0).max(0.0)) + 32.0
+    // A stray window width rests at the preference
+    // instead of collapsing the card to its padding.
+    if window_width.is_finite() {
+        272.0_f32.min((window_width.clamp(0.0, 16_384.0) - 80.0).max(0.0)) + 32.0
+    } else {
+        304.0
+    }
 }
 
 /// The Message info scroll cap for a window height:
@@ -199,7 +212,13 @@ pub fn message_info_card_width(window_width: f32) -> f32 {
 /// floored at zero.
 #[must_use]
 pub fn message_info_scroll_max_height(window_height: f32) -> f32 {
-    300.0_f32.min((window_height - 180.0).max(0.0))
+    // A stray window height rests at the preference
+    // instead of collapsing the scroll region.
+    if window_height.is_finite() {
+        300.0_f32.min((window_height.clamp(0.0, 16_384.0) - 180.0).max(0.0))
+    } else {
+        300.0
+    }
 }
 
 /// The standing multi-selection: its chat, the picked
@@ -270,13 +289,27 @@ pub fn visible_text(message: &Message) -> &str {
         return "";
     }
     match message.kind {
-        MessageKind::Text | MessageKind::Image | MessageKind::Video => &message.body,
+        MessageKind::Text
+        | MessageKind::Image
+        | MessageKind::Video
+        | MessageKind::Buttons
+        | MessageKind::ListMsg
+        | MessageKind::Carousel
+        | MessageKind::Product => &message.body,
         // The file name, never the caption the body
         // carries: the core rule names the document
         // itself, and a document with no name standing
         // contributes nothing.
         MessageKind::Document => message.document_name.as_deref().unwrap_or(""),
+        // An audio file copies its name, else the
+        // format label its body carries.
+        MessageKind::Audio => message
+            .document_name
+            .as_deref()
+            .filter(|name| !name.is_empty())
+            .unwrap_or(&message.body),
         MessageKind::Voice
+        | MessageKind::Sticker
         | MessageKind::Location
         | MessageKind::Contact
         | MessageKind::Unsupported
@@ -284,7 +317,8 @@ pub fn visible_text(message: &Message) -> &str {
         | MessageKind::Event
         | MessageKind::Order
         | MessageKind::Unavailable
-        | MessageKind::Notice => "",
+        | MessageKind::Notice
+        | MessageKind::System => "",
     }
 }
 
@@ -347,6 +381,8 @@ mod tests {
             sent_at: 0,
             status: MessageStatus::Read,
             starred: false,
+            kept: false,
+            expires_at: 0,
             pinned: false,
             forwarded: false,
             forwarding_score: 0,
@@ -365,6 +401,7 @@ mod tests {
             voice_waveform: None,
             voice_played: false,
             video_secs: 0,
+            video_size_bytes: 0,
             gif_playback: false,
             video_note: false,
             video_source: None,
@@ -373,7 +410,9 @@ mod tests {
             contact: None,
             event: None,
             order: None,
+            product: None,
             link_preview: None,
+            interactive: None,
             notice: None,
             display_body: None,
             mention_spans: Vec::new(),

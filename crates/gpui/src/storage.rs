@@ -129,7 +129,13 @@ impl StorageReport {
     /// Total measured bytes.
     #[must_use]
     pub const fn total(&self) -> u64 {
-        self.chats_bytes + self.downloads_bytes + self.video_cache_bytes + self.other_bytes
+        // Saturating: a hostile or corrupt measure
+        // must never wrap the page total back to a
+        // small figure or panic the settings page.
+        self.chats_bytes
+            .saturating_add(self.downloads_bytes)
+            .saturating_add(self.video_cache_bytes)
+            .saturating_add(self.other_bytes)
     }
 }
 
@@ -216,7 +222,7 @@ impl StorageRoots {
     #[must_use]
     pub fn clear_chat_media(&self, user_part: &str) -> usize {
         clear_chat_in(&self.downloads_dir(), user_part)
-            + clear_chat_in(&self.video_cache_dir(), user_part)
+            .saturating_add(clear_chat_in(&self.video_cache_dir(), user_part))
     }
 
     /// Removes one reviewed large file, and only that
@@ -325,9 +331,9 @@ fn measure_slot(slot_dir: &Path) -> (u64, u64) {
             } else if kind.is_file() {
                 let len = entry.metadata().map_or(0, |meta| meta.len());
                 if top && is_archive_file(&entry.file_name().to_string_lossy()) {
-                    *chats += len;
+                    *chats = chats.saturating_add(len);
                 } else {
-                    *other += len;
+                    *other = other.saturating_add(len);
                 }
             }
         }
@@ -364,7 +370,7 @@ fn measure_media_dir(
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
-    let mut total = 0;
+    let mut total: u64 = 0;
     for entry in entries.flatten() {
         if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
             continue;
@@ -377,7 +383,7 @@ fn measure_media_dir(
             continue;
         };
         let len = meta.len();
-        total += len;
+        total = total.saturating_add(len);
         let name = entry.file_name();
         // Only a UTF-8 name can carry the stem contract
         // (an ASCII user part and message id), so a name
@@ -392,8 +398,8 @@ fn measure_media_dir(
                 bytes: 0,
                 files: 0,
             });
-            row.bytes += len;
-            row.files += 1;
+            row.bytes = row.bytes.saturating_add(len);
+            row.files = row.files.saturating_add(1);
         }
         if len > LARGE_MEDIA_THRESHOLD_BYTES {
             large_media.push(LargeMediaFile { name, bytes: len, user_part: user, in_video_cache });
@@ -453,7 +459,7 @@ fn clear_media_dir(dir: &Path) -> ClearOutcome {
             Ok(meta) => meta,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(_) => {
-                outcome.failed += 1;
+                outcome.failed = outcome.failed.saturating_add(1);
                 continue;
             }
         };
@@ -462,11 +468,11 @@ fn clear_media_dir(dir: &Path) -> ClearOutcome {
         }
         match remove_verified(&path) {
             Removal::Removed => {
-                outcome.files += 1;
-                outcome.bytes += meta.len();
+                outcome.files = outcome.files.saturating_add(1);
+                outcome.bytes = outcome.bytes.saturating_add(meta.len());
             }
             Removal::AlreadyGone => {}
-            Removal::Failed => outcome.failed += 1,
+            Removal::Failed => outcome.failed = outcome.failed.saturating_add(1),
         }
     }
     outcome
@@ -478,7 +484,7 @@ fn clear_chat_in(dir: &Path, user_part: &str) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };
-    let mut removed = 0;
+    let mut removed: usize = 0;
     for entry in entries.flatten() {
         // The stem contract is ASCII, so a name that is
         // not UTF-8 cannot be this chat's download; a
@@ -498,7 +504,7 @@ fn clear_chat_in(dir: &Path, user_part: &str) -> usize {
         if entry.file_type().is_ok_and(|kind| kind.is_file())
             && matches!(remove_verified(&entry.path()), Removal::Removed)
         {
-            removed += 1;
+            removed = removed.saturating_add(1);
         }
     }
     removed
@@ -510,7 +516,7 @@ mod tests {
 
     fn roots(tag: &str) -> (PathBuf, StorageRoots) {
         let root = std::env::temp_dir()
-            .join(format!("whatNext-gpui-storage-test-{tag}-{}", std::process::id()));
+            .join(format!("whatnext-gpui-storage-test-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let slot = root.join("accounts").join("gpui");
         std::fs::create_dir_all(&slot).unwrap();
@@ -571,10 +577,13 @@ mod tests {
     #[test]
     fn missing_folders_measure_zero() {
         let root = std::env::temp_dir()
-            .join(format!("whatNext-gpui-storage-test-empty-{}", std::process::id()));
+            .join(format!("whatnext-gpui-storage-test-empty-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let roots = StorageRoots { data_dir: root.clone(), slot_dir: root.join("accounts/gpui") };
         assert_eq!(roots.measure(), StorageReport::default());
+        let huge =
+            StorageReport { chats_bytes: u64::MAX, downloads_bytes: 1, ..Default::default() };
+        assert_eq!(huge.total(), u64::MAX, "the total saturates, never wraps");
         assert_eq!(roots.clear(StorageClear::Downloads), ClearOutcome::default());
         assert_eq!(roots.clear_chat_media("62812"), 0);
     }

@@ -1367,7 +1367,13 @@ fn event_message_classifies_with_fields() {
 
 /// Typed summaries: an album header, a group invite, and a
 /// channel invite each name themselves instead of wearing
-/// the fake text "Message".
+/// the fake text "Message". An invite keeps its fixed
+/// kind label on the kind and its own words, the name it
+/// invites to and the sender's caption, as the body:
+/// filing the name as the label painted a bare group name
+/// as a system notice and dropped the caption, and the
+/// follower invite lost its channel to the unsupported
+/// placeholder whole.
 #[test]
 fn unrepresented_kinds_get_typed_summaries() {
     let mut album = wa::Message::default();
@@ -1377,17 +1383,40 @@ fn unrepresented_kinds_get_typed_summaries() {
 
     let mut invite_proto = wa::message::GroupInviteMessage::default();
     invite_proto.group_name = Some("Weekend Hikers".to_owned());
+    invite_proto.caption = Some("Bring water".to_owned());
     let mut invite = wa::Message::default();
     invite.group_invite_message = MessageField::some(invite_proto);
     let (kind, _) = classify_message(&invite);
-    assert_eq!(body_for(&kind, false, None), "Weekend Hikers");
+    assert_eq!(kind, LiveMessageKind::Other("Group invite".to_owned()));
+    assert_eq!(
+        body_for(&kind, false, structured_text(&invite).as_deref()),
+        "Weekend Hikers\nBring water"
+    );
+    assert_eq!(body_for(&kind, false, None), "Group invite");
 
     let mut channel_proto = wa::message::NewsletterAdminInviteMessage::default();
     channel_proto.newsletter_name = Some("City News".to_owned());
+    channel_proto.caption = Some("Daily headlines".to_owned());
     let mut channel = wa::Message::default();
     channel.newsletter_admin_invite_message = MessageField::some(channel_proto);
     let (kind, _) = classify_message(&channel);
-    assert_eq!(body_for(&kind, false, None), "City News");
+    assert_eq!(kind, LiveMessageKind::Other("Channel invite".to_owned()));
+    assert_eq!(
+        body_for(&kind, false, structured_text(&channel).as_deref()),
+        "City News\nDaily headlines"
+    );
+
+    let mut follower_proto = wa::message::NewsletterFollowerInviteMessage::default();
+    follower_proto.newsletter_name = Some("Trail Notes".to_owned());
+    follower_proto.caption = Some("Weekly routes".to_owned());
+    let mut follower = wa::Message::default();
+    follower.newsletter_follower_invite_message_v2 = MessageField::some(follower_proto);
+    let (kind, _) = classify_message(&follower);
+    assert_eq!(kind, LiveMessageKind::Other("Channel invite".to_owned()));
+    assert_eq!(
+        body_for(&kind, false, structured_text(&follower).as_deref()),
+        "Trail Notes\nWeekly routes"
+    );
 }
 
 /// A contacts array becomes one contact card: the array's
@@ -1418,8 +1447,12 @@ fn contacts_array_becomes_a_contact_card() {
 
 /// A live location share files as the unsupported
 /// placeholder on a linked device (WhatsApp keeps live
-/// location on the phone); a static pin still classifies
-/// as a location.
+/// location on the phone), its caption recovered as the
+/// body beside the label instead of dropping whole; a
+/// static pin still classifies as a location, and its
+/// name, address and the sender's comment all stand in
+/// the recovered words, where the kind alone filed only
+/// the name.
 #[test]
 fn live_location_files_as_unsupported() {
     let mut location = wa::message::LiveLocationMessage::default();
@@ -1433,15 +1466,42 @@ fn live_location_files_as_unsupported() {
         kind,
         LiveMessageKind::Unsupported(ref label) if label == "Live location"
     ));
+    assert_eq!(
+        body_for(&kind, false, structured_text(&msg).as_deref()),
+        "on my way"
+    );
+    assert_eq!(body_for(&kind, false, None), "Live location");
 
     let mut pin = wa::message::LocationMessage::default();
     pin.degrees_latitude = Some(-0.5);
     pin.degrees_longitude = Some(117.1);
-    pin.name = Some("Somewhere".to_owned());
+    pin.name = Some("Harbor steps".to_owned());
+    pin.address = Some("Jalan Pelabuhan 4".to_owned());
+    pin.comment = Some("Meet by the gate".to_owned());
     let mut msg = wa::Message::default();
     msg.location_message = MessageField::some(pin);
     let (kind, _) = classify_message(&msg);
     assert!(matches!(kind, LiveMessageKind::Location { .. }), "got {kind:?}");
+    assert_eq!(
+        body_for(&kind, false, structured_text(&msg).as_deref()),
+        "Harbor steps\nJalan Pelabuhan 4\nMeet by the gate"
+    );
+
+    // A pin stating only an address keeps it once, and a
+    // pin stating nothing keeps the shared label.
+    let mut pin = wa::message::LocationMessage::default();
+    pin.address = Some("Jalan Pelabuhan 4".to_owned());
+    let mut msg = wa::Message::default();
+    msg.location_message = MessageField::some(pin);
+    let (kind, _) = classify_message(&msg);
+    assert_eq!(
+        body_for(&kind, false, structured_text(&msg).as_deref()),
+        "Jalan Pelabuhan 4"
+    );
+    let mut msg = wa::Message::default();
+    msg.location_message = MessageField::some(wa::message::LocationMessage::default());
+    let (kind, _) = classify_message(&msg);
+    assert_eq!(body_for(&kind, false, structured_text(&msg).as_deref()), "Shared location");
 }
 
 /// Structured kinds carry their words in their own fields:
@@ -1677,6 +1737,359 @@ fn template_carousel_becomes_the_carousel_kind() {
     assert_eq!(body, "Picks for you");
     assert_eq!(cards.len(), 1);
     assert_eq!(cards[0].body, "Red, size 42");
+    assert_eq!(cards[0].image, None, "a card with no header media stands label-less");
+}
+
+/// A standalone product message files as its own
+/// kind with the snapshot whole, never as text
+/// carrying only its title.
+#[test]
+fn a_standalone_product_files_as_its_own_kind() {
+    let mut image = wa::message::ImageMessage::default();
+    image.jpeg_thumbnail = Some(vec![0xFF, 0xD8, 0xFF, 9]);
+    let mut snapshot = wa::message::product_message::ProductSnapshot::default();
+    snapshot.title = Some("Demo Trail Shoes".to_owned());
+    snapshot.description = Some("Lightweight shoes.".to_owned());
+    snapshot.price_amount1000 = Some(450_000);
+    snapshot.currency_code = Some("IDR".to_owned());
+    snapshot.retailer_id = Some("demo-trail-shoes".to_owned());
+    snapshot.product_image = MessageField::some(image);
+    let mut product = wa::message::ProductMessage::default();
+    product.product = MessageField::some(snapshot);
+    product.body = Some("New in the catalog".to_owned());
+    let mut msg = wa::Message::default();
+    msg.product_message = MessageField::some(product);
+    let (kind, _) = classify_message(&msg);
+    let LiveMessageKind::Product {
+        title,
+        price_amount_1000,
+        currency,
+        retailer_id,
+        thumbnail,
+        ..
+    } = &kind
+    else {
+        panic!("a standalone product is a product, got {kind:?}");
+    };
+    assert_eq!(title, "Demo Trail Shoes");
+    assert_eq!(*price_amount_1000, Some(450_000));
+    assert_eq!(currency, "IDR");
+    assert_eq!(retailer_id, "demo-trail-shoes");
+    assert_eq!(thumbnail.as_deref(), Some(&[0xFF, 0xD8, 0xFF, 9][..]));
+}
+
+/// A carousel card's image label comes off its header media
+/// whole: the accessibility label wins over the caption and
+/// the URL, a product header names its snapshot, a bare
+/// thumbnail is named by the subtitle alone, and a document
+/// header is not a card image at all.
+#[test]
+fn carousel_card_image_label_reads_the_header_media() {
+    use wa::message::interactive_message::header::Media;
+    use wa::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    let card_with = |media: Option<Media>, subtitle: Option<&str>| {
+        let mut header = wa::message::interactive_message::Header::default();
+        header.title = Some("Trail shoes".to_owned());
+        header.subtitle = subtitle.map(ToOwned::to_owned);
+        header.media = media;
+        let mut card = wa::message::InteractiveMessage::default();
+        card.header = MessageField::some(header);
+        card
+    };
+    let mut image = wa::message::ImageMessage::default();
+    image.accessibility_label = Some("  Red trail shoe on rock  ".to_owned());
+    image.caption = Some("Caption words".to_owned());
+    image.url = Some("https://example.invalid/shoe.jpg".to_owned());
+    let mut product_image = wa::message::ImageMessage::default();
+    product_image.url = Some("https://example.invalid/product.jpg".to_owned());
+    let mut snapshot = wa::message::product_message::ProductSnapshot::default();
+    snapshot.title = Some("Ridge shoe".to_owned());
+    snapshot.product_image = MessageField::some(product_image);
+    let mut product = wa::message::ProductMessage::default();
+    product.product = MessageField::some(snapshot);
+    let mut carousel = wa::message::interactive_message::CarouselMessage::default();
+    carousel.cards = vec![
+        card_with(Some(Media::ImageMessage(Box::new(image))), Some("Subtitle words")),
+        card_with(Some(Media::ProductMessage(Box::new(product))), None),
+        card_with(Some(Media::JpegThumbnail(vec![1, 2, 3])), Some("Thumbnail subtitle")),
+        card_with(Some(Media::JpegThumbnail(Vec::new())), Some("Empty thumbnail")),
+        card_with(
+            Some(Media::DocumentMessage(Box::new(wa::message::DocumentMessage::default()))),
+            Some("Document subtitle"),
+        ),
+        card_with(None, Some("No media subtitle")),
+    ];
+    let mut interactive = wa::message::InteractiveMessage::default();
+    interactive.interactive_message = Some(InteractiveOneof::CarouselMessage(Box::new(carousel)));
+    let mut msg = wa::Message::default();
+    msg.interactive_message = MessageField::some(interactive);
+    let (kind, _) = classify_message(&msg);
+    let LiveMessageKind::Carousel { cards, .. } = &kind else {
+        panic!("a bare carousel is a carousel, got {kind:?}");
+    };
+    let labels: Vec<Option<&str>> = cards.iter().map(|card| card.image.as_deref()).collect();
+    assert_eq!(
+        labels,
+        [
+            Some("Red trail shoe on rock"),
+            Some("Ridge shoe"),
+            Some("Thumbnail subtitle"),
+            None,
+            None,
+            None,
+        ]
+    );
+}
+
+/// A carousel card's image label comes off its wire
+/// header: the header image's accessibility label
+/// first, then its caption, then its URL, trimmed
+/// and never blank, and a product header reads the
+/// same chain off its product image, and a video
+/// header names its caption the same way. A header
+/// with no media, a blank image or a bare thumbnail
+/// with no subtitle names no label, so the card
+/// paints no image tile for it.
+#[test]
+fn carousel_card_image_label_comes_from_the_wire_header() {
+    use whatsapp_rust::prelude::wa::message::interactive_message::header::Media;
+    use whatsapp_rust::prelude::wa::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    fn card_with_header(media: Option<Media>) -> wa::message::InteractiveMessage {
+        let mut header = wa::message::interactive_message::Header::default();
+        header.title = Some("Trail card".to_owned());
+        header.media = media;
+        let mut card = wa::message::InteractiveMessage::default();
+        card.header = MessageField::some(header);
+        card
+    }
+    fn image(
+        accessibility_label: Option<&str>,
+        caption: Option<&str>,
+        url: Option<&str>,
+    ) -> wa::message::ImageMessage {
+        let mut image = wa::message::ImageMessage::default();
+        image.accessibility_label = accessibility_label.map(ToOwned::to_owned);
+        image.caption = caption.map(ToOwned::to_owned);
+        image.url = url.map(ToOwned::to_owned);
+        image
+    }
+    let mut product_image = image(None, Some("Trail shoes, red"), None);
+    product_image.url = Some("https://media.example.invalid/shoes.jpg".to_owned());
+    let mut snapshot = wa::message::product_message::ProductSnapshot::default();
+    snapshot.product_image = MessageField::some(product_image);
+    let mut product = wa::message::ProductMessage::default();
+    product.product = MessageField::some(snapshot);
+    let mut video = wa::message::VideoMessage::default();
+    video.caption = Some("Ridge flyover".to_owned());
+    let mut carousel = wa::message::interactive_message::CarouselMessage::default();
+    carousel.cards = vec![
+        card_with_header(Some(Media::ImageMessage(Box::new(image(
+            Some("  Ridge at sunrise  "),
+            Some("The ridge"),
+            Some("https://media.example.invalid/ridge.jpg"),
+        ))))),
+        card_with_header(Some(Media::ImageMessage(Box::new(image(
+            None,
+            Some("Lake in shade"),
+            Some("https://media.example.invalid/lake.jpg"),
+        ))))),
+        card_with_header(Some(Media::ImageMessage(Box::new(image(
+            Some("   "),
+            None,
+            Some("https://media.example.invalid/pines.jpg"),
+        ))))),
+        card_with_header(Some(Media::ImageMessage(Box::new(image(Some(""), Some("  "), None))))),
+        card_with_header(Some(Media::ProductMessage(Box::new(product)))),
+        card_with_header(Some(Media::VideoMessage(Box::new(video)))),
+        card_with_header(Some(Media::JpegThumbnail(vec![0xFF, 0xD8, 0xFF]))),
+        card_with_header(None),
+        wa::message::InteractiveMessage::default(),
+    ];
+    let mut interactive = wa::message::InteractiveMessage::default();
+    interactive.interactive_message = Some(InteractiveOneof::CarouselMessage(Box::new(carousel)));
+    let mut msg = wa::Message::default();
+    msg.interactive_message = MessageField::some(interactive);
+    let (kind, _) = classify_message(&msg);
+    let LiveMessageKind::Carousel { cards, .. } = &kind else {
+        panic!("a bare carousel is a carousel, got {kind:?}");
+    };
+    let labels: Vec<Option<&str>> = cards.iter().map(|card| card.image.as_deref()).collect();
+    assert_eq!(
+        labels,
+        [
+            Some("Ridge at sunrise"),
+            Some("Lake in shade"),
+            Some("https://media.example.invalid/pines.jpg"),
+            None,
+            Some("Trail shoes, red"),
+            Some("Ridge flyover"),
+            None,
+            None,
+            None,
+        ]
+    );
+}
+
+/// A carousel card's thumbnail bytes come off its
+/// header media whole: an image, video or product
+/// header's own JPEG thumbnail and a bare thumbnail
+/// header's bytes themselves, so the tile paints the
+/// picture the sender embedded. Empty bytes, bytes
+/// past the thumbnail bound, a document header, a
+/// media-less header and a header-less card carry
+/// none, and their labels stand alone.
+#[test]
+fn carousel_card_thumbnail_reads_the_header_media() {
+    use whatsapp_rust::prelude::wa::message::interactive_message::header::Media;
+    use whatsapp_rust::prelude::wa::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    fn card_with_header(media: Option<Media>) -> wa::message::InteractiveMessage {
+        let mut header = wa::message::interactive_message::Header::default();
+        header.title = Some("Trail card".to_owned());
+        header.media = media;
+        let mut card = wa::message::InteractiveMessage::default();
+        card.header = MessageField::some(header);
+        card
+    }
+    let mut image = wa::message::ImageMessage::default();
+    image.jpeg_thumbnail = Some(vec![0xFF, 0xD8, 0xFF, 1]);
+    let mut video = wa::message::VideoMessage::default();
+    video.jpeg_thumbnail = Some(vec![0xFF, 0xD8, 0xFF, 2]);
+    let mut product_image = wa::message::ImageMessage::default();
+    product_image.jpeg_thumbnail = Some(vec![0xFF, 0xD8, 0xFF, 3]);
+    let mut snapshot = wa::message::product_message::ProductSnapshot::default();
+    snapshot.product_image = MessageField::some(product_image);
+    let mut product = wa::message::ProductMessage::default();
+    product.product = MessageField::some(snapshot);
+    let mut oversize = wa::message::ImageMessage::default();
+    oversize.jpeg_thumbnail = Some(vec![0xFF; 256 * 1024 + 1]);
+    let mut carousel = wa::message::interactive_message::CarouselMessage::default();
+    carousel.cards = vec![
+        card_with_header(Some(Media::ImageMessage(Box::new(image)))),
+        card_with_header(Some(Media::VideoMessage(Box::new(video)))),
+        card_with_header(Some(Media::ProductMessage(Box::new(product)))),
+        card_with_header(Some(Media::JpegThumbnail(vec![0xFF, 0xD8, 0xFF, 4]))),
+        card_with_header(Some(Media::JpegThumbnail(Vec::new()))),
+        card_with_header(Some(Media::ImageMessage(Box::new(oversize)))),
+        card_with_header(Some(Media::DocumentMessage(Box::new(
+            wa::message::DocumentMessage::default(),
+        )))),
+        card_with_header(None),
+        wa::message::InteractiveMessage::default(),
+    ];
+    let mut interactive = wa::message::InteractiveMessage::default();
+    interactive.interactive_message = Some(InteractiveOneof::CarouselMessage(Box::new(carousel)));
+    let mut msg = wa::Message::default();
+    msg.interactive_message = MessageField::some(interactive);
+    let (kind, _) = classify_message(&msg);
+    let LiveMessageKind::Carousel { cards, .. } = &kind else {
+        panic!("a bare carousel is a carousel, got {kind:?}");
+    };
+    let thumbnails: Vec<Option<&[u8]>> =
+        cards.iter().map(|card| card.thumbnail.as_deref()).collect();
+    assert_eq!(
+        thumbnails,
+        [
+            Some(&[0xFF, 0xD8, 0xFF, 1][..]),
+            Some(&[0xFF, 0xD8, 0xFF, 2][..]),
+            Some(&[0xFF, 0xD8, 0xFF, 3][..]),
+            Some(&[0xFF, 0xD8, 0xFF, 4][..]),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ]
+    );
+}
+
+/// A carousel card without embedded thumbnail bytes
+/// carries its header picture reference whole: an
+/// image header and a product header's product image
+/// name their photo by direct path and media key, a
+/// video header names its hosted poster frame and
+/// never the video file, and an incomplete header, a
+/// bare thumbnail, a document header and a
+/// media-less header name nothing fetchable, so
+/// their cards stand on their labels alone.
+#[test]
+fn carousel_card_image_ref_reads_the_header_media() {
+    use whatsapp_rust::prelude::wa::message::interactive_message::header::Media;
+    use whatsapp_rust::prelude::wa::message::interactive_message::InteractiveMessage as InteractiveOneof;
+    fn card_with_header(media: Option<Media>) -> wa::message::InteractiveMessage {
+        let mut header = wa::message::interactive_message::Header::default();
+        header.title = Some("Trail card".to_owned());
+        header.media = media;
+        let mut card = wa::message::InteractiveMessage::default();
+        card.header = MessageField::some(header);
+        card
+    }
+    fn complete_image(path: &str) -> wa::message::ImageMessage {
+        let mut image = wa::message::ImageMessage::default();
+        image.direct_path = Some(path.to_owned());
+        image.media_key = Some(vec![7u8; 32]);
+        image.file_sha256 = Some(vec![8u8; 32]);
+        image.file_enc_sha256 = Some(vec![9u8; 32]);
+        image.file_length = Some(4096);
+        image
+    }
+    let mut video = wa::message::VideoMessage::default();
+    video.direct_path = Some("/v/card-video".to_owned());
+    video.thumbnail_direct_path = Some("/v/card-poster".to_owned());
+    video.media_key = Some(vec![7u8; 32]);
+    video.thumbnail_sha256 = Some(vec![8u8; 32]);
+    video.thumbnail_enc_sha256 = Some(vec![9u8; 32]);
+    let mut snapshot = wa::message::product_message::ProductSnapshot::default();
+    snapshot.product_image = MessageField::some(complete_image("/v/card-product"));
+    let mut product = wa::message::ProductMessage::default();
+    product.product = MessageField::some(snapshot);
+    let mut incomplete = complete_image("/v/card-incomplete");
+    incomplete.media_key = Some(vec![7u8; 16]);
+    let mut carousel = wa::message::interactive_message::CarouselMessage::default();
+    carousel.cards = vec![
+        card_with_header(Some(Media::ImageMessage(Box::new(complete_image("/v/card-photo"))))),
+        card_with_header(Some(Media::VideoMessage(Box::new(video)))),
+        card_with_header(Some(Media::ProductMessage(Box::new(product)))),
+        card_with_header(Some(Media::ImageMessage(Box::new(incomplete)))),
+        card_with_header(Some(Media::JpegThumbnail(vec![0xFF, 0xD8, 0xFF, 4]))),
+        card_with_header(Some(Media::DocumentMessage(Box::default()))),
+        card_with_header(None),
+    ];
+    let mut interactive = wa::message::InteractiveMessage::default();
+    interactive.interactive_message = Some(InteractiveOneof::CarouselMessage(Box::new(carousel)));
+    let mut msg = wa::Message::default();
+    msg.interactive_message = MessageField::some(interactive);
+    let (kind, _) = classify_message(&msg);
+    let LiveMessageKind::Carousel { cards, .. } = &kind else {
+        panic!("a bare carousel is a carousel, got {kind:?}");
+    };
+    let paths: Vec<Option<&str>> = cards
+        .iter()
+        .map(|card| match &card.image_ref {
+            Some(crate::LiveCardImageRef::Photo(reference)) => Some(reference.direct_path.as_str()),
+            Some(crate::LiveCardImageRef::Poster(reference)) => {
+                Some(reference.direct_path.as_str())
+            }
+            None => None,
+        })
+        .collect();
+    assert_eq!(
+        paths,
+        [
+            Some("/v/card-photo"),
+            Some("/v/card-poster"),
+            Some("/v/card-product"),
+            None,
+            None,
+            None,
+            None,
+        ]
+    );
+    assert!(matches!(cards[0].image_ref, Some(crate::LiveCardImageRef::Photo(_))));
+    assert!(matches!(cards[1].image_ref, Some(crate::LiveCardImageRef::Poster(_))));
+    // The proto-cache read the fetch dispatch uses
+    // names the same card reference by index.
+    assert_eq!(super::super::util::carousel_card_image_ref_of(&msg, 1), cards[1].image_ref);
+    assert_eq!(super::super::util::carousel_card_image_ref_of(&msg, 9), None);
 }
 
 /// A table of payloads no arm claims, each asserted to

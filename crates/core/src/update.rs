@@ -193,7 +193,7 @@ fn cmp_numeric_id(a: &str, b: &str) -> Ordering {
 /// One downloadable file attached to a GitHub release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseAsset {
-    /// File name, exactly as published, e.g. `whatNext-linux-x86_64`.
+    /// File name, exactly as published, e.g. `whatnext-linux-x86_64`.
     pub name: String,
     /// Direct download URL.
     pub url: String,
@@ -316,7 +316,7 @@ struct RawAsset {
 /// publishes. It is an installer, not the app binary, so the
 /// updater launches it after verification instead of swapping it
 /// in place of the running executable.
-pub const WINDOWS_INSTALLER_ASSET: &str = "whatNext-Setup.exe";
+pub const WINDOWS_INSTALLER_ASSET: &str = "whatnext-Setup.exe";
 
 /// True when a release asset is an installer to launch after
 /// verification, rather than a binary to swap into place.
@@ -334,10 +334,10 @@ pub fn is_installer_asset(name: &str) -> bool {
 #[must_use]
 pub(crate) fn asset_name_for(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
-        ("linux", "x86_64") => Some("whatNext-linux-x86_64"),
-        ("linux", "aarch64") => Some("whatNext-linux-arm64"),
+        ("linux", "x86_64") => Some("whatnext-linux-x86_64"),
+        ("linux", "aarch64") => Some("whatnext-linux-arm64"),
         ("windows", "x86_64") => Some(WINDOWS_INSTALLER_ASSET),
-        ("macos", "aarch64") => Some("whatNext-macos-arm64"),
+        ("macos", "aarch64") => Some("whatnext-macos-arm64"),
         _ => None,
     }
 }
@@ -506,13 +506,13 @@ pub fn classify_install_path(path: &Path) -> InstallKind {
 }
 
 /// The sibling path a replaced binary is kept at during a swap
-/// (`whatNext` becomes `whatNext.old`, `whatNext.exe` becomes
-/// `whatNext.exe.old`).
+/// (`whatnext` becomes `whatnext.old`, `whatnext.exe` becomes
+/// `whatnext.exe.old`).
 #[must_use]
 pub fn backup_path_for(current: &Path) -> PathBuf {
     let mut name = current
         .file_name()
-        .map_or_else(|| "whatNext".to_owned(), |n| n.to_string_lossy().into_owned());
+        .map_or_else(|| "whatnext".to_owned(), |n| n.to_string_lossy().into_owned());
     name.push_str(".old");
     current.with_file_name(name)
 }

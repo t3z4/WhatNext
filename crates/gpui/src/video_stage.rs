@@ -45,12 +45,19 @@
 //! only while a sound track is actually playing, and the
 //! fullscreen toggle flush at the bar's right edge. A
 //! press or drag on the track seeks to the pointer's
-//! fraction, and the track is a keyboard stop: while
-//! it holds focus the arrow keys step the position a
-//! twentieth of the duration (at least a second) and
-//! Home and End reach the ends, the egui slider's
-//! keys. The buttons wash the egui stage button's
-//! 40pt disc on hover, wider than their 36pt seats.
+//! fraction, and every control is a keyboard stop
+//! the caller registers in painted order: while the
+//! seek ring stands the arrow keys step the position
+//! a twentieth of the duration (at least a second)
+//! and Home and End reach the ends, the egui
+//! slider's keys, and Enter and Space dispatch the
+//! ringed toggle. The buttons wash the egui stage
+//! button's 40pt disc on hover, wider than their
+//! 36pt seats.
+//! The sound-track note line beside the bar is a
+//! keyboard stop of its own, named by the note it
+//! paints, its click claiming the ring instead of
+//! falling through to the stage behind it.
 //! Fullscreen reports through [`TransportAction`] like
 //! every other gesture: the shell owns the window and
 //! calls gpui-ce's `Window::toggle_fullscreen`, and the
@@ -66,8 +73,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    canvas, div, prelude::*, px, AnyElement, App, Bounds, Context, Div, ImageSource, KeyDownEvent,
-    MouseButton, Pixels, RenderImage, Stateful,
+    canvas, div, prelude::*, px, AnyElement, App, Bounds, Context, Div, ImageSource, MouseButton,
+    Pixels, RenderImage, Stateful,
 };
 
 use crate::a11y;
@@ -418,10 +425,14 @@ pub fn gif_loop_restart(ended: bool, autoplay: bool) -> bool {
 /// conversion, so both stages mint and retire atlas
 /// tiles the same way.
 pub fn frame_source(width: u32, height: u32, rgba: &[u8]) -> Option<Arc<RenderImage>> {
-    let mut bgra = rgba.to_vec();
-    if bgra.len() != width as usize * height as usize * 4 {
+    // Checked size: a stray huge frame measure must
+    // refuse, never wrap onto a short buffer length
+    // and present a torn picture.
+    let expected = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+    if width == 0 || height == 0 || rgba.len() != expected {
         return None;
     }
+    let mut bgra = rgba.to_vec();
     swap_red_blue(&mut bgra);
     let buffer = image::RgbaImage::from_raw(width, height, bgra)?;
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
@@ -439,7 +450,7 @@ fn swap_red_blue(pixels: &mut [u8]) {
 /// `h:mm:ss` above it, the egui transport's format.
 #[must_use]
 pub fn video_clock(secs: f64) -> String {
-    let total = if secs.is_finite() { secs.max(0.0) as u64 } else { 0 };
+    let total = if secs.is_finite() { secs.clamp(0.0, 16_777_216.0) as u64 } else { 0 };
     if total >= 3600 {
         format!("{}:{:02}:{:02}", total / 3600, (total % 3600) / 60, total % 60)
     } else {
@@ -472,9 +483,12 @@ pub fn transport_track_width(
     clock_pad: f32,
     muted: bool,
 ) -> f32 {
-    let clock_w = clock.chars().count() as f32 * caption * 0.62 + clock_pad;
+    // Stray non-finite measures rest empty
+    // instead of an infinite seek track.
+    let clean = |value: f32| if value.is_finite() { value.clamp(0.0, 16_384.0) } else { 0.0 };
+    let clock_w = clock.chars().count() as f32 * clean(caption) * 0.62 + clean(clock_pad);
     let mute_w = if muted { SLOT } else { 0.0 };
-    (width - SEEK_LEFT - clock_w - mute_w - SLOT).max(40.0)
+    (clean(width) - SEEK_LEFT - clock_w - mute_w - SLOT).max(40.0)
 }
 
 /// The seek knob's left edge for a filled track of
@@ -486,6 +500,7 @@ pub fn transport_track_width(
 /// clock does not state.
 #[must_use]
 pub fn knob_left(filled_w: f32) -> f32 {
+    let filled_w = if filled_w.is_finite() { filled_w.clamp(0.0, 16_384.0) } else { 0.0 };
     filled_w - KNOB / 2.0
 }
 
@@ -500,7 +515,7 @@ pub fn knob_left(filled_w: f32) -> f32 {
 /// height both, the egui thumb's hover growth.
 #[must_use]
 pub fn seek_knob(filled_w: f32, duration: f64, hovered: bool) -> Option<(f32, f32, f32)> {
-    if duration <= 0.0 {
+    if !filled_w.is_finite() || filled_w < 0.0 || !duration.is_finite() || duration <= 0.0 {
         return None;
     }
     let diameter = if hovered { KNOB_HOVER } else { KNOB };
@@ -512,7 +527,11 @@ pub fn seek_knob(filled_w: f32, duration: f64, hovered: bool) -> Option<(f32, f3
 /// `track_width`, clamped to the track.
 #[must_use]
 pub fn seek_fraction(pointer_x: f32, track_left: f32, track_width: f32) -> f64 {
-    if track_width <= 0.0 || !pointer_x.is_finite() {
+    if track_width <= 0.0
+        || !track_width.is_finite()
+        || !track_left.is_finite()
+        || !pointer_x.is_finite()
+    {
         return 0.0;
     }
     f64::from(((pointer_x - track_left) / track_width).clamp(0.0, 1.0))
@@ -524,20 +543,24 @@ pub fn seek_fraction(pointer_x: f32, track_left: f32, track_width: f32) -> f64 {
 /// announced numeric step is the same measure.
 #[must_use]
 pub fn seek_step(duration: f64) -> f64 {
-    (duration / 20.0).max(1.0)
+    if duration.is_finite() && duration > 0.0 {
+        (duration / 20.0).max(1.0)
+    } else {
+        1.0
+    }
 }
 
 /// The seek target one key press asks for while the
-/// seek slider holds focus: the arrows step the
-/// position by [`seek_step`], Home and End reach the
-/// ends, and every target stays inside the media,
-/// the egui slider's keys whole. Any other key, and
-/// any key over a stream with no duration, asks for
-/// nothing, so the viewer's own keys keep working
-/// around the focused slider.
+/// shell ring stands on the seek slider: the arrows
+/// step the position by [`seek_step`], Home and End
+/// reach the ends, and every target stays inside the
+/// media, the egui slider's keys whole. Any other
+/// key, and any key over a stream with no duration,
+/// asks for nothing, so the viewer's own keys keep
+/// working around the ringed slider.
 #[must_use]
 pub fn seek_key_target(key: &str, position: f64, duration: f64) -> Option<f64> {
-    if duration <= 0.0 {
+    if !duration.is_finite() || duration <= 0.0 {
         return None;
     }
     let target = match key {
@@ -547,7 +570,7 @@ pub fn seek_key_target(key: &str, position: f64, duration: f64) -> Option<f64> {
         "end" => duration,
         _ => return None,
     };
-    Some(target.clamp(0.0, duration))
+    target.is_finite().then(|| target.clamp(0.0, duration))
 }
 
 /// The localized sentence for one typed video failure,
@@ -598,24 +621,50 @@ pub fn video_error_text(error: &video::VideoError, locale: Locale) -> String {
     }
 }
 
+/// The play toggle's accessible name for the standing
+/// state, the transport button's and the poster play
+/// disc's one derivation, so the two doors name the
+/// same gesture the same way.
+#[must_use]
+pub fn play_label(playing: bool, locale: Locale) -> String {
+    status::s(if playing { "viewer.pause" } else { "viewer.play" }, locale).to_owned()
+}
+
 /// The transport bar inside the stage's bottom edge:
 /// play or pause, the seek track with its knob, the
 /// clock, mute while sound plays, and fullscreen at the
 /// right edge, the egui bar's order. Gestures report
-/// through `on_action`; the bar owns no player.
-pub fn render_transport<T: 'static, F>(
+/// through `on_action`; the bar owns no player. Each
+/// control registers its focus stop through
+/// `register_stop` in painted order, under its painted
+/// id and accessible name, with the gesture Enter and
+/// Space dispatch; the seek stop carries the standing
+/// position, so activating it claims the ring and
+/// seeks nowhere, the arrows doing the seeking while
+/// the ring stands on it. The answer paints the ring.
+#[allow(clippy::too_many_arguments)]
+pub fn render_transport<T: 'static, F, R>(
     theme: Theme,
     locale: Locale,
     state: &TransportState,
     width: f32,
     cx: &mut Context<T>,
     on_action: F,
-) -> Div
+    register_stop: &mut R,
+) -> Stateful<Div>
 where
     F: Fn(&mut T, TransportAction, &mut Context<T>) + Clone + 'static,
+    R: FnMut(&str, &str, TransportAction) -> bool,
 {
-    let duration = state.duration_secs.max(0.0);
-    let position = state.position_secs.clamp(0.0, duration.max(0.0));
+    // A non-finite duration or position rests
+    // at zero: infinity over infinity handed
+    // the seek fill a NaN fraction.
+    let duration = if state.duration_secs.is_finite() { state.duration_secs.clamp(0.0, 16_777_216.0) } else { 0.0 };
+    let position = if state.position_secs.is_finite() {
+        state.position_secs.clamp(0.0, duration)
+    } else {
+        0.0
+    };
     let fraction = if duration > 0.0 { (position / duration).clamp(0.0, 1.0) } else { 0.0 };
     let clock = format!("{} / {}", video_clock(position), video_clock(duration));
     // The seek track takes what the play slot, the clock,
@@ -632,13 +681,19 @@ where
     );
     let filled_w = track_w * fraction as f32;
 
-    let play_label =
-        status::s(if state.playing { "viewer.pause" } else { "viewer.play" }, locale).to_owned();
+    let play_label = play_label(state.playing, locale);
+    let play_focused = register_stop(
+        "video-transport-play",
+        &play_label,
+        TransportAction::TogglePlay,
+    );
     let play = transport_button(
+        theme,
         "video-transport-play",
         if state.playing { Icon::Pause } else { Icon::Play },
         play_label,
         TransportAction::TogglePlay,
+        play_focused,
         cx,
         on_action.clone(),
     );
@@ -646,8 +701,10 @@ where
     // The seek track: painted bounds ride a canvas
     // overlay (the voice waveform's capture), so a press
     // or drag seeks to the pointer's fraction of the
-    // track the user sees.
-    let key_action = on_action.clone();
+    // track the user sees. The shell ring is its one
+    // keyboard door, the viewer's trap walking it
+    // between the play and mute toggles, so the track
+    // itself takes no native tab stop beside it.
     let track_bounds: Rc<RefCell<Option<Bounds<Pixels>>>> = Rc::new(RefCell::new(None));
     let weak = cx.entity().downgrade();
     let seek_at = {
@@ -665,8 +722,14 @@ where
     let painted_bounds = Rc::clone(&track_bounds);
     let press_seek = seek_at.clone();
     let drag_seek = seek_at;
+    let seek_label = status::s("viewer.seek", locale).to_owned();
+    let seek_focused = register_stop(
+        "video-transport-seek",
+        &seek_label,
+        TransportAction::Seek(position),
+    );
     let seek_node = a11y::slider(
-        status::s("viewer.seek", locale).to_owned(),
+        seek_label,
         a11y::NumericValue {
             value: position,
             min: 0.0,
@@ -685,6 +748,10 @@ where
                 .h(px(SLOT))
                 .flex()
                 .items_center()
+                .rounded(px(theme.radius.small))
+                .when(seek_focused, |track| {
+                    track.border_2().border_color(theme.colors.focus_ring.gpui())
+                })
                 .cursor_pointer()
                 .child(
                     div()
@@ -717,19 +784,6 @@ where
                     .size_full(),
                 ),
         )
-        .tab_index(0)
-        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
-            // While the slider holds focus the arrows
-            // seek instead of stepping the viewer, the
-            // egui rule; the press is consumed here so
-            // the viewer's own arrow handling never
-            // also fires. Other keys pass through.
-            if let Some(target) = seek_key_target(event.keystroke.key.as_str(), position, duration)
-            {
-                cx.stop_propagation();
-                key_action(this, TransportAction::Seek(target), cx);
-            }
-        }))
         .on_mouse_down(MouseButton::Left, move |event, _window, app| {
             press_seek(f32::from(event.position.x), app);
             app.stop_propagation();
@@ -783,7 +837,12 @@ where
     // overcount, so the clock keeps its 10 point gap to
     // the seat after it and fullscreen never leaves the
     // bar's right edge.
+    // The bar owns its whole strip: a click on the
+    // clock or the gaps stops here, never falling
+    // through to the stage toggle or tap zone behind
+    // it, the buttons' nested-control rule whole.
     let mut bar = div()
+        .id("video-transport-bar")
         .w_full()
         .h(px(TRANSPORT_H))
         .pl(px(PLAY_INSET))
@@ -791,6 +850,9 @@ where
         .items_center()
         .bg(BAR_FILL.gpui())
         .text_color(INK.gpui())
+        .on_click(cx.listener(|_this, _event, _window, cx| {
+            cx.stop_propagation();
+        }))
         .child(play)
         .child(seek)
         .child(div().flex_1())
@@ -804,11 +866,18 @@ where
     if let Some(muted) = state.muted {
         let mute_label =
             status::s(if muted { "common.unmute" } else { "common.mute" }, locale).to_owned();
+        let mute_focused = register_stop(
+            "video-transport-mute",
+            &mute_label,
+            TransportAction::ToggleMute,
+        );
         bar = bar.child(transport_button(
+            theme,
             "video-transport-mute",
             if muted { Icon::VolumeOff } else { Icon::VolumeUp },
             mute_label,
             TransportAction::ToggleMute,
+            mute_focused,
             cx,
             on_action.clone(),
         ));
@@ -819,11 +888,18 @@ where
         locale,
     )
     .to_owned();
+    let fullscreen_focused = register_stop(
+        "video-transport-fullscreen",
+        &fullscreen_label,
+        TransportAction::ToggleFullscreen,
+    );
     bar.child(transport_button(
+        theme,
         "video-transport-fullscreen",
         if state.fullscreen { Icon::FullscreenExit } else { Icon::Fullscreen },
         fullscreen_label,
         TransportAction::ToggleFullscreen,
+        fullscreen_focused,
         cx,
         on_action,
     ))
@@ -837,11 +913,16 @@ where
 /// the seat's, so the disc overhangs the seat exactly
 /// as the egui disc overhangs its interact rect and
 /// every seat center stands where the bar puts it.
+/// The shell ring paints the focus border on the
+/// disc itself, the viewer's other controls' ring.
+#[allow(clippy::too_many_arguments)]
 fn transport_button<T: 'static, F>(
+    theme: Theme,
     id: &'static str,
     icon: Icon,
     label: String,
     action: TransportAction,
+    focused: bool,
     cx: &mut Context<T>,
     on_action: F,
 ) -> Stateful<Div>
@@ -855,6 +936,9 @@ where
         .mx(px(-WASH_OVERHANG))
         .flex_none()
         .rounded_full()
+        .when(focused, |disc| {
+            disc.border_2().border_color(theme.colors.focus_ring.gpui())
+        })
         .flex()
         .items_center()
         .justify_center()
@@ -868,19 +952,53 @@ where
     node.apply(button)
 }
 
-/// The sound-track note line under the transport, in
+/// The sound-track note line beside the transport, in
 /// the viewer's words. Sound that plays needs no note.
-#[must_use]
-pub fn render_audio_note(theme: Theme, note: &str) -> AnyElement {
-    div()
+/// The line is a keyboard stop in its own right: the
+/// caller registers it under this painted id with the
+/// note itself as its accessible name, in painted
+/// order beside the transport controls, and answers
+/// the ring here. Its click stops at the line and
+/// claims that stop through `on_click`, never falling
+/// through to the stage chrome toggle or the tap zone
+/// behind it, the transport bar's own rule; Enter and
+/// Space dispatch the same claim, so Tab can land on
+/// and read the note without moving the viewer. The
+/// 2 pt ring seat is reserved from the first paint,
+/// its width taken out of the padding and its rest
+/// colour transparent over the bar fill, so the line
+/// and the transport it stands beside never shift
+/// when the ring lands.
+pub fn render_audio_note<T: 'static, F>(
+    theme: Theme,
+    note: &str,
+    focused: bool,
+    cx: &mut Context<T>,
+    on_click: F,
+) -> AnyElement
+where
+    F: Fn(&mut T, &mut Context<T>) + 'static,
+{
+    let node = a11y::status(note.to_owned());
+    let line = div()
+        .id("video-audio-note")
         .w_full()
-        .px(px(theme.spacing.s3))
-        .py(px(theme.spacing.s1))
+        .px(px(theme.spacing.s3 - 2.0))
+        .py(px(theme.spacing.s1 - 2.0))
         .bg(BAR_FILL.gpui())
+        .border_2()
+        .border_color(
+            if focused { theme.colors.focus_ring } else { Color::TRANSPARENT }.gpui(),
+        )
         .text_size(px(theme.type_scale.caption))
         .text_color(INK_SECONDARY.gpui())
+        .cursor_pointer()
         .child(note.to_owned())
-        .into_any_element()
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            cx.stop_propagation();
+            on_click(this, cx);
+        }));
+    node.apply(line).into_any_element()
 }
 
 #[cfg(test)]
@@ -987,6 +1105,18 @@ mod tests {
         assert_eq!(seek_knob(0.0, 0.0, false), None);
         assert_eq!(seek_knob(0.0, 0.0, true), None);
         assert_eq!(seek_knob(50.0, -1.0, true), None);
+        assert_eq!(seek_knob(f32::NAN, 60.0, false), None);
+        assert_eq!(seek_knob(50.0, f64::NAN, false), None);
+    }
+
+    #[test]
+    fn play_label_names_the_standing_toggle() {
+        // The transport button and the poster disc
+        // share the one derivation, in both locales.
+        assert_eq!(play_label(false, Locale::En), "Play");
+        assert_eq!(play_label(true, Locale::En), "Pause");
+        assert_eq!(play_label(false, Locale::Id), "Putar");
+        assert_eq!(play_label(true, Locale::Id), "Jeda");
     }
 
     #[test]
@@ -1040,7 +1170,7 @@ mod tests {
         for pts in 0..120u64 {
             let frame = frame_source(2, 2, &[0; 16]).expect("a 2x2 frame presents");
             presented.push(Arc::downgrade(&frame));
-            assert!(slot.present(pts, Some(frame), |_old| evicted += 1));
+            assert!(slot.present(pts, Some(frame), |_old| evicted = evicted.saturating_add(1)));
             let live = presented.iter().filter(|weak| weak.upgrade().is_some()).count();
             assert_eq!(live, 1, "one live frame after presenting {pts}");
             assert_eq!(evicted, pts as usize, "every replaced frame evicted");
@@ -1048,19 +1178,19 @@ mod tests {
         // The same timestamp again (a paused repaint)
         // presents and evicts nothing.
         let frame = frame_source(2, 2, &[0; 16]).expect("a 2x2 frame presents");
-        assert!(!slot.present(119, Some(frame), |_old| evicted += 1));
+        assert!(!slot.present(119, Some(frame), |_old| evicted = evicted.saturating_add(1)));
         assert_eq!(evicted, 119);
         // A frame that presents nothing (a torn decode)
         // still evicts the frame it replaces.
-        assert!(slot.present(120, None, |_old| evicted += 1));
+        assert!(slot.present(120, None, |_old| evicted = evicted.saturating_add(1)));
         assert_eq!(evicted, 120);
         assert!(slot.frame.is_none());
         // Closing evicts the last held frame, leaving
         // none live.
         let frame = frame_source(2, 2, &[0; 16]).expect("a 2x2 frame presents");
         presented.push(Arc::downgrade(&frame));
-        assert!(slot.present(121, Some(frame), |_old| evicted += 1));
-        slot.retire(|_old| evicted += 1);
+        assert!(slot.present(121, Some(frame), |_old| evicted = evicted.saturating_add(1)));
+        slot.retire(|_old| evicted = evicted.saturating_add(1));
         assert_eq!(evicted, 121);
         assert_eq!(presented.iter().filter(|weak| weak.upgrade().is_some()).count(), 0);
     }
@@ -1076,5 +1206,20 @@ mod tests {
             );
             assert!(codec.contains("hvc1"), "{codec}");
         }
+    }
+}
+
+#[cfg(test)]
+mod batch12_video_seek_tests {
+    use super::*;
+
+    #[test]
+    fn stray_seek_reads_rest() {
+        assert_eq!(seek_fraction(50.0, f32::NAN, 100.0), 0.0);
+        assert_eq!(seek_fraction(50.0, 0.0, f32::NAN), 0.0);
+        assert_eq!(seek_step(f64::NAN), 1.0);
+        assert_eq!(seek_key_target("left", f64::NAN, 60.0), None);
+        assert_eq!(seek_key_target("end", 0.0, f64::NAN), None);
+        assert_eq!(seek_key_target("end", 0.0, 60.0), Some(60.0));
     }
 }

@@ -59,7 +59,9 @@ use png::*;
 use profile::*;
 
 pub use business::scripted_business_messages;
-pub use channels::{scripted_channel_history, scripted_guest_channel, FAKE_OWN_CHANNEL_JID};
+pub use channels::{
+    scripted_channel_history, scripted_directory, scripted_guest_channel, FAKE_OWN_CHANNEL_JID,
+};
 pub use chats::scripted_chats;
 pub use contacts::scripted_saved_contacts;
 pub use directory::{FAKE_LOCKED_HANDLE, FAKE_USERNAME_KEY};
@@ -710,7 +712,7 @@ impl Backend for FakeBackend {
             let alive = call_alive.clone();
             let tick_events = events.clone();
             std::thread::Builder::new()
-                .name("whatNext-fake-call-ticker".to_owned())
+                .name("whatnext-fake-call-ticker".to_owned())
                 .spawn(move || fake_call_ticker(state, alive, tick_events))
                 .ok();
         }
@@ -804,7 +806,7 @@ impl Backend for FakeBackend {
                             let alive = ctx.call_alive.clone();
                             let rate = ctx.script_rate;
                             std::thread::Builder::new()
-                                .name("whatNext-fake-demo-script".to_owned())
+                                .name("whatnext-fake-demo-script".to_owned())
                                 .spawn(move || demo_script_ticker(tick_events, alive, rate))
                                 .ok();
                         }
@@ -833,7 +835,7 @@ impl Backend for FakeBackend {
                             let alive = ctx.call_alive.clone();
                             let rate = ctx.script_rate;
                             std::thread::Builder::new()
-                                .name("whatNext-fake-demo-script".to_owned())
+                                .name("whatnext-fake-demo-script".to_owned())
                                 .spawn(move || demo_script_ticker(tick_events, alive, rate))
                                 .ok();
                         }
@@ -884,7 +886,7 @@ impl Backend for FakeBackend {
                             let alive = ctx.call_alive.clone();
                             let rate = ctx.script_rate;
                             std::thread::Builder::new()
-                                .name("whatNext-fake-demo-script".to_owned())
+                                .name("whatnext-fake-demo-script".to_owned())
                                 .spawn(move || demo_script_ticker(tick_events, alive, rate))
                                 .ok();
                         }

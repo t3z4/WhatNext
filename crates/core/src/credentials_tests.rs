@@ -76,7 +76,7 @@ fn credential_kind_spelling_round_trips() {
 
 #[test]
 fn dotenv_local_parses_assignments_and_skips_the_rest() {
-    let dir = std::env::temp_dir().join(format!("whatNext-dotenv-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatnext-dotenv-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
     let path = dir.join(".env.local");
     let text = "# note\n\nPLAIN=one\nQUOTED=\"two words\"\nEQ=a=b=c\n \
@@ -94,7 +94,7 @@ fn dotenv_local_parses_assignments_and_skips_the_rest() {
 
 #[test]
 fn file_backend_round_trips_and_stays_private() {
-    let dir = std::env::temp_dir().join(format!("whatNext-cred-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatnext-cred-{}", std::process::id()));
     let path = dir.join("secrets.json");
     let backend = FileBackend::new(path.clone());
     let mut store = CredentialStore::open(Box::new(backend)).expect("open");
@@ -131,7 +131,7 @@ fn add_and_remove_never_persist_env_overrides() {
     // override map stands in for the real
     // `WHATNEXT_CRED_EXAMPLE_API_KEY` variable here (same seam
     // `keys_for` reads).
-    let dir = std::env::temp_dir().join(format!("whatNext-cred-env-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatnext-cred-env-test-{}", std::process::id()));
     let path = dir.join("secrets.json");
     let backend = FileBackend::new(path.clone());
     let mut store = CredentialStore::open(Box::new(backend)).expect("open");
@@ -193,7 +193,7 @@ fn debug_impls_redact_secret_values() {
 fn file_backend_rewrite_is_atomic_and_leaves_no_temp() {
     // A second save replaces the file (rename, not
     // truncate-in-place) and leaves no temp file behind.
-    let dir = std::env::temp_dir().join(format!("whatNext-cred-atomic-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatnext-cred-atomic-{}", std::process::id()));
     let path = dir.join("secrets.json");
     let backend = FileBackend::new(path.clone());
     backend

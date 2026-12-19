@@ -8,9 +8,9 @@
 # section 4, never from target-fast.
 #
 # Usage:
-#   scripts/dev.sh check [crate]        cargo check -p <crate> (default: app)
+#   scripts/dev.sh check [crate]        cargo check -p <crate> (default: gpui-app)
 #   scripts/dev.sh check-all            cargo check --workspace --all-targets
-#   scripts/dev.sh run [app args...]    cargo run -p app (e.g. run -- --demo)
+#   scripts/dev.sh run [app args...]    cargo run -p gpui-app --features whatsapp
 #   scripts/dev.sh test <filter> [crate]  cargo test -p <crate> -- <filter>
 #   scripts/dev.sh test-one <name> [crate]  one test, --exact
 #   scripts/dev.sh tests                the full suite via the repo
@@ -22,7 +22,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target-fast}"
 cmd="${1:-}"
 case "$cmd" in
     check)
-        crate="${2:-app}"
+        crate="${2:-gpui-app}"
         exec cargo check -p "$crate" --all-targets
         ;;
     check-all)
@@ -30,16 +30,16 @@ case "$cmd" in
         ;;
     run)
         shift
-        exec cargo run -p app "$@"
+        exec cargo run -p gpui-app --features whatsapp "$@"
         ;;
     test)
         filter="${2:?usage: scripts/dev.sh test <filter> [crate]}"
-        crate="${3:-app}"
+        crate="${3:-gpui-app}"
         exec cargo test -p "$crate" -- "$filter"
         ;;
     test-one)
         name="${2:?usage: scripts/dev.sh test-one <exact-test-name> [crate]}"
-        crate="${3:-app}"
+        crate="${3:-gpui-app}"
         exec cargo test -p "$crate" -- --exact "$name"
         ;;
     tests)

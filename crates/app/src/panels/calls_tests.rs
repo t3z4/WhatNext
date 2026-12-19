@@ -243,9 +243,9 @@ fn call_search_matches_numbers_and_usernames() {
     assert!(call_search_matches(&saved, None, "@maya"));
     assert!(!call_search_matches(&saved, Some("628123456789@s.whatsapp.net"), "62"));
     assert!(!call_search_matches(&saved, Some("628123456789@s.whatsapp.net"), "9999"));
-    let unsaved = picker_chat(2, ChatKind::Dm, "+62 851-9651-9731");
-    assert!(call_search_matches(&unsaved, None, "8519651"));
-    let targets = picker_targets(&[saved, unsaved], "851 9651");
+    let unsaved = picker_chat(2, ChatKind::Dm, "+44 20 7946 0958");
+    assert!(call_search_matches(&unsaved, None, "2079460"));
+    let targets = picker_targets(&[saved, unsaved], "20 7946");
     assert_eq!(targets.len(), 1);
     assert_eq!(targets[0].id, 2, "the picker search finds the number too");
 }

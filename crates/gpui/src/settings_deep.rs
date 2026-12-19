@@ -1,5 +1,5 @@
 //! Deep settings: every page under the settings panel, sliced
-//! in the WhatsApp native anatomy, with whatNext's own settings
+//! in the WhatsApp native anatomy, with WhatNext's own settings
 //! kept in their own section exactly as the settled egui shell
 //! rules them (owner, 9 Dec 2026).
 //!
@@ -9,11 +9,19 @@
 //! groups, calls, blocked contacts, locked chats, the default
 //! disappearing timer), Chats (theme, chat doodle, spell
 //! check, replace text with emoji, enter to send, autoplay
-//! animated images), Notifications, Storage and data, and
+//! animated images), Notifications, Linked devices (the
+//! device status list and this device's log out, the
+//! native page a linked device can answer; other devices
+//! stay managed from the phone), Storage and data, and
 //! Help and feedback. The root panel head is the egui
-//! one whole: the account name as its title, the search
-//! field under it, and the thought bubble over the own
-//! avatar large and centred, the whole block opening
+//! one whole on the desktop panel: the account name as
+//! its title, the search field under it, and the
+//! thought bubble over the own avatar large and
+//! centred; below the native panel width it stands
+//! the phone construction instead (no title, no search
+//! pill at rest, search and edit header seats, the
+//! doodle band, the smaller disc and the centred name
+//! and username under it), the whole block opening
 //! the account menu while the Profile row opens the
 //! editor, and the sync-paused warning row under it
 //! while the catch-up drain stands interrupted. The
@@ -22,7 +30,7 @@
 //! destination; no shortcuts page stands behind it, and
 //! the Chats theme row opens the theme chooser dialog the
 //! same way, its pick staged until OK. The
-//! whatNext family touches no WhatsApp account state and
+//! WhatNext family touches no WhatsApp account state and
 //! drills from Advanced, its one root door in the egui row
 //! order: Advanced (language, the renderer
 //! statement, render scale, frame rate cap, animations,
@@ -68,7 +76,7 @@
 
 use gpui::{
     canvas, div, img, point, prelude::*, px, AnyElement, Context, Div, FontWeight, KeyDownEvent,
-    ObjectFit, PathBuilder, Role, Stateful, StyledImage,
+    ObjectFit, PathBuilder, Role, SharedString, Stateful, StyledImage,
 };
 
 use crate::a11y;
@@ -88,8 +96,377 @@ use crate::theme::{Color, Scheme, Theme};
 pub const WIDTH: f32 = 440.0;
 /// Root menu row height (egui `settings_panel_row`).
 pub const PANEL_ROW_H: f32 = 56.0;
+/// Mobile root menu row pitch: the frozen Android
+/// settings frame stands its two-line rows 77.8 pt
+/// apart at the 405 pt measure, icon glyph centred
+/// 38.5 pt from the left edge and the text seat at
+/// 78 pt, where the desktop panel stands 56 pt rows
+/// with the text seat at 57 pt.
+pub const MOBILE_PANEL_ROW_H: f32 = 78.0;
+/// Mobile root icon seat width: with the 16 pt side
+/// pad and the 16 pt gap the text seat lands on the
+/// measured 78 pt and the 24 pt glyph centres on
+/// 39 pt, the frame's 38.5 pt within half a point.
+pub const MOBILE_ICON_SEAT: f32 = 46.0;
+/// Mobile root icon glyph edge, the frame's roughly
+/// 22 pt glyphs over the panel's 20 pt menu glyph.
+pub const MOBILE_ICON_SIZE: f32 = 24.0;
+/// Mobile root avatar disc diameter: the frozen
+/// Android settings landing frame stands its disc
+/// near 128 pt at the 405 pt measure, against the
+/// desktop panel's third-of-panel 146.7 pt.
+pub const MOBILE_ROOT_AVATAR_D: f32 = 128.0;
+/// Mobile root name line height under the disc: the
+/// frame's centred name stands near 24 pt type on a
+/// 32 pt line, the username line under it at the
+/// body2 measure.
+pub const MOBILE_ROOT_NAME_H: f32 = 32.0;
+/// Mobile root name lift over the disc spacer: the
+/// frame's name ink top stands near 240 pt, 12 pt
+/// over the seat the flow spacer alone gives it,
+/// so the name line pulls up 26 pt over the spacer
+/// and the username line stands 6 pt under it, its
+/// ink top near the frame's 274.5 pt. The block
+/// height and the row seats below never move.
+pub const MOBILE_ROOT_NAME_LIFT: f32 = 26.0;
+pub const MOBILE_ROOT_USERNAME_GAP: f32 = 6.0;
+/// Mobile root doodle band height inside the account
+/// block: the frame's doodle ground ends near
+/// 166 pt from the top, below the disc centre and
+/// above its bottom edge, so with the 64 pt header
+/// carrying the band's first phase the block band
+/// stands 102 pt and the two phases meet at the
+/// header seam with no restart.
+pub const MOBILE_ROOT_DOODLE_H: f32 = 102.0;
+/// Mobile root disc top inside the account block:
+/// the frame's disc top stands near 99.5 pt from the
+/// top, just under the thought bubble (its bottom
+/// near 98 pt) with the tail dots over the disc's
+/// top edge, so the disc paints absolute at 35.5 pt
+/// into the block and the bubble and its tail dots
+/// paint over it. The flow keeps a disc-height
+/// spacer so the name and the rows keep their
+/// measured seats whatever the disc seat.
+pub const MOBILE_ROOT_DISC_TOP: f32 = 35.5;
+/// Mobile root thought bubble width cap: the frame's
+/// bubble stands near 130 pt wide and ellipsizes a
+/// longer About inside it, where the desktop panel
+/// bubble stretches with its line.
+pub const MOBILE_ROOT_BUBBLE_MAX_W: f32 = 132.0;
+/// Mobile root thought bubble height, lift and text:
+/// the frozen landing frame stands its pill near
+/// 38 pt tall with its top near 62.5 pt and its
+/// bottom near 100.5 pt, where the desktop pill
+/// stands 34 pt from the block top at 64 pt. The
+/// mobile pill lifts 1.5 pt over the block top and
+/// the tail dot below it tucks 2.5 pt further so
+/// the disc spacer, name and rows keep their seats.
+/// Its line stands at the caption measure inside
+/// 16 pt side pads, filling the 132 pt cap to the
+/// frame's 100 pt ink width, where the desktop
+/// body2 line inside 18 pt pads truncated short
+/// and centred 3 pt left of the frame ink.
+pub const MOBILE_ROOT_BUBBLE_H: f32 = 38.0;
+pub const MOBILE_ROOT_BUBBLE_LIFT: f32 = 1.5;
+/// Mobile root header glyph edge and seats: the
+/// frame's back, search, QR and edit ink centres
+/// stand near x 25.8, 275.6, 327.3 and 379.3 pt
+/// and y 24 pt at the 405 pt measure, the ink near
+/// 18 pt wide, so the glyphs stand 24 pt in their
+/// 40 pt hit discs seated 5.8 pt from the edges
+/// with an 11.6 pt gap between the trailing discs,
+/// the QR disc centred between search and edit.
+pub const MOBILE_ROOT_GLYPH: f32 = 24.0;
+pub const MOBILE_ROOT_SEAT_EDGE: f32 = 5.8;
+pub const MOBILE_ROOT_SEAT_GAP: f32 = 11.6;
+/// Mobile root collapsed title seat: scrolled past
+/// the account block, the frame's account name ink
+/// starts near x 61.5 pt, so the title stands
+/// 15.7 pt past the back disc's right edge
+/// (5.8 pt edge seat plus the 40 pt disc).
+pub const MOBILE_ROOT_TITLE_ML: f32 = 15.7;
+/// Mobile drilled-page header height: the frozen
+/// Android chat settings frame stands its divider
+/// under the back row at 53.5 pt at the 405 pt
+/// measure, the Archived page's mobile header
+/// measure, where the desktop panel stands the
+/// theme header measure. The root keeps its own
+/// landing construction above.
+pub const MOBILE_PAGE_HEADER_H: f32 = 53.5;
+/// Mobile drilled-page back arrow ink seat and
+/// width: the frame's arrow ink stands 18 pt
+/// wide from x 17 pt to x 35 pt and 17.5 pt
+/// tall from y 15.5 pt, the root header arrow's
+/// own ink width, where the drilled seat
+/// painted it 16.5 pt wide from x 17.5 pt and
+/// a point short at the tip and the tail. The
+/// title ink starts at x 56.5 pt, the seat
+/// standing half a point left so the painted
+/// ink lands on it.
+pub const MOBILE_PAGE_BACK_INK_X: f32 = 17.0;
+pub const MOBILE_PAGE_BACK_INK_W: f32 = 18.0;
+pub const MOBILE_PAGE_TITLE_X: f32 = 55.5;
+/// Mobile drilled-page back hit disc: the standing
+/// 40 pt header disc, seated so its glyph ink
+/// lands on the frame's seat above.
+pub const MOBILE_PAGE_BACK_DISC: f32 = 40.0;
+
+/// The mobile drilled-page back seat whole: the
+/// glyph box that paints the arrow ink at its
+/// measured width, the button's left seat that
+/// rests that ink at its measured x inside the
+/// hit disc, and the title gap past the button
+/// that rests the title ink at its measured x.
+/// One seam for the header painter and its test,
+/// read off the asset's own ink bounds, the
+/// Archived mobile header's construction.
+fn mobile_page_back_seat() -> (f32, f32, f32) {
+    let (min_x, _, max_x, _) =
+        icons::ink_bounds(Icon::ArrowBack, false).expect("the back arrow ink bounds stand");
+    let glyph = MOBILE_PAGE_BACK_INK_W * icons::VIEW_BOX / (max_x - min_x);
+    let ink_left = glyph * min_x / icons::VIEW_BOX;
+    let button_x = MOBILE_PAGE_BACK_INK_X - ink_left - (MOBILE_PAGE_BACK_DISC - glyph) / 2.0;
+    let title_gap = MOBILE_PAGE_TITLE_X - button_x - MOBILE_PAGE_BACK_DISC;
+    (glyph, button_x, title_gap)
+}
+
+/// The glyph box that paints `icon` at a measured ink
+/// width: the frozen Android frames stand each mark's
+/// ink at its own width inside the shared seat, and
+/// the asset ink fractions differ per mark, so one
+/// glyph edge for every mark left the root header and
+/// row ink half a point to two points narrower than
+/// the frame at the 405 pt measure (the back arrow
+/// 15.5 pt against the frame's 18 pt, the chats mark
+/// 21 pt against 23 pt). The drilled-page back seat
+/// above already seats its ink this way; the root
+/// header and rows now stand the same construction,
+/// read off each asset's own ink bounds and optical
+/// bump, centres unmoved. A mark with no measured
+/// frame width keeps the standing glyph edge.
+fn mobile_ink_glyph(icon: Icon, ink_w: f32) -> f32 {
+    let (min_x, _, max_x, _) =
+        icons::ink_bounds(icon, false).expect("the settings mark ink bounds stand");
+    ink_w * icons::VIEW_BOX / ((max_x - min_x) * icon.optical())
+}
+
+/// Mobile root header ink widths off the landing and
+/// scrolled frames: back 18 pt, search 19.5 pt, QR
+/// 20 pt and edit 20 pt, centred on the seats above.
+fn mobile_root_header_glyph(icon: Icon) -> f32 {
+    let ink_w = match icon {
+        Icon::ArrowBack => 18.0,
+        Icon::Search => 19.5,
+        Icon::QrCode | Icon::Edit => 20.0,
+        _ => return MOBILE_ROOT_GLYPH,
+    };
+    mobile_ink_glyph(icon, ink_w)
+}
+
+/// Mobile root row ink widths off the landing and
+/// scrolled frames, in row order: subscription 20.5 pt,
+/// linked devices 21.5 pt, account 24.5 pt, privacy
+/// 17.5 pt, lists 22 pt, chats 23 pt, appearance
+/// 21.5 pt, broadcasts 22.5 pt, events 19.5 pt,
+/// notifications 17.5 pt, storage 21.5 pt, parental
+/// 17.5 pt, accessibility 19 pt and app language
+/// 22 pt. Help and Advanced stand past the frames'
+/// last rows and keep the standing glyph edge. The
+/// lists mark is the WDS switch-account stacked card
+/// the frame stands, not the contacts book, and the
+/// broadcasts mark is the WDS broadcast message, the
+/// bubble with its dot and sound arcs at the frame
+/// width, not the doubled forum bubbles. The
+/// subscription mark stands the diamond outline with
+/// the filled star the frame centres in it, painted
+/// over the diamond in the root row below.
+/// Mobile root row glyph seat offsets off the frames:
+/// the parental shield ink centres 1.5 pt over the
+/// shared seat centre. Every other row mark, the
+/// broadcast message whole included, keeps the seat.
+fn mobile_root_row_glyph_offset(id: &str) -> (f32, f32) {
+    match id {
+        "settings-root-parental" => (0.0, -1.5),
+        _ => (0.0, 0.0),
+    }
+}
+
+fn mobile_root_row_glyph(icon: Icon) -> f32 {
+    let ink_w = match icon {
+        Icon::Diamond => 20.5,
+        Icon::Devices | Icon::Palette | Icon::DataUsage => 21.5,
+        Icon::Key => 24.5,
+        Icon::Lock | Icon::Bell | Icon::ShieldPerson => 17.5,
+        Icon::SwitchAccount | Icon::Language => 22.0,
+        Icon::ChatLines => 23.0,
+        Icon::BroadcastMessage => 22.5,
+        Icon::CalendarMonth => 19.5,
+        Icon::AccessibilityNew => 19.0,
+        _ => return MOBILE_ICON_SIZE,
+    };
+    mobile_ink_glyph(icon, ink_w)
+}
+
+/// Mobile chat settings row ink widths off the
+/// frozen chat settings frame: the default
+/// reactions smiley ink stands 21.5 pt wide from
+/// x 28 pt to x 49.5 pt, where the standing 24 pt
+/// glyph edge painted it 20.5 pt wide and a point
+/// high of the frame seat. The backup, transfer
+/// and history marks stand past the frame scope
+/// and keep the standing glyph edge.
+fn mobile_chat_row_glyph(icon: Icon) -> f32 {
+    let ink_w = match icon {
+        Icon::Smile => 21.5,
+        _ => return MOBILE_ICON_SIZE,
+    };
+    mobile_ink_glyph(icon, ink_w)
+}
+
+/// Mobile default reactions badge seat: the frame
+/// stands a filled diamond badge with a star cut
+/// out of it at the row's right edge, ink 17.5 pt
+/// wide from x 366 pt to x 383.5 pt and 17.5 pt
+/// tall from y 348.5 pt, the star ink near 7 pt
+/// centred a point over the badge centre, where
+/// the capture painted an outline heart of half
+/// the frame ink. The diamond glyph's outer
+/// contour alone at an 18 pt ink width, painted
+/// solid with the filled star over its centre in
+/// the panel ground, stands the badge: the whole
+/// glyph paints its facet lines across the fill
+/// and lands a fifth short of the frame ink, so
+/// the silhouette is the frame construction, both
+/// real registry outlines and no traced path.
+/// The glyph box rests 0.9 pt short of
+/// the trailing pad seat and 1.6 pt above the
+/// title line, so the badge ink lands on the
+/// frame seat beside the title ink.
+pub const MOBILE_CHAT_BADGE_INK_W: f32 = 18.0;
+pub const MOBILE_CHAT_BADGE_STAR_INK_W: f32 = 7.0;
+pub const MOBILE_CHAT_BADGE_MR: f32 = 0.9;
+pub const MOBILE_CHAT_BADGE_MT: f32 = -1.6;
+
+/// Mobile switch thumb seat: the frame stands the
+/// 26 pt thumb inside a 4.5 pt inset at either
+/// end of the 56 by 34 track. The off track
+/// carries its 2 pt outline inside that inset,
+/// so its pad stands 2.5 pt, where the on track
+/// has no outline and its pad stands the whole
+/// 4.5 pt. One shared 2.5 pt pad rested the on
+/// thumb and its check 2 pt right of the frame
+/// seat, the media visibility and keep chats
+/// archived discs closing 2.5 pt from the track
+/// edge against the off thumb's 4.5 pt.
+pub const MOBILE_SWITCH_THUMB: f32 = 26.0;
+pub const MOBILE_SWITCH_THUMB_INSET: f32 = 4.5;
+pub const MOBILE_SWITCH_OFF_BORDER: f32 = 2.0;
+
+/// The switch track pad for a thumb state: the
+/// inset whole while on, the inset less the
+/// outline while off, so the thumb inset reads
+/// 4.5 pt from either track edge.
+fn mobile_switch_pad(on: bool) -> f32 {
+    if on {
+        MOBILE_SWITCH_THUMB_INSET
+    } else {
+        MOBILE_SWITCH_THUMB_INSET - MOBILE_SWITCH_OFF_BORDER
+    }
+}
+
+/// Mobile root name chevron seat: the landing frame
+/// stands the account switcher chevron ink 12 pt wide
+/// from x 362 pt to 374 pt, centred near y 251 pt on
+/// the name line, the long name truncating short of
+/// it. The block below the 64 pt header carries the
+/// chevron absolute at that centre, 37 pt in from the
+/// right edge and 187 pt under the block top, and the
+/// name line caps 120 pt short of the panel width so
+/// its ink ends where the frame's ellipsis stands.
+pub const MOBILE_ROOT_CHEVRON_INK_W: f32 = 12.0;
+pub const MOBILE_ROOT_CHEVRON_RIGHT: f32 = 37.0;
+pub const MOBILE_ROOT_CHEVRON_TOP: f32 = 187.0;
+pub const MOBILE_ROOT_NAME_MAX_TRIM: f32 = 120.0;
+
+/// Whether the panel paints the mobile construction
+/// at the theme's list measure: below the native
+/// panel width the panel is the portrait phone or a
+/// yielded window, the chat list's own rule, so the
+/// panels change construction at one width.
+fn mobile_panel(theme: Theme) -> bool {
+    crate::chat_list::mobile_panel_width(theme.layout.chat_list)
+}
+
+/// The root row measures for the panel's
+/// construction: row height, icon seat width and
+/// icon glyph edge, one seam for the root rows and
+/// the sync-paused row standing on their axis.
+fn root_row_measures(theme: Theme) -> (f32, f32, f32) {
+    if mobile_panel(theme) {
+        (MOBILE_PANEL_ROW_H, MOBILE_ICON_SEAT, MOBILE_ICON_SIZE)
+    } else {
+        (PANEL_ROW_H, 24.0, icons::SIZE_MENU)
+    }
+}
 /// Minimum page row height; two-line rows grow past it.
 pub const ROW_MIN_H: f32 = 52.0;
+/// Mobile chat settings row floor and vertical
+/// pad: the frozen frame's title-only rows stand
+/// 65 pt at the 405 pt measure, a title with one
+/// subtitle line 68.5 pt and a second subtitle
+/// line 84 pt, the text seat at 78 pt behind
+/// the 46 pt icon seat the root rows already
+/// stand. The pad seats the title ink 20 pt into
+/// the row and the switch top 4 pt above it, the
+/// frame's top-seated trailing paint, where a
+/// centred switch drifted 10 to 20 pt low on
+/// the two-line rows. The trailing pad stands
+/// 17.5 pt so the switch right edge rests on
+/// the frame seat, 1.5 pt left of the seat the
+/// symmetric side pad gave it, and the icon
+/// group below the archived divider stands
+/// 11.5 pt of group space over its first row,
+/// the frame's measured gap where a plain row
+/// pitch left the title 12 pt high. The icon
+/// group below the font row stands 13.5 pt:
+/// at 11.5 pt the default reactions, voice
+/// transcripts and sticker suggestions titles
+/// rested 1.5 to 2 pt high of the frame, the
+/// smiley and star badge tops 2 pt high and
+/// the sticker switch top 1 pt high, where
+/// the enter, media and keep rows above and
+/// below stood on their seats. The group
+/// divider itself stands 9 pt under the row
+/// above it, a half point rule: the taller
+/// icon group gap carries the archived
+/// divider back onto its frame seat at
+/// 557.5 pt, and the divider under keep chats
+/// archived lands on its frame seat at 694 pt
+/// where it stood 2 pt low.
+pub const MOBILE_CHAT_ROW_MIN_H: f32 = 65.0;
+pub const MOBILE_CHAT_ROW_PAD_Y: f32 = 17.0;
+pub const MOBILE_CHAT_TITLE_LH: f32 = 19.0;
+pub const MOBILE_CHAT_SUBTITLE_LH: f32 = 15.5;
+/// Mobile chat subtitle letter spacing: the frozen
+/// frame's caption ink stands about a fifth narrower
+/// than the bundled Roboto advances at the same 14 pt
+/// size and ink height (the enter caption ink ends at
+/// 286 pt from the 78 pt seat, where Roboto advances
+/// run 257 pt wide into the 237.5 pt text column), so
+/// the Indonesian caption wrapped to two lines and
+/// pushed every later row about 15 pt under its frame
+/// seat while the frame holds one line. Tightening
+/// the advances by 0.7 pt per character keeps the
+/// glyph height whole and lands every standing
+/// caption on its frame line count in both locales:
+/// enter one line, media, sticker and keep-archived
+/// two. The desktop panel keeps the untracked measure.
+pub const MOBILE_CHAT_SUBTITLE_TRACKING: f32 = -0.7;
+pub const MOBILE_CHAT_TRAILING_PAD: f32 = 17.5;
+pub const MOBILE_CHAT_GROUP_GAP: f32 = 11.5;
+pub const MOBILE_CHAT_ICON_GROUP_GAP: f32 = 13.5;
+pub const MOBILE_CHAT_DIVIDER_GAP: f32 = 9.0;
+pub const MOBILE_CHAT_DIVIDER_H: f32 = 0.5;
 /// Corner radius slider floor, step and ceiling (egui custom
 /// theme: 0.25 to 2.0 in 0.05 steps, 1.0 is native).
 pub const RADIUS_MIN: f32 = 0.25;
@@ -119,17 +496,38 @@ pub fn label(key: &'static str, fallback: &'static str, locale: Locale) -> &'sta
 /// registry walks these in painted order; Enter and
 /// Space dispatch `action`, and a segment group's
 /// arrow keys dispatch the neighbouring segment.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SettingsFocusStop {
-    /// Stable stop id, the element's own id key.
-    pub id: String,
-    /// Accessible name for the registry.
-    pub label: String,
+    /// Stable stop id, the element's own id key,
+    /// interned so the shell registry registers the
+    /// stop by sharing its allocation instead of
+    /// cloning the string each frame.
+    pub id: std::rc::Rc<str>,
+    /// Accessible name for the registry, interned
+    /// the same way.
+    pub label: std::rc::Rc<str>,
+    /// The accessible button wording the paint
+    /// stamps, the label in the shared form gpui
+    /// owns, built only where a row stamps it and
+    /// then once where that stop interns or its
+    /// words move, so a replay clones it by
+    /// refcount instead of building its string from
+    /// the joined label the registry holds. A stop
+    /// no row stamps carries none and converts
+    /// nothing.
+    pub word: Option<SharedString>,
     /// What Enter and Space dispatch.
     pub action: SettingsAction,
     /// Segment group facts, when this stop is one.
     pub segment: Option<SegmentFocus>,
 }
+
+/// The widest segmented group the paint names:
+/// the render scale group's six seats. Every
+/// caller stands a fixed stack array at or under
+/// this width, so the registry copy stands inline
+/// with the stop instead of collecting a list.
+pub const SEGMENT_ACTIONS_MAX: usize = 6;
 
 /// A segmented group's keyboard facts: every
 /// segment's action in painted order and which one
@@ -138,65 +536,2464 @@ pub struct SettingsFocusStop {
 /// selected segment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SegmentFocus {
-    /// Each segment's action, painted order.
-    pub actions: Vec<SettingsAction>,
+    /// Each segment's action, painted order, inline
+    /// in the stop; seats past `count` stand unread.
+    actions: [SettingsAction; SEGMENT_ACTIONS_MAX],
+    /// How many seats stand painted.
+    count: usize,
     /// The selected segment's index.
     pub selected: usize,
 }
 
+impl SegmentFocus {
+    /// The painted actions in order, read off the
+    /// inline seats with no list behind them.
+    #[must_use]
+    pub fn actions(&self) -> &[SettingsAction] {
+        &self.actions[..self.count]
+    }
+
+    /// One group from its painted actions, copied
+    /// into the inline seats; a wider list than the
+    /// paint ever names keeps its first seats.
+    #[must_use]
+    pub fn new(actions: &[SettingsAction], selected: usize) -> Self {
+        let count = actions.len().min(SEGMENT_ACTIONS_MAX);
+        let mut seats = [SettingsAction::Back; SEGMENT_ACTIONS_MAX];
+        seats[..count].copy_from_slice(&actions[..count]);
+        Self { actions: seats, count, selected }
+    }
+}
+
 impl SettingsFocusStop {
+    /// One stop whole: the interned id and label
+    /// the registry shares, with no shared paint
+    /// wording converted until a row stamps it
+    /// through the collector.
+    #[must_use]
+    pub fn new(
+        id: std::rc::Rc<str>,
+        label: std::rc::Rc<str>,
+        action: SettingsAction,
+        segment: Option<SegmentFocus>,
+    ) -> Self {
+        Self { word: None, id, label, action, segment }
+    }
+
     /// The action an arrow key dispatches from this
     /// stop, wrapping at both ends; `None` for a plain
     /// row or a non-arrow key.
     #[must_use]
     pub fn arrow_action(&self, key: &str) -> Option<SettingsAction> {
         let segment = self.segment.as_ref()?;
-        let target = segment_arrow_target(key, segment.selected, segment.actions.len())?;
-        segment.actions.get(target).copied()
+        let target = segment_arrow_target(key, segment.selected, segment.actions().len())?;
+        segment.actions().get(target).copied()
     }
 }
+
+thread_local! {
+    /// The next registry version stamp this thread
+    /// hands out, advancing on every stamp so no
+    /// two stop sequences a thread settles,
+    /// replaces or clears share a version short of
+    /// the counter wrapping whole.
+    static STOPS_VERSION: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// One fresh registry version stamp, unique to
+/// the stop sequence it names on this thread.
+fn next_stops_version() -> u64 {
+    STOPS_VERSION.with(|cell| {
+        let version = cell.get().wrapping_add(1);
+        cell.set(version);
+        version
+    })
+}
+
+/// One surface's standing focus stops whole, the
+/// stops in painted order under the version stamp
+/// naming that exact sequence. The stops stand
+/// private behind a read-only slice, so the only
+/// ways they change are the collector settling a
+/// fresh sequence, a clear and a same-length
+/// replace, and each of those stamps a fresh
+/// version no earlier sequence on the thread
+/// carries and maintains the cache entry standing
+/// for the buffer behind it, a replace reseating
+/// the one index it names, behind standing
+/// duplicates sharing a seat included, and a
+/// change landing while the cache stands
+/// borrowed standing owed beside it for the
+/// next read to reseat there: a cache entry
+/// stamped with the standing version therefore
+/// seats
+/// exactly the stops standing now, however the
+/// buffer was reused since, a hit under the stamp
+/// a replace just seated leaves the entry stamped
+/// with that sequence whole, and a literal
+/// standing nowhere behind that hit answers none
+/// off the probe alone with no walk over the
+/// standing seats whole, while a replace naming
+/// that same literal answers its standing
+/// allocation direct instead of the nowhere the
+/// earlier version stood under.
+#[derive(Debug)]
+pub struct SettingsFocusStops {
+    stops: Vec<SettingsFocusStop>,
+    version: u64,
+}
+
+impl SettingsFocusStops {
+    /// One registry over `stops` whole, stamped
+    /// fresh: a sequence built outside the
+    /// collector refreshes any cache entry a
+    /// dropped sequence left standing for its
+    /// buffer and takes the fresh stamp there, so
+    /// its first read answers off seats naming
+    /// these stops, never a seat another sequence
+    /// left in that buffer.
+    #[must_use]
+    pub fn new(stops: Vec<SettingsFocusStop>) -> Self {
+        let version = next_stops_version();
+        if !stops.is_empty() {
+            maintain_focus_cache(&stops, stops.as_ptr() as usize, version, None);
+        }
+        Self { stops, version }
+    }
+
+    /// Drop every standing stop, restamping the
+    /// emptied registry and clearing the cache
+    /// entry standing for its buffer behind it,
+    /// so no seat over the dropped stops answers
+    /// for it.
+    pub fn clear(&mut self) {
+        let buffer = self.stops.as_ptr() as usize;
+        let stood = !self.stops.is_empty();
+        self.stops.clear();
+        self.version = next_stops_version();
+        if stood {
+            maintain_focus_cache(&self.stops, buffer, self.version, None);
+        }
+    }
+
+    /// Seat `stop` at `index` in place of the
+    /// stop standing there, the registry length
+    /// standing whole and its version restamped,
+    /// reseating that one index in the cache entry
+    /// standing for the buffer, behind standing
+    /// duplicates sharing a seat included, or
+    /// standing owed beside a borrowed cache for
+    /// the next read to reseat there, so a literal
+    /// the replaced-in stop names answers its
+    /// standing
+    /// allocation direct, a hit on another literal
+    /// first leaves the entry stamped with this
+    /// sequence whole, and a nowhere behind that
+    /// hit probes alone instead of validating the
+    /// standing seats whole by pointer.
+    pub fn replace(&mut self, index: usize, stop: SettingsFocusStop) {
+        let buffer = self.stops.as_ptr() as usize;
+        let replaced_version = self.version;
+        self.stops[index] = stop;
+        self.version = next_stops_version();
+        maintain_focus_cache(
+            &self.stops,
+            buffer,
+            self.version,
+            Some((index, replaced_version)),
+        );
+    }
+
+    /// The standing buffer capacity, the spare
+    /// the next collection of this surface paints
+    /// into at the size it sized.
+    #[must_use]
+    pub fn capacity(&self) -> usize {
+        self.stops.capacity()
+    }
+}
+
+impl Default for SettingsFocusStops {
+    /// The empty registry, standing under no
+    /// stamp a settled sequence carries.
+    fn default() -> Self {
+        Self { stops: Vec::new(), version: 0 }
+    }
+}
+
+impl std::ops::Deref for SettingsFocusStops {
+    type Target = [SettingsFocusStop];
+
+    fn deref(&self) -> &Self::Target {
+        &self.stops
+    }
+}
+
+/// One settings paint's focus-stop collection: the
+/// stops it registers in painted order and the
+/// previous frame's stops standing behind them. An
+/// admitted stop the standing registry already names
+/// keeps that stop's interned id, and its label too
+/// while the words stand unchanged, so a replayed
+/// page copies no id or label into fresh registry
+/// allocations. One index over the standing ids
+/// answers each stop direct by its whole id, in
+/// whatever order the paint names it, so a stop on
+/// its first frame, a page step and a stop behind
+/// one the paint just landed share the standing
+/// pair behind them with no forward scan spending
+/// itself to the standing end and no fresh intern
+/// for a stop already standing, and the same index
+/// answers the dedup guard, a stop already admitted
+/// this collection standing apart from one only
+/// standing behind it, so the one hash read
+/// answers the record behind it into the slot it
+/// probed and a duplicate and a collision between
+/// two different ids are told apart by the whole
+/// ids exactly as the plain walk did. The ring a literal landing
+/// already allocated rides in beside the standing
+/// stops, so the stop that landing names shares
+/// that allocation on its first paint instead of
+/// interning a second copy. The index and the spare
+/// fresh buffer stand per surface between
+/// collections, keyed by the standing buffer alone
+/// they answer for, so an About collection leaves
+/// the largest settings buffer and index standing
+/// whole, a surface cleared while closed takes its
+/// own pair back whole on reopen, and the next
+/// settings collection grows neither.
+struct FocusCollect {
+    fresh: Vec<SettingsFocusStop>,
+    standing: Vec<SettingsFocusStop>,
+    index: StopIndex,
+    ring: Option<std::rc::Rc<str>>,
+    /// Whether the index seats stand validated
+    /// against the standing stops this collection,
+    /// settled, maintained behind a replace or
+    /// refreshed whole: a replay of standing hits
+    /// pays no validation, an owed maintenance
+    /// behind a cache standing borrowed while the
+    /// sequence changed reseating its one index
+    /// where the collection takes the entry, and
+    /// only seats left under another stamp with no
+    /// owed note chained on it validate by pointer
+    /// once at the first stop standing
+    /// nowhere, or a seat naming another stop,
+    /// refreshing the index whole only where they
+    /// stand stale.
+    validated: bool,
+}
+
+/// Where one id stands in the index: behind the
+/// paint in the standing stops, or already admitted
+/// into the fresh stops this collection.
+#[derive(Clone, Copy)]
+enum Seat {
+    Standing(usize),
+    Fresh(usize),
+}
+
+/// The one hash a stop id seats under, read over
+/// its spelling parts in order as one byte stream
+/// in eight byte chunks, a four, two and one byte
+/// tail behind them, each chunk folding by one
+/// rotate, xor and multiply instead of a multiply
+/// per byte whole, the whole length folding first
+/// so a spelling standing apart on its length
+/// alone seats apart. The chunk stream crosses
+/// part boundaries whole, so an indexed id hashes
+/// its prefix, dash and digits direct with no
+/// spelled string built ahead of the guard and
+/// seats under the same hash its spelled form
+/// names, and the same hash answers the index
+/// read and the record behind it, a murmur final
+/// mix standing behind the fold so sequential
+/// ids sharing one prefix scatter over the home
+/// slots instead of gathering where their last
+/// digits left the fold's low bits. Equality never
+/// rests on the hash alone, a hit reading the
+/// seated id whole before a duplicate answers,
+/// so a set of ids crafted onto one folded home,
+/// a full hash shared included, still probes that
+/// one sequence. The fold stands deterministic
+/// across frames, which the standing seats rely
+/// on.
+fn hash_id_parts(parts: &[&str]) -> u64 {
+    fn add(hash: u64, value: u64) -> u64 {
+        (hash.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95)
+    }
+    let total = parts.iter().fold(0usize, |sum, part| sum + part.len());
+    let mut hash = add(0, total as u64);
+    let mut pending = [0u8; 8];
+    let mut pending_len = 0usize;
+    for part in parts {
+        let mut rest = part.as_bytes();
+        if pending_len > 0 {
+            let take = (8 - pending_len).min(rest.len());
+            pending[pending_len..pending_len + take].copy_from_slice(&rest[..take]);
+            pending_len += take;
+            rest = &rest[take..];
+            if pending_len == 8 {
+                hash = add(hash, u64::from_le_bytes(pending));
+                pending_len = 0;
+            }
+        }
+        while let Some((chunk, tail)) = rest.split_first_chunk::<8>() {
+            hash = add(hash, u64::from_le_bytes(*chunk));
+            rest = tail;
+        }
+        if !rest.is_empty() {
+            pending[..rest.len()].copy_from_slice(rest);
+            pending_len = rest.len();
+        }
+    }
+    let mut rest = &pending[..pending_len];
+    if let Some((chunk, tail)) = rest.split_first_chunk::<4>() {
+        hash = add(hash, u64::from(u32::from_le_bytes(*chunk)));
+        rest = tail;
+    }
+    if let Some((chunk, tail)) = rest.split_first_chunk::<2>() {
+        hash = add(hash, u64::from(u16::from_le_bytes(*chunk)));
+        rest = tail;
+    }
+    if let Some((&byte, _)) = rest.split_first() {
+        hash = add(hash, u64::from(byte));
+    }
+    // The murmur final mix, the same finish the
+    // tray key hasher stands behind its fold:
+    // every output bit answers on every folded
+    // bit, so sequential ids sharing one prefix
+    // scatter over the home slots instead of
+    // gathering where their last digits left
+    // the fold's low bits.
+    hash ^= hash >> 33;
+    hash = hash.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    hash ^= hash >> 33;
+    hash = hash.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+    hash ^ (hash >> 33)
+}
+
+/// The hash of one whole stop id spelling.
+fn hash_id(id: &str) -> u64 {
+    hash_id_parts(&[id])
+}
+
+/// One seated id in the index: its hash, kept so a
+/// rebuild reseats it with no id hashed again, the
+/// interned allocation the stop shares, where the
+/// stop stands, and the collection generation that
+/// admitted it. A seat from an older generation
+/// than the standing one is stale: the paint
+/// dropped that stop, and its slot stands for the
+/// next id probing past it to reuse.
+struct StopSlot {
+    hash: u64,
+    id: std::rc::Rc<str>,
+    index: usize,
+    generation: u64,
+    /// How many standing stops name this seat
+    /// while it stands standing, one for a seat
+    /// no duplicate shares and more where
+    /// standing duplicates share it, so a replace
+    /// behind those duplicates retires or reseats
+    /// its one share with no refresh whole and
+    /// no count over the standing seats. A fresh
+    /// or stale seat stands at one, the share it
+    /// takes where it stands again.
+    shares: usize,
+    /// The standing indices past the first that
+    /// share this seat, in standing order, boxed
+    /// only where duplicates stand so a seat no
+    /// duplicate shares carries no list beside
+    /// it: a replace behind the head share reads
+    /// the next share off this list direct
+    /// instead of scanning the standing slot
+    /// list whole for it, the head leaving and a
+    /// new head landing at the front alone with
+    /// no share behind either memmoving whole,
+    /// a share landing between standing shares
+    /// shifting the shorter side alone, and a
+    /// replace behind a later share leaves the
+    /// list naming the shares left standing
+    /// exact.
+    extra_shares: Option<Box<std::collections::VecDeque<usize>>>,
+}
+
+/// One probe of the index under a hash already
+/// read: the slot naming that id where one
+/// stands, and the slot its record seats in, the
+/// same slot on a hit and the first stale or
+/// empty slot the probe passed on a miss, so the
+/// record behind the read hashes and probes
+/// nothing again.
+#[derive(Clone, Copy)]
+struct Probe {
+    slot: Option<usize>,
+    insert_at: usize,
+}
+
+/// The index over one surface's stop ids: each id
+/// seats under its one hash, the standing seat
+/// answering a replay, a page step and a literal
+/// landing, the fresh seat answering the dedup
+/// guard the same way, and the record seating
+/// into the slot that read already probed. The
+/// table stands in the per-surface cache between
+/// collections at the capacity its surface sized,
+/// the settings index and the About index apart,
+/// so neither collection clears or shrinks the
+/// other. Settling a collection advances the
+/// generation alone: the fresh seats stand as the
+/// standing seats behind it and the seats the
+/// paint dropped stand stale in place, read by
+/// no settle walk, their slots reused by the ids
+/// probing past them and compacted away only
+/// where they would grow the table.
+#[derive(Default)]
+struct StopIndex {
+    slots: Vec<Option<StopSlot>>,
+    occupied: usize,
+    generation: u64,
+    version: u64,
+    standing_slots: Vec<usize>,
+    admitted_slots: Vec<usize>,
+    /// How many standing seats duplicates share,
+    /// read beside each seat's share count where
+    /// a replace behind standing duplicates
+    /// removes or lands a share, standing exact
+    /// behind that replace with no count over
+    /// the standing seats whole: a standing seat
+    /// names its stop alone only while no
+    /// duplicate stands, and a shared seat names
+    /// its first share while the rest stand
+    /// beside it in the standing slot list.
+    duplicate_seats: usize,
+    /// How many occupied seats stand stale
+    /// behind a settle or a retired share, read
+    /// where a record or a reseat past the load
+    /// line would compact: with no stale seat
+    /// standing the compaction drops nothing and
+    /// rebuilds the live seats whole ahead of
+    /// the growth behind it, so the growth
+    /// stands direct there and the compaction
+    /// pays only where stale seats leave whole.
+    stale_seats: usize,
+}
+
+impl StopIndex {
+    /// The table capacity its surface sized.
+    #[cfg(test)]
+    fn capacity(&self) -> usize {
+        self.slots.len()
+    }
+
+    /// The generation a stop admitted now seats
+    /// under, one ahead of the standing seats.
+    fn fresh_generation(&self) -> u64 {
+        self.generation.wrapping_add(1)
+    }
+
+    /// Where one slot stands now: standing behind
+    /// the paint, fresh this collection, or stale
+    /// behind a settle that dropped it.
+    fn classify(&self, slot: &StopSlot) -> Option<Seat> {
+        if slot.generation == self.generation {
+            Some(Seat::Standing(slot.index))
+        } else if slot.generation == self.fresh_generation() {
+            Some(Seat::Fresh(slot.index))
+        } else {
+            None
+        }
+    }
+
+    /// Probe the table under `hash`, read once by
+    /// the caller, telling a duplicate and a
+    /// collision between two different ids apart
+    /// by the whole ids `eq` names. The probe
+    /// walks past stale seats to the first empty
+    /// slot before answering a miss, so an id
+    /// standing behind a stale seat still hits,
+    /// and remembers that stale seat for the
+    /// record to reuse.
+    fn probe(&self, hash: u64, eq: impl Fn(&str) -> bool) -> Probe {
+        if self.slots.is_empty() {
+            return Probe { slot: None, insert_at: 0 };
+        }
+        let mask = self.slots.len() - 1;
+        let fresh = self.fresh_generation();
+        let mut at = (hash as usize) & mask;
+        let mut step = 1usize;
+        let mut stale = None;
+        for _ in 0..=mask {
+            match &self.slots[at] {
+                None => return Probe { slot: None, insert_at: stale.unwrap_or(at) },
+                Some(slot) if slot.hash == hash && eq(&slot.id) => {
+                    return Probe { slot: Some(at), insert_at: at };
+                }
+                Some(slot)
+                    if slot.generation != self.generation
+                        && slot.generation != fresh
+                        && stale.is_none() =>
+                {
+                    stale = Some(at);
+                }
+                Some(_) => {}
+            }
+            at = (at + step) & mask;
+            step += 1;
+        }
+        Probe { slot: None, insert_at: stale.unwrap_or(usize::MAX) }
+    }
+
+    /// The seat `id` stands at, or none where it
+    /// stands nowhere or only stale behind a
+    /// settle that dropped it.
+    #[cfg(test)]
+    fn seat(&self, id: &str) -> Option<Seat> {
+        let probe = self.probe(hash_id(id), |seated| seated == id);
+        probe
+            .slot
+            .and_then(|at| self.slots[at].as_ref())
+            .and_then(|slot| self.classify(slot))
+    }
+
+    /// Reseat the standing and admitted slot lists
+    /// over the table standing now through the
+    /// seat remap a rebuild read, each list
+    /// naming its seats in stop order, a seat
+    /// standing duplicates share naming that one
+    /// seat at each of their indices whole
+    /// instead of the first of them alone.
+    fn reseat_lists(&mut self, remap: &[usize]) {
+        for list in [&mut self.standing_slots, &mut self.admitted_slots] {
+            for seat in list.iter_mut() {
+                *seat = remap.get(*seat).copied().unwrap_or(usize::MAX);
+            }
+        }
+    }
+
+    /// Rebuild the table at `capacity` seats,
+    /// reseating every kept slot under its stored
+    /// hash with no id hashed again, the stale
+    /// seats leaving whole where `live_only`
+    /// names the compaction.
+    fn rebuild(&mut self, capacity: usize, live_only: bool) {
+        let old = std::mem::take(&mut self.slots);
+        let mut slots: Vec<Option<StopSlot>> = (0..capacity).map(|_| None).collect();
+        let mut remap = vec![usize::MAX; old.len()];
+        let mask = capacity - 1;
+        let mut occupied = 0;
+        for (old_at, slot) in old.into_iter().enumerate() {
+            let Some(slot) = slot else {
+                continue;
+            };
+            if live_only && self.classify(&slot).is_none() {
+                continue;
+            }
+            let mut at = (slot.hash as usize) & mask;
+            let mut step = 1usize;
+            while slots[at].is_some() {
+                at = (at + step) & mask;
+                step += 1;
+            }
+            remap[old_at] = at;
+            slots[at] = Some(slot);
+            occupied += 1;
+        }
+        self.slots = slots;
+        self.occupied = occupied;
+        if live_only {
+            self.stale_seats = 0;
+        }
+        self.version = self.version.wrapping_add(1);
+        self.reseat_lists(&remap);
+    }
+
+    /// Drop the stale seats whole at the standing
+    /// capacity, where they would otherwise grow
+    /// the table past the stops standing now.
+    fn compact(&mut self) {
+        if !self.slots.is_empty() {
+            let capacity = self.slots.len();
+            self.rebuild(capacity, true);
+        }
+    }
+
+    /// Size the table for `entries` seats at
+    /// three-quarter load ahead of the collection
+    /// that records them, growing only where the
+    /// standing capacity falls short.
+    fn ensure_capacity(&mut self, entries: usize) {
+        let needed = entries
+            .saturating_mul(4)
+            .div_ceil(3)
+            .max(8)
+            .next_power_of_two();
+        if self.slots.len() < needed {
+            self.rebuild(needed, false);
+        }
+    }
+
+    /// Reserve room for `stops` seats: where the
+    /// standing capacity falls short, the stale
+    /// seats compact away before the table grows,
+    /// so a page standing at its standing size
+    /// grows neither and churns no rehash behind
+    /// the reserve.
+    fn reserve(&mut self, stops: usize) {
+        if self.slots.len() < stops.saturating_mul(4).div_ceil(3).max(8) {
+            if self.occupied > stops && self.stale_seats > 0 {
+                self.compact();
+            }
+            self.ensure_capacity(stops);
+        }
+    }
+
+    /// Whether seating a miss at its probed slot
+    /// stands past the three-quarter load line,
+    /// the one read the record and the reseat
+    /// share behind their probes.
+    fn past_load(&self, probe: Probe) -> bool {
+        probe.slot.is_none()
+            && self
+                .slots
+                .get(probe.insert_at)
+                .is_none_or(|slot| slot.is_none())
+            && (self.occupied + 1).saturating_mul(4) > self.slots.len().saturating_mul(3)
+    }
+
+    /// Record the fresh stop at `index` into the
+    /// slot its read probed under `hash`, hashing
+    /// and probing nothing again where the table
+    /// stands as that read left it. A table moved
+    /// behind the read, by a rebuild the label or
+    /// segment read triggered through a nested
+    /// registration, reprobes under the stored
+    /// hash alone. A standing or stale seat naming
+    /// the id keeps its interned allocation whole;
+    /// a stale seat naming another id seats the
+    /// fresh allocation in its place.
+    fn record_at(
+        &mut self,
+        probe: Probe,
+        version: u64,
+        hash: u64,
+        id: std::rc::Rc<str>,
+        index: usize,
+        eq: impl Fn(&str) -> bool,
+    ) {
+        let hint_stands = version == self.version
+            && probe.insert_at < self.slots.len()
+            && match &self.slots[probe.insert_at] {
+                None => probe.slot.is_none(),
+                Some(slot) => {
+                    (slot.hash == hash && eq(&slot.id))
+                        || (probe.slot.is_none() && self.classify(slot).is_none())
+                }
+            };
+        let mut probe = if hint_stands {
+            probe
+        } else {
+            self.probe(hash, &eq)
+        };
+        if self.past_load(probe) && self.stale_seats > 0 {
+            // The table stands full of seats the
+            // paint dropped: compact them away at
+            // the standing capacity before growing,
+            // and grow only where the live seats
+            // themselves outgrow it. With no stale
+            // seat standing the compaction drops
+            // nothing, so the growth stands direct
+            // behind the load line there.
+            self.compact();
+            probe = self.probe(hash, &eq);
+        }
+        if self.past_load(probe) {
+            self.ensure_capacity(self.occupied + 1);
+            probe = self.probe(hash, &eq);
+        }
+        let at = probe.insert_at;
+        if self
+            .slots
+            .get(at)
+            .and_then(|slot| slot.as_ref())
+            .is_some_and(|slot| self.classify(slot).is_none())
+        {
+            self.stale_seats = self.stale_seats.saturating_sub(1);
+        }
+        let replace = match &self.slots[at] {
+            Some(slot) => slot.hash != hash || !eq(&slot.id),
+            None => false,
+        };
+        let fresh = self.fresh_generation();
+        if self.slots[at].is_some() {
+            let slot = self.slots[at].as_mut().expect("the seat stands");
+            if replace {
+                slot.hash = hash;
+                slot.id = id;
+            }
+            slot.index = index;
+            slot.generation = fresh;
+            slot.shares = 1;
+            slot.extra_shares = None;
+        } else {
+            self.slots[at] = Some(StopSlot {
+                hash,
+                id,
+                index,
+                generation: fresh,
+                shares: 1,
+                extra_shares: None,
+            });
+            self.occupied += 1;
+        }
+        self.admitted_slots.push(at);
+    }
+
+    /// Record the fresh stop at `index` under its
+    /// interned id, the key sharing that
+    /// allocation by refcount. The paint records
+    /// through `record_at` under the hash its read
+    /// already paid; this whole-id form stands for
+    /// the tests alone.
+    #[cfg(test)]
+    fn record(&mut self, id: std::rc::Rc<str>, index: usize) {
+        let hash = hash_id(&id);
+        let probe = self.probe(hash, |seated| seated == &*id);
+        let key = id.clone();
+        self.record_at(probe, self.version, hash, id, index, move |seated| {
+            seated == &*key
+        });
+    }
+
+    /// Settle the index at a collection's end by
+    /// advancing the generation alone, reading no
+    /// entry whole: the fresh seats become the
+    /// standing seats the next collection and a
+    /// literal landing read, the seats the paint
+    /// dropped stand stale in place for the ids
+    /// probing past them to reuse, and the
+    /// admitted slot list stands as the standing
+    /// list the next validation reads by pointer.
+    fn settle(&mut self) {
+        self.generation = self.fresh_generation();
+        self.version = self.version.wrapping_add(1);
+        std::mem::swap(&mut self.standing_slots, &mut self.admitted_slots);
+        self.admitted_slots.clear();
+        // The fresh stops stand deduplicated by
+        // the guard that admitted them, so no two
+        // standing stops share a seat behind the
+        // settle, and every occupied seat the
+        // paint did not admit again stands stale
+        // behind it for the compaction read.
+        self.duplicate_seats = 0;
+        self.stale_seats = self.occupied.saturating_sub(self.standing_slots.len());
+    }
+
+    /// One index built over `standing` whole, for
+    /// a registry no collection indexed yet.
+    fn over(standing: &[SettingsFocusStop]) -> Self {
+        let mut index = Self::default();
+        index.refresh(standing, &[]);
+        index
+    }
+
+    /// Whether the standing seats name `standing`
+    /// whole, read by allocation pointer and seat
+    /// alone with no id hashed or compared: a
+    /// same-length replace, a reorder or a refill
+    /// under the standing buffer stands apart from
+    /// the stops the seats were settled over.
+    fn matches_standing(&self, standing: &[SettingsFocusStop]) -> bool {
+        self.standing_slots.len() == standing.len()
+            && self
+                .standing_slots
+                .iter()
+                .zip(standing)
+                .enumerate()
+                .all(|(index, (&at, stop))| {
+                    self.slots
+                        .get(at)
+                        .and_then(|slot| slot.as_ref())
+                        .is_some_and(|slot| {
+                            slot.generation == self.generation
+                                && ((slot.index == index
+                                    && std::rc::Rc::ptr_eq(&slot.id, &stop.id))
+                                    || (slot.shares > 1
+                                        && slot.index < index
+                                        && &*slot.id == &*stop.id))
+                        })
+                })
+    }
+
+    /// Reseat the index over `standing` whole in
+    /// place, preserving the fresh stops already
+    /// admitted this collection behind it, the
+    /// table keeping the capacity its surface
+    /// sized: a standing buffer cleared and
+    /// refilled, replaced at the same length, or
+    /// standing again under other stops answers
+    /// its seats from the stops it names now, and
+    /// the refresh itself grows nothing the
+    /// standing capacity already holds.
+    fn refresh(&mut self, standing: &[SettingsFocusStop], fresh: &[SettingsFocusStop]) {
+        for slot in &mut self.slots {
+            *slot = None;
+        }
+        self.occupied = 0;
+        self.version = self.version.wrapping_add(1);
+        self.standing_slots.clear();
+        self.admitted_slots.clear();
+        self.duplicate_seats = 0;
+        self.stale_seats = 0;
+        self.ensure_capacity(standing.len() + fresh.len());
+        for (index, stop) in standing.iter().enumerate() {
+            let hash = hash_id(&stop.id);
+            let probe = self.probe(hash, |seated| seated == &*stop.id);
+            if let Some(at) = probe.slot {
+                // A second standing stop naming a
+                // seated id shares its seat, which
+                // then names no stop alone, its
+                // share count and the duplicate seat
+                // count standing beside it for a
+                // replace behind the duplicates.
+                if let Some(slot) = &mut self.slots[at] {
+                    slot.shares += 1;
+                    if slot.shares == 2 {
+                        self.duplicate_seats += 1;
+                    }
+                    slot.extra_shares
+                        .get_or_insert_with(|| Box::new(std::collections::VecDeque::new()))
+                        .push_back(index);
+                }
+                self.standing_slots.push(at);
+                continue;
+            }
+            let at = probe.insert_at;
+            self.slots[at] = Some(StopSlot {
+                hash,
+                id: stop.id.clone(),
+                index,
+                generation: self.generation,
+                shares: 1,
+                extra_shares: None,
+            });
+            self.occupied += 1;
+            self.standing_slots.push(at);
+        }
+        for (index, stop) in fresh.iter().enumerate() {
+            let hash = hash_id(&stop.id);
+            let probe = self.probe(hash, |seated| seated == &*stop.id);
+            if let Some(at) = probe.slot {
+                let fresh = self.fresh_generation();
+                if let Some(slot) = &mut self.slots[at] {
+                    slot.id = stop.id.clone();
+                    slot.index = index;
+                    slot.generation = fresh;
+                    slot.shares = 1;
+                    slot.extra_shares = None;
+                }
+                self.admitted_slots.push(at);
+                continue;
+            }
+            let at = probe.insert_at;
+            self.slots[at] = Some(StopSlot {
+                hash,
+                id: stop.id.clone(),
+                index,
+                generation: self.fresh_generation(),
+                shares: 1,
+                extra_shares: None,
+            });
+            self.occupied += 1;
+            self.admitted_slots.push(at);
+        }
+    }
+
+    /// Remove the one standing share `index`
+    /// held at `old_at` behind a replace, the
+    /// seat retiring whole where that share stood
+    /// alone and standing for its remaining
+    /// duplicates where it did not, the next of
+    /// them naming the seat where the replaced
+    /// index named it first, read off the seat's
+    /// own share list direct instead of scanning
+    /// the standing slot list whole for it, and
+    /// the duplicate seat and stale seat counts
+    /// standing exact behind the removal with no
+    /// refresh whole.
+    fn remove_standing_share(
+        &mut self,
+        index: usize,
+        old_at: usize,
+        standing: &[SettingsFocusStop],
+    ) {
+        if let Some(old) = &mut self.slots[old_at] {
+            if old.shares > 1 {
+                if old.shares == 2 {
+                    self.duplicate_seats = self.duplicate_seats.saturating_sub(1);
+                }
+                old.shares -= 1;
+                if old.index == index {
+                    let next = match &mut old.extra_shares {
+                        Some(extra) => extra.pop_front(),
+                        _ => None,
+                    };
+                    if let Some(next) = next {
+                        old.index = next;
+                        if let Some(stop) = standing.get(next) {
+                            old.id = stop.id.clone();
+                        }
+                    }
+                } else if let Some(extra) = &mut old.extra_shares {
+                    if let Some(at) = extra.iter().position(|&share| share == index) {
+                        let _ = extra.remove(at);
+                    }
+                }
+                if old
+                    .extra_shares
+                    .as_ref()
+                    .is_some_and(|extra| extra.is_empty())
+                {
+                    old.extra_shares = None;
+                }
+            } else {
+                old.generation = self.generation.wrapping_sub(1);
+                old.shares = 1;
+                old.extra_shares = None;
+                self.stale_seats += 1;
+            }
+        }
+    }
+
+    /// Reseat the one standing index a replace
+    /// named over the stops standing now, removing
+    /// the one share its predecessor held, alone
+    /// or behind standing duplicates sharing its
+    /// seat, and seating the replaced-in id under
+    /// its one hash, a stale seat naming it or
+    /// standing first on its probe reused whole,
+    /// and a duplicate the replace lands sharing
+    /// the seat the stop it names already holds,
+    /// the first of them naming that seat as a
+    /// refresh seats it, each seat's share count
+    /// and the duplicate seat count standing exact
+    /// behind it so a replace behind standing
+    /// duplicates reseats its one index alone
+    /// instead of refreshing the index whole over
+    /// the stops standing, fresh stops admitted
+    /// beside the standing ones standing whole
+    /// behind it where neither the replaced seat
+    /// nor the replaced-in id names one of them.
+    /// Answers whether the reseat stood: a seat
+    /// list naming another length, a replaced
+    /// seat a fresh stop already took, or a
+    /// replaced-in id a fresh stop already names
+    /// leave the index for the caller to refresh
+    /// whole instead, so no seat another stop
+    /// still names retires under it.
+    fn reseat_standing(&mut self, index: usize, standing: &[SettingsFocusStop]) -> bool {
+        if self.standing_slots.len() != standing.len() {
+            return false;
+        }
+        let Some(stop) = standing.get(index) else {
+            return false;
+        };
+        let old_at = self.standing_slots[index];
+        let old_stands = self
+            .slots
+            .get(old_at)
+            .and_then(|slot| slot.as_ref())
+            .is_some_and(|slot| {
+                slot.generation == self.generation
+                    && slot.shares >= 1
+                    && (slot.index == index || (slot.shares > 1 && slot.index < index))
+            });
+        if !old_stands {
+            return false;
+        }
+        if self.slots[old_at]
+            .as_ref()
+            .is_some_and(|slot| &*slot.id == &*stop.id)
+        {
+            // The replace names the id standing
+            // there already, alone or behind
+            // duplicates sharing its seat: the
+            // seat takes that allocation whole
+            // where this index names it first and
+            // stands for the first share where it
+            // does not, with no hash or probe
+            // spent naming the seat it stands on.
+            if self.slots[old_at]
+                .as_ref()
+                .is_some_and(|slot| slot.index == index)
+            {
+                if let Some(slot) = &mut self.slots[old_at] {
+                    slot.id = stop.id.clone();
+                }
+            }
+            return true;
+        }
+        let hash = hash_id(&stop.id);
+        let probe = self.probe(hash, |seated| seated == &*stop.id);
+        let seat = probe.slot.and_then(|at| {
+            self.slots
+                .get(at)
+                .and_then(|slot| slot.as_ref())
+                .map(|slot| self.classify(slot))
+        });
+        if matches!(seat, Some(Some(Seat::Fresh(_))))
+            || (probe.slot.is_some() && seat.is_none())
+        {
+            return false;
+        }
+        if let Some(at) = probe.slot {
+            match seat {
+                Some(Some(Seat::Standing(other))) => {
+                    if at == old_at {
+                        // The replace names the id
+                        // standing there under a fresh
+                        // allocation: the seat takes
+                        // that allocation whole where
+                        // this index names it first,
+                        // and stands for the first
+                        // share where it does not.
+                        if index == other {
+                            if let Some(slot) = &mut self.slots[at] {
+                                slot.id = stop.id.clone();
+                            }
+                        }
+                    } else {
+                        self.remove_standing_share(index, old_at, standing);
+                        if let Some(slot) = &mut self.slots[at] {
+                            if slot.shares == 1 {
+                                self.duplicate_seats += 1;
+                            }
+                            slot.shares += 1;
+                            if index < other {
+                                match &mut slot.extra_shares {
+                                    Some(extra) => extra.push_front(other),
+                                    None => {
+                                        slot.extra_shares = Some(Box::new(
+                                            std::collections::VecDeque::from([other]),
+                                        ));
+                                    }
+                                }
+                                slot.index = index;
+                                slot.id = stop.id.clone();
+                            } else {
+                                let extra = slot.extra_shares.get_or_insert_with(|| {
+                                    Box::new(std::collections::VecDeque::new())
+                                });
+                                let mut lo = 0usize;
+                                let mut hi = extra.len();
+                                while lo < hi {
+                                    let mid = lo + (hi - lo) / 2;
+                                    if extra[mid] < index {
+                                        lo = mid + 1;
+                                    } else {
+                                        hi = mid;
+                                    }
+                                }
+                                extra.insert(lo, index);
+                            }
+                        }
+                        self.standing_slots[index] = at;
+                    }
+                    true
+                }
+                Some(Some(Seat::Fresh(_))) => false,
+                _ => {
+                    // A stale seat names the
+                    // replaced-in id already: it
+                    // stands again at this index
+                    // behind the removed share.
+                    self.remove_standing_share(index, old_at, standing);
+                    if let Some(slot) = &mut self.slots[at] {
+                        slot.id = stop.id.clone();
+                        slot.index = index;
+                        slot.generation = self.generation;
+                        slot.shares = 1;
+                        slot.extra_shares = None;
+                        self.stale_seats = self.stale_seats.saturating_sub(1);
+                    }
+                    self.standing_slots[index] = at;
+                    true
+                }
+            }
+        } else {
+            self.remove_standing_share(index, old_at, standing);
+            let mut probe = probe;
+            if self.past_load(probe) && self.stale_seats > 0 {
+                // The retired seat and the stale
+                // seats beside it compact away at
+                // the standing capacity before the
+                // table grows, the same settle the
+                // record behind a paint pays, the
+                // standing and admitted slot lists
+                // remapping whole through the
+                // rebuild, duplicates included. With
+                // no stale seat standing the
+                // compaction drops nothing, so the
+                // growth stands direct there.
+                self.compact();
+                probe = self.probe(hash, |seated| seated == &*stop.id);
+            }
+            if self.past_load(probe) {
+                self.ensure_capacity(self.occupied + 1);
+                probe = self.probe(hash, |seated| seated == &*stop.id);
+            }
+            if probe.slot.is_some() || probe.insert_at >= self.slots.len() {
+                return false;
+            }
+            let at = probe.insert_at;
+            match &mut self.slots[at] {
+                Some(slot) => {
+                    slot.hash = hash;
+                    slot.id = stop.id.clone();
+                    slot.index = index;
+                    slot.generation = self.generation;
+                    slot.shares = 1;
+                    slot.extra_shares = None;
+                    self.stale_seats = self.stale_seats.saturating_sub(1);
+                }
+                None => {
+                    self.slots[at] = Some(StopSlot {
+                        hash,
+                        id: stop.id.clone(),
+                        index,
+                        generation: self.generation,
+                        shares: 1,
+                        extra_shares: None,
+                    });
+                    self.occupied += 1;
+                }
+            }
+            self.standing_slots[index] = at;
+            true
+        }
+    }
+}
+
+/// One surface's standing cache between
+/// collections: the buffer of the stops it answers
+/// for, how many stops it last seated, the emptied
+/// buffer the next collection of that surface
+/// paints into at the capacity that surface sized,
+/// and its index. Keyed by the standing buffer
+/// alone, never the length beside it, so the
+/// settings pair and the About pair stand apart, an
+/// About collection never takes, clears or shrinks
+/// the largest settings pair, and a surface cleared
+/// while it stood closed and reopened behind the
+/// other surface still takes its own spare and
+/// index whole instead of leaving a stale entry
+/// behind to evict the other pair. A seat read
+/// back validates the whole id at that seat, and a
+/// length the cache did not seat or a seat naming
+/// another stop refreshes the index over the stops
+/// standing now, so a buffer address standing again
+/// under other stops shares nothing it does not
+/// name and a literal landing still hits direct.
+struct FocusCache {
+    buffer: usize,
+    len: usize,
+    /// The registry version the index seats stand
+    /// validated, settled or maintained over: a
+    /// standing registry carrying this stamp seats
+    /// exactly these stops, and one carrying any
+    /// other stamp takes the maintenance owed
+    /// beside a cache standing borrowed while its
+    /// sequence changed, reseating its one index
+    /// there, or validates by pointer or refreshes
+    /// before a nowhere answers behind it where no
+    /// owed note chains on the stamp it stands
+    /// under.
+    version: u64,
+    spare: Option<Vec<SettingsFocusStop>>,
+    index: StopIndex,
+}
+
+/// How many surfaces stand cached at once: the
+/// settings panel and the About dialog, with room
+/// beside them, the oldest leaving whole past it.
+const FOCUS_CACHE_MAX: usize = 4;
 
 thread_local! {
     /// Stops the page under construction painted, in
     /// order, while the shell collects them. Rendering
     /// is single-threaded per window; the collector
     /// stands only for the one render call.
-    static FOCUS_STOPS: std::cell::RefCell<Option<Vec<SettingsFocusStop>>> =
+    static FOCUS_STOPS: std::cell::RefCell<Option<FocusCollect>> =
         const { std::cell::RefCell::new(None) };
+    /// The per-surface spare buffers and indexes
+    /// standing between collections.
+    static FOCUS_CACHE: std::cell::RefCell<Vec<FocusCache>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Run one settings render collecting the focus stops
-/// it paints, in painted order, deduplicated by id.
-pub fn collect_focus_stops<R>(render: impl FnOnce() -> R) -> (R, Vec<SettingsFocusStop>) {
-    FOCUS_STOPS.with(|cell| *cell.borrow_mut() = Some(Vec::new()));
-    let rendered = render();
-    let stops = FOCUS_STOPS.with(|cell| cell.borrow_mut().take().unwrap_or_default());
-    (rendered, stops)
+/// One cache maintenance a build, clear or
+/// replace owed its entry while the cache stood
+/// borrowed behind a read already running, kept
+/// beside the cache instead of dropped whole:
+/// the buffer it answers for, the stamp and
+/// length the sequence took there, and the one
+/// index a replace named under the stamp it
+/// replaced, so the next read, collection or
+/// maintenance over that buffer reseats that
+/// one index and takes the stamp there instead
+/// of leaving the entry under the earlier stamp
+/// for a nowhere behind a hit to validate the
+/// standing seats whole by pointer.
+#[derive(Clone, Copy)]
+struct PendingMaintain {
+    buffer: usize,
+    version: u64,
+    len: usize,
+    replaced: Option<(usize, u64)>,
 }
 
-fn register_focus_stop(stop: SettingsFocusStop) {
-    FOCUS_STOPS.with(|cell| {
-        if let Some(stops) = cell.borrow_mut().as_mut() {
-            if !stops.iter().any(|standing| standing.id == stop.id) {
-                stops.push(stop);
+/// How many owed maintenances stand beside the
+/// cache at once, the oldest leaving whole past
+/// it for the whole validation or refresh that
+/// settles its buffer instead.
+const PENDING_MAINTAIN_MAX: usize = 16;
+
+thread_local! {
+    /// Maintenances owed to cache entries a
+    /// borrowed cache could not take where they
+    /// landed, drained by the next read,
+    /// collection or maintenance over their
+    /// buffer, the oldest standing at the front
+    /// of the deque so the cap drops it there
+    /// with no note behind it shifting whole.
+    static PENDING_MAINTAINS: std::cell::RefCell<std::collections::VecDeque<PendingMaintain>> =
+        const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+    /// The buffer a drain took its notes in,
+    /// standing empty between drains for the
+    /// next take naming standing notes to land
+    /// in at its standing capacity instead of
+    /// allocating its list fresh behind every
+    /// drain.
+    static PENDING_TAKEN_SPARE: std::cell::RefCell<Vec<PendingMaintain>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Drop the maintenances owed to `buffer` whole
+/// direct over the standing deque in the one
+/// walk, compacting it in place: the notes
+/// ahead of the first note dropped stay put,
+/// the notes left standing behind it move once
+/// at most and keep their order at its
+/// standing capacity, wherever the front of
+/// the deque stands behind the notes the cap
+/// already evicted, with no list allocating
+/// for the notes dropped whole.
+fn drop_pending_buffer(
+    pending: &mut std::collections::VecDeque<PendingMaintain>,
+    buffer: usize,
+) {
+    let mut kept = 0;
+    for read in 0..pending.len() {
+        let note = pending[read];
+        if note.buffer != buffer {
+            if kept != read {
+                pending[kept] = note;
             }
+            kept += 1;
+        }
+    }
+    pending.truncate(kept);
+}
+
+/// Stand one owed maintenance beside the cache
+/// where a borrowed cache could not take it,
+/// folding the notes one buffer already owes
+/// where the new note settles them whole: a
+/// build or clear note refreshes its entry
+/// whole behind it, so the notes that buffer
+/// owed before it leave beside it instead of
+/// standing unnamed until the cap evicts a
+/// note another buffer still needs, a replace
+/// chained on the last note for its buffer at
+/// the same index folds into that note under
+/// the stamp it replaced, and a note already
+/// standing for that buffer and stamp stands
+/// once. The cap still evicts the oldest note
+/// whole past sixteen buffers owing at once,
+/// dropping it off the front of the deque with
+/// no note behind it shifting, for the whole
+/// validation or refresh that settles its
+/// buffer instead.
+fn queue_pending_maintain(
+    buffer: usize,
+    version: u64,
+    len: usize,
+    replaced: Option<(usize, u64)>,
+) {
+    PENDING_MAINTAINS.with(|cell| {
+        if let Ok(mut pending) = cell.try_borrow_mut() {
+            // One walk over the owed notes names a
+            // note already standing for this buffer
+            // and stamp and the last note this
+            // buffer owes, instead of a walk each
+            // for the standing note, the fold and
+            // the notes a build settles whole.
+            let mut last = None;
+            for (at, note) in pending.iter().enumerate() {
+                if note.buffer == buffer {
+                    if note.version == version {
+                        return;
+                    }
+                    last = Some(at);
+                }
+            }
+            if replaced.is_none() && last.is_some() {
+                // Compact the standing deque direct
+                // in place, dropping this buffer's
+                // notes where they stand, the deque
+                // keeping its capacity behind the
+                // settle, no taken list
+                // reallocating there.
+                drop_pending_buffer(&mut pending, buffer);
+            } else if let Some((index, replaced_version)) = replaced {
+                if let Some(note) = last.and_then(|at| pending.get_mut(at)) {
+                    if note.version == replaced_version
+                        && note
+                            .replaced
+                            .is_some_and(|(last_index, _)| last_index == index)
+                    {
+                        note.version = version;
+                        note.len = len;
+                        return;
+                    }
+                }
+            }
+            while pending.len() >= PENDING_MAINTAIN_MAX {
+                // The oldest note leaves off the
+                // front of the deque, no note
+                // behind it shifting past the cap.
+                pending.pop_front();
+            }
+            pending.push_back(PendingMaintain { buffer, version, len, replaced });
         }
     });
 }
 
+/// Take the maintenances owed to `buffer` whole
+/// direct over the standing deque in the one
+/// walk: the walk names the first note owed to
+/// it, so a take naming no standing note leaves
+/// every note put with no list allocating and
+/// no staging standing behind it, and a take
+/// naming standing notes stages the notes it
+/// takes on the stack at the cap width as the
+/// same walk compacts the standing deque in
+/// place behind the first note taken, the
+/// notes owed to other buffers ahead of it
+/// staying put, the ones behind it moving once
+/// at most into the places the taken notes
+/// left and keeping their order in the
+/// standing deque itself at its standing
+/// capacity, wherever its front stands behind
+/// the notes the cap already evicted, then
+/// copies the staged notes in their order as
+/// the one slice into the buffer the last
+/// drain stood back beside the cache at its
+/// standing capacity,
+/// growing it exact to the staged count
+/// only where it stands narrower, no walk
+/// ahead of the compaction counting the
+/// notes owed first and no list allocating
+/// fresh behind a drain standing at the
+/// width an earlier drain already paid for.
+fn take_pending_maintains(buffer: usize) -> Vec<PendingMaintain> {
+    PENDING_MAINTAINS.with(|cell| {
+        let Ok(mut pending) = cell.try_borrow_mut() else {
+            return Vec::new();
+        };
+        let Some(first) = pending.iter().position(|note| note.buffer == buffer) else {
+            return Vec::new();
+        };
+        // The cap bounds the notes standing at
+        // sixteen, so the staged notes fit the
+        // stack array whole, the places behind
+        // the taken count standing unread behind
+        // the slice the take copies out.
+        let mut staged = [pending[first]; PENDING_MAINTAIN_MAX];
+        let mut taken = 1;
+        let mut kept = first;
+        for read in first + 1..pending.len() {
+            let note = pending[read];
+            if note.buffer == buffer {
+                staged[taken] = note;
+                taken += 1;
+            } else {
+                if kept != read {
+                    pending[kept] = note;
+                }
+                kept += 1;
+            }
+        }
+        pending.truncate(kept);
+        // The staged notes land in the buffer
+        // the last drain stood back, at its
+        // standing capacity where it covers the
+        // staged count and grown exact to that
+        // count where it stands narrower, so a
+        // repeat drain at a width already paid
+        // for allocates nothing.
+        let mut mine = PENDING_TAKEN_SPARE
+            .try_with(|cell| {
+                cell.try_borrow_mut()
+                    .map(|mut spare| std::mem::take(&mut *spare))
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default();
+        mine.clear();
+        if mine.capacity() < taken {
+            mine.reserve_exact(taken - mine.len());
+        }
+        mine.extend_from_slice(&staged[..taken]);
+        mine
+    })
+}
+
+/// Drop the maintenances owed to `buffer` where
+/// no entry stands for it and the next read or
+/// collection seats its index whole instead,
+/// compacting the standing deque direct in
+/// place in the one walk, with no list
+/// allocating for the notes dropped whole, no
+/// taken list reallocating behind the drop and
+/// no walk ahead of it naming whether any note
+/// stands owed at all.
+fn discard_pending_maintains(buffer: usize) {
+    PENDING_MAINTAINS.with(|cell| {
+        if let Ok(mut pending) = cell.try_borrow_mut() {
+            drop_pending_buffer(&mut pending, buffer);
+        }
+    });
+}
+
+/// Settle the maintenances owed to `entry` over
+/// the stops standing now before a read,
+/// collection or maintenance names it: a replace
+/// note chained on the stamp the entry stands
+/// under reseats its one index alone and the
+/// entry takes its stamp there, so a hit under
+/// that stamp leaves a nowhere behind it probing
+/// alone with no whole validation by pointer,
+/// and a build or clear note naming the standing
+/// stamp drops whole behind it. A note
+/// chained on no stamp the entry stands under
+/// and naming no standing stamp drops whole for
+/// the validation or refresh behind it.
+fn drain_pending_maintains(
+    entry: &mut FocusCache,
+    stops: &[SettingsFocusStop],
+    stops_version: u64,
+) {
+    let mut taken = take_pending_maintains(entry.buffer);
+    // The notes copy out in their order and
+    // the buffer empties whole behind them,
+    // no drain iterator standing over the
+    // notes it already handed over.
+    for note in taken.iter().copied() {
+        if note.version == entry.version {
+            continue;
+        }
+        let chained = note
+            .replaced
+            .is_some_and(|(_, replaced_version)| entry.version == replaced_version);
+        let current = note.replaced.is_none() && note.version == stops_version;
+        if !chained && !current {
+            continue;
+        }
+        let reseated = note.replaced.is_some_and(|(index, replaced_version)| {
+            entry.version == replaced_version
+                && entry.len == note.len
+                && note.len == stops.len()
+                && entry.index.reseat_standing(index, stops)
+        });
+        if !reseated {
+            entry.index.refresh(stops, &[]);
+        }
+        entry.len = stops.len();
+        entry.version = note.version;
+    }
+    taken.clear();
+    // The emptied buffer stands back beside
+    // the cache for the next take naming
+    // standing notes, the wider of it and any
+    // buffer a drain behind this one stood
+    // there keeping its capacity, so repeat
+    // drains land in a buffer already paid for
+    // instead of allocating their list fresh.
+    if taken.capacity() > 0 {
+        let _ = PENDING_TAKEN_SPARE.try_with(|cell| {
+            if let Ok(mut spare) = cell.try_borrow_mut() {
+                if spare.capacity() < taken.capacity() {
+                    *spare = taken;
+                }
+            }
+        });
+    }
+}
+
+/// Take the cache answering for the standing buffer
+/// at `buffer`, where one stands: the buffer alone
+/// keys it, so a surface cleared while closed takes
+/// its spare and index back whole on reopen.
+fn take_focus_cache(buffer: usize) -> Option<FocusCache> {
+    FOCUS_CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        let at = cache.iter().position(|entry| entry.buffer == buffer)?;
+        Some(cache.remove(at))
+    })
+}
+
+/// Stand `entry` in the cache, the oldest surface
+/// leaving whole where the cache already stands
+/// full.
+fn stand_focus_cache(entry: FocusCache) {
+    FOCUS_CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        cache.retain(|standing| standing.buffer != entry.buffer);
+        while cache.len() >= FOCUS_CACHE_MAX {
+            cache.remove(0);
+        }
+        cache.push(entry);
+    });
+}
+
+/// Maintain the cache entry standing for `buffer`
+/// behind a registry built, cleared or replaced
+/// over the stops standing now, seating it under
+/// `version` whole: a replace whose entry stands
+/// stamped with the version it replaced reseats
+/// its one index alone, behind standing
+/// duplicates sharing a seat included, and every
+/// other entry standing for that buffer
+/// refreshes over these stops, so a hit under
+/// the fresh stamp leaves the entry stamped with
+/// this sequence and a nowhere behind that hit
+/// probes alone. No entry standing for the
+/// buffer builds nothing here, the first read
+/// over the registry seating its index then, and
+/// a cache standing borrowed behind a read
+/// already running stands the maintenance owed
+/// beside it instead of borrowing against it,
+/// the next read, collection or maintenance over
+/// that buffer reseating its one index and
+/// taking the stamp there so a hit under it
+/// leaves a nowhere behind it probing alone
+/// with no whole validation by pointer.
+fn maintain_focus_cache(
+    stops: &[SettingsFocusStop],
+    buffer: usize,
+    version: u64,
+    replaced: Option<(usize, u64)>,
+) {
+    FOCUS_CACHE.with(|cell| {
+        let Ok(mut cache) = cell.try_borrow_mut() else {
+            queue_pending_maintain(buffer, version, stops.len(), replaced);
+            return;
+        };
+        let Some(entry) = cache.iter_mut().find(|entry| entry.buffer == buffer) else {
+            discard_pending_maintains(buffer);
+            return;
+        };
+        drain_pending_maintains(entry, stops, version);
+        let reseated = replaced.is_some_and(|(index, replaced_version)| {
+            entry.version == replaced_version
+                && entry.len == stops.len()
+                && entry.index.reseat_standing(index, stops)
+        });
+        if !reseated {
+            entry.index.refresh(stops, &[]);
+        }
+        entry.len = stops.len();
+        entry.version = version;
+    });
+}
+
+/// The standing stop id `id` names among `stops`,
+/// shared by refcount off that surface's index
+/// direct under its one hash, with no walk over
+/// the standing stops on a hit: a literal landing
+/// answers from the index its collection settled.
+/// A registry no collection indexed yet builds its
+/// index once on that first read and answers
+/// direct behind it. The buffer alone keys the
+/// cache, so a registry cleared and refilled in
+/// its standing buffer still answers from its own
+/// entry, and the registry version stamp says
+/// whether that entry seats the stops standing
+/// now: an entry stamped with the standing
+/// version seats exactly this sequence, since
+/// the stops change only through the collector,
+/// a build, a clear or a replace and each
+/// restamps and maintains the entry standing for
+/// the buffer, a replace reseating its one index
+/// alone, so a hit naming another literal first
+/// leaves that stamp standing whole and a
+/// literal standing nowhere behind it answers
+/// none off the index probe alone with no walk
+/// over the standing seats whole, and a replace
+/// naming that same literal answers its standing
+/// allocation direct. A registry under any other
+/// stamp first takes the maintenance owed beside
+/// a cache standing borrowed while its sequence
+/// changed, a replace note chained on the stamp
+/// the entry stands under reseating its one
+/// index and the entry taking the standing stamp
+/// there, so a hit under that stamp leaves a
+/// nowhere behind it probing alone; with no owed
+/// note chained on it, it validates the standing
+/// seats by pointer once on the miss,
+/// refreshing in place only where they stand
+/// stale, and the entry takes the standing stamp
+/// behind the validation or refresh either way,
+/// so the next nowhere on that sequence probes
+/// alone again. A length the entry did not seat
+/// refreshes the same way, its capacity and
+/// spare whole.
+#[must_use]
+pub fn standing_stop_id(stops: &SettingsFocusStops, id: &str) -> Option<std::rc::Rc<str>> {
+    if stops.is_empty() {
+        return None;
+    }
+    let buffer = stops.as_ptr() as usize;
+    let hash = hash_id(id);
+    let answer = |index: &StopIndex| -> Option<std::rc::Rc<str>> {
+        let probe = index.probe(hash, |seated| seated == id);
+        let slot = probe.slot.and_then(|at| index.slots[at].as_ref())?;
+        match index.classify(slot) {
+            Some(Seat::Standing(at)) => stops
+                .get(at)
+                .filter(|stop| &*stop.id == id)
+                .map(|stop| stop.id.clone()),
+            _ => None,
+        }
+    };
+    FOCUS_CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        if let Some(entry) = cache.iter_mut().find(|entry| entry.buffer == buffer) {
+            drain_pending_maintains(entry, stops, stops.version);
+            if entry.version == stops.version && entry.len == stops.len() {
+                return answer(&entry.index);
+            }
+            if entry.len != stops.len() {
+                entry.index.refresh(stops, &[]);
+                entry.len = stops.len();
+                entry.version = stops.version;
+                return answer(&entry.index);
+            }
+            if let Some(found) = answer(&entry.index) {
+                return Some(found);
+            }
+            if !entry.index.matches_standing(stops) {
+                entry.index.refresh(stops, &[]);
+                entry.len = stops.len();
+            }
+            entry.version = stops.version;
+            return answer(&entry.index);
+        }
+        discard_pending_maintains(buffer);
+        let entry = FocusCache {
+            buffer,
+            len: stops.len(),
+            version: stops.version,
+            spare: None,
+            index: StopIndex::over(stops),
+        };
+        let found = answer(&entry.index);
+        while cache.len() >= FOCUS_CACHE_MAX {
+            cache.remove(0);
+        }
+        cache.push(entry);
+        found
+    })
+}
+
+/// Run one settings render collecting the focus stops
+/// it paints, in painted order, deduplicated by id.
+/// `standing` is the previous frame's stops for the
+/// same surface, handed over whole so an admitted
+/// stop shares its standing interned pair instead of
+/// copying its id and label afresh each frame, and
+/// `ring` is the shell ring's standing allocation,
+/// shared by the stop it names where no standing
+/// stop does yet, a literal landing ahead of its
+/// first paint. The surface's own spare buffer and
+/// index answer the collection, so a collection of
+/// the other surface standing between two of this
+/// one leaves the largest pair whole and this
+/// collection grows neither buffer nor index where
+/// the page stands at its standing size.
+pub fn collect_focus_stops<R>(
+    standing: SettingsFocusStops,
+    ring: Option<&std::rc::Rc<str>>,
+    render: impl FnOnce() -> R,
+) -> (R, SettingsFocusStops) {
+    let SettingsFocusStops { stops: standing, version: standing_version } = standing;
+    FOCUS_STOPS.with(|cell| {
+        let cached = take_focus_cache(standing.as_ptr() as usize);
+        let (mut fresh, mut index, validated) = match cached {
+            Some(mut entry) => {
+                // A surface cleared while it stood
+                // closed hands back its standing
+                // buffer at another length: the spare
+                // and the index capacity stand whole,
+                // and the seats refresh over the stops
+                // standing now instead of seating the
+                // stops the clear dropped. An entry
+                // stamped with the standing version
+                // seats exactly these stops, so the
+                // collection validates nothing whole
+                // behind it, a literal standing
+                // nowhere included, a same-length
+                // replace reseating its one index in
+                // the entry behind it the same way.
+                // At the seated length under any
+                // other stamp, the maintenance owed
+                // beside a cache standing borrowed
+                // while the sequence changed reseats
+                // its one index here and the entry
+                // takes the standing stamp, so the
+                // collection validates nothing whole
+                // behind it either; with no owed note
+                // chained on it, the seats stand
+                // unvalidated until the first stop
+                // standing nowhere reads them by
+                // pointer, so a replay pays no
+                // validation and that replace still
+                // shares its pair.
+                drain_pending_maintains(&mut entry, &standing, standing_version);
+                let mut validated =
+                    entry.version == standing_version && entry.len == standing.len();
+                if !validated && entry.len != standing.len() {
+                    entry.index.refresh(&standing, &[]);
+                    validated = true;
+                }
+                (entry.spare.unwrap_or_default(), entry.index, validated)
+            }
+            None => {
+                discard_pending_maintains(standing.as_ptr() as usize);
+                (Vec::new(), StopIndex::over(&standing), true)
+            }
+        };
+        fresh.clear();
+        fresh.reserve(standing.len().saturating_sub(fresh.len()));
+        // Reserve for the standing seats and a
+        // fresh page naming none of them standing
+        // beside them, so a page step at the
+        // standing size grows no table either.
+        index.reserve(standing.len().saturating_mul(2));
+        *cell.borrow_mut() =
+            Some(FocusCollect { fresh, standing, index, ring: ring.cloned(), validated });
+    });
+    let rendered = render();
+    let stops = FOCUS_STOPS.with(|cell| {
+        cell.borrow_mut()
+            .take()
+            .map_or_else(SettingsFocusStops::default, |mut collect| {
+                collect.standing.clear();
+                collect.index.settle();
+                let version = next_stops_version();
+                let entry = FocusCache {
+                    buffer: collect.fresh.as_ptr() as usize,
+                    len: collect.fresh.len(),
+                    version,
+                    spare: Some(std::mem::take(&mut collect.standing)),
+                    index: std::mem::take(&mut collect.index),
+                };
+                stand_focus_cache(entry);
+                SettingsFocusStops { stops: collect.fresh, version }
+            })
+    });
+    (rendered, stops)
+}
+
+/// Whether `id` is the indexed stop id
+/// `{prefix}-{index}` exactly as formatting it
+/// spells it, read without building that string:
+/// the suffix stands decimal with no leading zero
+/// beside the one zero itself.
+fn indexed_id_matches(id: &str, prefix: &str, index: usize) -> bool {
+    id.strip_prefix(prefix)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .is_some_and(|digits| {
+            !digits.is_empty()
+                && digits.bytes().all(|byte| byte.is_ascii_digit())
+                && (digits.len() == 1 || !digits.starts_with('0'))
+                && digits.parse::<usize>() == Ok(index)
+        })
+}
+
+/// The decimal spelling of one index on the
+/// stack, digits and where they start in the
+/// buffer, shared by the indexed id hash, match
+/// and build so none of them formats it whole.
+fn index_digits(index: usize) -> ([u8; 20], usize) {
+    let mut digits = [0u8; 20];
+    let mut rest = index;
+    let mut start = digits.len();
+    loop {
+        start -= 1;
+        digits[start] = b'0' + (rest % 10) as u8;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    (digits, start)
+}
+
+/// One stop id before it interns: a literal the
+/// paint names whole, or the indexed spelling
+/// `{prefix}-{index}` in its parts. Reading the
+/// id this way lets the one hash, the seat match
+/// and the ring match answer from the parts
+/// direct, so a prefix wider than any stack
+/// spelling, which no painted stop names, formats
+/// nothing whole ahead of the dedup guard, a
+/// duplicate and a standing stop share behind it,
+/// and only a stop standing nowhere builds its
+/// interned allocation, from the same parts.
+#[derive(Clone, Copy)]
+enum StopId<'a> {
+    Text(&'a str),
+    Indexed(&'a str, usize),
+}
+
+impl StopId<'_> {
+    /// The one hash this id seats under, read over
+    /// its parts in spelling order.
+    fn hash(self) -> u64 {
+        match self {
+            Self::Text(id) => hash_id(id),
+            Self::Indexed(prefix, index) => {
+                let (digits, start) = index_digits(index);
+                let digits =
+                    std::str::from_utf8(&digits[start..]).expect("decimal digits stand utf8");
+                hash_id_parts(&[prefix, "-", digits])
+            }
+        }
+    }
+
+    /// Whether the seated or standing id `seated`
+    /// spells this id whole.
+    fn matches(self, seated: &str) -> bool {
+        match self {
+            Self::Text(id) => seated == id,
+            Self::Indexed(prefix, index) => indexed_id_matches(seated, prefix, index),
+        }
+    }
+
+    /// The id interned whole, the registry
+    /// allocation a stop standing nowhere pays,
+    /// joined from its parts on a stack spelling
+    /// tiered to their width at or under 1024
+    /// bytes ahead of that copy, and a spelling
+    /// past the stack joining in one exact
+    /// string standing as the boxed spelling
+    /// the registry allocation converts from
+    /// whole.
+    fn build(self) -> std::rc::Rc<str> {
+        match self {
+            Self::Text(id) => id.into(),
+            Self::Indexed(prefix, index) => {
+                let (digits, start) = index_digits(index);
+                let digits =
+                    std::str::from_utf8(&digits[start..]).expect("decimal digits stand utf8");
+                joined_label(&[prefix, "-", digits])
+            }
+        }
+    }
+}
+
+/// The widest spelling joining on the stack: at
+/// or under it the parts join in a stack
+/// spelling tiered to their width and copy once
+/// into the allocation the caller answers with,
+/// no standing scratch growing on the first
+/// wide spelling or one wider than retained,
+/// reserving past the spelling it joins,
+/// standing capped and empty between labels
+/// holding its last joined words beside the
+/// next, or standing borrowed across the join
+/// and the copy for a panic or a re-entrant
+/// build to leave behind it, and a wider
+/// spelling joins in one exact string standing
+/// as the boxed spelling its allocation
+/// converts from whole, the tiers standing at
+/// 32, 64, 128, 256, 512 and 1024 bytes so a
+/// narrow spelling zeroes its narrow tier
+/// alone behind every build.
+const LABEL_STACK_BYTES: usize = 1024;
+
+/// The spelling `fill` joins at or under the
+/// stack width, `total` bytes whole, read into
+/// the one exact allocation `read` answers
+/// with: the parts land in a stack spelling
+/// tiered to their width, the narrow label a
+/// row paints zeroing its narrow tier alone
+/// instead of the full width, and copy once
+/// into that allocation, so no intermediate
+/// string allocates or drops behind the copy
+/// and no retained scratch stands beside the
+/// next label at the widest width a thread
+/// joined.
+fn with_stack_spelling<T>(
+    total: usize,
+    fill: impl FnOnce(&mut dyn FnMut(&str)),
+    read: impl FnOnce(&str) -> T,
+) -> T {
+    debug_assert!(total <= LABEL_STACK_BYTES);
+    fn joined<const N: usize, T>(
+        total: usize,
+        fill: impl FnOnce(&mut dyn FnMut(&str)),
+        read: impl FnOnce(&str) -> T,
+    ) -> T {
+        let mut spelling = [0u8; N];
+        let mut at = 0;
+        fill(&mut |part: &str| {
+            spelling[at..at + part.len()].copy_from_slice(part.as_bytes());
+            at += part.len();
+        });
+        debug_assert_eq!(at, total);
+        read(std::str::from_utf8(&spelling[..total]).expect("label parts stand utf8"))
+    }
+    match total {
+        0..=32 => joined::<32, T>(total, fill, read),
+        33..=64 => joined::<64, T>(total, fill, read),
+        65..=128 => joined::<128, T>(total, fill, read),
+        129..=256 => joined::<256, T>(total, fill, read),
+        257..=512 => joined::<512, T>(total, fill, read),
+        _ => joined::<LABEL_STACK_BYTES, T>(total, fill, read),
+    }
+}
+
+/// The spelling `fill` joins past the stack
+/// width, `total` bytes whole, in one exact
+/// string standing as the boxed spelling the
+/// caller converts from whole on every repeat
+/// instead of a standing scratch retaining
+/// the width beside every later label.
+fn exact_label(total: usize, fill: impl FnOnce(&mut dyn FnMut(&str))) -> String {
+    let mut exact = String::with_capacity(total);
+    fill(&mut |part: &str| exact.push_str(part));
+    debug_assert_eq!(exact.len(), total);
+    exact
+}
+
+/// The spelling `fill` joins interned in the
+/// one exact registry allocation, on the
+/// tiered stack spelling at or under the stack
+/// width and in one exact string past it, that
+/// string standing as the boxed spelling the
+/// registry allocation converts from whole
+/// instead of copying out of a string dropping
+/// behind the copy on every repeat.
+fn registry_label(
+    total: usize,
+    fill: impl FnOnce(&mut dyn FnMut(&str)),
+) -> std::rc::Rc<str> {
+    if total > LABEL_STACK_BYTES {
+        return std::rc::Rc::from(exact_label(total, fill).into_boxed_str());
+    }
+    with_stack_spelling(total, fill, |spelling: &str| std::rc::Rc::from(spelling))
+}
+
+/// The parts joined straight into the shared
+/// wording a duplicate naming other words and a
+/// paint collecting nothing answer: the wording
+/// stands on the tiered stack spelling at or
+/// under 1024 bytes and copies once into the
+/// one wording allocation itself, no
+/// intermediate exact joined string allocating
+/// ahead of that copy and standing as the
+/// wording allocation behind it, and a wording
+/// past the stack width joins its parts in the
+/// exact string it converts from, that string
+/// standing as the wording allocation behind
+/// the conversion where the conversion takes
+/// it whole. A duplicate naming other words
+/// still joins its own parts whole every call,
+/// no wording cache standing beside the stop
+/// it duplicates.
+fn joined_word(parts: &[&str]) -> SharedString {
+    let total = parts.iter().fold(0usize, |sum, part| sum.saturating_add(part.len()));
+    if total > LABEL_STACK_BYTES {
+        return SharedString::from(exact_label(total, |push| {
+            for part in parts {
+                push(part);
+            }
+        }));
+    }
+    with_stack_spelling(
+        total,
+        |push| {
+            for part in parts {
+                push(part);
+            }
+        },
+        |spelling: &str| SharedString::from(spelling),
+    )
+}
+
+/// A formatted registry label joined from its
+/// parts straight into its interned allocation:
+/// the wording stands on the tiered stack
+/// spelling at or under 1024 bytes and copies
+/// once into the registry copy, so an admitted
+/// stop pays that one heap allocation and no
+/// formatted string ahead of it for the
+/// registry to copy and drop, the narrow label
+/// zeroing its narrow tier alone. A label past
+/// the stack width, a long device or person
+/// name among them, joins in one exact string
+/// on the frame it first stands or its words
+/// move and stands as the boxed spelling the
+/// one exact registry allocation converts
+/// from whole on every repeat sharing
+/// nothing; a replay and a duplicate naming
+/// the same words share the standing label and
+/// join nothing at all.
+fn joined_label(parts: &[&str]) -> std::rc::Rc<str> {
+    let total = parts.iter().fold(0usize, |sum, part| sum.saturating_add(part.len()));
+    registry_label(total, |push| {
+        for part in parts {
+            push(part);
+        }
+    })
+}
+
+/// The app lock digit label from its template and
+/// the digit spelling: every seat the template
+/// names the digit joins on the tiered stack
+/// spelling and copies once into the registry
+/// allocation, so a template naming its digit
+/// more than once, which no catalog entry does,
+/// formats no string ahead of that copy either,
+/// and a template naming it never stands as
+/// itself. A joined label past the stack width
+/// lands template part and digit by digit seat
+/// in one exact string standing as the boxed
+/// spelling the one exact registry allocation
+/// converts from whole.
+fn digit_label_parts(template: &str, digit: &str) -> std::rc::Rc<str> {
+    let seats = template.matches("{digit}").count();
+    if seats == 0 {
+        return template.into();
+    }
+    let total = template.len() - seats * "{digit}".len() + seats * digit.len();
+    registry_label(total, |push| {
+        for (index, part) in template.split("{digit}").enumerate() {
+            if index > 0 {
+                push(digit);
+            }
+            push(part);
+        }
+    })
+}
+
+/// One stop's accessible wording before it interns:
+/// a slice the paint already names, parts joined
+/// with a colon, or the dial template with its
+/// digit. Reading the wording this way lets the
+/// standing label answer by comparison, part by
+/// part, before any allocation builds, so a replay
+/// shares the standing label and a moved label
+/// builds its fresh copy once.
+enum StopLabel<'a> {
+    Text(&'a str),
+    Parts(&'a [&'a str]),
+    Digit { template: &'a str, digit: &'a str },
+}
+
+impl StopLabel<'_> {
+    /// Whether the standing label already spells
+    /// this wording whole, read without joining it.
+    fn matches(&self, standing: &str) -> bool {
+        let standing = standing.as_bytes();
+        let mut at = 0;
+        let mut take = |part: &str| {
+            let part = part.as_bytes();
+            let matches = standing.get(at..at + part.len()) == Some(part);
+            at += part.len();
+            matches
+        };
+        let whole = match self {
+            Self::Text(text) => take(text),
+            Self::Parts(parts) => parts.iter().all(|part| take(part)),
+            Self::Digit { template, digit } => {
+                template.split("{digit}").enumerate().all(|(index, part)| {
+                    (index == 0 || take(digit)) && take(part)
+                })
+            }
+        };
+        whole && at == standing.len()
+    }
+
+    /// The wording interned whole, the one registry
+    /// allocation a new or moved label pays.
+    fn build(&self) -> std::rc::Rc<str> {
+        match self {
+            Self::Text(text) => (*text).into(),
+            Self::Parts(parts) => joined_label(parts),
+            Self::Digit { template, digit } => digit_label_parts(template, digit),
+        }
+    }
+}
+
+/// What one registration answered: the stop
+/// admitted with the shared wording its row
+/// stamps, a duplicate refused with the wording
+/// the admitted stop already holds where the
+/// duplicate names the same words, or a paint
+/// collecting nothing.
+enum RegisterOutcome {
+    Admitted(Option<SharedString>),
+    Duplicate(Option<SharedString>),
+    NoCollect,
+}
+
+/// What the index read answered for one stop
+/// before its label builds: a duplicate already
+/// admitted, a standing stop sharing its pair, a
+/// seat naming the id behind a standing stop
+/// that no longer does, whose interned
+/// allocation the stop reuses whole, or a stop
+/// standing nowhere.
+enum SharedStop {
+    Duplicate(Option<(std::rc::Rc<str>, Option<SharedString>)>),
+    Standing(std::rc::Rc<str>, std::rc::Rc<str>, Option<SharedString>),
+    Seated(std::rc::Rc<str>),
+    Absent,
+}
+
+/// Read what `probe` seats for `id` in the
+/// collection standing now, sharing the pair or
+/// wording behind it by refcount. A duplicate
+/// answers its admitted label and wording only
+/// where the row stamps it, so an unstamped
+/// duplicate reads no caller wording at all.
+fn shared_at(collect: &FocusCollect, probe: Probe, id: StopId<'_>, stamp: bool) -> SharedStop {
+    let Some(slot) = probe
+        .slot
+        .and_then(|at| collect.index.slots.get(at))
+        .and_then(|slot| slot.as_ref())
+    else {
+        return SharedStop::Absent;
+    };
+    match collect.index.classify(slot) {
+        Some(Seat::Fresh(index)) => SharedStop::Duplicate(
+            stamp
+                .then(|| {
+                    collect
+                        .fresh
+                        .get(index)
+                        .map(|stop| (stop.label.clone(), stop.word.clone()))
+                })
+                .flatten(),
+        ),
+        Some(Seat::Standing(index)) => match collect
+            .standing
+            .get(index)
+            .filter(|entry| id.matches(&entry.id))
+        {
+            Some(entry) => {
+                SharedStop::Standing(entry.id.clone(), entry.label.clone(), entry.word.clone())
+            }
+            None => SharedStop::Seated(slot.id.clone()),
+        },
+        None => SharedStop::Seated(slot.id.clone()),
+    }
+}
+
+/// Register one stop under `id`, answering the
+/// shared wording the registry holds for it where
+/// the row stamps it and the stop stands admitted
+/// or already admitted under the same words: a
+/// paint collecting nothing and an unstamped
+/// duplicate build no label, segment list or
+/// interned pair the registry would only drop,
+/// and an admitted stop shares its standing
+/// interned id, and label while the words stand,
+/// instead of copying the pair afresh, wherever
+/// in the standing order it stood. The id hashes
+/// once and that one hash answers the read and
+/// the record behind it, the record seating into
+/// the slot the read probed, the fresh seat
+/// refusing a duplicate and the standing seat
+/// sharing its pair, with no scan spending itself
+/// past a stop the paint just landed, so a
+/// collision between two different ids still
+/// admits the second exactly as the plain walk
+/// did, the index never deciding equality alone.
+/// A same-length replace reseats its one index
+/// in the entry behind it, so the replaced-in
+/// stop shares its standing pair instead of
+/// interning fresh and a replay of standing hits
+/// pays no validation at all, an owed
+/// maintenance behind a cache standing borrowed
+/// while the sequence changed reseating its one
+/// index where the collection takes the entry;
+/// only seats left under another stamp with no
+/// owed note chained on it validate by pointer
+/// once at the first stop standing
+/// nowhere, or a seat naming another stop,
+/// refreshing the index whole only where they
+/// stand stale, preserving the stops already
+/// admitted. The label read behind the
+/// guard is a pure wording read that registers
+/// nothing, so no second dedup read stands
+/// behind it. Only a stop standing nowhere, or
+/// whose label moved, builds the allocation it
+/// names, the label from its parts and the id
+/// from its parts, unless the ring a literal
+/// landing allocated names that stop, whose
+/// allocation the first paint then shares whole.
+/// The shared wording converts only where `stamp`
+/// names a row stamping it, once where that stop
+/// interns or its words move, a stop no row stamps
+/// carrying none: a stop whose row stops stamping
+/// it drops the standing wording whole on that
+/// transition, and a stop a row starts stamping
+/// builds it once there and shares it behind. A
+/// stamped duplicate naming the admitted words
+/// shares that wording by refcount, wide labels
+/// included, joining nothing whole.
+fn register_stop<'a>(
+    id: StopId<'_>,
+    label: impl FnOnce() -> StopLabel<'a>,
+    action: SettingsAction,
+    segment: impl FnOnce() -> Option<SegmentFocus>,
+    stamp: bool,
+) -> RegisterOutcome {
+    let hash = id.hash();
+    let (probe, version, shared) = match FOCUS_STOPS.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        let collect = cell.as_mut()?;
+        let mut probe = collect.index.probe(hash, |seated| id.matches(seated));
+        let mut shared = shared_at(collect, probe, id, stamp);
+        if matches!(shared, SharedStop::Absent | SharedStop::Seated(_)) && !collect.validated {
+            if !collect.index.matches_standing(&collect.standing) {
+                let FocusCollect { standing, fresh, index, .. } = &mut *collect;
+                index.refresh(standing, fresh);
+            }
+            collect.validated = true;
+            probe = collect.index.probe(hash, |seated| id.matches(seated));
+            shared = shared_at(collect, probe, id, stamp);
+        }
+        Some((probe, collect.index.version, shared))
+    }) {
+        Some(read) => read,
+        None => return RegisterOutcome::NoCollect,
+    };
+    if matches!(shared, SharedStop::Duplicate(None)) {
+        return RegisterOutcome::Duplicate(None);
+    }
+    let label = label();
+    let (id, label, word) = match shared {
+        SharedStop::Duplicate(Some((fresh_label, fresh_word))) => {
+            return RegisterOutcome::Duplicate(
+                label
+                    .matches(&fresh_label)
+                    .then(|| fresh_word.unwrap_or_else(|| SharedString::from(&*fresh_label))),
+            );
+        }
+        SharedStop::Duplicate(None) => return RegisterOutcome::Duplicate(None),
+        SharedStop::Standing(id, standing_label, word) if label.matches(&standing_label) => {
+            let word = match (stamp, word) {
+                (false, _) => None,
+                (true, None) => Some(SharedString::from(&*standing_label)),
+                (true, word) => word,
+            };
+            (id, standing_label, word)
+        }
+        SharedStop::Standing(id, _, _) | SharedStop::Seated(id) => {
+            let label = label.build();
+            let word = stamp.then(|| SharedString::from(&*label));
+            (id, label, word)
+        }
+        SharedStop::Absent => {
+            let label = label.build();
+            let word = stamp.then(|| SharedString::from(&*label));
+            let ring = FOCUS_STOPS.with(|cell| {
+                cell.borrow()
+                    .as_ref()
+                    .and_then(|collect| collect.ring.clone())
+                    .filter(|ring| id.matches(ring))
+            });
+            (ring.unwrap_or_else(|| id.build()), label, word)
+        }
+    };
+    let segment = segment();
+    let held = word.clone();
+    FOCUS_STOPS.with(|cell| {
+        if let Some(collect) = cell.borrow_mut().as_mut() {
+            let index = collect.fresh.len();
+            let key = id.clone();
+            collect.index.record_at(probe, version, hash, id.clone(), index, move |seated| {
+                seated == &*key
+            });
+            collect.fresh.push(SettingsFocusStop { id, label, word, action, segment });
+        }
+    });
+    RegisterOutcome::Admitted(held)
+}
+
 /// Register one plain button stop (header back,
 /// search clear, root and profile rows): the same
-/// registry walk, ring and Enter/Space dispatch the
+/// registry index, ring and Enter/Space dispatch the
 /// row grammar carries, for the controls that paint
-/// outside it.
-fn register_button_stop(id: &str, label: String, action: SettingsAction) {
-    register_focus_stop(SettingsFocusStop { id: id.to_owned(), label, action, segment: None });
+/// outside it. The label reads behind the guard,
+/// so a wording the paint itself never reads costs
+/// a duplicate and a paint collecting nothing no
+/// lookup, and the standing pair shares whole on a
+/// replay instead of copying afresh.
+fn register_button_stop<'a>(
+    id: &str,
+    label: impl FnOnce() -> &'a str,
+    action: SettingsAction,
+) {
+    let _ = register_stop(StopId::Text(id), || StopLabel::Text(label()), action, || None, false);
+}
+
+/// The joined twin of [`register_button_stop`],
+/// answering the accessible button wording the
+/// paint stamps beside the stop: the colon wording
+/// compares against the standing label part by
+/// part and joins only where the words moved or
+/// the stop stands new, and the wording shares the
+/// joined label the registry already holds, cloned
+/// by refcount for the paint instead of building
+/// its string from that label, a duplicate naming
+/// the admitted words sharing that wording the
+/// same way and a duplicate naming other words,
+/// or a paint collecting nothing, joining its own
+/// parts straight into the wording allocation
+/// itself, on the tiered stack spelling or
+/// in its exact string past the stack width,
+/// no intermediate joined string standing
+/// as that allocation under it.
+fn register_joined_button_stop(id: &str, parts: &[&str], action: SettingsAction) -> SharedString {
+    match register_stop(StopId::Text(id), || StopLabel::Parts(parts), action, || None, true) {
+        RegisterOutcome::Admitted(Some(word)) | RegisterOutcome::Duplicate(Some(word)) => word,
+        _ => joined_word(parts),
+    }
+}
+
+/// The indexed twin of [`register_button_stop`]:
+/// the id hashes from its prefix, dash and digits
+/// direct for the dedup index, however wide the
+/// prefix stands, and builds straight into its
+/// allocation only where no standing stop or ring
+/// shares it.
+fn register_indexed_button_stop<'a>(
+    prefix: &str,
+    index: usize,
+    label: impl FnOnce() -> &'a str,
+    action: SettingsAction,
+) {
+    let _ = register_stop(
+        StopId::Indexed(prefix, index),
+        || StopLabel::Text(label()),
+        action,
+        || None,
+        false,
+    );
+}
+
+/// The joined indexed twin: a person, device or
+/// audience row whose label joins its name to its
+/// action word, answering the accessible button
+/// wording shared from that joined label the same
+/// way, a duplicate naming other words and a
+/// paint collecting nothing joining straight into
+/// the wording allocation the same way.
+fn register_indexed_joined_button_stop(
+    prefix: &str,
+    index: usize,
+    parts: &[&str],
+    action: SettingsAction,
+) -> SharedString {
+    match register_stop(
+        StopId::Indexed(prefix, index),
+        || StopLabel::Parts(parts),
+        action,
+        || None,
+        true,
+    ) {
+        RegisterOutcome::Admitted(Some(word)) | RegisterOutcome::Duplicate(Some(word)) => word,
+        _ => joined_word(parts),
+    }
+}
+
+/// The app lock dial stop: the digit template
+/// compares seat by seat against the standing
+/// label and joins only where it moved.
+fn register_digit_button_stop(
+    prefix: &str,
+    index: usize,
+    locale: Locale,
+    digit: u8,
+    action: SettingsAction,
+) {
+    let mut spelling = [0u8; 3];
+    let mut rest = digit;
+    let mut start = spelling.len();
+    loop {
+        start -= 1;
+        spelling[start] = b'0' + rest % 10;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    let digit_text = std::str::from_utf8(&spelling[start..]).expect("a dial digit stands utf8");
+    let _ = register_stop(
+        StopId::Indexed(prefix, index),
+        || StopLabel::Digit { template: i18n::t("app_lock.digit", locale), digit: digit_text },
+        action,
+        || None,
+        false,
+    );
+}
+
+/// The segmented group's one stop: the segment
+/// actions copy behind the same guard, so a
+/// duplicate group and a paint collecting nothing
+/// copy no action the registry would only drop.
+fn register_segment_stop<'a>(
+    id: &str,
+    label: impl FnOnce() -> &'a str,
+    action: SettingsAction,
+    segment: impl FnOnce() -> SegmentFocus,
+) {
+    let _ = register_stop(
+        StopId::Text(id),
+        || StopLabel::Text(label()),
+        action,
+        || Some(segment()),
+        false,
+    );
 }
 
 /// Whether the registry's standing stop names `id`:
 /// that control paints its focus ring.
 fn stop_focused(props: &SettingsDeepProps<'_>, id: &str) -> bool {
     props.focused_stop == Some(id)
+}
+
+/// The indexed twin of [`stop_focused`], read
+/// without formatting the id it names.
+fn stop_focused_indexed(props: &SettingsDeepProps<'_>, prefix: &str, index: usize) -> bool {
+    props.focused_stop.is_some_and(|id| indexed_id_matches(id, prefix, index))
 }
 
 // ----------------------------------------------------------------
@@ -234,11 +3031,28 @@ pub enum SettingsPage {
     DefaultTimer,
     /// Chats list, the egui Chat settings panel.
     Chats,
-    /// Chat wallpaper picker, drilled from Custom theme
-    /// where the egui shell keeps the wallpaper row.
+    /// Chat wallpaper picker, drilled from the native
+    /// Appearance chat theme row. The WhatNext Custom
+    /// theme page keeps its own wallpaper row into the
+    /// same picker.
     Wallpaper,
     /// Notifications page.
     Notifications,
+    /// Appearance page, the native door behind the
+    /// mobile root Appearance row: chat theme, app
+    /// icon and app theme in the root subtitle order.
+    /// Never the WhatNext Custom theme page, which
+    /// drills inside Advanced alone.
+    Appearance,
+    /// App icon page, drilled inside Appearance. No
+    /// backing in this client yet, so the page states
+    /// the gap instead of painting an icon picker
+    /// that settles nothing.
+    AppIcon,
+    /// Linked devices page: the device status list,
+    /// drilled from its root row, the native Settings
+    /// door for this linked device.
+    LinkedDevices,
     /// One notification category drilled inside
     /// Notifications, the egui category page.
     NotificationCategory(NotifyCategory),
@@ -253,12 +3067,223 @@ pub enum SettingsPage {
     /// One Help sub-page drilled inside Help, the egui
     /// About, project and WhatsApp help sub-pages.
     HelpSub(HelpKind),
-    /// whatNext Advanced page. Not a WhatsApp setting.
+    /// WhatNext Advanced page. Not a WhatsApp setting.
     Advanced,
-    /// whatNext Custom theme page. Not a WhatsApp setting.
+    /// WhatNext Custom theme page. Not a WhatsApp setting.
     CustomTheme,
-    /// whatNext App lock setup. Not a WhatsApp setting.
+    /// WhatNext App lock setup. Not a WhatsApp setting.
     AppLockSetup,
+    /// One mobile root door with no backing page in
+    /// this client yet (Subscription, Account, Lists,
+    /// Broadcasts, Events, Parental controls and the
+    /// header QR seat): the row
+    /// stands in the frozen mobile row order and the
+    /// page states the gap instead of painting controls
+    /// that settle nothing.
+    RootDoor(RootDoorKind),
+    /// One mobile chat settings door with no backing
+    /// page in this client yet (media visibility,
+    /// default reactions, voice message transcripts,
+    /// sticker suggestions, chat backup, transfer
+    /// chats, chat history): the row stands in the
+    /// frozen mobile chat row order and the page
+    /// states the gap instead of painting a control
+    /// that settles nothing.
+    ChatDoor(ChatDoorKind),
+    /// Message font size picker, drilled from the
+    /// mobile chat settings font size row.
+    FontSize,
+}
+
+/// One mobile chat settings door whose setting has
+/// no backing in this client yet. The frozen chat
+/// settings frame carries the row; the page behind
+/// it is the honest unavailable line, never a
+/// fabricated control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ChatDoorKind {
+    /// Media visibility.
+    MediaVisibility,
+    /// Default reactions.
+    DefaultReactions,
+    /// Voice message transcripts.
+    VoiceTranscripts,
+    /// Sticker suggestions.
+    StickerSuggestions,
+    /// Chat backup.
+    ChatBackup,
+    /// Transfer chats.
+    TransferChats,
+    /// Chat history.
+    ChatHistory,
+}
+
+impl ChatDoorKind {
+    /// Every door, in the frozen mobile chat order.
+    pub const ALL: [Self; 7] = [
+        Self::MediaVisibility,
+        Self::DefaultReactions,
+        Self::VoiceTranscripts,
+        Self::StickerSuggestions,
+        Self::ChatBackup,
+        Self::TransferChats,
+        Self::ChatHistory,
+    ];
+
+    /// Row and page title, the same wording.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::MediaVisibility => "Media visibility",
+            Self::DefaultReactions => "Default reactions",
+            Self::VoiceTranscripts => "Voice message transcripts",
+            Self::StickerSuggestions => "Sticker suggestions",
+            Self::ChatBackup => "Chat backup",
+            Self::TransferChats => "Transfer chats",
+            Self::ChatHistory => "Chat history",
+        }
+    }
+
+    /// Catalog key for [`ChatDoorKind::title`].
+    #[must_use]
+    pub const fn title_key(self) -> &'static str {
+        match self {
+            Self::MediaVisibility => "chats_page.media_visibility",
+            Self::DefaultReactions => "chats_page.default_reactions",
+            Self::VoiceTranscripts => "chats_page.voice_transcripts",
+            Self::StickerSuggestions => "chats_page.sticker_suggestions",
+            Self::ChatBackup => "chats_page.backup",
+            Self::TransferChats => "chats_page.transfer_chats",
+            Self::ChatHistory => "chats_page.history",
+        }
+    }
+
+    /// The row subtitle, the frozen frame wording in
+    /// English; empty where the frame stands the
+    /// title alone.
+    #[must_use]
+    pub const fn subtitle(self) -> &'static str {
+        match self {
+            Self::MediaVisibility => {
+                "Show newly downloaded media in your device gallery."
+            }
+            Self::VoiceTranscripts => "Read new voice messages aloud",
+            Self::StickerSuggestions => {
+                "See suggested stickers while typing a message"
+            }
+            Self::ChatHistory => "Archive, export or delete chats",
+            Self::DefaultReactions | Self::ChatBackup | Self::TransferChats => "",
+        }
+    }
+
+    /// Catalog key for [`ChatDoorKind::subtitle`];
+    /// the title key where no subtitle stands, so
+    /// the door page names no empty line.
+    #[must_use]
+    pub const fn subtitle_key(self) -> &'static str {
+        match self {
+            Self::MediaVisibility => "chats_page.media_visibility_caption",
+            Self::VoiceTranscripts => "chats_page.voice_transcripts_caption",
+            Self::StickerSuggestions => "chats_page.sticker_suggestions_caption",
+            Self::ChatHistory => "chats_page.history_caption",
+            Self::DefaultReactions | Self::ChatBackup | Self::TransferChats => {
+                self.title_key()
+            }
+        }
+    }
+}
+
+/// One mobile root door whose settings have no backing
+/// in this client yet. The frozen landing and scrolled
+/// frames carry the row; the page behind it is the
+/// honest unavailable line, never a fabricated control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RootDoorKind {
+    /// Subscription.
+    Subscription,
+    /// Account.
+    Account,
+    /// Lists.
+    Lists,
+    /// Broadcasts.
+    Broadcasts,
+    /// Events.
+    Events,
+    /// Parental controls.
+    ParentalControls,
+    /// The header QR seat.
+    QrCode,
+}
+
+impl RootDoorKind {
+    /// Every door, in the frozen mobile root order,
+    /// the header QR seat closing the list.
+    pub const ALL: [Self; 7] = [
+        Self::Subscription,
+        Self::Account,
+        Self::Lists,
+        Self::Broadcasts,
+        Self::Events,
+        Self::ParentalControls,
+        Self::QrCode,
+    ];
+
+    /// Row and page title, the same wording.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Subscription => "Subscription",
+            Self::Account => "Account",
+            Self::Lists => "Lists",
+            Self::Broadcasts => "Broadcasts",
+            Self::Events => "Events",
+            Self::ParentalControls => "Parental controls",
+            Self::QrCode => "QR code",
+        }
+    }
+
+    /// Catalog key for [`RootDoorKind::title`].
+    #[must_use]
+    pub const fn title_key(self) -> &'static str {
+        match self {
+            Self::Subscription => "settings.mobile_subscription",
+            Self::Account => "settings.mobile_account",
+            Self::Lists => "settings.mobile_lists",
+            Self::Broadcasts => "settings.mobile_broadcasts",
+            Self::Events => "settings.mobile_events",
+            Self::ParentalControls => "settings.mobile_parental",
+            Self::QrCode => "settings.mobile_qr_code",
+        }
+    }
+
+    /// The root row subtitle, the frozen frame wording
+    /// in English.
+    #[must_use]
+    pub const fn subtitle(self) -> &'static str {
+        match self {
+            Self::Subscription => "Explore premium benefits",
+            Self::Account => "Security notifications, change number",
+            Self::Lists => "Manage people and groups",
+            Self::Broadcasts => "Manage lists and send broadcasts",
+            Self::Events => "View and manage events",
+            Self::ParentalControls => "Settings for your family",
+            Self::QrCode => "Your contact QR code",
+        }
+    }
+
+    /// Catalog key for [`RootDoorKind::subtitle`].
+    #[must_use]
+    pub const fn subtitle_key(self) -> &'static str {
+        match self {
+            Self::Subscription => "settings.mobile_subscription_sub",
+            Self::Account => "settings.mobile_account_sub",
+            Self::Lists => "settings.mobile_lists_sub",
+            Self::Broadcasts => "settings.mobile_broadcasts_sub",
+            Self::Events => "settings.mobile_events_sub",
+            Self::ParentalControls => "settings.mobile_parental_sub",
+            Self::QrCode => "settings.mobile_qr_code_sub",
+        }
+    }
 }
 
 impl SettingsPage {
@@ -276,6 +3301,9 @@ impl SettingsPage {
             Self::Chats => "Chat",
             Self::Wallpaper => "Chat wallpaper",
             Self::Notifications => "Notifications",
+            Self::Appearance => "Appearance",
+            Self::AppIcon => "App icon",
+            Self::LinkedDevices => "Linked devices",
             Self::NotificationCategory(kind) => kind.title(),
             Self::Storage => "Storage and data",
             Self::ManageStorage => "Manage storage",
@@ -284,6 +3312,9 @@ impl SettingsPage {
             Self::Advanced => "Advanced",
             Self::CustomTheme => "Custom theme",
             Self::AppLockSetup => "App lock",
+            Self::RootDoor(kind) => kind.title(),
+            Self::ChatDoor(kind) => kind.title(),
+            Self::FontSize => "Font size",
         }
     }
 
@@ -301,6 +3332,9 @@ impl SettingsPage {
             Self::Chats => "chats_page.title",
             Self::Wallpaper => "chats_page.wallpaper",
             Self::Notifications => "settings.notifications",
+            Self::Appearance => "settings.mobile_appearance",
+            Self::AppIcon => "appearance.app_icon",
+            Self::LinkedDevices => "connect.linked_devices",
             Self::NotificationCategory(kind) => kind.title_key(),
             Self::Storage => "settings.storage_data",
             Self::ManageStorage => "settings.manage_storage",
@@ -309,14 +3343,17 @@ impl SettingsPage {
             Self::Advanced => "settings.panel_advanced",
             Self::CustomTheme => "custom_theme.title",
             Self::AppLockSetup => "app_lock.title",
+            Self::RootDoor(kind) => kind.title_key(),
+            Self::ChatDoor(kind) => kind.title_key(),
+            Self::FontSize => "chats_page.font_size",
         }
     }
 
     /// Where the header back arrow leads; `None` at the root,
     /// whose header carries no back control. Audience, blocked,
     /// locked and timer pages drill inside Privacy and the
-    /// wallpaper picker drills inside Custom theme, the
-    /// egui steps. Storage drills inside Chats, the page
+    /// wallpaper picker drills inside Appearance, its
+    /// native home. Storage drills inside Chats, the page
     /// whose row
     /// opens it; Custom theme and App lock
     /// drill inside Advanced, their egui home.
@@ -329,9 +3366,9 @@ impl SettingsPage {
             | Self::BlockedContacts
             | Self::LockedChats
             | Self::DefaultTimer => Some(Self::Privacy),
-            Self::Storage => Some(Self::Chats),
+            Self::Storage | Self::ChatDoor(_) | Self::FontSize => Some(Self::Chats),
             Self::CustomTheme | Self::AppLockSetup => Some(Self::Advanced),
-            Self::Wallpaper => Some(Self::CustomTheme),
+            Self::Wallpaper | Self::AppIcon => Some(Self::Appearance),
             Self::ManageStorage => Some(Self::Storage),
             Self::NotificationCategory(_) => Some(Self::Notifications),
             Self::HelpSub(_) => Some(Self::Help),
@@ -339,8 +3376,8 @@ impl SettingsPage {
         }
     }
 
-    /// Whether the page belongs to whatNext itself rather than
-    /// to the WhatsApp account. Advanced is the one whatNext
+    /// Whether the page belongs to WhatNext itself rather than
+    /// to the WhatsApp account. Advanced is the one WhatNext
     /// door on the root panel, in the egui row order, and
     /// Custom theme and App lock drill inside it; nothing on
     /// them may read as a WhatsApp setting.
@@ -358,7 +3395,7 @@ impl SettingsPage {
 pub enum HelpKind {
     /// App facts and the Updates group.
     About,
-    /// The whatNext project doors.
+    /// The WhatNext project doors.
     Project,
     /// WhatsApp's own help doors.
     WhatsApp,
@@ -373,7 +3410,7 @@ impl HelpKind {
     pub const fn title(self) -> &'static str {
         match self {
             Self::About => "About",
-            Self::Project => "The whatNext project",
+            Self::Project => "The WhatNext project",
             Self::WhatsApp => "WhatsApp help",
         }
     }
@@ -1104,7 +4141,7 @@ impl MediaKind {
 }
 
 // ----------------------------------------------------------------
-// whatNext vocabulary
+// WhatNext vocabulary
 // ----------------------------------------------------------------
 
 /// App language (Advanced). `System` follows the OS locale.
@@ -1134,7 +4171,7 @@ impl LanguageChoice {
     }
 }
 
-/// Renderer (Advanced). Applies when whatNext restarts, which
+/// Renderer (Advanced). Applies when WhatNext restarts, which
 /// the page caption says; the caller owns the restart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum RendererChoice {
@@ -1293,7 +4330,11 @@ pub enum SettingToggle {
     AnimatedAutoplay,
     /// Chats: spell check.
     SpellCheck,
-    /// Chats history: keep chats archived.
+    /// Keep chats archived. No page paints this switch:
+    /// its home is Settings > Chats on the phone, so the
+    /// identity stands only so a stray action settles
+    /// nothing here instead of flipping a value no row
+    /// offered.
     KeepChatsArchived,
     /// Backup: include videos.
     BackupIncludeVideos,
@@ -1315,6 +4356,9 @@ pub enum SettingToggle {
     OutgoingSound,
     /// Advanced: animations.
     Animations,
+    /// Advanced: increase contrast, the Accessibility
+    /// door's standing control beside animations.
+    HighContrast,
     /// Advanced: debug logging.
     DebugLogging,
     /// Custom theme: use custom theme.
@@ -1327,7 +4371,7 @@ pub enum SettingToggle {
     UpdateAutoCheck,
     /// Help: start at login (the egui About switch).
     Autostart,
-    /// Help: keep whatNext in the system tray.
+    /// Help: keep WhatNext in the system tray.
     TrayResidence,
 }
 
@@ -1373,7 +4417,7 @@ pub fn about_duration_line(expiry_secs: Option<u64>, now_minutes: i64, locale: L
     match expiry_secs {
         None => label("profile.my_about_duration", "Until I change it", locale).to_owned(),
         Some(secs) => {
-            let until = now_minutes + i64::try_from(secs / 60).unwrap_or(i64::MAX);
+            let until = now_minutes.saturating_add(i64::try_from(secs / 60).unwrap_or(i64::MAX));
             let weekday = u32::try_from((until.div_euclid(24 * 60) + 4).rem_euclid(7)).unwrap_or(0);
             label("profile.my_about_until", "Until {weekday} at {time}", locale)
                 .replace("{weekday}", i18n::weekday_name(locale, weekday))
@@ -1722,6 +4766,17 @@ impl ProfileField {
 pub struct SettingsDeepState {
     /// The page standing open.
     pub page: SettingsPage,
+    /// The door a shared page was opened from, when it
+    /// is not the page's parent: the wallpaper picker
+    /// drills from the WhatsApp Appearance page and
+    /// from the WhatNext Custom theme page, and Storage
+    /// drills from Chats on the desktop panel and from
+    /// the mobile root. Back returns through the door
+    /// that opened the page, so a WhatNext page never
+    /// lands the reader on a WhatsApp page (or the
+    /// reverse) they never visited. `None` on every
+    /// other page, whose parent is its only door.
+    pub page_origin: Option<SettingsPage>,
     /// Privacy: last seen audience, `None` until the
     /// account record lands. The egui rows paint the
     /// unknown mark for a category the session has not
@@ -1736,8 +4791,13 @@ pub struct SettingsDeepState {
     pub profile_photo: Option<Audience>,
     /// Privacy: About audience, `None` until fetched.
     pub about_audience: Option<Audience>,
-    /// Privacy: status audience.
-    pub status_audience: Audience,
+    /// Privacy: status audience, `None` until the
+    /// status privacy record lands. Unknown is not the
+    /// my-contacts default: the row reads the unknown
+    /// mark and the status page stands down behind the
+    /// unavailable line, no radio, count or cross-post
+    /// switch invented from a record nobody observed.
+    pub status_audience: Option<Audience>,
     /// Privacy: groups audience, `None` until fetched.
     pub groups_audience: Option<Audience>,
     /// Privacy: calls audience, `None` until fetched.
@@ -1764,7 +4824,10 @@ pub struct SettingsDeepState {
     pub animated_autoplay: bool,
     /// Chats: spell check switch.
     pub spell_check: bool,
-    /// Chats history: keep chats archived switch.
+    /// Keep chats archived, carried only: seeded from the
+    /// persisted value and folded back unchanged, because
+    /// no page paints its switch (the phone owns it) while
+    /// the incoming-message rule still applies it.
     pub keep_chats_archived: bool,
     /// Backup: cadence.
     pub backup_frequency: BackupFrequency,
@@ -1808,8 +4871,22 @@ pub struct SettingsDeepState {
     pub render_scale: u32,
     /// Advanced: frame rate cap, 0 is unlimited.
     pub frame_cap: u32,
-    /// Advanced: animations switch.
+    /// Advanced: animations switch, the effective
+    /// value the shell resolved from the explicit
+    /// choice over the system reduced-motion setting.
     pub animations: bool,
+    /// Advanced: the explicit animations choice.
+    /// `None` follows the system; flipping the switch
+    /// records the choice so later saves never freeze
+    /// a system value the user never picked.
+    pub animations_choice: Option<bool>,
+    /// Advanced: increase contrast switch, the
+    /// effective value resolved the same way, off at
+    /// rest so the native tokens paint unchanged.
+    pub high_contrast: bool,
+    /// Advanced: the explicit increase contrast
+    /// choice, `None` following the system.
+    pub high_contrast_choice: Option<bool>,
     /// Advanced: debug logging switch.
     pub debug_logging: bool,
     /// Advanced: media quality ceiling in pixels.
@@ -1853,11 +4930,12 @@ impl Default for SettingsDeepState {
     fn default() -> Self {
         Self {
             page: SettingsPage::Root,
+            page_origin: None,
             last_seen: None,
             online: None,
             profile_photo: None,
             about_audience: None,
-            status_audience: Audience::MyContacts,
+            status_audience: None,
             groups_audience: None,
             calls_audience: None,
             read_receipts: true,
@@ -1892,6 +4970,9 @@ impl Default for SettingsDeepState {
             render_scale: 100,
             frame_cap: 0,
             animations: true,
+            animations_choice: None,
+            high_contrast: false,
+            high_contrast_choice: None,
             debug_logging: false,
             media_quality_px: 1024,
             cache_scale: 100,
@@ -1920,16 +5001,15 @@ impl SettingsDeepState {
     /// The standing audience for a kind, for the Privacy row
     /// value and the picker check. `None` while the
     /// account record has not landed, so no radio checks
-    /// and the row reads the unknown mark; the status
-    /// audience always stands, its record defaulting to
-    /// my contacts the egui way.
+    /// and the row reads the unknown mark, the status
+    /// audience included.
     #[must_use]
     pub const fn audience(&self, kind: AudienceKind) -> Option<Audience> {
         match kind {
             AudienceKind::LastSeen => self.last_seen,
             AudienceKind::ProfilePhoto => self.profile_photo,
             AudienceKind::About => self.about_audience,
-            AudienceKind::Status => Some(self.status_audience),
+            AudienceKind::Status => self.status_audience,
             AudienceKind::Groups => self.groups_audience,
             AudienceKind::Calls => self.calls_audience,
         }
@@ -1945,6 +5025,7 @@ impl SettingsDeepState {
     #[must_use]
     pub const fn at_page(mut self, page: SettingsPage) -> Self {
         self.page = page;
+        self.page_origin = None;
         self
     }
 
@@ -1970,6 +5051,7 @@ impl SettingsDeepState {
             SettingToggle::NotificationPreview => self.notification_preview,
             SettingToggle::OutgoingSound => self.outgoing_sound,
             SettingToggle::Animations => self.animations,
+            SettingToggle::HighContrast => self.high_contrast,
             SettingToggle::DebugLogging => self.debug_logging,
             SettingToggle::CustomThemeEnabled => self.custom_theme_enabled,
             SettingToggle::GradientEnabled => self.gradient_enabled,
@@ -2000,6 +5082,7 @@ impl SettingsDeepState {
             SettingToggle::NotificationPreview => &mut self.notification_preview,
             SettingToggle::OutgoingSound => &mut self.outgoing_sound,
             SettingToggle::Animations => &mut self.animations,
+            SettingToggle::HighContrast => &mut self.high_contrast,
             SettingToggle::DebugLogging => &mut self.debug_logging,
             SettingToggle::CustomThemeEnabled => &mut self.custom_theme_enabled,
             SettingToggle::GradientEnabled => &mut self.gradient_enabled,
@@ -2009,6 +5092,16 @@ impl SettingsDeepState {
             SettingToggle::TrayResidence => &mut self.tray_residence,
         };
         *slot = !*slot;
+        // The accessibility switches record the flip
+        // as the explicit choice: from here the user,
+        // not the system setting, owns the value.
+        match toggle {
+            SettingToggle::Animations => self.animations_choice = Some(self.animations),
+            SettingToggle::HighContrast => {
+                self.high_contrast_choice = Some(self.high_contrast)
+            }
+            _ => {}
+        }
     }
 
     /// The standing auto-download choice for a media kind.
@@ -2049,6 +5142,15 @@ impl SettingsDeepState {
         }
         match action {
             SettingsAction::OpenPage(page) => {
+                // A shared page remembers its door; every
+                // other page clears it, so a stale origin
+                // never reroutes a later Back.
+                self.page_origin = match page {
+                    SettingsPage::Wallpaper | SettingsPage::Storage if self.page != page => {
+                        Some(self.page)
+                    }
+                    _ => None,
+                };
                 self.page = page;
                 if page != SettingsPage::AppLockSetup {
                     self.app_lock_stage = AppLockStage::Idle;
@@ -2057,8 +5159,15 @@ impl SettingsDeepState {
                 true
             }
             SettingsAction::Back => {
-                if let Some(parent) = self.page.parent() {
+                let door = match self.page {
+                    SettingsPage::Wallpaper | SettingsPage::Storage => {
+                        self.page_origin.or_else(|| self.page.parent())
+                    }
+                    _ => self.page.parent(),
+                };
+                if let Some(parent) = door {
                     self.page = parent;
+                    self.page_origin = None;
                     self.app_lock_stage = AppLockStage::Idle;
                     self.pin_len = 0;
                     true
@@ -2079,9 +5188,16 @@ impl SettingsDeepState {
             // backing in this build (no chat backup), so
             // the pages paint their reason instead of a
             // switch and a stray action settles nothing
-            // here.
+            // here. Keep chats archived is the same shape:
+            // no page paints it because its home is
+            // Settings > Chats on the phone, and the
+            // Archived explainer names that home; flipping
+            // the carried value here would settle a choice
+            // no row offered and desync it from the phone.
             SettingsAction::Toggle(
-                SettingToggle::BackupIncludeVideos | SettingToggle::BackupEncrypted,
+                SettingToggle::BackupIncludeVideos
+                | SettingToggle::BackupEncrypted
+                | SettingToggle::KeepChatsArchived,
             ) => false,
             SettingsAction::Toggle(toggle) => {
                 self.flip(toggle);
@@ -2092,7 +5208,7 @@ impl SettingsDeepState {
                     AudienceKind::LastSeen => self.last_seen = Some(audience),
                     AudienceKind::ProfilePhoto => self.profile_photo = Some(audience),
                     AudienceKind::About => self.about_audience = Some(audience),
-                    AudienceKind::Status => self.status_audience = audience,
+                    AudienceKind::Status => self.status_audience = Some(audience),
                     AudienceKind::Groups => self.groups_audience = Some(audience),
                     AudienceKind::Calls => self.calls_audience = Some(audience),
                 }
@@ -2197,7 +5313,7 @@ impl SettingsDeepState {
             }
             SettingsAction::PinDigit(_) => {
                 if self.app_lock_stage != AppLockStage::Idle && self.pin_len < PIN_MAX_DIGITS {
-                    self.pin_len += 1;
+                    self.pin_len = self.pin_len.saturating_add(1);
                 }
                 true
             }
@@ -2271,6 +5387,7 @@ impl SettingsDeepState {
             | SettingsAction::BlockContact
             | SettingsAction::UnblockContact(_)
             | SettingsAction::OpenLockedChat(_)
+            | SettingsAction::LogOutLinkedDevice(_)
             | SettingsAction::PickWallpaperPhoto
             | SettingsAction::BackUpNow
             | SettingsAction::ExportChat
@@ -2293,6 +5410,10 @@ impl SettingsDeepState {
             | SettingsAction::LockNow
             | SettingsAction::TogglePrivacyContact { .. }
             | SettingsAction::ToggleStatusCrossPost { .. }
+            | SettingsAction::CreateList
+            | SettingsAction::OpenList(_)
+            | SettingsAction::OpenBroadcasts
+            | SettingsAction::DoorNotice(_)
             | SettingsAction::ChangeAppLockCode => false,
         }
     }
@@ -2321,6 +5442,22 @@ pub enum SettingsAction {
     /// No page stands behind the row, and the pick
     /// stages in the dialog until OK commits it.
     OpenThemeDialog,
+    /// Lists door: create one custom list through the
+    /// caller's lists create page, the same door the
+    /// chat list filter strip opens.
+    CreateList,
+    /// Lists door: open the chats of the custom list
+    /// at this index into the caller's door rows.
+    OpenList(usize),
+    /// Broadcasts door: open the caller's broadcast
+    /// lists page, where lists open, edit and delete
+    /// through the backend contract.
+    OpenBroadcasts,
+    /// Account door: one phone-managed row tapped;
+    /// the caller toasts the row's own specific
+    /// unavailable wording, never the generic door
+    /// line.
+    DoorNotice(&'static str),
     /// Root search clear control. The query text itself is
     /// caller-owned input, like the composer draft.
     ClearSearch,
@@ -2416,6 +5553,12 @@ pub enum SettingsAction {
     /// the caller's locked slice (authentication is the
     /// caller's).
     OpenLockedChat(usize),
+    /// Linked devices page: log out the row at this index
+    /// into the caller's device slice. The caller confirms
+    /// first, the native tap-then-log-out step, and only
+    /// this device's row carries a log out the backend can
+    /// run; no other device is unlinked from here.
+    LogOutLinkedDevice(usize),
     /// Default disappearing timer picked.
     SetDefaultTimer(TimerChoice),
     /// Theme dialog OK: the staged choice commits.
@@ -2465,9 +5608,9 @@ pub enum SettingsAction {
     OpenHelpCenter,
     /// Help: WhatsApp Privacy Policy (external).
     OpenPrivacyPolicy,
-    /// Help: the whatNext repository (external).
+    /// Help: the WhatNext repository (external).
     OpenRepository,
-    /// Help: whatNext releases (external).
+    /// Help: WhatNext releases (external).
     OpenReleases,
     /// Help: report a bug.
     ReportBug,
@@ -2530,7 +5673,7 @@ pub enum SettingsAction {
     PinContinue,
     /// App lock: switch between PIN and password prompts.
     TogglePinPassword,
-    /// App lock: lock whatNext now.
+    /// App lock: lock WhatNext now.
     LockNow,
     /// App lock: change the standing code.
     ChangeAppLockCode,
@@ -2555,6 +5698,21 @@ pub struct PersonRow<'a> {
     /// Display name.
     pub name: &'a str,
     /// About or phone line under the name.
+    pub subtitle: &'a str,
+}
+
+/// One linked device row the caller resolved (the native
+/// device status list): the device name over its activity
+/// line. Only this device's row stands today, because a
+/// linked device cannot read the account's other devices;
+/// the slice keeps the native list shape for the day the
+/// backend can answer it, and no row is ever invented.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkedDeviceRow<'a> {
+    /// Device name, as the phone's list names it.
+    pub name: &'a str,
+    /// Activity line under the name (this device, active
+    /// now, last active), caller formatted.
     pub subtitle: &'a str,
 }
 
@@ -2602,14 +5760,17 @@ impl StorageUsage {
     /// Total bytes across the three buckets.
     #[must_use]
     pub const fn total(self) -> u64 {
-        self.chats_bytes + self.downloads_bytes + self.video_cache_bytes + self.other_bytes
+        self.chats_bytes
+            .saturating_add(self.downloads_bytes)
+            .saturating_add(self.video_cache_bytes)
+            .saturating_add(self.other_bytes)
     }
 
     /// Saved and cached media together, the usage
     /// bar's middle segment.
     #[must_use]
     pub const fn media_bytes(self) -> u64 {
-        self.downloads_bytes + self.video_cache_bytes
+        self.downloads_bytes.saturating_add(self.video_cache_bytes)
     }
 
     /// Bucket shares of the total as `(chats, media, other)`
@@ -2617,12 +5778,19 @@ impl StorageUsage {
     /// three zeroes, never a divide by zero.
     #[must_use]
     pub fn shares(self) -> (f32, f32, f32) {
-        let total = self.total();
-        if total == 0 {
+        let total = self.chats_bytes as f64
+            + self.downloads_bytes as f64
+            + self.video_cache_bytes as f64
+            + self.other_bytes as f64;
+        if total == 0.0 {
             return (0.0, 0.0, 0.0);
         }
-        let share = |bytes: u64| bytes as f32 / total as f32;
-        (share(self.chats_bytes), share(self.media_bytes()), share(self.other_bytes))
+        let share = |bytes: f64| (bytes / total) as f32;
+        (
+            share(self.chats_bytes as f64),
+            share(self.downloads_bytes as f64 + self.video_cache_bytes as f64),
+            share(self.other_bytes as f64),
+        )
     }
 }
 
@@ -2636,7 +5804,7 @@ pub fn format_bytes(bytes: u64) -> String {
     let mut unit = 0;
     while value >= 1024.0 && unit < UNITS.len() - 1 {
         value /= 1024.0;
-        unit += 1;
+        unit = unit.saturating_add(1);
     }
     if unit == 0 {
         format!("{bytes} B")
@@ -2707,6 +5875,12 @@ pub struct SettingsDeepProps<'a> {
     pub blocked: &'a [PersonRow<'a>],
     /// Locked chats, caller order.
     pub locked_chats: &'a [PersonRow<'a>],
+    /// Linked devices, caller order. `None` while the
+    /// session state has not landed yet, so the page
+    /// paints its loading line; `Some` empty is the
+    /// native empty state (demo, or no link standing),
+    /// never a fabricated device.
+    pub linked_devices: Option<&'a [LinkedDeviceRow<'a>]>,
     /// Contacts the privacy list picker offers, caller
     /// order, checked state resolved by the caller.
     pub privacy_contacts: &'a [PrivacyContact<'a>],
@@ -2759,11 +5933,30 @@ pub struct SettingsDeepProps<'a> {
     pub spell_personal_text: &'a str,
     /// The dictionary field holds keyboard focus.
     pub spell_personal_focused: bool,
+    /// How far the mobile root body stands scrolled
+    /// under its header, in points. Zero at rest; the
+    /// scrolled capture stands it at
+    /// [`MOBILE_ROOT_SCROLLED_OFFSET`] so the collapsed
+    /// name header and the mid-list rows paint as the
+    /// frozen scrolled frame carries them. The live
+    /// panel scrolls natively and leaves this at zero.
+    pub root_scroll_offset: f32,
     /// The shell focus registry's standing stop id,
     /// when it names a row, segment group, person row
     /// or field on this page: that control paints its
     /// focus ring. `None` paints none.
     pub focused_stop: Option<&'a str>,
+    /// The account's custom lists for the mobile
+    /// Lists door, caller order, each subtitle the
+    /// caller-formatted chat count. Empty paints the
+    /// native empty line over the create row.
+    pub custom_lists: &'a [ManageRow<'a>],
+    /// The account's broadcast lists for the mobile
+    /// Broadcasts door, caller order, each subtitle
+    /// the caller-formatted recipient count when
+    /// known. Empty paints the native empty line
+    /// over the manage row.
+    pub broadcast_lists: &'a [ManageRow<'a>],
 }
 
 impl<'a> SettingsDeepProps<'a> {
@@ -2789,6 +5982,7 @@ impl<'a> SettingsDeepProps<'a> {
             phone: None,
             blocked: &[],
             locked_chats: &[],
+            linked_devices: None,
             privacy_contacts: &[],
             audience_list_count: 0,
             status_share_facebook: false,
@@ -2805,7 +5999,10 @@ impl<'a> SettingsDeepProps<'a> {
             pin_masked: "",
             spell_personal_text: "",
             spell_personal_focused: false,
+            root_scroll_offset: 0.0,
             focused_stop: None,
+            custom_lists: &[],
+            broadcast_lists: &[],
         }
     }
 }
@@ -2905,7 +6102,7 @@ fn manage_storage_body<T: 'static>(
                     ),
                     label(
                         "settings.storage_unmeasured",
-                        "whatNext has not measured its storage yet.",
+                        "WhatNext has not measured its storage yet.",
                         props.locale,
                     ),
                 )
@@ -2937,27 +6134,38 @@ fn shortcut_column_count(width: f32) -> usize {
 
 /// One key cap's width for `part`, the egui chip formula.
 fn shortcut_chip_width(part: &str) -> f32 {
-    14.0 + part.chars().count() as f32 * 7.0
+    (14.0 + part.chars().count().min(128) as f32 * 7.0).min(910.0)
 }
 
 /// The full width of a chord's key caps, gaps included.
 fn shortcut_chips_width(chord: &str) -> f32 {
     let parts: Vec<&str> = chord.split('+').collect();
-    parts.iter().map(|part| shortcut_chip_width(part)).sum::<f32>()
-        + 4.0 * parts.len().saturating_sub(1) as f32
+    (parts.iter().take(16).map(|part| shortcut_chip_width(part)).sum::<f32>()
+        + 4.0 * parts.len().min(16).saturating_sub(1) as f32)
+        .min(16_384.0)
 }
 
 /// Whether a row stacks its key caps under the label: the
 /// label and the caps together exceed the row, so side by
 /// side the caps would paint over the label's tail.
 fn shortcut_row_stacks(row_w: f32, label_w: f32, chord: &str) -> bool {
-    label_w + 12.0 + shortcut_chips_width(chord) > row_w
+    // A stray non-finite measure stacks, the safe shape:
+    // caps under the label never paint over its tail.
+    if !row_w.is_finite() || !label_w.is_finite() {
+        return true;
+    }
+    label_w.min(16_384.0) + 12.0 + shortcut_chips_width(chord) > row_w.min(16_384.0)
 }
 
 /// The dialog card size for a window, the egui rule: the
 /// window less its margins, capped at 880 by 640.
 fn shortcuts_dialog_size(window_w: f32, window_h: f32) -> (f32, f32) {
-    ((window_w - 32.0).clamp(0.0, 880.0), (window_h - 48.0).clamp(0.0, 640.0))
+    // A stray non-finite window read rests empty instead
+    // of painting the dialog at NaN geometry.
+    let axis = |value: f32, margin: f32, cap: f32| {
+        if value.is_finite() { (value - margin).clamp(0.0, cap) } else { 0.0 }
+    };
+    (axis(window_w, 32.0, 880.0), axis(window_h, 48.0, 640.0))
 }
 
 /// One dialog row: the action label on the left, its
@@ -3035,6 +6243,9 @@ fn shortcut_dialog_columns(
     section: ShortcutSection,
     body_w: f32,
 ) -> Div {
+    // A stray body width rests finite instead of
+    // painting unbounded shortcut columns.
+    let body_w = if body_w.is_finite() { body_w.clamp(0.0, 16_384.0) } else { 0.0 };
     let rows: Vec<&platform::Shortcut> =
         platform::SHORTCUTS.iter().filter(|shortcut| shortcut.section == section).collect();
     let columns = shortcut_column_count(body_w);
@@ -3169,7 +6380,9 @@ pub fn shortcuts_dialog<T: 'static>(
 // Render
 // ----------------------------------------------------------------
 
-/// Render the standing page as a 440 pt panel: header, then
+/// Render the standing page as a panel capped at the
+/// 440 pt measure and following narrower surfaces
+/// whole: header, then
 /// the scrolling page body. The caller places it as the left
 /// panel (root) or the content column (a page); this module
 /// never positions itself absolutely and never opens a popup,
@@ -3200,6 +6413,9 @@ pub fn render<T: 'static>(
         SettingsPage::Chats => chats_body(props, cx, on_action).into_any_element(),
         SettingsPage::Wallpaper => wallpaper_body(props, cx, on_action).into_any_element(),
         SettingsPage::Notifications => notifications_body(props, cx, on_action).into_any_element(),
+        SettingsPage::Appearance => appearance_body(props, cx, on_action).into_any_element(),
+        SettingsPage::AppIcon => app_icon_body(props),
+        SettingsPage::LinkedDevices => linked_devices_body(props, cx, on_action).into_any_element(),
         SettingsPage::NotificationCategory(kind) => {
             notification_category_body(props, kind, cx, on_action).into_any_element()
         }
@@ -3210,9 +6426,13 @@ pub fn render<T: 'static>(
         SettingsPage::Advanced => advanced_body(props, cx, on_action).into_any_element(),
         SettingsPage::CustomTheme => custom_theme_body(props, cx, on_action).into_any_element(),
         SettingsPage::AppLockSetup => app_lock_body(props, cx, on_action).into_any_element(),
+        SettingsPage::RootDoor(kind) => root_door_body(props, kind, cx, on_action),
+        SettingsPage::ChatDoor(kind) => chat_door_body(props, kind),
+        SettingsPage::FontSize => font_size_body(props, cx, on_action).into_any_element(),
     };
     div()
-        .w(px(WIDTH))
+        .w_full()
+        .max_w(px(WIDTH))
         .h_full()
         .flex()
         .flex_col()
@@ -3227,7 +6447,15 @@ pub fn render<T: 'static>(
                 .flex()
                 .flex_col()
                 .pb(px(theme.spacing.s6))
-                .child(body),
+                .child(
+                    div()
+                        .when(
+                            props.state.page == SettingsPage::Root
+                                && props.root_scroll_offset > 0.0,
+                            |body_wrap| body_wrap.mt(px(-props.root_scroll_offset)),
+                        )
+                        .child(body),
+                ),
         )
 }
 
@@ -3252,7 +6480,7 @@ pub fn render_page<T: 'static>(
     render(&props, cx, on_action)
 }
 
-/// The whatNext custom theme page from the caller's standing
+/// The WhatNext custom theme page from the caller's standing
 /// values; [`render_page`] named for its door.
 pub fn render_custom_theme<T: 'static>(
     props: &SettingsDeepProps<'_>,
@@ -3262,7 +6490,7 @@ pub fn render_custom_theme<T: 'static>(
     render_page(SettingsPage::CustomTheme, props, cx, on_action)
 }
 
-/// The whatNext app lock setup page from the caller's
+/// The WhatNext app lock setup page from the caller's
 /// standing values; [`render_page`] named for its door.
 /// Setup only: this page arms, changes and turns off the
 /// lock code. It is not the unlock screen a locked window
@@ -3308,6 +6536,66 @@ const ROOT_AVATAR_D: f32 = WIDTH / 3.0;
 /// Thought bubble pill height, the egui bubble.
 const ROOT_BUBBLE_H: f32 = 34.0;
 
+/// One trailing icon seat on the mobile root header:
+/// the frozen Android landing frame carries its
+/// search, QR and edit seats at the header's right
+/// edge over the doodle ground, no account title and
+/// no search pill. Search and edit are doors the
+/// panel already owns; the QR seat opens the honest
+/// unavailable door, because no own-QR page stands
+/// in this client yet.
+fn root_header_icon<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id: &'static str,
+    icon: Icon,
+    action: SettingsAction,
+    margin_right: f32,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Stateful<Div> {
+    let theme = props.theme;
+    let name = match action {
+        SettingsAction::EditProfile => {
+            label("settings.panel_profile", "Profile", props.locale).to_string()
+        }
+        SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::QrCode)) => {
+            label("settings.mobile_qr_code", "QR code", props.locale).to_string()
+        }
+        _ => label("settings.panel_search", "Search", props.locale).to_string(),
+    };
+    let focused = stop_focused(props, id);
+    a11y::button(name)
+        .apply(div().id(id))
+        .size(px(40.0))
+        .mr(px(margin_right))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .when(focused, |el| {
+            el.bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(theme.colors.focus_ring.gpui())
+        })
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(icons::element_resting(
+            icon,
+            mobile_root_header_glyph(icon),
+            theme.colors.text_primary,
+        ))
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action, cx);
+        }))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+            if row_key_activates(event.keystroke.key.as_str()) {
+                cx.stop_propagation();
+                on_action(this, action, cx);
+            }
+        }))
+}
+
 /// Page header: back arrow left of the title on drilled
 /// pages, and at the root the account name as the title,
 /// the egui panel head; an unnamed account keeps the
@@ -3322,10 +6610,10 @@ fn header<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let page = props.state.page;
-    if page.parent().is_some() {
+    if page.parent().is_some() || (page == SettingsPage::Root && mobile_panel(theme)) {
         register_button_stop(
             "settings-deep-back",
-            label("common.back", "Back", props.locale).to_string(),
+            || label("common.back", "Back", props.locale),
             SettingsAction::Back,
         );
     }
@@ -3333,23 +6621,104 @@ fn header<T: 'static>(
     if page == SettingsPage::BlockedContacts {
         register_button_stop(
             "settings-blocked-add",
-            add_label.to_string(),
+            || add_label,
             SettingsAction::BlockContact,
         );
     }
     let back_focused = stop_focused(props, "settings-deep-back");
     let add_focused = stop_focused(props, "settings-blocked-add");
+    // The mobile root stands the phone construction:
+    // no account title in the header (the name stands
+    // centred under the disc) and the search, QR and
+    // edit seats at the right edge, the frozen landing
+    // frame whole. The desktop panel keeps its title.
+    let mobile_root = page == SettingsPage::Root && mobile_panel(theme);
+    // Scrolled past the account block, the mobile root
+    // header collapses to the account name and the
+    // doodle ground leaves, the frozen scrolled frame.
+    let mobile_root_collapsed = mobile_root && props.root_scroll_offset > 0.0;
+    if mobile_root {
+        register_button_stop(
+            "settings-deep-search-icon",
+            || label("settings.panel_search", "Search", props.locale),
+            SettingsAction::EditSettingsSearch,
+        );
+        register_button_stop(
+            "settings-deep-qr-code",
+            || label("settings.mobile_qr_code", "QR code", props.locale),
+            SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::QrCode)),
+        );
+        register_button_stop(
+            "settings-deep-edit-profile",
+            || label("settings.panel_profile", "Profile", props.locale),
+            SettingsAction::EditProfile,
+        );
+    }
+    // A drilled page below the native width stands
+    // the phone toolbar the frozen chat settings
+    // frame carries: the back ink and title ink at
+    // their measured seats over the divider at
+    // 53.5 pt, the Archived mobile header's
+    // construction, where the desktop panel header
+    // stood 64 pt with its title seat 69 pt in.
+    // The mobile root and the desktop panel keep
+    // their standing constructions whole.
+    let mobile_page = page.parent().is_some() && mobile_panel(theme);
+    let (back_glyph, back_x, title_gap) = mobile_page_back_seat();
     let mut bar = div()
-        .h(px(theme.layout.header))
-        .px(px(theme.spacing.s4))
+        .relative()
+        .overflow_hidden()
+        .h(px(if mobile_page {
+            MOBILE_PAGE_HEADER_H
+        } else {
+            theme.layout.header
+        }))
+        .px(px(if mobile_page || mobile_root {
+            0.0
+        } else {
+            theme.spacing.s4
+        }))
         .flex()
         .items_center()
-        .gap(px(theme.spacing.s3))
-        .when(page.parent().is_some(), |bar| {
+        .gap(px(if mobile_page || mobile_root {
+            0.0
+        } else {
+            theme.spacing.s3
+        }))
+        .when(mobile_root, |bar| bar.pb(px(16.0)))
+        .when(mobile_page, |bar| {
+            // The frame's ink centres near 23.5 pt
+            // over the divider at 53.5 pt, so the
+            // row centres 2 pt above the bar's own
+            // centre; its divider stands a faint
+            // step over the ground (near 22, 27, 31
+            // on 11, 16, 20), never the desktop
+            // border rung.
+            bar.pr(px(theme.spacing.s4))
+                .pb(px(5.0))
+                .border_b_1()
+                .border_color(
+                    theme
+                        .colors
+                        .bg_panel
+                        .mix(theme.colors.text_primary, 0.045)
+                        .gpui(),
+                )
+        })
+        .when(mobile_root && !mobile_root_collapsed, |bar| {
+            bar.child(crate::conversation::doodle_layer(
+                theme,
+                theme.layout.chat_list,
+                theme.layout.header,
+            ))
+        })
+        .when(page.parent().is_some() || mobile_root, |bar| {
             bar.child(
                 a11y::button(label("common.back", "Back", props.locale).to_string())
                     .apply(div().id("settings-deep-back"))
-                    .size(px(40.0))
+                    .when(mobile_page, |el| el.ml(px(back_x)))
+                    .when(mobile_root, |el| el.ml(px(MOBILE_ROOT_SEAT_EDGE)))
+                    .size(px(MOBILE_PAGE_BACK_DISC))
                     .flex_none()
                     .rounded_full()
                     .flex()
@@ -3364,7 +6733,13 @@ fn header<T: 'static>(
                     .hover(|style| style.bg(theme.colors.bg_search.gpui()))
                     .child(icons::element_resting(
                         Icon::ArrowBack,
-                        icons::SIZE_MENU,
+                        if mobile_page {
+                            back_glyph
+                        } else if mobile_root {
+                            mobile_root_header_glyph(Icon::ArrowBack)
+                        } else {
+                            icons::SIZE_MENU
+                        },
                         theme.colors.text_primary,
                     ))
                     .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -3382,12 +6757,62 @@ fn header<T: 'static>(
             div()
                 .flex_1()
                 .min_w(px(0.0))
+                .when(mobile_page, |el| el.ml(px(title_gap)))
+                .when(mobile_root, |el| el.ml(px(MOBILE_ROOT_TITLE_ML)))
                 .overflow_hidden()
                 .truncate()
-                .text_size(px(theme.type_scale.heading))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(root_title(props)),
+                // The frame's title ink stands near
+                // 38.5 pt wide and 15.5 pt tall for
+                // the four-letter page name: the
+                // dialog-title step at medium, over
+                // the desktop heading semibold whose
+                // ink stood 44 pt wide.
+                .text_size(px(if mobile_page {
+                    theme.type_scale.dialog_title
+                } else {
+                    theme.type_scale.heading
+                }))
+                .font_weight(if mobile_page {
+                    FontWeight::MEDIUM
+                } else {
+                    FontWeight::SEMIBOLD
+                })
+                .child(if mobile_root && !mobile_root_collapsed {
+                    String::new()
+                } else {
+                    root_title(props)
+                }),
         );
+    if mobile_root {
+        bar = bar
+            .child(root_header_icon(
+                props,
+                "settings-deep-search-icon",
+                Icon::Search,
+                SettingsAction::EditSettingsSearch,
+                MOBILE_ROOT_SEAT_GAP,
+                cx,
+                on_action,
+            ))
+            .child(root_header_icon(
+                props,
+                "settings-deep-qr-code",
+                Icon::QrCode,
+                SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::QrCode)),
+                MOBILE_ROOT_SEAT_GAP,
+                cx,
+                on_action,
+            ))
+            .child(root_header_icon(
+                props,
+                "settings-deep-edit-profile",
+                Icon::Edit,
+                SettingsAction::EditProfile,
+                MOBILE_ROOT_SEAT_EDGE,
+                cx,
+                on_action,
+            ));
+    }
     if page == SettingsPage::BlockedContacts {
         bar = bar.child(
             a11y::button(add_label.to_string())
@@ -3430,6 +6855,7 @@ fn header<T: 'static>(
 /// the egui rows with no page behind them; every other
 /// row opens its page.
 struct RootEntry {
+    id: &'static str,
     action: SettingsAction,
     icon: Icon,
     title_key: &'static str,
@@ -3440,8 +6866,8 @@ struct RootEntry {
 
 /// The root rows in the egui panel order, whole: Profile,
 /// Privacy, Chats, Notifications, Keyboard shortcuts,
-/// Advanced and Help and feedback, one flat list with no
-/// section label. Storage and data, Custom theme and App
+/// Linked devices, Advanced and Help and feedback, one
+/// flat list with no section label. Storage and data, Custom theme and App
 /// lock carry no root row here, exactly as the egui panel
 /// carries none: Storage drills from Chats, and Custom
 /// theme and App lock from the head of Advanced, so every
@@ -3452,6 +6878,7 @@ struct RootEntry {
 /// profile editor and the shortcuts dialog directly.
 const ROOT_ROWS: &[RootEntry] = &[
     RootEntry {
+        id: "settings-root-profile",
         action: SettingsAction::EditProfile,
         icon: Icon::AccountCircle,
         title_key: "settings.panel_profile",
@@ -3460,6 +6887,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Name, profile photo, username",
     },
     RootEntry {
+        id: "settings-root-privacy",
         action: SettingsAction::OpenPage(SettingsPage::Privacy),
         icon: Icon::Lock,
         title_key: "settings.panel_privacy",
@@ -3468,6 +6896,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Blocked contacts, disappearing messages",
     },
     RootEntry {
+        id: "settings-root-chats",
         action: SettingsAction::OpenPage(SettingsPage::Chats),
         icon: Icon::ChatLines,
         title_key: "settings.chats",
@@ -3476,6 +6905,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Theme, chat settings",
     },
     RootEntry {
+        id: "settings-root-notifications",
         action: SettingsAction::OpenPage(SettingsPage::Notifications),
         icon: Icon::Bell,
         title_key: "settings.notifications",
@@ -3484,6 +6914,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Messages, groups, sounds",
     },
     RootEntry {
+        id: "settings-root-shortcuts",
         action: SettingsAction::OpenShortcutsDialog,
         icon: Icon::Keyboard,
         title_key: "settings.panel_shortcuts",
@@ -3492,6 +6923,16 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Quick actions",
     },
     RootEntry {
+        id: "settings-root-linked-devices",
+        action: SettingsAction::OpenPage(SettingsPage::LinkedDevices),
+        icon: Icon::Link,
+        title_key: "connect.linked_devices",
+        title: "Linked devices",
+        subtitle_key: "settings.panel_linked_sub",
+        subtitle: "This device, log out",
+    },
+    RootEntry {
+        id: "settings-root-advanced",
         action: SettingsAction::OpenPage(SettingsPage::Advanced),
         icon: Icon::Settings,
         title_key: "settings.panel_advanced",
@@ -3500,6 +6941,7 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Renderer, quality, performance",
     },
     RootEntry {
+        id: "settings-root-help",
         action: SettingsAction::OpenPage(SettingsPage::Help),
         icon: Icon::Help,
         title_key: "settings.panel_help",
@@ -3508,6 +6950,497 @@ const ROOT_ROWS: &[RootEntry] = &[
         subtitle: "Help Center, contact us, Privacy Policy",
     },
 ];
+
+/// The mobile root rows in the frozen landing and
+/// scrolled frame order whole: Subscription, Linked
+/// devices, Account, Privacy, Lists, Chats, Appearance,
+/// Broadcasts, Events, Notifications, Storage and data,
+/// Parental controls, Accessibility and App language,
+/// then Help and feedback and the WhatNext Advanced door
+/// closing the list so no desktop door is lost at phone
+/// width. Profile stands behind the header edit seat and
+/// the account block, and Keyboard shortcuts stays a
+/// desktop row. Appearance opens the native Appearance
+/// page (chat theme, app icon, app theme), never the
+/// WhatNext Custom theme page under Advanced,
+/// Accessibility and App language open Advanced where
+/// those choices stand, and the six doors with no
+/// backing yet open their honest unavailable page.
+const MOBILE_ROOT_ROWS: &[RootEntry] = &[
+    RootEntry {
+        id: "settings-root-subscription",
+        action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::Subscription)),
+        icon: Icon::Diamond,
+        title_key: "settings.mobile_subscription",
+        title: "Subscription",
+        subtitle_key: "settings.mobile_subscription_sub",
+        subtitle: "Explore premium benefits",
+    },
+    RootEntry {
+        id: "settings-root-linked-devices",
+        action: SettingsAction::OpenPage(SettingsPage::LinkedDevices),
+        icon: Icon::Devices,
+        title_key: "connect.linked_devices",
+        title: "Linked devices",
+        subtitle_key: "settings.mobile_linked_sub",
+        subtitle: "Use WhatNext on other devices",
+    },
+    RootEntry {
+        id: "settings-root-account",
+        action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::Account)),
+        icon: Icon::Key,
+        title_key: "settings.mobile_account",
+        title: "Account",
+        subtitle_key: "settings.mobile_account_sub",
+        subtitle: "Security notifications, change number",
+    },
+    RootEntry {
+        id: "settings-root-privacy",
+        action: SettingsAction::OpenPage(SettingsPage::Privacy),
+        icon: Icon::Lock,
+        title_key: "settings.panel_privacy",
+        title: "Privacy",
+        subtitle_key: "settings.panel_privacy_sub",
+        subtitle: "Blocked contacts, disappearing messages",
+    },
+    RootEntry {
+        id: "settings-root-lists",
+        action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::Lists)),
+        icon: Icon::SwitchAccount,
+        title_key: "settings.mobile_lists",
+        title: "Lists",
+        subtitle_key: "settings.mobile_lists_sub",
+        subtitle: "Manage people and groups",
+    },
+    RootEntry {
+        id: "settings-root-chats",
+        action: SettingsAction::OpenPage(SettingsPage::Chats),
+        icon: Icon::ChatLines,
+        title_key: "settings.chats",
+        title: "Chats",
+        subtitle_key: "settings.mobile_chats_sub",
+        subtitle: "Chat history, backup",
+    },
+    RootEntry {
+        id: "settings-root-appearance",
+        action: SettingsAction::OpenPage(SettingsPage::Appearance),
+        icon: Icon::Palette,
+        title_key: "settings.mobile_appearance",
+        title: "Appearance",
+        subtitle_key: "settings.mobile_appearance_sub",
+        subtitle: "Chat theme, app icon, app theme",
+    },
+    RootEntry {
+        id: "settings-root-broadcasts",
+        action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::Broadcasts)),
+        icon: Icon::BroadcastMessage,
+        title_key: "settings.mobile_broadcasts",
+        title: "Broadcasts",
+        subtitle_key: "settings.mobile_broadcasts_sub",
+        subtitle: "Manage lists and send broadcasts",
+    },
+    RootEntry {
+        id: "settings-root-events",
+        action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::Events)),
+        icon: Icon::CalendarMonth,
+        title_key: "settings.mobile_events",
+        title: "Events",
+        subtitle_key: "settings.mobile_events_sub",
+        subtitle: "View and manage events",
+    },
+    RootEntry {
+        id: "settings-root-notifications",
+        action: SettingsAction::OpenPage(SettingsPage::Notifications),
+        icon: Icon::Bell,
+        title_key: "settings.notifications",
+        title: "Notifications",
+        subtitle_key: "settings.mobile_notifications_sub",
+        subtitle: "Messages, groups & call ringtones",
+    },
+    RootEntry {
+        id: "settings-root-storage",
+        action: SettingsAction::OpenPage(SettingsPage::Storage),
+        icon: Icon::DataUsage,
+        title_key: "settings.storage_data",
+        title: "Storage and data",
+        subtitle_key: "settings.panel_storage_sub",
+        subtitle: "Network usage, auto-download",
+    },
+    RootEntry {
+        id: "settings-root-parental",
+        action: SettingsAction::OpenPage(SettingsPage::RootDoor(RootDoorKind::ParentalControls)),
+        icon: Icon::ShieldPerson,
+        title_key: "settings.mobile_parental",
+        title: "Parental controls",
+        subtitle_key: "settings.mobile_parental_sub",
+        subtitle: "Settings for your family",
+    },
+    RootEntry {
+        id: "settings-root-accessibility",
+        action: SettingsAction::OpenPage(SettingsPage::Advanced),
+        icon: Icon::AccessibilityNew,
+        title_key: "settings.mobile_accessibility",
+        title: "Accessibility",
+        subtitle_key: "settings.mobile_accessibility_sub",
+        subtitle: "Increase contrast, animations",
+    },
+    RootEntry {
+        id: "settings-root-app-language",
+        action: SettingsAction::OpenPage(SettingsPage::Advanced),
+        icon: Icon::Language,
+        title_key: "settings.mobile_app_language",
+        title: "App language",
+        subtitle_key: "settings.mobile_app_language_sub",
+        subtitle: "English (device language)",
+    },
+    RootEntry {
+        id: "settings-root-help",
+        action: SettingsAction::OpenPage(SettingsPage::Help),
+        icon: Icon::Help,
+        title_key: "settings.panel_help",
+        title: "Help and feedback",
+        subtitle_key: "settings.panel_help_sub",
+        subtitle: "Help Center, contact us, Privacy Policy",
+    },
+    RootEntry {
+        id: "settings-root-advanced",
+        action: SettingsAction::OpenPage(SettingsPage::Advanced),
+        icon: Icon::Settings,
+        title_key: "settings.panel_advanced",
+        title: "Advanced",
+        subtitle_key: "settings.panel_advanced_sub",
+        subtitle: "Renderer, quality, performance",
+    },
+];
+
+/// The root rows for the panel construction: the frozen
+/// mobile order at phone width, the egui panel order on
+/// the desktop panel.
+fn root_rows(theme: Theme) -> &'static [RootEntry] {
+    if mobile_panel(theme) {
+        MOBILE_ROOT_ROWS
+    } else {
+        ROOT_ROWS
+    }
+}
+
+/// The scrolled mobile root offset the frozen scrolled
+/// frame stands at: the account block and the first
+/// four rows (Subscription through Privacy) scrolled
+/// away, the Privacy subtitle sliver still showing over
+/// the Lists row under the collapsed name header. The
+/// frame's Lists title ink stands near 101.5 pt; the
+/// offset stands 10.5 pt past the earlier 526 pt seat
+/// that left every scrolled row 10 to 11.5 pt low.
+pub const MOBILE_ROOT_SCROLLED_OFFSET: f32 = 536.5;
+
+/// The contact QR payload for one own phone number:
+/// the native `wa.me` link over the number's digits
+/// alone, so a formatted number encodes the same code
+/// the phone paints. `None` when no digit stands, so
+/// the door paints its honest pending line instead of
+/// a code that reaches nobody.
+#[must_use]
+pub fn contact_qr_payload(phone: &str) -> Option<String> {
+    let digits: String = phone.chars().filter(char::is_ascii_digit).collect();
+    (!digits.is_empty()).then(|| format!("https://wa.me/{digits}"))
+}
+
+/// One mobile root door page. Lists, Broadcasts and
+/// the contact QR code stand on data this client
+/// really holds: the custom lists and broadcast lists
+/// the backend reports, each row opening its chats
+/// or the broadcast page, and the own number encoded
+/// as the native contact code. The Account rows are
+/// phone-managed on a linked device, so each states
+/// its own specific reason on tap instead of the
+/// generic door line. Subscription, Events and
+/// Parental controls carry no backing in this client
+/// yet and keep the honest unavailable line whole.
+fn root_door_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    kind: RootDoorKind,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let locale = props.locale;
+    let mut children: Vec<AnyElement> = Vec::new();
+    match kind {
+        RootDoorKind::Lists => {
+            if props.custom_lists.is_empty() {
+                children.push(
+                    empty_state(
+                        theme,
+                        label("labels.empty", "No labels yet", locale),
+                        label(
+                            "lists.intro_filters",
+                            "Any list you create becomes a filter at the top of your Chats tab.",
+                            locale,
+                        ),
+                    )
+                    .into_any_element(),
+                );
+            }
+            for (index, list) in props.custom_lists.iter().enumerate() {
+                if index > 0 {
+                    children.push(divider(theme).into_any_element());
+                }
+                children.push(row(
+                    props,
+                    ("settings-door-list", index).into(),
+                    Some(Icon::SwitchAccount.into()),
+                    list.name.to_owned(),
+                    list.subtitle.to_owned(),
+                    Trailing::Chevron,
+                    false,
+                    SettingsAction::OpenList(index),
+                    cx,
+                    on_action,
+                ));
+            }
+            children.push(divider(theme).into_any_element());
+            children.push(nav_row(
+                props,
+                "settings-door-list-create",
+                Icon::ChatPlus,
+                label("lists.new_entry", "New list", locale),
+                label(
+                    "lists.intro_private",
+                    "Only you can see your lists.",
+                    locale,
+                )
+                .to_owned(),
+                SettingsAction::CreateList,
+                cx,
+                on_action,
+            ));
+        }
+        RootDoorKind::Broadcasts => {
+            if props.broadcast_lists.is_empty() {
+                children.push(
+                    empty_state(
+                        theme,
+                        label("chats.broadcast_empty", "No broadcast lists yet", locale),
+                        label(
+                            "chats.broadcast_empty_caption",
+                            "Send a message to many people at once. Only people who have saved your number will receive it.",
+                            locale,
+                        ),
+                    )
+                    .into_any_element(),
+                );
+            }
+            for (index, list) in props.broadcast_lists.iter().enumerate() {
+                if index > 0 {
+                    children.push(divider(theme).into_any_element());
+                }
+                children.push(row(
+                    props,
+                    ("settings-door-broadcast", index).into(),
+                    Some(Icon::BroadcastMessage.into()),
+                    list.name.to_owned(),
+                    list.subtitle.to_owned(),
+                    Trailing::Chevron,
+                    false,
+                    SettingsAction::OpenBroadcasts,
+                    cx,
+                    on_action,
+                ));
+            }
+            children.push(divider(theme).into_any_element());
+            children.push(nav_row(
+                props,
+                "settings-door-broadcast-manage",
+                Icon::BroadcastMessage,
+                label("chats.broadcast_lists", "Broadcast lists", locale),
+                label(kind.subtitle_key(), kind.subtitle(), locale).to_owned(),
+                SettingsAction::OpenBroadcasts,
+                cx,
+                on_action,
+            ));
+        }
+        RootDoorKind::QrCode => {
+            let matrix = props
+                .phone
+                .and_then(contact_qr_payload)
+                .and_then(|payload| crate::connect::qr_matrix_for_payload(&payload));
+            match matrix {
+                Some(matrix) => {
+                    children.push(contact_qr_card(props, &matrix).into_any_element());
+                }
+                None => {
+                    children.push(
+                        prose(
+                            theme,
+                            label(kind.subtitle_key(), kind.subtitle(), locale),
+                        )
+                        .into_any_element(),
+                    );
+                    children.push(
+                        prose(
+                            theme,
+                            label(
+                                "profile.my_phone_unavailable",
+                                "Phone number unavailable",
+                                locale,
+                            ),
+                        )
+                        .into_any_element(),
+                    );
+                }
+            }
+        }
+        RootDoorKind::Account => {
+            // The native Account row set in its order.
+            // A linked device answers none of these
+            // writes, so each row's tap states that
+            // row's own reason, the specific wording
+            // the catalog already carries.
+            for (index, (id, icon, title_key, title, caption_key, caption, notice_key)) in [
+                (
+                    "settings-door-account-security",
+                    Icon::Lock,
+                    "settings.security_notifications",
+                    "Security notifications",
+                    "settings.security_notifications_caption",
+                    "Get notified when a contact's security code changes",
+                    "settings.security_notifications_unavailable",
+                ),
+                (
+                    "settings-door-account-two-step",
+                    Icon::Key,
+                    "settings.two_step",
+                    "Two-step verification",
+                    "settings.two_step_caption",
+                    "Add an extra layer of security",
+                    "shell.settings_two_step_unavailable",
+                ),
+                (
+                    "settings-door-account-change-number",
+                    Icon::Person,
+                    "settings.change_number",
+                    "Change number",
+                    "settings.change_number_caption",
+                    "Move your account to a new phone number",
+                    "shell.settings_change_number_unavailable",
+                ),
+                (
+                    "settings-door-account-info",
+                    Icon::Document,
+                    "settings.request_account_info",
+                    "Request account info",
+                    "settings.request_account_info_caption",
+                    "Create a report of your account information",
+                    "shell.settings_account_info_unavailable",
+                ),
+                (
+                    "settings-door-account-delete",
+                    Icon::Block,
+                    "settings.delete_account",
+                    "Delete my account",
+                    "",
+                    "",
+                    "shell.settings_delete_account_unavailable",
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if index > 0 {
+                    children.push(divider(theme).into_any_element());
+                }
+                children.push(row(
+                    props,
+                    id.into(),
+                    Some(icon.into()),
+                    label(title_key, title, locale).to_owned(),
+                    label(caption_key, caption, locale).to_owned(),
+                    Trailing::Chevron,
+                    false,
+                    SettingsAction::DoorNotice(notice_key),
+                    cx,
+                    on_action,
+                ));
+            }
+        }
+        RootDoorKind::Subscription | RootDoorKind::Events | RootDoorKind::ParentalControls => {
+            children.push(
+                prose(theme, label(kind.subtitle_key(), kind.subtitle(), locale))
+                    .into_any_element(),
+            );
+            children.push(
+                prose(
+                    theme,
+                    label(
+                        "settings.door_unavailable",
+                        "This setting is not available in WhatNext yet.",
+                        locale,
+                    ),
+                )
+                .into_any_element(),
+            );
+        }
+    }
+    div().flex().flex_col().children(children).into_any_element()
+}
+
+/// The own contact code on its white card, the native
+/// QR page construction: the matrix over a quiet
+/// margin, the profile name and number under it. The
+/// card stays white in both schemes, as a code must.
+fn contact_qr_card(props: &SettingsDeepProps<'_>, matrix: &crate::connect::QrMatrix) -> Div {
+    let theme = props.theme;
+    let side = 232.0_f32;
+    let cell = side / matrix.width.max(1) as f32;
+    let mut code = div().flex().flex_col().size(px(side));
+    for row_index in 0..matrix.width.min(256) {
+        let mut line = div().flex().h(px(cell)).w(px(side));
+        let mut cursor = 0usize;
+        for (start, length) in matrix.row_runs(row_index) {
+            if start > cursor {
+                line = line.child(div().w(px(cell * (start - cursor) as f32)).h(px(cell)));
+            }
+            line = line.child(
+                div()
+                    .w(px(cell * length as f32))
+                    .h(px(cell))
+                    .bg(Color::opaque(0x111b21).gpui()),
+            );
+            cursor = start + length;
+        }
+        code = code.child(line);
+    }
+    let mut card = div()
+        .mx(px(theme.spacing.s4))
+        .my(px(theme.spacing.s4))
+        .p(px(theme.spacing.s5))
+        .rounded(px(theme.radius.panel))
+        .bg(Color::opaque(0xffffff).gpui())
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .child(code);
+    if !props.profile_name.is_empty() {
+        card = card.child(
+            div()
+                .text_size(px(theme.type_scale.heading))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(Color::opaque(0x111b21).gpui())
+                .child(props.profile_name.to_owned()),
+        );
+    }
+    if let Some(phone) = props.phone {
+        card = card.child(
+            div()
+                .text_size(px(theme.type_scale.body2))
+                .text_color(Color::opaque(0x54656f).gpui())
+                .child(phone.to_owned()),
+        );
+    }
+    card
+}
 
 /// Whether a root entry survives the panel search: every
 /// whitespace token of the query appears in its title or
@@ -3532,6 +7465,14 @@ fn root_search_active(query: &str) -> bool {
     !query.trim().is_empty()
 }
 
+/// Whether the root search pill paints: always on the
+/// desktop panel, and on the mobile construction only
+/// while a query stands (at rest the header search
+/// seat is the door, the frozen landing frame).
+fn root_search_pill_stands(mobile: bool, query: &str) -> bool {
+    !mobile || !query.is_empty()
+}
+
 fn root_body<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -3539,15 +7480,25 @@ fn root_body<T: 'static>(
 ) -> Div {
     let theme = props.theme;
     let query = props.search_query;
-    let mut children: Vec<AnyElement> = vec![search_field(props, cx, on_action).into_any_element()];
+    // The mobile root carries no search pill at rest,
+    // the frozen landing frame whole: search stands
+    // behind the header seat, and the pill returns
+    // only while a query stands so it stays editable
+    // and clearable. The desktop panel keeps its pill.
+    let mut children: Vec<AnyElement> = Vec::new();
+    if root_search_pill_stands(mobile_panel(theme), query) {
+        children.push(search_field(props, cx, on_action).into_any_element());
+    }
     if !root_search_active(query) {
         children.push(account_block(props, cx, on_action).into_any_element());
         if sync_paused_row_stands(props.sync_paused, query) {
             children.push(sync_paused_row(props).into_any_element());
         }
     }
-    let rows: Vec<&RootEntry> =
-        ROOT_ROWS.iter().filter(|entry| root_entry_matches(entry, query, props.locale)).collect();
+    let rows: Vec<&RootEntry> = root_rows(theme)
+        .iter()
+        .filter(|entry| root_entry_matches(entry, query, props.locale))
+        .collect();
     for entry in &rows {
         children.push(root_row(props, entry, cx, on_action));
     }
@@ -3594,14 +7545,15 @@ fn sync_paused_lines(locale: Locale) -> (&'static str, &'static str) {
 fn sync_paused_row(props: &SettingsDeepProps<'_>) -> Div {
     let theme = props.theme;
     let (title, subtitle) = sync_paused_lines(props.locale);
+    let (row_h, seat_w, _) = root_row_measures(theme);
     div()
-        .h(px(PANEL_ROW_H))
+        .h(px(row_h))
         .mb(px(theme.spacing.s2))
         .px(px(theme.spacing.s4))
         .flex()
         .items_center()
         .gap(px(theme.spacing.s4))
-        .child(div().w(px(24.0)).flex_none().flex().justify_center().child(warning_triangle(theme)))
+        .child(div().w(px(seat_w)).flex_none().flex().justify_center().child(warning_triangle(theme)))
         .child(
             div()
                 .flex_1()
@@ -3696,13 +7648,13 @@ fn search_field<T: 'static>(
     let query = props.search_query;
     register_button_stop(
         "settings-deep-search",
-        label("settings.panel_search", "Search", props.locale).to_string(),
+        || label("settings.panel_search", "Search", props.locale),
         SettingsAction::EditSettingsSearch,
     );
     if !query.is_empty() {
         register_button_stop(
             "settings-deep-search-clear",
-            label("settings.clear_search", "Clear search", props.locale).to_string(),
+            || label("settings.clear_search", "Clear search", props.locale),
             SettingsAction::ClearSearch,
         );
     }
@@ -3807,6 +7759,46 @@ fn about_with_emoji(props: &SettingsDeepProps<'_>) -> String {
 /// as in egui; the Profile row below opens the editor.
 /// The bubble carries the standing About, or the native
 /// placeholder line while none stands.
+/// The account block's whole measured height: bubble,
+/// its two tail dots, the disc and the bottom pad. The
+/// block reserves this height and never shrinks: in the
+/// scrolling root column the bubble and the disc
+/// wrapper used to collapse to zero height and paint
+/// over the Profile, Privacy and Chats rows below, the
+/// bubble invisible and only its tail dots standing
+/// in flow.
+fn account_block_height(bottom_pad: f32) -> f32 {
+    account_block_height_for(ROOT_AVATAR_D, bottom_pad, 0.0)
+}
+
+/// The account block height at one disc measure, with
+/// `name_h` of centred name and username lines under
+/// the disc on the mobile construction (zero on the
+/// desktop panel, whose title carries the name).
+fn account_block_height_for(avatar_d: f32, bottom_pad: f32, name_h: f32) -> f32 {
+    let dot_big = avatar_d * 0.15;
+    let dot_small = avatar_d * 0.075;
+    ROOT_BUBBLE_H - dot_big * 0.225 + dot_big + 2.0 + dot_small + 7.0 + avatar_d + name_h
+        + bottom_pad
+}
+
+/// The name measure the account block reserves: the
+/// mobile name line whole, whether the reserved
+/// username stands under it or not. The username
+/// flow (its 6 pt gap and body2 leading under the
+/// 32 pt name line lifted 26 pt over the disc
+/// spacer) sums to the same 32 pt, so the line
+/// paints inside the reserved measure and the rows
+/// below keep their seats either way. Reserving the
+/// leading on top of the name line stood the block
+/// 20 pt taller the moment a username landed and
+/// pushed every root row a leading below its frame
+/// seat. The desktop panel carries the name in the
+/// header title and reserves nothing.
+fn account_block_name_h(mobile: bool) -> f32 {
+    if mobile { MOBILE_ROOT_NAME_H } else { 0.0 }
+}
+
 fn account_block<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -3818,19 +7810,33 @@ fn account_block<T: 'static>(
     let block_label = if name.is_empty() { bubble.clone() } else { format!("{name}, {bubble}") };
     register_button_stop(
         "settings-deep-account",
-        block_label.clone(),
+        || block_label.as_str(),
         SettingsAction::OpenAccountMenu,
     );
     let focused = stop_focused(props, "settings-deep-account");
     // Tail dots sized off the disc, the egui measure:
     // the larger tucked under the pill, the smaller
-    // below it, pointing at the avatar.
-    let dot_big = ROOT_AVATAR_D * 0.15;
-    let dot_small = ROOT_AVATAR_D * 0.075;
+    // below it, pointing at the avatar. The mobile
+    // construction stands the frame's smaller disc
+    // with the centred name (and the reserved
+    // username while one stands) under it, over the
+    // doodle band; the desktop panel keeps its disc
+    // and carries the name in the header title.
+    let mobile = mobile_panel(theme);
+    let avatar_d = if mobile { MOBILE_ROOT_AVATAR_D } else { ROOT_AVATAR_D };
+    let username = props.username.map(str::trim).filter(|name| !name.is_empty());
+    let name_h = account_block_name_h(mobile);
+    let dot_big = avatar_d * 0.15;
+    let dot_small = avatar_d * 0.075;
+    let block_h = account_block_height_for(avatar_d, theme.spacing.s3, name_h);
     a11y::button(block_label)
         .apply(div().id("settings-deep-account"))
+        .relative()
+        .overflow_hidden()
         .flex()
         .flex_col()
+        .flex_none()
+        .h(px(block_h))
         .items_center()
         .px(px(theme.spacing.s4))
         .pb(px(theme.spacing.s3))
@@ -3841,23 +7847,76 @@ fn account_block<T: 'static>(
                 .border_color(theme.colors.focus_ring.gpui())
         })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .when(mobile, |block| {
+            block
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .w_full()
+                        .h(px(MOBILE_ROOT_DOODLE_H))
+                        .overflow_hidden()
+                        .child(crate::conversation::doodle_layer_at(
+                            theme,
+                            theme.layout.chat_list,
+                            MOBILE_ROOT_DOODLE_H,
+                            theme.layout.header,
+                        )),
+                )
+                // The disc paints behind the bubble at
+                // the frame seat; the flow spacer below
+                // keeps the name and rows where they
+                // stand.
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(MOBILE_ROOT_DISC_TOP))
+                        .left(px((theme.layout.chat_list - avatar_d) / 2.0))
+                        .child(crate::avatar::seeded_bytes_hero(
+                            theme,
+                            props.profile_name,
+                            crate::avatar::AvatarKind::Own,
+                            props.own_photo,
+                            avatar_d,
+                            0,
+                        )),
+                )
+        })
         .child(
             div()
                 .max_w_full()
-                .h(px(ROOT_BUBBLE_H))
-                .px(px(18.0))
+                .when(mobile, |el| {
+                    el.max_w(px(MOBILE_ROOT_BUBBLE_MAX_W))
+                        .mt(px(-MOBILE_ROOT_BUBBLE_LIFT))
+                })
+                .flex_none()
+                .h(px(if mobile {
+                    MOBILE_ROOT_BUBBLE_H
+                } else {
+                    ROOT_BUBBLE_H
+                }))
+                .px(px(if mobile {
+                    theme.spacing.s4
+                } else {
+                    theme.spacing.s4_5
+                }))
                 .rounded_full()
                 .flex()
                 .items_center()
                 .overflow_hidden()
                 .bg(theme.colors.bg_search.gpui())
                 .text_color(theme.colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.body2))
-                .child(div().truncate().child(bubble)),
+                .text_size(px(if mobile {
+                    theme.type_scale.caption
+                } else {
+                    theme.type_scale.body2
+                }))
+                .child(div().min_w(px(0.0)).overflow_hidden().truncate().child(bubble)),
         )
         .child(
             div()
-                .mt(px(-dot_big * 0.225))
+                .mt(px(if mobile { -14.5 } else { -dot_big * 0.225 }))
                 .size(px(dot_big))
                 .flex_none()
                 .rounded_full()
@@ -3871,14 +7930,75 @@ fn account_block<T: 'static>(
                 .rounded_full()
                 .bg(theme.colors.bg_search.gpui()),
         )
-        .child(div().mt(px(7.0)).child(crate::avatar::seeded_bytes(
-            theme,
-            props.profile_name,
-            crate::avatar::AvatarKind::Own,
-            props.own_photo,
-            ROOT_AVATAR_D,
-            0,
-        )))
+        .child(
+            div()
+                .mt(px(if mobile { 14.68 } else { 7.0 }))
+                .flex_none()
+                .h(px(avatar_d))
+                .when(!mobile, |el| {
+                    el.child(crate::avatar::seeded_bytes(
+                        theme,
+                        props.profile_name,
+                        crate::avatar::AvatarKind::Own,
+                        props.own_photo,
+                        avatar_d,
+                        0,
+                    ))
+                }),
+        )
+        .when(mobile, |block| {
+            block.child(
+                div()
+                    .mt(px(-MOBILE_ROOT_NAME_LIFT))
+                    .flex_none()
+                    .h(px(MOBILE_ROOT_NAME_H))
+                    .flex()
+                    .items_end()
+                    .max_w(px(theme.layout.chat_list - MOBILE_ROOT_NAME_MAX_TRIM))
+                    .overflow_hidden()
+                    .truncate()
+                    .text_size(px(24.0))
+                    .line_height(px(MOBILE_ROOT_NAME_H))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(if name.is_empty() {
+                        label("settings.panel_profile", "Profile", props.locale).to_string()
+                    } else {
+                        name.to_string()
+                    }),
+            )
+        })
+        .when(mobile, |block| {
+            // The account switcher chevron on the name
+            // line, absolute at the frame seat; the
+            // block's own click opens the account menu,
+            // so the mark carries no seat of its own.
+            let glyph = mobile_ink_glyph(Icon::ChevronDown, MOBILE_ROOT_CHEVRON_INK_W);
+            block.child(
+                div()
+                    .absolute()
+                    .top(px(MOBILE_ROOT_CHEVRON_TOP - glyph / 2.0))
+                    .right(px(MOBILE_ROOT_CHEVRON_RIGHT - glyph / 2.0))
+                    .child(icons::element_resting(
+                        Icon::ChevronDown,
+                        glyph,
+                        theme.colors.text_secondary,
+                    )),
+            )
+        })
+        .when(mobile && username.is_some(), |block| {
+            block.child(
+                div()
+                    .mt(px(MOBILE_ROOT_USERNAME_GAP))
+                    .flex_none()
+                    .max_w_full()
+                    .overflow_hidden()
+                    .truncate()
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .line_height(px(theme.type_scale.leading_body2))
+                    .child(format!("@{}", username.unwrap_or_default())),
+            )
+        })
         .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, SettingsAction::OpenAccountMenu, cx);
         }))
@@ -3890,8 +8010,10 @@ fn account_block<T: 'static>(
         }))
 }
 
-/// One 56 pt root menu row: icon, title and subtitle on the
-/// native two-line rhythm, update dot on Help while a release
+/// One root menu row: icon, title and subtitle on the
+/// native two-line rhythm, 56 pt on the desktop panel
+/// and the measured 78 pt pitch on the mobile
+/// construction, update dot on Help while a release
 /// waits.
 fn root_row<T: 'static>(
     props: &SettingsDeepProps<'_>,
@@ -3901,22 +8023,18 @@ fn root_row<T: 'static>(
 ) -> AnyElement {
     let theme = props.theme;
     let action = entry.action;
-    let id = match action {
-        SettingsAction::EditProfile => "settings-root-profile",
-        SettingsAction::OpenPage(SettingsPage::Privacy) => "settings-root-privacy",
-        SettingsAction::OpenPage(SettingsPage::Chats) => "settings-root-chats",
-        SettingsAction::OpenPage(SettingsPage::Notifications) => "settings-root-notifications",
-        SettingsAction::OpenShortcutsDialog => "settings-root-shortcuts",
-        SettingsAction::OpenPage(SettingsPage::Advanced) => "settings-root-advanced",
-        SettingsAction::OpenPage(SettingsPage::Help) => "settings-root-help",
-        _ => "settings-root-row",
-    };
-    register_button_stop(id, label(entry.title_key, entry.title, props.locale).to_string(), action);
+    let id = entry.id;
+    register_button_stop(
+        id,
+        || label(entry.title_key, entry.title, props.locale),
+        action,
+    );
     let focused = stop_focused(props, id);
+    let (row_h, seat_w, icon_size) = root_row_measures(theme);
     a11y::button(label(entry.title_key, entry.title, props.locale).to_string())
         .with_description(label(entry.subtitle_key, entry.subtitle, props.locale).to_string())
         .apply(div().id(id))
-        .h(px(PANEL_ROW_H))
+        .h(px(row_h))
         .px(px(theme.spacing.s4))
         .flex()
         .items_center()
@@ -3929,7 +8047,57 @@ fn root_row<T: 'static>(
                 .border_color(theme.colors.focus_ring.gpui())
         })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-        .child(icon_seat(theme, entry.icon.into()))
+        .child({
+            let seat = if mobile_panel(theme) && id == "settings-root-subscription" {
+                // The frame subscription mark is a diamond
+                // outline with a filled star centred in it:
+                // the diamond glyph at its measured ink
+                // width with the star glyph over its centre,
+                // both real registry outlines, no traced path.
+                let glyph = mobile_root_row_glyph(entry.icon);
+                let star = mobile_ink_glyph(Icon::Star, 8.5);
+                div()
+                    .relative()
+                    .w(px(seat_w))
+                    .h(px(glyph))
+                    .flex_none()
+                    .flex()
+                    .justify_center()
+                    .child(icons::element_resting(
+                        entry.icon,
+                        glyph,
+                        theme.colors.text_secondary,
+                    ))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px((seat_w - star) / 2.0))
+                            .top(px((glyph - star) / 2.0 - 1.0))
+                            .child(icons::element_selected(
+                                Icon::Star,
+                                star,
+                                theme.colors.text_secondary,
+                            )),
+                    )
+            } else {
+                icon_seat_sized(
+                    theme,
+                    entry.icon.into(),
+                    seat_w,
+                    if mobile_panel(theme) {
+                        mobile_root_row_glyph(entry.icon)
+                    } else {
+                        icon_size
+                    },
+                )
+            };
+            if mobile_panel(theme) {
+                let (dx, dy) = mobile_root_row_glyph_offset(entry.id);
+                div().relative().left(px(dx)).top(px(dy)).child(seat)
+            } else {
+                div().child(seat)
+            }
+        })
         .child(text_block(
             theme,
             label(entry.title_key, entry.title, props.locale).to_string(),
@@ -4000,7 +8168,7 @@ fn profile_body<T: 'static>(
                 theme,
                 label(
                     "profile.my_username_unavailable",
-                    "Username editing is not available in whatNext yet.",
+                    "Username editing is not available in WhatNext yet.",
                     props.locale,
                 ),
             )
@@ -4079,7 +8247,7 @@ fn profile_avatar<T: 'static>(
     if !saving {
         register_button_stop(
             "settings-profile-photo",
-            label("profile.my_change_photo", "Change profile photo", props.locale).to_string(),
+            || label("profile.my_change_photo", "Change profile photo", props.locale),
             SettingsAction::ChangeProfilePhoto,
         );
     }
@@ -4153,6 +8321,7 @@ fn profile_avatar<T: 'static>(
     };
     div()
         .flex()
+        .flex_none()
         .justify_center()
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s5))
@@ -4193,7 +8362,7 @@ fn profile_field_section<T: 'static>(
         };
         register_button_stop(
             field_id,
-            label(field.label_key(), field.label(), props.locale).to_string(),
+            || label(field.label_key(), field.label(), props.locale),
             SettingsAction::EditProfileField(field),
         );
         let field_focused = stop_focused(props, field_id);
@@ -4362,7 +8531,7 @@ fn profile_value_row<T: 'static>(
         ProfileField::About => SettingsAction::OpenAboutDialog,
     };
     if !saving {
-        register_button_stop(id, value.clone(), action);
+        register_button_stop(id, || value.as_str(), action);
     }
     let focused = stop_focused(props, id);
     let row = a11y::button(value.clone())
@@ -4427,21 +8596,21 @@ fn profile_readout_row<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
-    if let Some(action) = action {
-        register_button_stop(
+    let copy_label = action.map(|action| {
+        register_joined_button_stop(
             "settings-profile-phone",
-            format!("{}: {value}", label("common.copy", "Copy", props.locale)),
+            &[label("common.copy", "Copy", props.locale), ": ", &value],
             action,
-        );
-    }
+        )
+    });
     let focused = action.is_some() && stop_focused(props, "settings-profile-phone");
     let base = div().id(if action.is_some() {
         "settings-profile-phone"
     } else {
         "settings-profile-username"
     });
-    let row = if action.is_some() {
-        a11y::button(format!("{}: {value}", label("common.copy", "Copy", props.locale))).apply(base)
+    let row = if let Some(copy_label) = copy_label {
+        base.role(Role::Button).aria_label(copy_label)
     } else {
         base
     };
@@ -4505,7 +8674,7 @@ fn profile_icon_button<T: 'static>(
 ) -> AnyElement {
     let theme = props.theme;
     if enabled {
-        register_button_stop(id, stop_label.to_string(), action);
+        register_button_stop(id, || stop_label, action);
     }
     let focused = enabled && stop_focused(props, id);
     let button = a11y::button(stop_label.to_string())
@@ -4596,7 +8765,7 @@ pub fn render_about_dialog<T: 'static>(
     let emoji = dialog.emoji.trim();
     register_button_stop(
         "settings-about-dialog-emoji",
-        label("profile.my_about_prompt", "Share a thought", props.locale).to_string(),
+        || label("profile.my_about_prompt", "Share a thought", props.locale),
         SettingsAction::ToggleAboutEmojiPicker,
     );
     let emoji_focused = stop_focused(props, "settings-about-dialog-emoji");
@@ -4635,7 +8804,7 @@ pub fn render_about_dialog<T: 'static>(
     };
     register_button_stop(
         "settings-about-dialog-field",
-        label("profile.my_about_prompt", "Share a thought", props.locale).to_string(),
+        || label("profile.my_about_prompt", "Share a thought", props.locale),
         SettingsAction::OpenAboutDialog,
     );
     let field_focused = stop_focused(props, "settings-about-dialog-field");
@@ -4700,13 +8869,13 @@ pub fn render_about_dialog<T: 'static>(
             .enumerate()
             .map(|(index, glyph)| {
                 let glyph = (*glyph).to_owned();
-                let stop_id = format!("settings-about-emoji-cell-{index}");
-                register_button_stop(
-                    &stop_id,
-                    glyph.clone(),
+                register_indexed_button_stop(
+                    "settings-about-emoji-cell",
+                    index,
+                    || glyph.as_str(),
                     SettingsAction::PickAboutEmoji(index),
                 );
-                let focused = stop_focused(props, &stop_id);
+                let focused = stop_focused_indexed(props, "settings-about-emoji-cell", index);
                 div()
                     .id(("settings-about-emoji-cell", index))
                     .role(gpui::Role::Button)
@@ -4767,7 +8936,7 @@ pub fn render_about_dialog<T: 'static>(
     };
     register_button_stop(
         "settings-about-dialog-visibility",
-        visibility.clone(),
+        || visibility.as_str(),
         SettingsAction::OpenAboutVisibility,
     );
     let visibility_focused = stop_focused(props, "settings-about-dialog-visibility");
@@ -4819,7 +8988,7 @@ pub fn render_about_dialog<T: 'static>(
         );
     register_button_stop(
         "settings-about-dialog-duration",
-        duration_label.to_string(),
+        || duration_label,
         SettingsAction::ToggleAboutDurationPicker,
     );
     let duration_focused = stop_focused(props, "settings-about-dialog-duration");
@@ -4890,13 +9059,13 @@ pub fn render_about_dialog<T: 'static>(
         for (index, (secs, key, fallback)) in ABOUT_DURATIONS.into_iter().enumerate() {
             let text = label(key, fallback, props.locale);
             let selected = secs == dialog.expiry_secs;
-            let stop_id = format!("settings-about-duration-{index}");
-            register_button_stop(
-                &stop_id,
-                text.to_string(),
+            register_indexed_button_stop(
+                "settings-about-duration",
+                index,
+                || text,
                 SettingsAction::PickAboutDuration(secs),
             );
-            let focused = stop_focused(props, &stop_id);
+            let focused = stop_focused_indexed(props, "settings-about-duration", index);
             children.push(
                 div()
                     .id(("settings-about-duration", index))
@@ -4937,9 +9106,13 @@ pub fn render_about_dialog<T: 'static>(
     children.push(divider(theme).into_any_element());
     for (index, (glyph, key, fallback)) in ABOUT_PRESETS.iter().enumerate() {
         let text = label(key, fallback, props.locale);
-        let stop_id = format!("settings-about-preset-{index}");
-        register_button_stop(&stop_id, text.to_string(), SettingsAction::PickAboutPreset(index));
-        let focused = stop_focused(props, &stop_id);
+        register_indexed_button_stop(
+            "settings-about-preset",
+            index,
+            || text,
+            SettingsAction::PickAboutPreset(index),
+        );
+        let focused = stop_focused_indexed(props, "settings-about-preset", index);
         children.push(
             div()
                 .id(("settings-about-preset", index))
@@ -4991,7 +9164,7 @@ pub fn render_about_dialog<T: 'static>(
     // Confirm check FAB, bottom right.
     register_button_stop(
         "settings-about-dialog-confirm",
-        label("common.save", "Save", props.locale).to_string(),
+        || label("common.save", "Save", props.locale),
         SettingsAction::ConfirmAboutDialog,
     );
     let confirm_focused = stop_focused(props, "settings-about-dialog-confirm");
@@ -5137,7 +9310,12 @@ fn privacy_body<T: 'static>(
         audience_row(
             AudienceKind::Status,
             "settings-privacy-status",
-            status_audience_value(state.status_audience, props.audience_list_count, props.locale),
+            state.status_audience.map_or_else(
+                || "-".to_string(),
+                |audience| {
+                    status_audience_value(audience, props.audience_list_count, props.locale)
+                },
+            ),
             cx,
         ),
         switch_row(
@@ -5210,7 +9388,7 @@ fn privacy_body<T: 'static>(
         learn_more_link(props, cx, on_action),
         prose(
             theme,
-            label("app_lock.privacy_pointer_deep", "App lock is a whatNext setting, separate from your WhatsApp settings. It lives under Advanced on the settings panel.", props.locale),
+            label("app_lock.privacy_pointer_deep", "App lock is a WhatNext setting, separate from your WhatsApp settings. It lives under Advanced on the settings panel.", props.locale),
         )
         .into_any_element(),
         // No Account door closes the page: the egui panel
@@ -5243,7 +9421,7 @@ fn learn_more_link<T: 'static>(
     let text = label("privacy.learn_more", "Learn more", props.locale);
     register_button_stop(
         "settings-privacy-link-previews-learn",
-        text.to_string(),
+        || text,
         SettingsAction::OpenHelpCenter,
     );
     let focused = stop_focused(props, "settings-privacy-link-previews-learn");
@@ -5325,15 +9503,9 @@ fn status_audience_row<T: 'static>(
     let theme = props.theme;
     let colors = theme.colors;
     let action = SettingsAction::SetAudience { kind: AudienceKind::Status, audience };
-    let title = label(audience.label_key(), audience.label(), props.locale).to_string();
-    let row_id = format!("settings-audience-{index}");
-    register_focus_stop(SettingsFocusStop {
-        id: row_id.clone(),
-        label: title.clone(),
-        action,
-        segment: None,
-    });
-    let focused = stop_focused(props, &row_id);
+    let title = label(audience.label_key(), audience.label(), props.locale);
+    register_indexed_button_stop("settings-audience", index, || title, action);
+    let focused = stop_focused_indexed(props, "settings-audience", index);
     let (icon, badge, purple) =
         status_audience_mark(audience).unwrap_or((Icon::Person, false, false));
     let glyph = if purple { CLOSE_FRIENDS_PURPLE } else { colors.text_primary };
@@ -5370,14 +9542,17 @@ fn status_audience_row<T: 'static>(
                 .text_color(colors.text_primary.gpui())
                 .text_size(px(theme.type_scale.body))
                 .line_height(px(theme.type_scale.leading_body))
-                .child(title.clone()),
+                .child(title),
         );
     if !subtitle.is_empty() {
-        let edit_id = format!("settings-audience-edit-{index}");
         let edit_word = label("common.edit", "Edit", props.locale);
-        let edit_label = format!("{edit_word}: {title}");
-        register_button_stop(&edit_id, edit_label.clone(), action);
-        let edit_focused = stop_focused(props, &edit_id);
+        let edit_label = register_indexed_joined_button_stop(
+            "settings-audience-edit",
+            index,
+            &[edit_word, ": ", title],
+            action,
+        );
+        let edit_focused = stop_focused_indexed(props, "settings-audience-edit", index);
         let edit = div()
             .id(("settings-audience-edit", index))
             .min_h(px(24.0))
@@ -5385,7 +9560,7 @@ fn status_audience_row<T: 'static>(
             .items_center()
             .gap(px(theme.spacing.half))
             .cursor_pointer()
-            .text_size(px(13.0))
+            .text_size(px(theme.type_scale.body2))
             .text_color(colors.accent.gpui())
             .when(edit_focused, |edit| {
                 edit.bg(colors.bg_search.gpui()).border_1().border_color(colors.focus_ring.gpui())
@@ -5402,7 +9577,7 @@ fn status_audience_row<T: 'static>(
                     on_action(this, action, cx);
                 }
             }));
-        text = text.child(a11y::button(edit_label).apply(edit));
+        text = text.child(edit.role(Role::Button).aria_label(edit_label));
     }
     let node = row_a11y(&title, &subtitle, &Trailing::Radio(selected));
     node.apply(
@@ -5446,6 +9621,18 @@ fn audience_body<T: 'static>(
     let theme = props.theme;
     let state = props.state;
     let mut children: Vec<AnyElement> = Vec::new();
+    if kind == AudienceKind::Status && state.status_audience.is_none() {
+        // No record observed yet: the whole status block
+        // stands down behind the unavailable line, the
+        // Status panel rule. Painting the rows would check
+        // my contacts, count an empty list and switch
+        // cross-post off, all from a default nobody read.
+        children.push(
+            prose(theme, crate::status::s("updates.privacy_unavailable", props.locale))
+                .into_any_element(),
+        );
+        return div().flex().flex_col().children(children);
+    }
     if kind == AudienceKind::LastSeen {
         children.push(
             section_label(
@@ -5638,6 +9825,15 @@ fn privacy_contacts_body<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> Div {
     let theme = props.theme;
+    if kind == AudienceKind::Status && props.state.status_audience.is_none() {
+        // The picker edits the standing list; with no
+        // record observed there is no list, and every
+        // contact unchecked would invent one.
+        return div().flex().flex_col().child(prose(
+            theme,
+            crate::status::s("updates.privacy_unavailable", props.locale),
+        ));
+    }
     let caption = match (kind, props.state.audience(kind)) {
         (AudienceKind::Status, Some(Audience::OnlyShareWith)) => {
             label("privacy.only_share_caption", "Only the people you pick here can see your status updates.", props.locale)
@@ -5668,9 +9864,13 @@ fn privacy_contacts_body<T: 'static>(
     }
     for (index, contact) in props.privacy_contacts.iter().enumerate() {
         let action = SettingsAction::TogglePrivacyContact { kind, index };
-        let stop_id = format!("settings-privacy-contact-{index}");
-        register_button_stop(&stop_id, contact.name.to_string(), action);
-        let focused = stop_focused(props, &stop_id);
+        register_indexed_button_stop(
+            "settings-privacy-contact",
+            index,
+            || contact.name,
+            action,
+        );
+        let focused = stop_focused_indexed(props, "settings-privacy-contact", index);
         children.push(
             a11y::checkbox(contact.name.to_string(), a11y::TriState::from_bool(contact.checked))
                 .apply(div().id(("settings-privacy-contact", index)))
@@ -5845,6 +10045,130 @@ fn locked_body<T: 'static>(
     div().flex().flex_col().children(children)
 }
 
+/// The linked devices page, the native device status
+/// list in panel anatomy: the section line, then one row
+/// per device the caller resolved, its name over the
+/// activity line and the log out pill at the right edge,
+/// the tap the caller confirms before anything unlinks.
+/// While the session state has not landed the loading
+/// line stands, and an empty list paints the native
+/// empty state; neither invents a device. The closing
+/// note names where the other devices live, because a
+/// linked device cannot list or unlink them: that list
+/// is the phone's, exactly as native rules it.
+fn linked_devices_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let mut children: Vec<AnyElement> = vec![section_label(
+        theme,
+        label("settings.linked_device_status", "Device status", props.locale),
+    )
+    .into_any_element()];
+    match props.linked_devices {
+        None => children.push(
+            empty_state(
+                theme,
+                label("settings.linked_loading", "Loading linked devices\u{2026}", props.locale),
+                "",
+            )
+            .into_any_element(),
+        ),
+        Some([]) => children.push(
+            empty_state(
+                theme,
+                label("settings.linked_none", "No linked devices", props.locale),
+                label(
+                    "settings.linked_none_caption",
+                    "Devices you link will appear here.",
+                    props.locale,
+                ),
+            )
+            .into_any_element(),
+        ),
+        Some(devices) => {
+            for (index, device) in devices.iter().enumerate() {
+                if index > 0 {
+                    children.push(divider(theme).into_any_element());
+                }
+                children.push(linked_device_row(props, index, device, cx, on_action));
+            }
+        }
+    }
+    children.push(
+        prose(
+            theme,
+            label(
+                "settings.linked_other_note",
+                "Other linked devices are managed from WhatsApp on your phone.",
+                props.locale,
+            ),
+        )
+        .into_any_element(),
+    );
+    div().flex().flex_col().children(children)
+}
+
+/// One device status row: the link glyph on the shared
+/// icon axis, the device name over its activity line,
+/// and the log out pill at the right edge. A button
+/// like every other settings row, named for the action
+/// it runs, so the registry stop and the accessible
+/// name say log out, not only the device.
+fn linked_device_row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    index: usize,
+    device: &LinkedDeviceRow<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    let theme = props.theme;
+    let action = SettingsAction::LogOutLinkedDevice(index);
+    let log_out = label("account.log_out", "Log out", props.locale);
+    let node_label = register_indexed_joined_button_stop(
+        "settings-linked-device",
+        index,
+        &[device.name, ": ", log_out],
+        action,
+    );
+    let focused = stop_focused_indexed(props, "settings-linked-device", index);
+    div()
+        .id(("settings-linked-device", index))
+        .role(Role::Button)
+        .aria_label(node_label)
+        .when(!device.subtitle.is_empty(), |row| {
+            row.aria_description(device.subtitle.to_owned())
+        })
+        .min_h(px(ROW_MIN_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s1_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .when(focused, |el| {
+            el.bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(theme.colors.focus_ring.gpui())
+        })
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(icon_seat(theme, Icon::Link.into()))
+        .child(text_block(theme, device.name.to_string(), device.subtitle.to_string()))
+        .child(row_button(theme, log_out, false))
+        .on_click(cx.listener(move |this, _event, _window, cx| {
+            on_action(this, action, cx);
+        }))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+            if row_key_activates(event.keystroke.key.as_str()) {
+                cx.stop_propagation();
+                on_action(this, action, cx);
+            }
+        }))
+        .into_any_element()
+}
+
 fn timer_body<T: 'static>(
     props: &SettingsDeepProps<'_>,
     cx: &mut Context<T>,
@@ -5894,6 +10218,9 @@ fn chats_body<T: 'static>(
     // carries no storage row, and the chat media store
     // and its auto-download choices drill from here.
     let theme = props.theme;
+    if mobile_panel(theme) {
+        return mobile_chats_body(props, cx, on_action);
+    }
     let state = props.state;
     div().flex().flex_col().children(vec![
         section_label(theme, label("chats_page.display", "Display", props.locale))
@@ -5988,6 +10315,289 @@ fn chats_body<T: 'static>(
     ])
 }
 
+/// The mobile chat settings body, the frozen
+/// Android frame whole: Chat settings holds enter
+/// to send, media visibility, font size, default
+/// reactions, voice message transcripts and
+/// sticker suggestions; Archived chats holds keep
+/// chats archived; then chat backup, transfer
+/// chats and chat history close the page. Enter
+/// to send, keep chats archived and font size
+/// settle on the standing state; the rows with
+/// no backing in this client open their honest
+/// unavailable door instead of flipping a value
+/// nothing reads. The desktop panel keeps the
+/// egui row set above whole.
+fn mobile_chats_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let locale = props.locale;
+    let door = |kind: ChatDoorKind| SettingsAction::OpenPage(SettingsPage::ChatDoor(kind));
+    div().flex().flex_col().children(vec![
+        mobile_section_label(
+            theme,
+            label("chats_page.chat_settings", "Chat settings", locale),
+        )
+        .into_any_element(),
+        mobile_chat_row(
+            props,
+            "settings-chats-enter",
+            None,
+            label("chats_page.enter_sends", "Enter to send", locale),
+            label(
+                "chats_page.enter_sends_caption",
+                "The Enter key will send your message",
+                locale,
+            ),
+            Trailing::MobileSwitch(props.state.enter_to_send),
+            SettingsAction::Toggle(SettingToggle::EnterToSend),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-chats-media-visibility",
+            None,
+            label(ChatDoorKind::MediaVisibility.title_key(), ChatDoorKind::MediaVisibility.title(), locale),
+            label(
+                ChatDoorKind::MediaVisibility.subtitle_key(),
+                ChatDoorKind::MediaVisibility.subtitle(),
+                locale,
+            ),
+            Trailing::MobileSwitchDoor(true),
+            door(ChatDoorKind::MediaVisibility),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-chats-font-size",
+            None,
+            label("chats_page.font_size", "Font size", locale),
+            label(props.state.font_size.label_key(), props.state.font_size.label(), locale),
+            Trailing::None,
+            SettingsAction::OpenPage(SettingsPage::FontSize),
+            cx,
+            on_action,
+        ),
+        div().h(px(MOBILE_CHAT_ICON_GROUP_GAP)).into_any_element(),
+        mobile_chat_row(
+            props,
+            "settings-chats-default-reactions",
+            Some(Icon::Smile.into()),
+            label(ChatDoorKind::DefaultReactions.title_key(), ChatDoorKind::DefaultReactions.title(), locale),
+            "",
+            Trailing::PremiumBadge,
+            door(ChatDoorKind::DefaultReactions),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-chats-voice-transcripts",
+            None,
+            label(ChatDoorKind::VoiceTranscripts.title_key(), ChatDoorKind::VoiceTranscripts.title(), locale),
+            label(
+                ChatDoorKind::VoiceTranscripts.subtitle_key(),
+                ChatDoorKind::VoiceTranscripts.subtitle(),
+                locale,
+            ),
+            Trailing::None,
+            door(ChatDoorKind::VoiceTranscripts),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-chats-sticker-suggestions",
+            None,
+            label(ChatDoorKind::StickerSuggestions.title_key(), ChatDoorKind::StickerSuggestions.title(), locale),
+            label(
+                ChatDoorKind::StickerSuggestions.subtitle_key(),
+                ChatDoorKind::StickerSuggestions.subtitle(),
+                locale,
+            ),
+            Trailing::MobileSwitchDoor(false),
+            door(ChatDoorKind::StickerSuggestions),
+            cx,
+            on_action,
+        ),
+        mobile_divider(theme).into_any_element(),
+        mobile_section_label(
+            theme,
+            label("chats_page.archived_chats", "Archived chats", locale),
+        )
+        .into_any_element(),
+        mobile_chat_row(
+            props,
+            "settings-chats-keep-archived",
+            None,
+            label("chats_page.keep_archived", "Keep chats archived", locale),
+            label(
+                "chats_page.keep_archived_caption",
+                "Archived chats stay archived when new messages arrive",
+                locale,
+            ),
+            Trailing::MobileSwitch(props.state.keep_chats_archived),
+            SettingsAction::Toggle(SettingToggle::KeepChatsArchived),
+            cx,
+            on_action,
+        ),
+        mobile_divider(theme).into_any_element(),
+        div().h(px(MOBILE_CHAT_GROUP_GAP)).into_any_element(),
+        mobile_chat_row(
+            props,
+            "settings-chats-backup",
+            Some(Icon::Update.into()),
+            label(ChatDoorKind::ChatBackup.title_key(), ChatDoorKind::ChatBackup.title(), locale),
+            "",
+            Trailing::None,
+            door(ChatDoorKind::ChatBackup),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-chats-transfer",
+            Some(Icon::Devices.into()),
+            label(ChatDoorKind::TransferChats.title_key(), ChatDoorKind::TransferChats.title(), locale),
+            "",
+            Trailing::None,
+            door(ChatDoorKind::TransferChats),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-chats-history",
+            Some(Icon::History.into()),
+            label(ChatDoorKind::ChatHistory.title_key(), ChatDoorKind::ChatHistory.title(), locale),
+            label(
+                ChatDoorKind::ChatHistory.subtitle_key(),
+                ChatDoorKind::ChatHistory.subtitle(),
+                locale,
+            ),
+            Trailing::None,
+            door(ChatDoorKind::ChatHistory),
+            cx,
+            on_action,
+        ),
+    ])
+}
+
+/// The mobile section line: regular secondary
+/// type seated 26 pt from the left edge, the
+/// frozen frame's section ink seat, over the
+/// desktop section label's semibold inset. The
+/// ink rests 28.5 pt under the header or group
+/// divider above it and the first row title ink
+/// 35 pt under the section ink, the frame's
+/// measured gaps, the label box standing 43 pt
+/// whole so no row seat below it moves.
+fn mobile_section_label(theme: Theme, label: &'static str) -> Div {
+    div()
+        .pl(px(26.0))
+        .pt(px(23.5))
+        .pb(px(3.0))
+        .text_color(theme.colors.text_secondary.gpui())
+        .text_size(px(15.0))
+        .line_height(px(16.5))
+        .child(label)
+}
+
+/// The mobile group divider ink: in the dark
+/// construction the frozen frame's measured
+/// #23282C (35, 40, 44), over the floating
+/// surface hairline #464846 the capture
+/// painted 35 units brighter as a bright
+/// neutral rule. The same native dark guard
+/// as the archived divider stands: a custom
+/// border and light keep the hairline whole,
+/// no light phone frame stands to measure
+/// against.
+fn mobile_divider_ink(theme: Theme) -> Color {
+    if theme.is_dark() && theme.colors.border.hex == 0x26_2828 {
+        Color::opaque(0x23_282c)
+    } else {
+        theme.colors.hairline
+    }
+}
+
+/// The mobile group divider: a full width
+/// half point rule in the measured ink, the
+/// frozen frame's group rule, over the
+/// desktop divider's inset line.
+fn mobile_divider(theme: Theme) -> Div {
+    div()
+        .mt(px(MOBILE_CHAT_DIVIDER_GAP))
+        .h(px(MOBILE_CHAT_DIVIDER_H))
+        .w_full()
+        .bg(mobile_divider_ink(theme).gpui())
+}
+
+/// One mobile chat door page: the row subtitle
+/// where the frame stands one, then the honest
+/// unavailable line, the root door construction.
+fn chat_door_body(props: &SettingsDeepProps<'_>, kind: ChatDoorKind) -> AnyElement {
+    let theme = props.theme;
+    let mut children: Vec<AnyElement> = Vec::new();
+    if !kind.subtitle().is_empty() {
+        children.push(
+            prose(theme, label(kind.subtitle_key(), kind.subtitle(), props.locale))
+                .into_any_element(),
+        );
+    }
+    children.push(
+        prose(
+            theme,
+            if kind == ChatDoorKind::ChatBackup {
+                label(
+                    "chats_page.backup_unavailable",
+                    "WhatNext cannot create or restore chat backups yet. Your chats stay in the encrypted archive on this device.",
+                    props.locale,
+                )
+            } else {
+                label(
+                    "settings.door_unavailable",
+                    "This setting is not available in WhatNext yet.",
+                    props.locale,
+                )
+            },
+        )
+        .into_any_element(),
+    );
+    div().flex().flex_col().children(children).into_any_element()
+}
+
+/// The font size picker behind the mobile row:
+/// the three standing steps as radio rows, the
+/// pick settling on the state the conversation
+/// type ladder already reads.
+fn font_size_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let mut children: Vec<AnyElement> = Vec::new();
+    for (index, choice) in FontSizeChoice::ALL.iter().enumerate() {
+        let choice = *choice;
+        children.push(radio_row(
+            props,
+            ("settings-font-size", index),
+            label(choice.label_key(), choice.label(), props.locale),
+            String::new(),
+            props.state.font_size == choice,
+            SettingsAction::SetFontSize(choice),
+            cx,
+            on_action,
+        ));
+    }
+    div().flex().flex_col().children(children)
+}
+
 /// The personal dictionary editor under the spell
 /// check switch, the egui field group: sub-label,
 /// wrapping caption, then the field at full width
@@ -6006,12 +10616,11 @@ fn spell_personal_editor<T: 'static>(
     let colors = theme.colors;
     let text = props.spell_personal_text;
     let hint = label("chats_page.spell_personal_hint", "Separate words by commas", props.locale);
-    register_focus_stop(SettingsFocusStop {
-        id: "settings-chats-spell-personal".to_owned(),
-        label: label("chats_page.spell_personal", "Personal dictionary", props.locale).to_string(),
-        action: SettingsAction::EditSpellPersonal,
-        segment: None,
-    });
+    register_button_stop(
+        "settings-chats-spell-personal",
+        || label("chats_page.spell_personal", "Personal dictionary", props.locale),
+        SettingsAction::EditSpellPersonal,
+    );
     let focused =
         props.spell_personal_focused || props.focused_stop == Some("settings-chats-spell-personal");
     let shown = if text.is_empty() { hint.to_string() } else { text.to_string() };
@@ -6121,6 +10730,13 @@ fn chat_preview(
 ) -> Div {
     let theme = preview_theme(theme);
     let colors = theme.colors;
+    // A stray font size rests at the body rung instead
+    // of painting non-finite preview text.
+    let font_points = if font_points.is_finite() {
+        font_points.clamp(1.0, 512.0)
+    } else {
+        theme.type_scale.body
+    };
     let bubble = |text: &'static str, outgoing: bool| {
         div().flex().w_full().when(outgoing, |row| row.justify_end()).child(
             div()
@@ -6368,21 +10984,28 @@ fn wallpaper_body<T: 'static>(
     };
     let mut children: Vec<AnyElement> = vec![preview];
     // Swatch grid: one tile per choice, check on the standing
-    // one, label under each tile.
+    // one, label under each tile. Five 72 pt tiles and their
+    // gaps fill the 440 pt panel exactly, so the grid wraps
+    // and each label ellipsizes inside its tile column: a
+    // wider localized label or a narrower column moves the
+    // last tile to the next line instead of clipping it off
+    // the page edge, the egui card row's no-floor rule.
     let tiles: Vec<AnyElement> = WallpaperChoice::ALL
         .iter()
         .enumerate()
         .map(|(index, choice)| {
             let choice = *choice;
             let selected = state.wallpaper == choice;
-            let stop_id = format!("settings-wallpaper-{index}");
-            register_button_stop(
-                &stop_id,
-                label(choice.label_key(), choice.label(), props.locale).to_string(),
+            register_indexed_button_stop(
+                "settings-wallpaper",
+                index,
+                || label(choice.label_key(), choice.label(), props.locale),
                 SettingsAction::SetWallpaper(choice),
             );
-            let focused = stop_focused(props, &stop_id);
+            let focused = stop_focused_indexed(props, "settings-wallpaper", index);
             div()
+                .w(px(72.0))
+                .flex_none()
                 .flex()
                 .flex_col()
                 .items_center()
@@ -6437,6 +11060,11 @@ fn wallpaper_body<T: 'static>(
                 )
                 .child(
                     div()
+                        .w_full()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .text_center()
                         .text_color(theme.colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.caption))
                         .child(label(choice.label_key(), choice.label(), props.locale)),
@@ -6449,48 +11077,222 @@ fn wallpaper_body<T: 'static>(
             .px(px(theme.spacing.s4))
             .py(px(theme.spacing.s3))
             .flex()
+            .flex_wrap()
             .gap(px(theme.spacing.s3))
             .children(tiles)
             .into_any_element(),
     );
-    children.push(switch_row(
-        props,
-        "settings-wallpaper-doodle",
-        label("custom_theme.doodle", "WhatsApp doodle", props.locale),
+    // The two rows under the swatches stand the same
+    // words and the same backing in both constructions.
+    // The mobile panel paints them in the mobile row
+    // anatomy the frozen chat settings frame stands
+    // (the 46 pt glyph seat, the 78 pt text seat, the
+    // mobile switch, no chevron), the construction the
+    // mobile Appearance and notifications pages already
+    // stand; the desktop switch and nav rows painted
+    // this drilled page at the mobile framing with the
+    // desktop switch, the 52 pt text seat and a
+    // chevron, the last item 44 page in the desktop
+    // anatomy. The words resolve once above the branch
+    // so no lookup site doubles.
+    let doodle_title = label("custom_theme.doodle", "WhatsApp doodle", props.locale);
+    let doodle_caption = label(
+        "appearance.doodle_caption",
+        "A faint doodle pattern behind the messages in every chat.",
+        props.locale,
+    );
+    let photo_title = label("chats_page.wallpaper_choose_photo", "Choose a photo", props.locale);
+    let photo_caption = if props.wallpaper_photo_standing {
         label(
-            "appearance.doodle_caption",
-            "A faint doodle pattern behind the messages in every chat.",
+            "chats_page.wallpaper_photo_set",
+            "A photo is set as the wallpaper for chats",
             props.locale,
-        ),
-        SettingToggle::ChatDoodle,
-        cx,
-        on_action,
-    ));
-    children.push(nav_row(
-        props,
-        "settings-wallpaper-photo",
-        Icon::AddPhoto,
-        label("chats_page.wallpaper_choose_photo", "Choose a photo", props.locale),
-        if props.wallpaper_photo_standing {
-            label(
-                "chats_page.wallpaper_photo_set",
-                "A photo is set as the wallpaper for chats",
-                props.locale,
-            )
-            .to_string()
-        } else {
-            label(
-                "chats_page.wallpaper_photo_caption",
-                "Set a photo as the wallpaper for chats",
-                props.locale,
-            )
-            .to_string()
-        },
-        SettingsAction::PickWallpaperPhoto,
-        cx,
-        on_action,
-    ));
+        )
+    } else {
+        label(
+            "chats_page.wallpaper_photo_caption",
+            "Set a photo as the wallpaper for chats",
+            props.locale,
+        )
+    };
+    if mobile_panel(theme) {
+        children.push(mobile_chat_row(
+            props,
+            "settings-wallpaper-doodle",
+            None,
+            doodle_title,
+            doodle_caption,
+            Trailing::MobileSwitch(props.state.toggle_value(SettingToggle::ChatDoodle)),
+            SettingsAction::Toggle(SettingToggle::ChatDoodle),
+            cx,
+            on_action,
+        ));
+        children.push(mobile_chat_row(
+            props,
+            "settings-wallpaper-photo",
+            Some(Icon::AddPhoto.into()),
+            photo_title,
+            photo_caption,
+            Trailing::None,
+            SettingsAction::PickWallpaperPhoto,
+            cx,
+            on_action,
+        ));
+    } else {
+        children.push(switch_row(
+            props,
+            "settings-wallpaper-doodle",
+            doodle_title,
+            doodle_caption,
+            SettingToggle::ChatDoodle,
+            cx,
+            on_action,
+        ));
+        children.push(nav_row(
+            props,
+            "settings-wallpaper-photo",
+            Icon::AddPhoto,
+            photo_title,
+            photo_caption.to_string(),
+            SettingsAction::PickWallpaperPhoto,
+            cx,
+            on_action,
+        ));
+    }
     div().flex().flex_col().children(children)
+}
+
+// ----------------------------------------------------------------
+// Appearance
+// ----------------------------------------------------------------
+
+/// The native Appearance page whole, in the mobile
+/// root subtitle order: chat theme, app icon, app
+/// theme. Chat theme drills into the wallpaper picker
+/// the conversation ground already reads, app theme
+/// opens the standing theme dialog over the persisted
+/// choice, and app icon drills into its honest
+/// unavailable page. No custom color, gradient or
+/// radius control stands here; those stay on the
+/// WhatNext Custom theme page inside Advanced, so the
+/// native door never paints a WhatNext setting as a
+/// WhatsApp one.
+fn appearance_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    if mobile_panel(props.theme) {
+        return mobile_appearance_body(props, cx, on_action);
+    }
+    let state = props.state;
+    div().flex().flex_col().children(vec![
+        nav_row(
+            props,
+            "settings-appearance-chat-theme",
+            Icon::Palette,
+            label("appearance.chat_theme", "Chat theme", props.locale),
+            label(state.wallpaper.label_key(), state.wallpaper.label(), props.locale)
+                .to_string(),
+            SettingsAction::OpenPage(SettingsPage::Wallpaper),
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-appearance-app-icon",
+            Icon::GridView,
+            label("appearance.app_icon", "App icon", props.locale),
+            String::new(),
+            SettingsAction::OpenPage(SettingsPage::AppIcon),
+            cx,
+            on_action,
+        ),
+        nav_row(
+            props,
+            "settings-appearance-app-theme",
+            Icon::Contrast,
+            label("appearance.app_theme", "App theme", props.locale),
+            label(state.theme_choice.label_key(), state.theme_choice.label(), props.locale)
+                .to_string(),
+            SettingsAction::OpenThemeDialog,
+            cx,
+            on_action,
+        ),
+    ])
+}
+
+/// The mobile Appearance body: the same three rows
+/// and the same standing words as the desktop page
+/// above, painted in the mobile row anatomy the
+/// frozen chat settings frame stands (the 46 pt
+/// glyph seat, the 78 pt text seat, no chevron on
+/// a drill row), the construction the mobile
+/// notifications page already stands. The desktop
+/// nav row painted this page at the mobile framing
+/// with its 52 pt text seat and chevrons, the one
+/// item 44 page still in the desktop anatomy.
+fn mobile_appearance_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let state = props.state;
+    let locale = props.locale;
+    div().flex().flex_col().children(vec![
+        mobile_chat_row(
+            props,
+            "settings-appearance-chat-theme",
+            Some(Icon::Palette.into()),
+            label("appearance.chat_theme", "Chat theme", locale),
+            label(state.wallpaper.label_key(), state.wallpaper.label(), locale),
+            Trailing::None,
+            SettingsAction::OpenPage(SettingsPage::Wallpaper),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-appearance-app-icon",
+            Some(Icon::GridView.into()),
+            label("appearance.app_icon", "App icon", locale),
+            "",
+            Trailing::None,
+            SettingsAction::OpenPage(SettingsPage::AppIcon),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-appearance-app-theme",
+            Some(Icon::Contrast.into()),
+            label("appearance.app_theme", "App theme", locale),
+            label(state.theme_choice.label_key(), state.theme_choice.label(), locale),
+            Trailing::None,
+            SettingsAction::OpenThemeDialog,
+            cx,
+            on_action,
+        ),
+    ])
+}
+
+/// The app icon page: the honest unavailable line
+/// alone, the root door construction. This client
+/// cannot change its launcher icon yet, so no picker
+/// stands here.
+fn app_icon_body(props: &SettingsDeepProps<'_>) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .child(prose(
+            props.theme,
+            label(
+                "settings.door_unavailable",
+                "This setting is not available in WhatNext yet.",
+                props.locale,
+            ),
+        ))
+        .into_any_element()
 }
 
 // ----------------------------------------------------------------
@@ -6511,6 +11313,9 @@ fn notifications_body<T: 'static>(
     // global, so its switch lives here once and never on
     // a category page, where it would read as a
     // per-category choice.
+    if mobile_panel(props.theme) {
+        return mobile_notifications_body(props, cx, on_action);
+    }
     let theme = props.theme;
     let mut children: Vec<AnyElement> = Vec::new();
     for kind in NotifyCategory::ALL {
@@ -6586,7 +11391,106 @@ fn notifications_body<T: 'static>(
     children.push(
         prose(
             theme,
-            label("notifications.permission_note", "If notifications do not appear, check that whatNext is allowed to send notifications in your device settings.", props.locale),
+            label("notifications.permission_note", "If notifications do not appear, check that WhatNext is allowed to send notifications in your device settings.", props.locale),
+        )
+        .into_any_element(),
+    );
+    div().flex().flex_col().children(children)
+}
+
+/// The mobile notifications body: the same row set
+/// and the same backing state as the desktop page
+/// above, painted in the mobile row anatomy the
+/// frozen chat settings frame stands (the 46 pt
+/// glyph seat, the 78 pt text seat, the mobile
+/// switch, the full width group divider, no
+/// chevron on a drill row). Every row settles on
+/// the standing state the delivery gates read:
+/// the four category switches, preview, sound and
+/// outgoing sound persist through the shell sync,
+/// and the test row fires the standing action.
+/// No row here flips a value nothing reads.
+fn mobile_notifications_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let theme = props.theme;
+    let locale = props.locale;
+    let mut children: Vec<AnyElement> = Vec::new();
+    for kind in NotifyCategory::ALL {
+        let on = props.state.toggle_value(kind.toggle());
+        children.push(mobile_chat_row(
+            props,
+            kind.row_id(),
+            Some(kind.icon().into()),
+            label(kind.title_key(), kind.title(), locale),
+            label(
+                if on { "notifications.on" } else { "notifications.off" },
+                if on { "On" } else { "Off" },
+                locale,
+            ),
+            Trailing::None,
+            SettingsAction::OpenPage(SettingsPage::NotificationCategory(kind)),
+            cx,
+            on_action,
+        ));
+    }
+    children.push(mobile_divider(theme).into_any_element());
+    for (id, title_key, title, caption_key, caption, toggle) in [
+        (
+            "settings-notifications-preview",
+            "notifications.preview",
+            "Show preview",
+            "notifications.preview_caption",
+            "Show message text in notifications",
+            SettingToggle::NotificationPreview,
+        ),
+        (
+            "settings-notifications-sound",
+            "notifications.sound",
+            "Notification sound",
+            "notifications.sound_caption",
+            "Play a sound for every notification category",
+            SettingToggle::NotificationSound,
+        ),
+        (
+            "settings-notifications-outgoing",
+            "notifications.outgoing_sound",
+            "Play sound for outgoing messages",
+            "notifications.outgoing_sound_caption",
+            "Play a short sound when your message is sent",
+            SettingToggle::OutgoingSound,
+        ),
+    ] {
+        children.push(mobile_chat_row(
+            props,
+            id,
+            None,
+            label(title_key, title, locale),
+            label(caption_key, caption, locale),
+            Trailing::MobileSwitch(props.state.toggle_value(toggle)),
+            SettingsAction::Toggle(toggle),
+            cx,
+            on_action,
+        ));
+    }
+    children.push(mobile_divider(theme).into_any_element());
+    children.push(mobile_chat_row(
+        props,
+        "settings-notifications-test",
+        None,
+        label("notifications.test", "Send a test notification", locale),
+        "",
+        Trailing::Button(label("notifications.test_send", "Send", locale)),
+        SettingsAction::SendTestNotification,
+        cx,
+        on_action,
+    ));
+    children.push(
+        prose(
+            theme,
+            label("notifications.permission_note", "If notifications do not appear, check that WhatNext is allowed to send notifications in your device settings.", locale),
         )
         .into_any_element(),
     );
@@ -6596,13 +11500,27 @@ fn notifications_body<T: 'static>(
 /// One category page: the category switch alone, titled
 /// Show notifications over its caption, the egui page.
 /// The switch is the same state the row state word
-/// reads.
+/// reads. The mobile panel paints the same switch
+/// in the mobile row anatomy.
 fn notification_category_body<T: 'static>(
     props: &SettingsDeepProps<'_>,
     kind: NotifyCategory,
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> Div {
+    if mobile_panel(props.theme) {
+        return div().flex().flex_col().child(mobile_chat_row(
+            props,
+            kind.switch_id(),
+            None,
+            label("notifications.show", "Show notifications", props.locale),
+            label(kind.caption_key(), kind.caption(), props.locale),
+            Trailing::MobileSwitch(props.state.toggle_value(kind.toggle())),
+            SettingsAction::Toggle(kind.toggle()),
+            cx,
+            on_action,
+        ));
+    }
     div().flex().flex_col().child(switch_row(
         props,
         kind.switch_id(),
@@ -6625,13 +11543,22 @@ fn notification_category_body<T: 'static>(
 /// claims no gap; three zero shares stand nothing, and
 /// the caller paints the empty track instead.
 fn storage_bar_widths(shares: [f32; 3], bar_width: f32, gap: f32) -> [f32; 3] {
+    let clean = |value: f32| if value.is_finite() { value.clamp(0.0, 16_384.0) } else { 0.0 };
+    let shares = shares.map(clean);
+    // Huge finite shares normalize by their peak first,
+    // so their sum cannot overflow to infinity and
+    // scale every segment away.
+    let peak = shares.iter().copied().fold(0.0_f32, f32::max);
+    let shares = if peak > 1.0 { shares.map(|share| share / peak) } else { shares };
     let standing = shares.iter().filter(|share| **share > 0.0).count();
     if standing == 0 {
         return [0.0; 3];
     }
-    let gaps = gap * (standing - 1) as f32;
-    let room = (bar_width - gaps).max(0.0);
-    shares.map(|share| if share > 0.0 { room * share } else { 0.0 })
+    let gaps = clean(gap) * (standing - 1) as f32;
+    let room = (clean(bar_width) - gaps).max(0.0);
+    let total: f32 = shares.iter().sum();
+    let scale = if total > 1.0 { 1.0 / total } else { 1.0 };
+    shares.map(|share| if share > 0.0 { room * share * scale } else { 0.0 })
 }
 
 /// One storage bucket row: the legend dot in the bar
@@ -6772,7 +11699,7 @@ fn storage_body<T: 'static>(
                     ),
                     label(
                         "settings.storage_unmeasured",
-                        "whatNext has not measured its storage yet.",
+                        "WhatNext has not measured its storage yet.",
                         props.locale,
                     ),
                 )
@@ -6804,16 +11731,13 @@ fn storage_body<T: 'static>(
         .into_any_element(),
     );
     for kind in [MediaKind::Photos, MediaKind::Audio, MediaKind::Videos] {
-        let options: Vec<(&'static str, bool, SettingsAction)> = AutoDownload::ALL
-            .iter()
-            .map(|choice| {
-                (
-                    label(choice.label_key(), choice.label(), props.locale),
-                    state.auto_download(kind) == *choice,
-                    SettingsAction::SetAutoDownload { kind, choice: *choice },
-                )
-            })
-            .collect();
+        let options = AutoDownload::ALL.map(|choice| {
+            (
+                label(choice.label_key(), choice.label(), props.locale),
+                state.auto_download(kind) == choice,
+                SettingsAction::SetAutoDownload { kind, choice },
+            )
+        });
         let id_prefix = match kind {
             MediaKind::Photos => "settings-download-photos",
             MediaKind::Audio => "settings-download-audio",
@@ -6861,17 +11785,20 @@ fn help_body<T: 'static>(
                 div()
                     .flex()
                     .flex_col()
+                    .flex_1()
+                    .min_w(px(0.0))
                     .gap(px(theme.spacing.half))
                     .child(
                         div()
                             .text_size(px(19.0))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("whatNext"),
+                            .child("WhatNext"),
                     )
                     .child(
                         div()
                             .text_color(theme.colors.text_secondary.gpui())
                             .text_size(px(theme.type_scale.body2))
+                            .line_height(px(theme.type_scale.leading_body2))
                             .child(label(
                                 "help_page.tagline",
                                 "An unofficial WhatsApp client for desktop, written in Rust.",
@@ -7033,7 +11960,7 @@ fn help_about_body<T: 'static>(
             label("about_page.unofficial", "Unofficial client", props.locale),
             label(
                 "about_page.unofficial_body",
-                "whatNext is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. \"WhatsApp\" is a trademark of its respective owner.",
+                "WhatNext is an unofficial client. It is not affiliated with, endorsed by, or sponsored by WhatsApp LLC or Meta Platforms, Inc. \"WhatsApp\" is a trademark of its respective owner.",
                 props.locale,
             ),
         ),
@@ -7089,7 +12016,7 @@ fn help_about_body<T: 'static>(
             label("about_page.autostart", "Start at login", props.locale),
             label(
                 "about_page.autostart_caption",
-                "Launch whatNext automatically when you log in to this computer",
+                "Launch WhatNext automatically when you log in to this computer",
                 props.locale,
             ),
             SettingToggle::Autostart,
@@ -7099,10 +12026,10 @@ fn help_about_body<T: 'static>(
         switch_row(
             props,
             "settings-help-tray",
-            label("about_page.tray", "Keep whatNext in the system tray", props.locale),
+            label("about_page.tray", "Keep WhatNext in the system tray", props.locale),
             label(
                 "about_page.tray_caption_deep",
-                "Show the tray icon with Open and Quit while whatNext runs. Closing the window still quits in this build",
+                "Show the tray icon with Open and Quit while WhatNext runs. Closing the window still quits in this build",
                 props.locale,
             ),
             SettingToggle::TrayResidence,
@@ -7241,7 +12168,7 @@ fn help_whatsapp_body<T: 'static>(
 }
 
 // ----------------------------------------------------------------
-// Advanced (whatNext)
+// Advanced (WhatNext)
 // ----------------------------------------------------------------
 
 /// The Advanced page in the egui order whole: the intro,
@@ -7271,43 +12198,36 @@ fn advanced_body<T: 'static>(
             _ => "",
         }
     };
-    let render_scale: Vec<(&'static str, bool, SettingsAction)> = [75, 90, 100, 110, 125, 150]
-        .iter()
-        .map(|value| {
-            (percent(*value), state.render_scale == *value, SettingsAction::SetRenderScale(*value))
-        })
-        .collect();
-    let frame_cap: Vec<(&'static str, bool, SettingsAction)> = [
+    // The segmented options stand as stack arrays
+    // the paint names whole, so no caller collects a
+    // list for the elements to read back.
+    let render_scale = [75, 90, 100, 110, 125, 150].map(|value| {
+        (percent(value), state.render_scale == value, SettingsAction::SetRenderScale(value))
+    });
+    let frame_cap = [
         (label("advanced_page.frame_cap_unlimited", "Unlimited", props.locale), 0),
         ("30 fps", 30),
         ("60 fps", 60),
         ("120 fps", 120),
     ]
-    .iter()
-    .map(|(text, value)| (*text, state.frame_cap == *value, SettingsAction::SetFrameCap(*value)))
-    .collect();
-    let media_quality: Vec<(&'static str, bool, SettingsAction)> = [
+    .map(|(text, value)| (text, state.frame_cap == value, SettingsAction::SetFrameCap(value)));
+    let media_quality = [
         (label("advanced_page.media_low", "Low (512 px)", props.locale), 512),
         (label("advanced_page.media_standard", "Standard (1024 px)", props.locale), 1024),
         (label("advanced_page.media_high", "High (2048 px)", props.locale), 2048),
     ]
-    .iter()
     .map(|(text, value)| {
-        (*text, state.media_quality_px == *value, SettingsAction::SetMediaQuality(*value))
-    })
-    .collect();
-    let cache: Vec<(&'static str, bool, SettingsAction)> = [50, 100, 200, 400]
-        .iter()
-        .map(|value| {
-            (percent(*value), state.cache_scale == *value, SettingsAction::SetCacheScale(*value))
-        })
-        .collect();
+        (text, state.media_quality_px == value, SettingsAction::SetMediaQuality(value))
+    });
+    let cache = [50, 100, 200, 400].map(|value| {
+        (percent(value), state.cache_scale == value, SettingsAction::SetCacheScale(value))
+    });
     div().flex().flex_col().children(vec![
         prose(
             theme,
             label(
                 "advanced_page.intro",
-                "These settings belong to whatNext itself, not to your WhatsApp account.",
+                "These settings belong to WhatNext itself, not to your WhatsApp account.",
                 props.locale,
             ),
         )
@@ -7388,11 +12308,24 @@ fn advanced_body<T: 'static>(
         ),
         switch_row(
             props,
+            "settings-advanced-high-contrast",
+            label("advanced_page.high_contrast", "Increase contrast", props.locale),
+            label(
+                "advanced_page.high_contrast_caption",
+                "Stronger text, borders and focus ring",
+                props.locale,
+            ),
+            SettingToggle::HighContrast,
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
             "settings-advanced-debug",
             label("advanced_page.debug", "Debug logging", props.locale),
             label(
                 "advanced_page.debug_caption",
-                "Verbose local logs for bug reports. Applies when whatNext restarts.",
+                "Verbose local logs for bug reports. Applies when WhatNext restarts.",
                 props.locale,
             ),
             SettingToggle::DebugLogging,
@@ -7425,22 +12358,24 @@ fn advanced_body<T: 'static>(
 /// title comes back for the combobox and group label.
 fn register_language_field(id: &str, locale: Locale) -> &'static str {
     let title = label("advanced_page.language", "App language", locale);
-    register_button_stop(id, title.to_string(), SettingsAction::ToggleLanguageMenu);
+    register_button_stop(id, || title, SettingsAction::ToggleLanguageMenu);
     title
 }
 
 /// Register one language menu row stop under its own
-/// choice wording, never the field title, and hand
-/// back the stop id the row paints its ring by.
-fn register_language_menu_row(
-    id: &str,
-    index: usize,
-    choice: LanguageChoice,
-    text: &str,
-) -> String {
-    let stop_id = format!("{id}-{index}");
-    register_button_stop(&stop_id, text.to_string(), SettingsAction::SetLanguage(choice));
-    stop_id
+/// choice wording, never the field title. The row
+/// names its stop by prefix and index, so the
+/// id builds only behind the dedup guard, straight
+/// into its registry allocation,
+/// and the ring reads the standing stop the same
+/// way, formatting nothing per paint.
+fn register_language_menu_row(id: &str, index: usize, choice: LanguageChoice, text: &str) {
+    register_indexed_button_stop(
+        id,
+        index,
+        || text,
+        SettingsAction::SetLanguage(choice),
+    );
 }
 
 /// The language group, the egui combobox whole: the
@@ -7462,10 +12397,8 @@ fn language_dropdown<T: 'static>(
     let colors = theme.colors;
     let state = props.state;
     let title = register_language_field(id, props.locale);
-    let choices: Vec<(LanguageChoice, &'static str)> = LanguageChoice::ALL
-        .iter()
-        .map(|choice| (*choice, label(choice.label_key(), choice.label(), props.locale)))
-        .collect();
+    let choices = LanguageChoice::ALL
+        .map(|choice| (choice, label(choice.label_key(), choice.label(), props.locale)));
     let current = choices
         .iter()
         .find(|(choice, _)| *choice == state.language)
@@ -7520,61 +12453,61 @@ fn language_dropdown<T: 'static>(
         .gap(px(theme.spacing.s2))
         .child(field);
     if state.language_menu_open {
-        let rows: Vec<AnyElement> = choices
-            .iter()
-            .enumerate()
-            .map(|(index, (choice, text))| {
-                let choice = *choice;
-                let text = *text;
-                let selected = choice == state.language;
-                let stop_id = register_language_menu_row(id, index, choice, text);
-                let focused = stop_focused(props, &stop_id);
-                a11y::menu_item(text, focused)
-                    .with_selected(selected)
-                    .apply(div().id((id, index)))
-                    .min_h(px(40.0))
-                    .mx(px(theme.spacing.half))
-                    .px(px(theme.spacing.s3))
-                    .rounded(px(theme.radius.micro))
-                    .when(focused, |row| row.bg(colors.bg_search.gpui()))
-                    .flex()
-                    .items_center()
-                    .gap(px(theme.spacing.s2))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(colors.bg_search.gpui()))
-                    .child(
-                        div().w(px(20.0)).flex_none().flex().items_center().justify_center().when(
-                            selected,
-                            |seat| {
-                                seat.child(icons::element_resting(
-                                    Icon::Check,
-                                    icons::SIZE_MENU,
-                                    colors.text_primary,
-                                ))
-                            },
-                        ),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .overflow_hidden()
-                            .truncate()
-                            .text_size(px(theme.type_scale.body))
-                            .child(text),
-                    )
-                    .on_click(cx.listener(move |this, _event, _window, cx| {
+        // The language row elements stand as the
+        // iterator the menu children read whole, so
+        // the paint collects no element list to
+        // hand back, the segment rail's rule.
+        let rows = choices.iter().enumerate().map(|(index, (choice, text))| {
+            let choice = *choice;
+            let text = *text;
+            let selected = choice == state.language;
+            register_language_menu_row(id, index, choice, text);
+            let focused = stop_focused_indexed(props, id, index);
+            a11y::menu_item(text, focused)
+                .with_selected(selected)
+                .apply(div().id((id, index)))
+                .min_h(px(40.0))
+                .mx(px(theme.spacing.half))
+                .px(px(theme.spacing.s3))
+                .rounded(px(theme.radius.micro))
+                .when(focused, |row| row.bg(colors.bg_search.gpui()))
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s2))
+                .cursor_pointer()
+                .hover(|style| style.bg(colors.bg_search.gpui()))
+                .child(
+                    div().w(px(20.0)).flex_none().flex().items_center().justify_center().when(
+                        selected,
+                        |seat| {
+                            seat.child(icons::element_resting(
+                                Icon::Check,
+                                icons::SIZE_MENU,
+                                colors.text_primary,
+                            ))
+                        },
+                    ),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .overflow_hidden()
+                        .truncate()
+                        .text_size(px(theme.type_scale.body))
+                        .child(text),
+                )
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    on_action(this, SettingsAction::SetLanguage(choice), cx);
+                }))
+                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+                    if row_key_activates(event.keystroke.key.as_str()) {
+                        cx.stop_propagation();
                         on_action(this, SettingsAction::SetLanguage(choice), cx);
-                    }))
-                    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
-                        if row_key_activates(event.keystroke.key.as_str()) {
-                            cx.stop_propagation();
-                            on_action(this, SettingsAction::SetLanguage(choice), cx);
-                        }
-                    }))
-                    .into_any_element()
-            })
-            .collect();
+                    }
+                }))
+                .into_any_element()
+        });
         column = column.child(
             a11y::menu(title)
                 .apply(surface(theme).id(format!("{id}-menu")))
@@ -7588,7 +12521,7 @@ fn language_dropdown<T: 'static>(
 }
 
 // ----------------------------------------------------------------
-// Custom theme (whatNext)
+// Custom theme (WhatNext)
 // ----------------------------------------------------------------
 
 /// The open gradient stop's inline editor, in the
@@ -7611,7 +12544,7 @@ fn gradient_stop_editor<T: 'static>(
     };
     register_button_stop(
         "settings-gradient-hex-field",
-        field_label.to_string(),
+        || field_label,
         SettingsAction::EditGradientStop { from: editor.from },
     );
     let field_focused = stop_focused(props, "settings-gradient-hex-field");
@@ -7768,13 +12701,13 @@ fn custom_theme_body<T: 'static>(
         .map(|(index, choice)| {
             let choice = *choice;
             let selected = !state.gradient_enabled && state.accent == choice;
-            let stop_id = format!("settings-accent-{index}");
-            register_button_stop(
-                &stop_id,
-                label(choice.label_key(), choice.label(), props.locale).to_string(),
+            register_indexed_button_stop(
+                "settings-accent",
+                index,
+                || label(choice.label_key(), choice.label(), props.locale),
                 SettingsAction::SetAccent(choice),
             );
-            let focused = stop_focused(props, &stop_id);
+            let focused = stop_focused_indexed(props, "settings-accent", index);
             div()
                 .flex()
                 .flex_col()
@@ -7867,7 +12800,7 @@ fn custom_theme_body<T: 'static>(
             };
             register_button_stop(
                 stop_id,
-                stop_label.to_string(),
+                || stop_label,
                 SettingsAction::EditGradientStop { from },
             );
             let focused = stop_focused(props, stop_id);
@@ -7926,18 +12859,16 @@ fn custom_theme_body<T: 'static>(
         section_label(theme, label("custom_theme.radius", "Corner radius", props.locale))
             .into_any_element(),
     );
-    let presets: Vec<(&'static str, bool, SettingsAction)> = [
+    let presets = [
         (label("custom_theme.radius_sharp", "Sharp", props.locale), 50),
         (label("custom_theme.radius_native", "Native", props.locale), 100),
         (label("custom_theme.radius_soft", "Soft", props.locale), 150),
         (label("custom_theme.radius_round", "Round", props.locale), 200),
     ]
-    .iter()
     .map(|(label, scale_x100)| {
-        let selected = (state.radius_slider.value * 100.0).round() as i32 == *scale_x100 as i32;
-        (*label, selected, SettingsAction::RadiusPreset(*scale_x100))
-    })
-    .collect();
+        let selected = (state.radius_slider.value * 100.0).round() as i32 == scale_x100 as i32;
+        (label, selected, SettingsAction::RadiusPreset(scale_x100))
+    });
     children.push(segmented(
         props,
         "settings-custom-radius-preset",
@@ -7971,7 +12902,7 @@ fn custom_theme_body<T: 'static>(
         // The label carries the standing value, the egui
         // slider's widget_info value in button form.
         let stop_label = format!("{stop_label}: {radius_value:.2}");
-        register_button_stop(id, stop_label.clone(), SettingsAction::RadiusStep(steps));
+        register_button_stop(id, || stop_label.as_str(), SettingsAction::RadiusStep(steps));
         let focused = stop_focused(props, id);
         a11y::button(stop_label)
             .apply(div().id(id))
@@ -8049,8 +12980,10 @@ fn custom_theme_body<T: 'static>(
             .into_any_element(),
     );
     children.push(divider(theme).into_any_element());
-    // The wallpaper row stands here, the egui custom
-    // theme home, never under the native Chat panel.
+    // The wallpaper row stands here too, the egui
+    // custom theme home; the native home is the
+    // Appearance chat theme row, and back from the
+    // picker lands there.
     children.push(nav_row(
         props,
         "settings-custom-wallpaper",
@@ -8080,7 +13013,7 @@ fn custom_theme_body<T: 'static>(
 }
 
 // ----------------------------------------------------------------
-// App lock setup (whatNext)
+// App lock setup (WhatNext)
 // ----------------------------------------------------------------
 
 fn app_lock_body<T: 'static>(
@@ -8096,7 +13029,7 @@ fn app_lock_body<T: 'static>(
                 props,
                 "settings-app-lock-enable",
                 label("app_lock.title", "App lock", props.locale),
-                label("app_lock.caption", "Ask for the local lock code when whatNext starts. The code gates this window on this device only; it does not encrypt your chats.", props.locale),
+                label("app_lock.caption", "Ask for the local lock code when WhatNext starts. The code gates this window on this device only; it does not encrypt your chats.", props.locale),
                 SettingToggle::AppLockEnabled,
                 cx,
                 on_action,
@@ -8110,7 +13043,7 @@ fn app_lock_body<T: 'static>(
                 props,
                 "settings-app-lock-now",
                 Icon::Lock,
-                label("app_lock.lock_now", "Lock whatNext", props.locale),
+                label("app_lock.lock_now", "Lock WhatNext", props.locale),
                 label("app_lock.lock_now_sub", "Show the lock screen now", props.locale)
                     .to_string(),
                 SettingsAction::LockNow,
@@ -8216,20 +13149,22 @@ fn app_lock_body<T: 'static>(
         // egui dial's focusable buttons; typed digits
         // keep working beside the registry walk.
         for digit in [1_u8, 2, 3, 4, 5, 6, 7, 8, 9, 0] {
-            register_button_stop(
-                &format!("settings-app-lock-digit-{digit}"),
-                i18n::tf("app_lock.digit", props.locale, &[("digit", &digit.to_string())]),
+            register_digit_button_stop(
+                "settings-app-lock-digit",
+                usize::from(digit),
+                props.locale,
+                digit,
                 SettingsAction::PinDigit(digit),
             );
         }
         register_button_stop(
             "settings-app-lock-clear",
-            label("app_lock.clear", "Clear", props.locale).to_string(),
+            || label("app_lock.clear", "Clear", props.locale),
             SettingsAction::PinClear,
         );
         register_button_stop(
             "settings-app-lock-delete",
-            label("app_lock.delete_digit", "Delete digit", props.locale).to_string(),
+            || label("app_lock.delete_digit", "Delete digit", props.locale),
             SettingsAction::PinDelete,
         );
     }
@@ -8270,7 +13205,7 @@ fn app_lock_body<T: 'static>(
     if ready {
         register_button_stop(
             "settings-app-lock-continue",
-            continue_label.to_string(),
+            || continue_label,
             SettingsAction::PinContinue,
         );
     }
@@ -8357,12 +13292,12 @@ fn password_setup_field<T: 'static>(
     };
     register_button_stop(
         "settings-app-lock-password",
-        label("app_lock.password", "Password", props.locale).to_string(),
+        || label("app_lock.password", "Password", props.locale),
         SettingsAction::FocusPinPassword,
     );
     register_button_stop(
         "settings-app-lock-reveal",
-        reveal_label.to_string(),
+        || reveal_label,
         SettingsAction::TogglePinReveal,
     );
     let field_focused = stop_focused(props, "settings-app-lock-password");
@@ -8452,13 +13387,18 @@ pub fn parse_spell_personal(text: &str) -> Vec<String> {
 /// so the whole-row target never hides them.
 fn row_a11y(title: &str, subtitle: &str, trailing: &Trailing) -> a11y::A11y {
     let node = match trailing {
-        Trailing::Switch(on) => a11y::switch(title.to_owned(), *on),
+        Trailing::Switch(on) | Trailing::MobileSwitch(on) => {
+            a11y::switch(title.to_owned(), *on)
+        }
         Trailing::Radio(selected) => {
             let mut node = a11y::A11y::new(Role::RadioButton, title.to_owned());
             node.toggled = Some(a11y::TriState::from_bool(*selected));
             node
         }
         Trailing::Chevron
+        | Trailing::MobileSwitchDoor(_)
+        | Trailing::PremiumBadge
+        | Trailing::None
         | Trailing::Button(_)
         | Trailing::SecondaryButton(_)
         | Trailing::Link(_)
@@ -8493,6 +13433,9 @@ fn segment_arrow_target(key: &str, index: usize, count: usize) -> Option<usize> 
     if count == 0 {
         return None;
     }
+    // A stale index wraps from inside the group
+    // instead of overflowing its step.
+    let index = index % count;
     match key {
         "right" | "down" => Some((index + 1) % count),
         "left" | "up" => Some((index + count - 1) % count),
@@ -8512,16 +13455,6 @@ enum RowId {
     Indexed(&'static str, usize),
 }
 
-impl RowId {
-    /// The registry stop id for this row.
-    fn key(self) -> String {
-        match self {
-            Self::Named(name) => name.to_owned(),
-            Self::Indexed(name, index) => format!("{name}-{index}"),
-        }
-    }
-}
-
 impl From<&'static str> for RowId {
     fn from(id: &'static str) -> Self {
         Self::Named(id)
@@ -8538,6 +13471,23 @@ impl From<(&'static str, usize)> for RowId {
 enum Trailing {
     Chevron,
     Switch(bool),
+    /// The mobile chat settings switch, 56 by 34
+    /// with the check or minus thumb the frozen
+    /// frame paints, on a row whose toggle settles.
+    MobileSwitch(bool),
+    /// The same mobile switch paint on a door row
+    /// whose setting has no backing yet: the row
+    /// opens the honest unavailable page, so the
+    /// accessible node stays a button, never a
+    /// switch that settles nothing.
+    MobileSwitchDoor(bool),
+    /// The filled diamond badge with the star cut
+    /// out of it the default reactions row carries
+    /// at its right edge.
+    PremiumBadge,
+    /// No trailing control, the font size and
+    /// voice transcripts rows.
+    None,
     Radio(bool),
     /// The quiet outline button an action row carries
     /// instead of a chevron, the egui button beside its
@@ -8584,7 +13534,12 @@ impl From<&'static str> for RowMark {
 /// One settings row: optional icon, title and subtitle
 /// stacked, trailing control, whole row the click target with
 /// the native hover wash. Flat on the page, no card fill, the
-/// reference presentation the egui shell settled.
+/// reference presentation the egui shell settled. The title
+/// stands on one line and ellipsizes, as the root rows' text
+/// block does; a chevron row's value line does the same, so a
+/// long audience value never wraps the row taller in a narrow
+/// panel. A switch row's caption keeps wrapping whole: it is
+/// prose, not a value.
 #[allow(clippy::too_many_arguments)]
 fn row<T: 'static>(
     props: &SettingsDeepProps<'_>,
@@ -8598,23 +13553,91 @@ fn row<T: 'static>(
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
+    row_inner(
+        props, id, mark, title, subtitle, trailing, danger, false, action, cx, on_action,
+    )
+}
+
+/// One mobile chat settings row: the frozen frame
+/// construction, text seat at 78 pt behind the
+/// 46 pt icon seat (empty where the frame stands
+/// no glyph) and the mobile trailing paint.
+#[allow(clippy::too_many_arguments)]
+fn mobile_chat_row<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id: &'static str,
+    mark: Option<RowMark>,
+    title: &'static str,
+    subtitle: &'static str,
+    trailing: Trailing,
+    action: SettingsAction,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
+    row_inner(
+        props,
+        id.into(),
+        mark,
+        title.to_string(),
+        subtitle.to_string(),
+        trailing,
+        false,
+        true,
+        action,
+        cx,
+        on_action,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn row_inner<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    id: RowId,
+    mark: Option<RowMark>,
+    title: String,
+    subtitle: String,
+    trailing: Trailing,
+    danger: bool,
+    mobile: bool,
+    action: SettingsAction,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> AnyElement {
     let theme = props.theme;
     let node = row_a11y(&title, &subtitle, &trailing);
-    register_focus_stop(SettingsFocusStop {
-        id: id.key(),
-        label: title.clone(),
-        action,
-        segment: None,
-    });
-    let focused = props.focused_stop == Some(id.key().as_str());
+    // The registry key builds behind the guard: a
+    // named row interns its standing name only once
+    // admitted, an indexed row formats its key only
+    // then, and the ring read formats nothing.
+    let focused = match id {
+        RowId::Named(name) => {
+            register_button_stop(name, || title.as_str(), action);
+            stop_focused(props, name)
+        }
+        RowId::Indexed(name, index) => {
+            register_indexed_button_stop(name, index, || title.as_str(), action);
+            stop_focused_indexed(props, name, index)
+        }
+    };
     let ink = if danger { theme.colors.danger } else { theme.colors.text_primary };
+    let value_one_line = matches!(trailing, Trailing::Chevron);
     let mut el = div()
-        .min_h(px(ROW_MIN_H))
-        .px(px(theme.spacing.s4))
-        .py(px(theme.spacing.s1_5))
+        .min_h(px(if mobile { MOBILE_CHAT_ROW_MIN_H } else { ROW_MIN_H }))
+        .pl(px(theme.spacing.s4))
+        .pr(px(if mobile {
+            MOBILE_CHAT_TRAILING_PAD
+        } else {
+            theme.spacing.s4
+        }))
+        .py(px(if mobile {
+            MOBILE_CHAT_ROW_PAD_Y
+        } else {
+            theme.spacing.s1_5
+        }))
         .flex()
-        .items_center()
-        .gap(px(theme.spacing.s3))
+        .when(mobile, |el| el.items_start())
+        .when(!mobile, |el| el.items_center())
+        .gap(px(if mobile { theme.spacing.s4 } else { theme.spacing.s3 }))
         .cursor_pointer()
         .when(focused, |el| {
             el.bg(theme.colors.bg_search.gpui())
@@ -8622,7 +13645,31 @@ fn row<T: 'static>(
                 .border_color(theme.colors.focus_ring.gpui())
         })
         .hover(|style| style.bg(theme.colors.bg_search.gpui()));
-    if let Some(mark) = mark {
+    if mobile {
+        // The 46 pt seat stands whole whether or
+        // not a glyph rides it, so every title
+        // lands on the frame's 78 pt text seat.
+        el = el.child(match mark {
+            // The glyph ink rests 5 pt above the
+            // title ink in the frame, so the seat
+            // pulls up past the row pad.
+            Some(mark) => {
+                // The smiley ink centre rests low
+                // of the other marks at the standing
+                // pull-up, so its seat drops half a
+                // point onto the frame centre.
+                let (glyph, pull_up) = match mark {
+                    RowMark::Vector(icon) => (
+                        mobile_chat_row_glyph(icon),
+                        if icon == Icon::Smile { -3.5 } else { -4.0 },
+                    ),
+                    RowMark::Letter(_) => (MOBILE_ICON_SIZE, -4.0),
+                };
+                icon_seat_sized(theme, mark, MOBILE_ICON_SEAT, glyph).mt(px(pull_up))
+            }
+            None => div().w(px(MOBILE_ICON_SEAT)).flex_none(),
+        });
+    } else if let Some(mark) = mark {
         el = el.child(icon_seat(theme, mark));
     }
     el = el.child(
@@ -8631,27 +13678,83 @@ fn row<T: 'static>(
             .min_w(px(0.0))
             .flex()
             .flex_col()
-            .gap(px(theme.spacing.half))
+            .gap(px(if mobile { 0.0 } else { theme.spacing.half }))
             .child(
+                // The mobile title wraps onto a second
+                // line where it outgrows the text column,
+                // the phone construction; the desktop
+                // panel title ellipsizes in its fixed
+                // measure. Truncating on mobile cut the
+                // outgoing sound title mid-word.
                 div()
+                    .when(!mobile, |title| title.overflow_hidden().truncate())
                     .text_color(ink.gpui())
-                    .text_size(px(theme.type_scale.body))
-                    .line_height(px(theme.type_scale.leading_body))
+                    .text_size(px(if mobile { 17.0 } else { theme.type_scale.body }))
+                    .line_height(px(if mobile {
+                        MOBILE_CHAT_TITLE_LH
+                    } else {
+                        theme.type_scale.leading_body
+                    }))
                     .child(title),
             )
             .when(!subtitle.is_empty(), |block| {
-                block.child(
-                    div()
-                        .text_color(theme.colors.text_secondary.gpui())
-                        .text_size(px(theme.type_scale.body2))
-                        .line_height(px(theme.type_scale.leading_body2))
-                        .child(subtitle),
-                )
+                let mut line = div()
+                    .when(value_one_line, |line| line.overflow_hidden().truncate())
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .line_height(px(if mobile {
+                        MOBILE_CHAT_SUBTITLE_LH
+                    } else {
+                        theme.type_scale.leading_body2
+                    }))
+                    .child(subtitle);
+                if mobile {
+                    // The frame caption measure whole:
+                    // tracked advances, glyph height
+                    // unmoved (see the constant).
+                    line.text_style().letter_spacing =
+                        Some(px(MOBILE_CHAT_SUBTITLE_TRACKING));
+                }
+                block.child(line)
             }),
     );
     el = match trailing {
         Trailing::Chevron => el.child(chevron(theme)),
         Trailing::Switch(on) => el.child(switch(theme, on)),
+        Trailing::MobileSwitch(on) | Trailing::MobileSwitchDoor(on) => {
+            el.child(mobile_switch(theme, on))
+        }
+        Trailing::PremiumBadge => {
+            let glyph = mobile_ink_glyph(Icon::Diamond, MOBILE_CHAT_BADGE_INK_W);
+            let star = mobile_ink_glyph(Icon::Star, MOBILE_CHAT_BADGE_STAR_INK_W);
+            el.child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .w(px(glyph))
+                    .h(px(glyph))
+                    .mt(px(MOBILE_CHAT_BADGE_MT))
+                    .mr(px(MOBILE_CHAT_BADGE_MR))
+                    .child(icons::element_silhouette(
+                        Icon::Diamond,
+                        glyph,
+                        theme.colors.text_secondary,
+                        false,
+                    ))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px((glyph - star) / 2.0))
+                            .top(px((glyph - star) / 2.0 - 0.9))
+                            .child(icons::element_selected(
+                                Icon::Star,
+                                star,
+                                theme.colors.bg_panel,
+                            )),
+                    ),
+            )
+        }
+        Trailing::None => el,
         Trailing::Radio(selected) => el.child(radio(theme, selected)),
         Trailing::Button(label) => el.child(row_button(theme, label, false)),
         Trailing::SecondaryButton(label) => el.child(row_button(theme, label, true)),
@@ -8779,59 +13882,57 @@ fn person_row<T: 'static>(
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
     let theme = props.theme;
-    let key = RowId::Indexed(id.0, id.1).key();
-    register_focus_stop(SettingsFocusStop {
-        id: key.clone(),
-        label: format!("{}: {}", person.name, action_label),
+    let node_label = register_indexed_joined_button_stop(
+        id.0,
+        id.1,
+        &[person.name, ": ", action_label],
         action,
-        segment: None,
-    });
-    let focused = props.focused_stop == Some(key.as_str());
-    let mut node = a11y::button(format!("{}: {}", person.name, action_label));
-    if !person.subtitle.is_empty() {
-        node = node.with_description(person.subtitle.to_owned());
-    }
-    node.apply(
-        div()
-            .id(id)
-            .min_h(px(ROW_MIN_H))
-            .px(px(theme.spacing.s4))
-            .py(px(theme.spacing.s1_5))
-            .flex()
-            .items_center()
-            .gap(px(theme.spacing.s3))
-            .cursor_pointer()
-            .when(focused, |el| {
-                el.bg(theme.colors.bg_search.gpui())
-                    .border_1()
-                    .border_color(theme.colors.focus_ring.gpui())
-            })
-            .hover(|style| style.bg(theme.colors.bg_search.gpui()))
-            .child(crate::avatar::element(
-                theme,
-                person.name,
-                crate::avatar::AvatarKind::Person,
-                None,
-                40.0,
-            ))
-            .child(text_block(theme, person.name.to_string(), person.subtitle.to_string()))
-            .child(
-                div()
-                    .text_color(theme.colors.accent.gpui())
-                    .text_size(px(theme.type_scale.body2))
-                    .child(action_label),
-            ),
-    )
-    .on_click(cx.listener(move |this, _event, _window, cx| {
-        on_action(this, action, cx);
-    }))
-    .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
-        if row_key_activates(event.keystroke.key.as_str()) {
-            cx.stop_propagation();
+    );
+    let focused = stop_focused_indexed(props, id.0, id.1);
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(node_label)
+        .when(!person.subtitle.is_empty(), |row| {
+            row.aria_description(person.subtitle.to_owned())
+        })
+        .min_h(px(ROW_MIN_H))
+        .px(px(theme.spacing.s4))
+        .py(px(theme.spacing.s1_5))
+        .flex()
+        .items_center()
+        .gap(px(theme.spacing.s3))
+        .cursor_pointer()
+        .when(focused, |el| {
+            el.bg(theme.colors.bg_search.gpui())
+                .border_1()
+                .border_color(theme.colors.focus_ring.gpui())
+        })
+        .hover(|style| style.bg(theme.colors.bg_search.gpui()))
+        .child(crate::avatar::element(
+            theme,
+            person.name,
+            crate::avatar::AvatarKind::Person,
+            None,
+            40.0,
+        ))
+        .child(text_block(theme, person.name.to_string(), person.subtitle.to_string()))
+        .child(
+            div()
+                .text_color(theme.colors.accent.gpui())
+                .text_size(px(theme.type_scale.body2))
+                .child(action_label),
+        )
+        .on_click(cx.listener(move |this, _event, _window, cx| {
             on_action(this, action, cx);
-        }
-    }))
-    .into_any_element()
+        }))
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _window, cx| {
+            if row_key_activates(event.keystroke.key.as_str()) {
+                cx.stop_propagation();
+                on_action(this, action, cx);
+            }
+        }))
+        .into_any_element()
 }
 
 /// A choice group, the egui segmented track whole: the
@@ -8842,38 +13943,64 @@ fn person_row<T: 'static>(
 /// primary tone over an accent detent dot, the rest
 /// regular in the secondary tone over a quiet dot, a hover
 /// wash on the unselected stops. The Advanced page's own
-/// whatNext craft, reused for auto-download rows.
-fn segmented<T: 'static>(
+/// WhatNext craft, reused for auto-download rows.
+fn segmented<T: 'static, const N: usize>(
     props: &SettingsDeepProps<'_>,
     id_prefix: &'static str,
     label: &'static str,
-    options: &[(&'static str, bool, SettingsAction)],
+    options: &[(&'static str, bool, SettingsAction); N],
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> AnyElement {
+    // Every caller names a fixed stack array at or
+    // under the inline seat width, so the registry
+    // action copy below collects no list.
+    const { assert!(N <= SEGMENT_ACTIONS_MAX, "segmented group past the inline seats") };
     let theme = props.theme;
     let current =
         options.iter().find(|(_, selected, _)| *selected).map(|(label, _, _)| *label).unwrap_or("");
     let group_label = label;
-    let actions: Vec<SettingsAction> = options.iter().map(|(_, _, action)| *action).collect();
     let count = options.len();
     let selected_index = options.iter().position(|(_, selected, _)| *selected).unwrap_or(0);
     // One registry stop for the whole radio group;
-    // the arrows move selection from there.
-    register_focus_stop(SettingsFocusStop {
-        id: id_prefix.to_owned(),
-        label: group_label.to_owned(),
-        action: actions.get(selected_index).copied().unwrap_or(SettingsAction::Back),
-        segment: Some(SegmentFocus { actions: actions.clone(), selected: selected_index }),
-    });
+    // the arrows move selection from there. The
+    // segment actions copy behind the guard into
+    // the stop's inline seats, straight from the
+    // painted options, so a duplicate group and a
+    // paint collecting nothing copy no action the
+    // registry would only drop, and an admitted
+    // group collects no action list at all.
+    register_segment_stop(
+        id_prefix,
+        || group_label,
+        options
+            .get(selected_index)
+            .map(|(_, _, action)| *action)
+            .unwrap_or(SettingsAction::Back),
+        || SegmentFocus {
+            actions: std::array::from_fn(|seat| {
+                options.get(seat).map_or(SettingsAction::Back, |(_, _, action)| *action)
+            }),
+            count: N,
+            selected: selected_index,
+        },
+    );
     let group_focused = props.focused_stop == Some(id_prefix);
-    let segments: Vec<AnyElement> = options
+    // The segment elements stand as the iterator
+    // the rail's children read whole, so the paint
+    // collects no element list to hand back.
+    let segments = options
         .iter()
         .enumerate()
         .map(|(index, (label, selected, action))| {
             let selected = *selected;
             let action = *action;
-            let actions = actions.clone();
+            // The arrow neighbours stand as copies off
+            // the painted options, so no segment
+            // element clones the whole action list to
+            // answer one step either way.
+            let next_action = options[(index + 1) % count].2;
+            let prev_action = options[(index + count - 1) % count].2;
             let node = a11y::radio(format!("{group_label}: {label}"), selected, index + 1, count);
             // The egui hover wash: the rail tone mixed
             // toward the alternate panel, unselected only.
@@ -8933,14 +14060,17 @@ fn segmented<T: 'static>(
                 if row_key_activates(key) {
                     cx.stop_propagation();
                     on_action(this, action, cx);
-                } else if let Some(target) = segment_arrow_target(key, index, count) {
+                } else if let Some(target_action) = match key {
+                    "right" | "down" => Some(next_action),
+                    "left" | "up" => Some(prev_action),
+                    _ => None,
+                } {
                     cx.stop_propagation();
-                    on_action(this, actions[target], cx);
+                    on_action(this, target_action, cx);
                 }
             }))
             .into_any_element()
-        })
-        .collect();
+        });
     div()
         .px(px(theme.spacing.s4))
         .py(px(theme.spacing.s2))
@@ -9014,10 +14144,13 @@ fn section_label(theme: Theme, label: &'static str) -> Div {
 /// Body prose at the page inset, secondary ink.
 /// The native checkbox: a 20 pt rounded square, accent
 /// filled with the check glyph while standing.
-fn checkbox(theme: Theme, checked: bool) -> Div {
+pub(crate) const CHECKBOX_SIZE: f32 = 20.0;
+pub(crate) const CHECKBOX_RADIUS: f32 = 4.0;
+
+pub(crate) fn checkbox(theme: Theme, checked: bool) -> Div {
     let colors = theme.colors;
     let mut cell =
-        div().flex_none().size(px(20.0)).rounded(px(4.0)).flex().items_center().justify_center();
+        div().flex_none().size(px(CHECKBOX_SIZE)).rounded(px(CHECKBOX_RADIUS)).flex().items_center().justify_center();
     if checked {
         cell = cell.bg(colors.accent.gpui()).child(icons::element(
             Icon::Check,
@@ -9109,10 +14242,18 @@ fn text_block(theme: Theme, title: String, subtitle: String) -> Div {
 /// Icon seat on the shared axis, secondary ink: the vector
 /// icon at menu size, or the letter mark at body size.
 fn icon_seat(theme: Theme, mark: RowMark) -> Div {
-    let seat = div().w(px(24.0)).flex_none().flex().justify_center();
+    icon_seat_sized(theme, mark, 24.0, icons::SIZE_MENU)
+}
+
+/// The icon seat at a named width and glyph edge:
+/// the root rows widen it on the mobile construction
+/// so the text seat lands where the phone frame
+/// stands it, every other row keeps the panel seat.
+fn icon_seat_sized(theme: Theme, mark: RowMark, seat_w: f32, icon_size: f32) -> Div {
+    let seat = div().w(px(seat_w)).flex_none().flex().justify_center();
     match mark {
         RowMark::Vector(icon) => {
-            seat.child(icons::element_resting(icon, icons::SIZE_MENU, theme.colors.text_secondary))
+            seat.child(icons::element_resting(icon, icon_size, theme.colors.text_secondary))
         }
         RowMark::Letter(letter) => seat
             .text_color(theme.colors.text_secondary.gpui())
@@ -9129,6 +14270,9 @@ fn icon_seat(theme: Theme, mark: RowMark) -> Div {
 /// keeps the empty seat rather than improvising a
 /// glyph, the egui decode-failure rule.
 fn adaptive_mark(theme: Theme, light: &[u8], dark: &[u8], size: f32) -> AnyElement {
+    // A stray mark size rests finite instead of
+    // painting the seat without bound.
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let bytes = if theme.scheme == Scheme::Light { light } else { dark };
     match crate::avatar::photo_source(bytes) {
         Some(source) => img(source)
@@ -9146,8 +14290,8 @@ fn adaptive_mark(theme: Theme, light: &[u8], dark: &[u8], size: f32) -> AnyEleme
 fn brand_mark(theme: Theme) -> AnyElement {
     adaptive_mark(
         theme,
-        include_bytes!("../../../packaging/icons/whatNext-256.png"),
-        include_bytes!("../../../packaging/icons/whatNext-white-256.png"),
+        include_bytes!("../../../packaging/icons/whatnext-256.png"),
+        include_bytes!("../../../packaging/icons/whatnext-white-256.png"),
         44.0,
     )
 }
@@ -9225,7 +14369,7 @@ fn link_action(theme: Theme, address: String) -> Div {
 /// when on and the tone-step track when off, the 20 pt
 /// thumb inset 3 pt riding the active end (ui-kit
 /// `switch_paint`).
-fn switch(theme: Theme, on: bool) -> Div {
+pub(crate) fn switch(theme: Theme, on: bool) -> Div {
     div()
         .flex_none()
         .w(px(theme.layout.switch_w))
@@ -9246,10 +14390,109 @@ fn switch(theme: Theme, on: bool) -> Div {
         )
 }
 
+/// The mobile switch track green: the desktop
+/// accent, and in the dark construction the
+/// frozen frame's measured #5CBD6C (92, 189,
+/// 108) over the saturated #21C063 the capture
+/// painted, the chat list unread green's own
+/// register. A custom accent stands: only the
+/// native dark accent takes the measured
+/// green. Light keeps its accent, no light
+/// phone frame stands to measure against.
+fn mobile_switch_green(theme: Theme) -> Color {
+    if theme.is_dark() && theme.colors.accent.hex == 0x21_c063 {
+        Color::opaque(0x5c_bd6c)
+    } else {
+        theme.colors.accent
+    }
+}
+
+/// The mobile switch off grey: in the dark
+/// construction the frozen frame's measured
+/// #6D7578 (109, 117, 120) for the thumb and
+/// the track outline, over the portrait faint
+/// ink the capture painted 43 units brighter.
+/// The same native dark guard as the measured
+/// green stands: a custom accent and light keep
+/// the faint ink whole.
+fn mobile_switch_grey(theme: Theme) -> Color {
+    if theme.is_dark() && theme.colors.accent.hex == 0x21_c063 {
+        Color::opaque(0x6d_7578)
+    } else {
+        theme.colors.text_faint
+    }
+}
+
+/// The mobile switch off track fill: in the
+/// dark construction the frozen frame's
+/// measured #13181C (19, 24, 28) inside the
+/// grey outline, a step under the panel
+/// ground the capture left showing through.
+/// The same native dark guard as the measured
+/// green and grey stands: a custom accent and
+/// light keep the panel ground whole.
+fn mobile_switch_off_fill(theme: Theme) -> Color {
+    if theme.is_dark() && theme.colors.accent.hex == 0x21_c063 {
+        Color::opaque(0x13_181c)
+    } else {
+        theme.colors.bg_panel
+    }
+}
+
+/// The mobile switch the frozen chat settings
+/// frame paints: a 56 by 34 capsule, the
+/// measured green track with a dark check
+/// thumb while on, the outlined track with a
+/// grey minus thumb while off, seated 17.5 pt
+/// from the right edge by the row pad. The
+/// thumb stands 26 pt inside a 4.5 pt inset at
+/// either end, the frame's disc over the 28 pt
+/// disc the capture painted to the track edge,
+/// and the check and minus glyphs stand 18 pt,
+/// the frame's bolder ink. The off outline
+/// rides inside the inset, so the off pad is
+/// the inset less the outline and the on pad
+/// is the inset whole.
+fn mobile_switch(theme: Theme, on: bool) -> Div {
+    let colors = theme.colors;
+    let green = mobile_switch_green(theme);
+    let grey = mobile_switch_grey(theme);
+    let thumb = div()
+        .size(px(MOBILE_SWITCH_THUMB))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(if on { colors.bg_panel } else { grey }.gpui())
+        .child(icons::element(
+            if on { Icon::Check } else { Icon::Minus },
+            18.0,
+            if on { green } else { colors.bg_panel },
+            true,
+        ));
+    div()
+        .flex_none()
+        .w(px(56.0))
+        .h(px(34.0))
+        .rounded_full()
+        .px(px(mobile_switch_pad(on)))
+        .flex()
+        .items_center()
+        .when(on, |track| track.justify_end())
+        .when(on, |track| track.bg(green.gpui()))
+        .when(!on, |track| {
+            track
+                .bg(mobile_switch_off_fill(theme).gpui())
+                .border_2()
+                .border_color(grey.gpui())
+        })
+        .child(thumb)
+}
+
 /// The native radio: a 20 pt ring with a 2 pt stroke and
 /// a 10 pt accent centre when standing, never a filled
 /// disc with a pale dot.
-fn radio(theme: Theme, selected: bool) -> Div {
+pub(crate) fn radio(theme: Theme, selected: bool) -> Div {
     div()
         .flex_none()
         .size(px(theme.layout.radio))
@@ -9275,27 +14518,163 @@ mod tests {
     use crate::theme::Scheme;
 
     #[test]
+    fn primitive_geometry_stands_the_native_measures() {
+        // The switch, checkbox and radio measures whole:
+        // the 46 by 26 switch capsule with its 20 pt
+        // thumb inset 3 pt at either end, the 20 pt
+        // checkbox square at a 4 pt corner, and the
+        // 20 pt radio ring around its 10 pt centre.
+        // The mobile switch keeps its own frozen-frame
+        // 56 by 34 measure beside them, never blended.
+        let theme = Theme::dark();
+        assert_eq!(theme.layout.switch_w, 46.0);
+        assert_eq!(theme.layout.switch_h, 26.0);
+        assert_eq!(theme.layout.switch_thumb, 20.0);
+        assert_eq!((theme.layout.switch_h - theme.layout.switch_thumb) / 2.0, 3.0);
+        assert_eq!(CHECKBOX_SIZE, 20.0);
+        assert_eq!(CHECKBOX_RADIUS, 4.0);
+        assert_eq!(theme.layout.radio, 20.0);
+        assert_eq!(theme.layout.radio_dot, 10.0);
+        assert_eq!(CHECKBOX_SIZE, theme.layout.radio);
+    }
+
+    #[test]
+    fn mobile_chat_rows_stand_the_frame_seats() {
+        // The frozen chat settings frame: 65 pt
+        // title-only rows, 68.5 pt with one
+        // subtitle line and 84 pt with two, the
+        // trailing seat 17.5 pt from the right
+        // edge, the icon group and divider gaps,
+        // and the measured switch green and off
+        // grey in dark only.
+        assert_eq!(MOBILE_CHAT_ROW_MIN_H, 65.0);
+        assert_eq!(MOBILE_CHAT_ROW_PAD_Y, 17.0);
+        assert_eq!(
+            MOBILE_CHAT_ROW_PAD_Y * 2.0 + MOBILE_CHAT_TITLE_LH + MOBILE_CHAT_SUBTITLE_LH,
+            68.5
+        );
+        assert_eq!(
+            MOBILE_CHAT_ROW_PAD_Y * 2.0 + MOBILE_CHAT_TITLE_LH + MOBILE_CHAT_SUBTITLE_LH * 2.0,
+            84.0
+        );
+        assert_eq!(MOBILE_CHAT_TRAILING_PAD, 17.5);
+        // The caption tracking that holds the
+        // Indonesian enter caption on its one frame
+        // line at the standing size and line height.
+        assert_eq!(MOBILE_CHAT_SUBTITLE_TRACKING, -0.7);
+        assert_eq!(MOBILE_CHAT_GROUP_GAP, 11.5);
+        assert_eq!(MOBILE_CHAT_ICON_GROUP_GAP, 13.5);
+        assert_eq!(MOBILE_CHAT_DIVIDER_GAP, 9.0);
+        assert_eq!(MOBILE_CHAT_DIVIDER_H, 0.5);
+        // The default reactions marks paint at the
+        // frame ink widths: the smiley 21.5 pt in
+        // its seat and the filled diamond badge
+        // 18 pt with its 7 pt star cut out at the
+        // trailing seat, each glyph times its
+        // asset ink fraction landing on the width,
+        // and the unmeasured chat marks keep the
+        // standing glyph edge.
+        for (icon, glyph, ink_w) in [
+            (Icon::Smile, mobile_chat_row_glyph(Icon::Smile), 21.5),
+            (
+                Icon::Diamond,
+                mobile_ink_glyph(Icon::Diamond, MOBILE_CHAT_BADGE_INK_W),
+                MOBILE_CHAT_BADGE_INK_W,
+            ),
+            (
+                Icon::Star,
+                mobile_ink_glyph(Icon::Star, MOBILE_CHAT_BADGE_STAR_INK_W),
+                MOBILE_CHAT_BADGE_STAR_INK_W,
+            ),
+        ] {
+            let (min_x, _, max_x, _) = icons::ink_bounds(icon, false).expect("chat ink");
+            let painted = glyph * icon.optical() * (max_x - min_x) / icons::VIEW_BOX;
+            assert!((painted - ink_w).abs() < 0.01, "{icon:?} ink {painted}");
+        }
+        assert_eq!(mobile_chat_row_glyph(Icon::Update), MOBILE_ICON_SIZE);
+        assert_eq!(MOBILE_CHAT_BADGE_MR, 0.9);
+        assert_eq!(MOBILE_CHAT_BADGE_MT, -1.6);
+        // The switch thumb stands the same inset
+        // at either end: the on pad is the inset
+        // whole and the off pad plus its outline
+        // is the inset, so neither disc rests
+        // nearer its track edge than the other.
+        assert_eq!(MOBILE_SWITCH_THUMB, 26.0);
+        assert_eq!(MOBILE_SWITCH_THUMB_INSET, 4.5);
+        assert_eq!(mobile_switch_pad(true), 4.5);
+        assert_eq!(
+            mobile_switch_pad(false) + MOBILE_SWITCH_OFF_BORDER,
+            4.5
+        );
+        assert_eq!(
+            mobile_divider_ink(Theme::dark()),
+            Color::opaque(0x23_282c)
+        );
+        assert_eq!(
+            mobile_divider_ink(Theme::light()),
+            Theme::light().colors.hairline
+        );
+        assert_eq!(
+            mobile_switch_grey(Theme::dark()),
+            Color::opaque(0x6d_7578)
+        );
+        assert_eq!(
+            mobile_switch_grey(Theme::light()),
+            Theme::light().colors.text_faint
+        );
+        assert_eq!(
+            mobile_switch_green(Theme::dark()),
+            Color::opaque(0x5c_bd6c)
+        );
+        assert_eq!(
+            mobile_switch_green(Theme::light()),
+            Theme::light().colors.accent
+        );
+        let mut custom = Theme::dark();
+        custom.colors.accent = Color::opaque(0x11_2233);
+        assert_eq!(mobile_switch_green(custom), Color::opaque(0x11_2233));
+        assert_eq!(mobile_switch_grey(custom), custom.colors.text_faint);
+        assert_eq!(
+            mobile_switch_off_fill(Theme::dark()),
+            Color::opaque(0x13_181c)
+        );
+        assert_eq!(
+            mobile_switch_off_fill(Theme::light()),
+            Theme::light().colors.bg_panel
+        );
+        assert_eq!(mobile_switch_off_fill(custom), custom.colors.bg_panel);
+    }
+
+    #[test]
     fn pages_drill_and_whatnext_stays_separate() {
         assert_eq!(SettingsPage::Root.parent(), None);
         assert_eq!(
             SettingsPage::PrivacyAudience(AudienceKind::Status).parent(),
             Some(SettingsPage::Privacy)
         );
-        assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::CustomTheme));
+        assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::Appearance));
         assert_eq!(SettingsPage::Storage.parent(), Some(SettingsPage::Chats));
         assert_eq!(SettingsPage::CustomTheme.parent(), Some(SettingsPage::Advanced));
         assert_eq!(SettingsPage::AppLockSetup.parent(), Some(SettingsPage::Advanced));
         for page in [SettingsPage::Advanced, SettingsPage::CustomTheme, SettingsPage::AppLockSetup]
         {
-            assert!(page.is_whatnext(), "{page:?} is a whatNext page");
+            assert!(page.is_whatnext(), "{page:?} is a WhatNext page");
         }
-        for page in [SettingsPage::Profile, SettingsPage::Privacy, SettingsPage::Chats] {
+        for page in [
+            SettingsPage::Profile,
+            SettingsPage::Privacy,
+            SettingsPage::Chats,
+            SettingsPage::Appearance,
+            SettingsPage::AppIcon,
+            SettingsPage::Wallpaper,
+        ] {
             assert!(!page.is_whatnext(), "{page:?} is a WhatsApp page");
         }
         // The root rows stand in the egui panel order
         // whole, one flat list: no Account, Storage,
-        // Custom theme or App lock row, and Advanced
-        // between Keyboard shortcuts and Help. Profile
+        // Custom theme or App lock row, Linked devices
+        // closing the WhatsApp rows, and Advanced
+        // between it and Help. Profile
         // and Keyboard shortcuts open their surfaces
         // directly, the egui rows with no page behind
         // them; no shortcuts page stands to drill into.
@@ -9309,6 +14688,7 @@ mod tests {
                 SettingsAction::OpenPage(SettingsPage::Chats),
                 SettingsAction::OpenPage(SettingsPage::Notifications),
                 SettingsAction::OpenShortcutsDialog,
+                SettingsAction::OpenPage(SettingsPage::LinkedDevices),
                 SettingsAction::OpenPage(SettingsPage::Advanced),
                 SettingsAction::OpenPage(SettingsPage::Help),
             ]
@@ -9319,6 +14699,364 @@ mod tests {
         let mut state = SettingsDeepState::default();
         assert!(!state.apply(SettingsAction::OpenShortcutsDialog));
         assert_eq!(state.page, SettingsPage::Root);
+    }
+
+    #[test]
+    fn shared_pages_back_through_the_door_that_opened_them() {
+        // The wallpaper picker is the one page both
+        // families drill into: Appearance on the
+        // WhatsApp side, Custom theme on the WhatNext
+        // side. Back through the wrong door would land
+        // a Custom theme reader on the WhatsApp
+        // Appearance page they never visited, mixing
+        // the two families the module keeps apart.
+        let mut state =
+            SettingsDeepState { page: SettingsPage::CustomTheme, ..Default::default() };
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Wallpaper)));
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::CustomTheme);
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Advanced);
+        let mut state =
+            SettingsDeepState { page: SettingsPage::Appearance, ..Default::default() };
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Wallpaper)));
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Appearance);
+        // Storage drills from Chats on the desktop panel
+        // and from the mobile root; each door gets its
+        // own Back, and a direct landing with no door
+        // recorded keeps the parent rule.
+        let mut state = SettingsDeepState::default();
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Storage)));
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Root);
+        let mut state = SettingsDeepState { page: SettingsPage::Chats, ..Default::default() };
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Storage)));
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Chats);
+        let mut state = SettingsDeepState { page: SettingsPage::Wallpaper, ..Default::default() };
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Appearance);
+        // A stale door never reroutes a later page: the
+        // origin clears on the next open and on Back.
+        let mut state = SettingsDeepState { page: SettingsPage::CustomTheme, ..Default::default() };
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Wallpaper)));
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Chats)));
+        assert_eq!(state.page_origin, None);
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Root);
+    }
+
+    #[test]
+    fn whatnext_rows_stay_off_whatsapp_pages_and_version_has_one_source() {
+        // The WhatNext controls (renderer statement,
+        // render scale, frame cap, animations, increase
+        // contrast, debug
+        // logging, media quality, cache size, language)
+        // paint on Advanced alone; no WhatsApp page
+        // body names one, and Advanced names no
+        // WhatsApp account control in return.
+        let whole = include_str!(concat!("settings_deep", ".rs"));
+        let src =
+            whole.split(concat!("#[cfg(test)]", "\nmod tests")).next().expect("production source");
+        let body_of = |start: &str, end: &str| {
+            let from = src.find(start).expect("body start");
+            let to = from + src[from..].find(end).expect("body end");
+            &src[from..to]
+        };
+        let advanced = body_of("fn advanced_body", "fn gradient_stop_editor");
+        for row in [
+            "settings-advanced-render-scale",
+            "settings-advanced-frame-cap",
+            "settings-advanced-animations",
+            "settings-advanced-high-contrast",
+            "settings-advanced-debug",
+            "settings-advanced-media-quality",
+            "settings-advanced-cache",
+            "\"advanced_page.renderer\"",
+            "\"advanced_page.debug\"",
+            "\"advanced_page.media_quality\"",
+        ] {
+            assert!(advanced.contains(row), "{row} stands on Advanced");
+            assert_eq!(src.matches(row).count(), 1, "{row} paints nowhere else");
+        }
+        for gone in [
+            "SettingToggle::EnterToSend",
+            "SettingToggle::ReadReceipts",
+            "SettingToggle::ChatDoodle",
+            "SettingsPage::Privacy",
+            "SettingsPage::Chats",
+            "SettingsPage::Notifications",
+        ] {
+            assert!(!advanced.contains(gone), "{gone} stays off Advanced");
+        }
+        // The About version has one source: the caller
+        // feeds the crate version, the Help index and
+        // the About sub-page both read that prop, and
+        // no version literal stands in this module to
+        // drift from the Cargo version on a bump.
+        let help = body_of("fn help_body", "fn advanced_body");
+        assert_eq!(help.matches(concat!("props.", "version")).count(), 2, "index and About read the prop");
+        let shell = include_str!(concat!("shell", ".rs"));
+        assert!(
+            shell.contains(concat!("props.version = Some(env!(\"CARGO_PKG_", "VERSION\"))")),
+            "the shell feeds the crate version"
+        );
+        assert!(
+            shell.contains(concat!("current_version: env!(\"CARGO_PKG_", "VERSION\")")),
+            "the update dialog reads the same crate version"
+        );
+        assert!(
+            !src.contains(concat!("\"0.", "2.0\"")),
+            "no hardcoded version literal in production"
+        );
+        // The About facts stay honest: MIT, the public
+        // author name, GPUI named as the interface, and
+        // the unofficial note keeping the two owners
+        // apart on the WhatsApp help page.
+        for fact in [
+            "\"MIT\"",
+            "\"t3z4\"",
+            concat!("GPUI for the ", "interface"),
+            concat!("not affiliated with, endorsed by, or ", "sponsored by"),
+            concat!("not this ", "app."),
+        ] {
+            assert!(help.contains(fact), "{fact} stands on the Help pages");
+        }
+    }
+
+    #[test]
+    fn mobile_root_rows_stand_in_the_frozen_frame_order() {
+        // The landing frame rows then the scrolled frame
+        // rows, whole, with Help and Advanced closing.
+        let titles: Vec<&str> = MOBILE_ROOT_ROWS.iter().map(|entry| entry.title).collect();
+        assert_eq!(
+            titles,
+            [
+                "Subscription",
+                "Linked devices",
+                "Account",
+                "Privacy",
+                "Lists",
+                "Chats",
+                "Appearance",
+                "Broadcasts",
+                "Events",
+                "Notifications",
+                "Storage and data",
+                "Parental controls",
+                "Accessibility",
+                "App language",
+                "Help and feedback",
+                "Advanced",
+            ]
+        );
+        // Every row carries its own stop id, so the
+        // Advanced doors never share a focus stop.
+        let mut ids: Vec<&str> = MOBILE_ROOT_ROWS.iter().map(|entry| entry.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), MOBILE_ROOT_ROWS.len());
+        // The unbacked doors drill to their unavailable
+        // page and back to the root.
+        for kind in RootDoorKind::ALL {
+            let page = SettingsPage::RootDoor(kind);
+            assert_eq!(page.parent(), Some(SettingsPage::Root));
+            assert_eq!(page.title(), kind.title());
+            assert!(!page.is_whatnext());
+        }
+        // The scrolled offset clears the account block
+        // and four 78 pt rows, keeping the Privacy
+        // subtitle sliver over Lists.
+        assert!(MOBILE_ROOT_SCROLLED_OFFSET > 4.0 * MOBILE_PANEL_ROW_H);
+        assert!(MOBILE_ROOT_SCROLLED_OFFSET < 5.0 * MOBILE_PANEL_ROW_H + 239.5);
+    }
+
+    #[test]
+    fn wired_root_doors_stand_on_real_data() {
+        // The Lists, Broadcasts and QR doors paint the
+        // backend's own rows and code, the Account rows
+        // state their specific reasons, and only
+        // Subscription, Events and Parental controls
+        // keep the generic unavailable line.
+        assert_eq!(
+            contact_qr_payload("+1 000-000-0000").as_deref(),
+            Some("https://wa.me/10000000000"),
+            "the contact code encodes the digits alone"
+        );
+        assert_eq!(contact_qr_payload(""), None, "no number, no code");
+        assert_eq!(contact_qr_payload("no digits"), None);
+        let src = include_str!("settings_deep.rs");
+        let start = src.find("fn root_door_body").expect("root door body");
+        let end = start + src[start..].find("fn contact_qr_card").expect("qr card");
+        let body = &src[start..end];
+        for paint in [
+            "props.custom_lists",
+            "SettingsAction::OpenList(index)",
+            "SettingsAction::CreateList",
+            "props.broadcast_lists",
+            "SettingsAction::OpenBroadcasts",
+            "contact_qr_payload",
+            "SettingsAction::DoorNotice(notice_key)",
+            "shell.settings_two_step_unavailable",
+        ] {
+            assert!(body.contains(paint), "{paint} stands on its door page");
+        }
+        assert_eq!(
+            body.matches("settings.door_unavailable").count(),
+            1,
+            "the generic line stands only on the unbacked doors"
+        );
+    }
+
+    #[test]
+    fn appearance_door_opens_the_native_page_not_custom_theme() {
+        // The mobile root Appearance row opens the
+        // native page, never the WhatNext Custom theme
+        // page inside Advanced.
+        let entry = MOBILE_ROOT_ROWS
+            .iter()
+            .find(|entry| entry.id == "settings-root-appearance")
+            .expect("appearance root row");
+        assert_eq!(
+            entry.action,
+            SettingsAction::OpenPage(SettingsPage::Appearance)
+        );
+        assert_eq!(SettingsPage::Appearance.parent(), Some(SettingsPage::Root));
+        assert_eq!(SettingsPage::Appearance.title(), "Appearance");
+        assert_eq!(
+            SettingsPage::Appearance.title_key(),
+            "settings.mobile_appearance"
+        );
+        assert_eq!(SettingsPage::AppIcon.parent(), Some(SettingsPage::Appearance));
+        assert_eq!(SettingsPage::AppIcon.title(), "App icon");
+        // The page stands the root subtitle order whole
+        // (chat theme, app icon, app theme) over the
+        // standing levers, and no custom theme control
+        // rides it.
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let start = src.find("fn appearance_body").expect("appearance body");
+        let end = start + src[start..].find("fn app_icon_body").expect("app icon body");
+        let body = &src[start..end];
+        let order = [
+            "settings-appearance-chat-theme",
+            "settings-appearance-app-icon",
+            "settings-appearance-app-theme",
+        ];
+        let positions: Vec<usize> =
+            order.iter().map(|id| body.find(id).expect("row stands")).collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "subtitle order");
+        assert!(body.contains("SettingsPage::Wallpaper"), "chat theme drills");
+        assert!(body.contains("SettingsPage::AppIcon"), "app icon drills");
+        assert!(body.contains("OpenThemeDialog"), "app theme opens the dialog");
+        for gone in ["CustomTheme", "Gradient", "AccentChoice", "RadiusPreset"] {
+            assert!(!body.contains(gone), "{gone} stays off the native page");
+        }
+        // The mobile panel paints the mobile row
+        // anatomy, not the desktop nav row: the gate
+        // stands in the body, and the mobile rows
+        // carry no chevron, the notifications page
+        // construction beside it.
+        assert!(body.contains("mobile_panel(props.theme)"), "mobile gate stands");
+        let mobile_start = body.find("fn mobile_appearance_body").expect("mobile body");
+        let mobile = &body[mobile_start..];
+        assert_eq!(mobile.matches("mobile_chat_row(").count(), 3, "three mobile rows");
+        assert_eq!(mobile.matches("Trailing::None").count(), 3, "no chevron rows");
+        assert!(!mobile.contains("nav_row("), "no desktop nav row on mobile");
+        assert!(!mobile.contains("Chevron"), "no chevron on mobile");
+        // Back walks Wallpaper to Appearance to Root,
+        // and the theme dialog ask settles nothing here.
+        let mut state =
+            SettingsDeepState { page: SettingsPage::Wallpaper, ..Default::default() };
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Appearance);
+        assert!(!state.apply(SettingsAction::OpenThemeDialog));
+        assert_eq!(state.page, SettingsPage::Appearance);
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Root);
+    }
+
+    #[test]
+    fn mobile_root_glyph_subset_paints_real_paths_at_the_frame_seats() {
+        // Every mobile root row mark paints real
+        // registry paths in both states, ink inside the
+        // shared grid: the WDS marks read their verbatim
+        // SVG files and the rest read the extracted
+        // Material outlines, no traced path and no glyph
+        // fallback. The measured rows land their ink on
+        // the frozen frame widths the seat table names.
+        let measured = [
+            (Icon::Diamond, 20.5),
+            (Icon::Devices, 21.5),
+            (Icon::Key, 24.5),
+            (Icon::Lock, 17.5),
+            (Icon::SwitchAccount, 22.0),
+            (Icon::ChatLines, 23.0),
+            (Icon::Palette, 21.5),
+            (Icon::BroadcastMessage, 22.5),
+            (Icon::CalendarMonth, 19.5),
+            (Icon::Bell, 17.5),
+            (Icon::DataUsage, 21.5),
+            (Icon::ShieldPerson, 17.5),
+            (Icon::AccessibilityNew, 19.0),
+            (Icon::Language, 22.0),
+        ];
+        for entry in MOBILE_ROOT_ROWS {
+            let icon = entry.icon;
+            for selected in [false, true] {
+                let paths = icon.paths(selected);
+                assert!(!paths.is_empty(), "{icon:?} paths stand");
+                assert!(
+                    paths.iter().all(|path| !path.data.is_empty()),
+                    "{icon:?} path data stands"
+                );
+                let (min_x, min_y, max_x, max_y) =
+                    icons::ink_bounds(icon, selected).expect("ink bounds stand");
+                assert!(
+                    min_x >= 0.0 && min_y >= 0.0 && max_x <= icons::VIEW_BOX
+                        && max_y <= icons::VIEW_BOX && max_x > min_x && max_y > min_y,
+                    "{icon:?} ink inside the grid"
+                );
+            }
+            if icon.is_wds() {
+                let bytes = icon.svg_bytes(false).expect("WDS svg bytes stand");
+                let stem = icon.svg_stem(false).expect("WDS stem stands");
+                let text = std::str::from_utf8(bytes).expect("WDS svg is text");
+                assert!(text.contains(stem), "{icon:?} file names its stem");
+            }
+        }
+        for (icon, ink_w) in measured {
+            let (min_x, _, max_x, _) = icons::ink_bounds(icon, false).expect("ink");
+            let painted =
+                mobile_root_row_glyph(icon) * icon.optical() * (max_x - min_x) / icons::VIEW_BOX;
+            assert!((painted - ink_w).abs() < 0.01, "{icon:?} ink {painted}");
+        }
+    }
+
+    #[test]
+    fn linked_devices_page_drills_and_log_out_stays_with_the_caller() {
+        assert_eq!(SettingsPage::LinkedDevices.parent(), Some(SettingsPage::Root));
+        assert_eq!(SettingsPage::LinkedDevices.title(), "Linked devices");
+        assert_eq!(SettingsPage::LinkedDevices.title_key(), "connect.linked_devices");
+        assert!(!SettingsPage::LinkedDevices.is_whatnext());
+        // The log out tap settles nothing here: the
+        // caller confirms and runs the backend log out,
+        // so the standing page never moves behind it.
+        let mut state =
+            SettingsDeepState { page: SettingsPage::LinkedDevices, ..Default::default() };
+        assert!(!state.apply(SettingsAction::LogOutLinkedDevice(0)));
+        assert_eq!(state.page, SettingsPage::LinkedDevices);
+        // Loading, empty and the standing list are the
+        // three paints, named in the body whole: no
+        // device row stands behind the first two.
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let start = src.find("fn linked_devices_body").expect("linked devices body");
+        let end = start + src[start..].find("fn linked_device_row").expect("device row");
+        let body = &src[start..end];
+        for paint in ["settings.linked_loading", "settings.linked_none", "linked_device_row"] {
+            assert!(body.contains(paint), "{paint} stands on the page");
+        }
+        assert!(body.contains("settings.linked_other_note"), "the phone note closes the page");
     }
 
     #[test]
@@ -9455,13 +15193,15 @@ mod tests {
         // the session has not fetched yet and its picker
         // checks no radio; the default state here claimed
         // Everyone on every row instead. The status
-        // audience keeps its my-contacts standing, the
-        // egui status default whole.
+        // audience stands unfetched the same way: an
+        // unobserved record is not the my-contacts
+        // default, and its page stands down whole.
         let mut state = SettingsDeepState::default();
         for kind in [
             AudienceKind::LastSeen,
             AudienceKind::ProfilePhoto,
             AudienceKind::About,
+            AudienceKind::Status,
             AudienceKind::Groups,
             AudienceKind::Calls,
         ] {
@@ -9469,7 +15209,6 @@ mod tests {
             assert_eq!(audience_value(state.audience(kind), Locale::En), "-");
         }
         assert_eq!(state.online, None);
-        assert_eq!(state.audience(AudienceKind::Status), Some(Audience::MyContacts));
         assert_eq!(audience_value(Some(Audience::Nobody), Locale::En), "Nobody");
         // A pick lands as the known audience the row and
         // the picker then read.
@@ -9518,7 +15257,7 @@ mod tests {
             kind: AudienceKind::Status,
             audience: Audience::OnlyShareWith,
         }));
-        assert_eq!(state.status_audience, Audience::OnlyShareWith);
+        assert_eq!(state.status_audience, Some(Audience::OnlyShareWith));
         assert!(!state.apply(SettingsAction::ClearAllChats));
         assert!(!state.apply(SettingsAction::UnblockContact(0)));
         assert!(!state.apply(SettingsAction::OpenHelpCenter));
@@ -9527,8 +15266,8 @@ mod tests {
     #[test]
     fn spell_personal_parses_like_egui() {
         assert_eq!(
-            parse_spell_personal("whatNext, folk  whatNext\nSpringfield,"),
-            vec!["Springfield", "folk", "whatNext"]
+            parse_spell_personal("WhatNext, folk  WhatNext\nSpringfield,"),
+            vec!["Springfield", "WhatNext", "folk"]
         );
         assert!(parse_spell_personal(" , ").is_empty());
     }
@@ -9589,32 +15328,1452 @@ mod tests {
         assert_eq!(segment_arrow_target("enter", 0, 3), None);
         // The collector dedups by id and keeps painted
         // order; a segment stop arrows from its
-        // selected segment.
-        let stop = |id: &str| SettingsFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action: SettingsAction::Back,
-            segment: None,
-        };
-        let ((), stops) = collect_focus_stops(|| {
-            register_focus_stop(stop("a"));
-            register_focus_stop(stop("b"));
-            register_focus_stop(stop("a"));
+        // selected segment. The dedup guard stands
+        // before the label read, so a duplicate and a
+        // paint collecting nothing read no caller
+        // wording and intern no pair.
+        let labels = std::cell::Cell::new(0);
+        register_button_stop(
+            "c",
+            || {
+                labels.set(labels.get() + 1);
+                "C"
+            },
+            SettingsAction::Back,
+        );
+        register_indexed_button_stop(
+            "row",
+            1,
+            || {
+                labels.set(labels.get() + 1);
+                "Row"
+            },
+            SettingsAction::Back,
+        );
+        assert_eq!(labels.get(), 0, "no collection reads no caller wording");
+        let ((), stops) = collect_focus_stops(SettingsFocusStops::default(), None, || {
+            register_button_stop(
+                "c",
+                || {
+                    labels.set(labels.get() + 1);
+                    "C"
+                },
+                SettingsAction::Back,
+            );
+            register_button_stop(
+                "c",
+                || {
+                    labels.set(labels.get() + 1);
+                    "C again"
+                },
+                SettingsAction::Back,
+            );
+            register_indexed_button_stop(
+                "row",
+                1,
+                || {
+                    labels.set(labels.get() + 1);
+                    "Row"
+                },
+                SettingsAction::Back,
+            );
+            register_indexed_button_stop(
+                "row",
+                1,
+                || {
+                    labels.set(labels.get() + 1);
+                    "Row again"
+                },
+                SettingsAction::Back,
+            );
+            register_indexed_button_stop("row", 10, || "Row ten", SettingsAction::Back);
         });
-        assert_eq!(stops.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
-        let group = SettingsFocusStop {
-            id: "group".to_owned(),
-            label: "Group".to_owned(),
-            action: SettingsAction::Back,
-            segment: Some(SegmentFocus {
-                actions: vec![
+        assert_eq!(labels.get(), 2, "each duplicate reads no caller wording");
+        assert_eq!(
+            stops.iter().map(|s| &*s.id).collect::<Vec<_>>(),
+            ["c", "row-1", "row-10"]
+        );
+        assert!(indexed_id_matches("row-1", "row", 1));
+        assert!(indexed_id_matches("row-0", "row", 0));
+        assert!(!indexed_id_matches("row-01", "row", 1), "no leading zero");
+        assert!(!indexed_id_matches("row-edit-1", "row", 1), "no longer prefix");
+        assert!(!indexed_id_matches("row-", "row", 0));
+        // The indexed id hashes its prefix, dash
+        // and digits in spelling order under the
+        // one hash its whole spelling seats under,
+        // the zero and the two-digit index
+        // included, and a prefix past every stack
+        // spelling matches and builds exact from
+        // its parts with nothing formatted whole
+        // ahead of the guard.
+        assert_eq!(&*StopId::Indexed("row", 0).build(), "row-0");
+        assert_eq!(&*StopId::Indexed("row", 10).build(), "row-10");
+        assert_eq!(StopId::Indexed("row", 10).hash(), hash_id("row-10"));
+        assert!(StopId::Indexed("row", 10).matches("row-10"));
+        assert!(!StopId::Indexed("row", 10).matches("row-1"));
+        let wide = "p".repeat(240);
+        assert_eq!(&*StopId::Indexed(&wide, 7).build(), format!("{wide}-7"));
+        assert_eq!(StopId::Indexed(&wide, 7).hash(), hash_id(&format!("{wide}-7")));
+        assert!(StopId::Indexed(&wide, 7).matches(&format!("{wide}-7")));
+        // The formatted label joins its parts whole
+        // into the registry allocation, the colon
+        // pair and the dial digit alike, a template
+        // naming its digit twice joins every seat,
+        // and a wide name or template inside the
+        // stack spelling still lands exact in the
+        // one registry allocation, with no concat
+        // or replace string built whole.
+        assert_eq!(&*joined_label(&["Copy", ": ", "+62 812"]), "Copy: +62 812");
+        assert_eq!(&*digit_label_parts("Digit {digit} of {digit}", "7"), "Digit 7 of 7");
+        assert_eq!(&*digit_label_parts("Digit", "7"), "Digit");
+        let wide_name = "n".repeat(200);
+        assert_eq!(
+            &*joined_label(&[&wide_name, ": ", "Unblock"]),
+            format!("{wide_name}: Unblock")
+        );
+        let wide_template = format!("{} {{digit}}", "t".repeat(200));
+        assert_eq!(
+            &*digit_label_parts(&wide_template, "7"),
+            format!("{} 7", "t".repeat(200))
+        );
+        // Past the narrow stack tiers the wide
+        // label, dial template and indexed spelling
+        // land part by part on the stack spelling
+        // tiered to their width and copy once into
+        // the one exact registry allocation, no
+        // standing scratch growing on the first
+        // wide spelling or one wider than retained,
+        // reserving past it, standing empty between
+        // labels or borrowed across the join, and
+        // still read back exact whole at every tier
+        // edge and a narrower width past a wider
+        // one alike.
+        for width in [64usize, 65, 256, 257, 512, 513, 1024] {
+            let name = "n".repeat(width - 9);
+            assert_eq!(
+                &*joined_label(&[&name, ": ", "Unblock"]),
+                format!("{name}: Unblock"),
+                "the tiered spelling joins exact at {width} bytes"
+            );
+        }
+        let wider_name = "n".repeat(600);
+        assert_eq!(
+            &*joined_label(&[&wider_name, ": ", "Unblock"]),
+            format!("{wider_name}: Unblock")
+        );
+        let wider_template = format!("{} {{digit}}", "t".repeat(600));
+        assert_eq!(
+            &*digit_label_parts(&wider_template, "7"),
+            format!("{} 7", "t".repeat(600))
+        );
+        let wider_prefix = "p".repeat(600);
+        assert_eq!(
+            &*StopId::Indexed(&wider_prefix, 7).build(),
+            format!("{wider_prefix}-7")
+        );
+        let wide_again = "n".repeat(520);
+        assert_eq!(
+            &*joined_label(&[&wide_again, ": ", "Unblock"]),
+            format!("{wide_again}: Unblock")
+        );
+        // A spelling past the stack width joins in
+        // one exact string standing as the boxed
+        // spelling the registry allocation
+        // converts from whole on every repeat,
+        // the dial template and indexed spelling
+        // past the width alike, and the next wide
+        // spelling under it joins on the tiered
+        // stack whole behind them.
+        let huge_name = "n".repeat(1500);
+        for _ in 0..2 {
+            assert_eq!(
+                &*joined_label(&[&huge_name, ": ", "Unblock"]),
+                format!("{huge_name}: Unblock")
+            );
+        }
+        let huge_template = format!("{} {{digit}}", "t".repeat(1500));
+        assert_eq!(
+            &*digit_label_parts(&huge_template, "7"),
+            format!("{} 7", "t".repeat(1500))
+        );
+        let huge_prefix = "p".repeat(1500);
+        assert_eq!(
+            &*StopId::Indexed(&huge_prefix, 7).build(),
+            format!("{huge_prefix}-7")
+        );
+        assert_eq!(
+            &*joined_label(&[&wide_again, ": ", "Unblock"]),
+            format!("{wide_again}: Unblock")
+        );
+        // A replayed page shares each admitted stop's
+        // standing interned id and label pair whole,
+        // the joined, dial and wide labels included,
+        // instead of copying the pair into fresh
+        // registry allocations each frame.
+        let paint = |person_word: &'static str, button_word: &'static str| {
+            register_button_stop("c", || button_word, SettingsAction::Back);
+            register_indexed_joined_button_stop(
+                "person",
+                0,
+                &["Ana", ": ", person_word],
+                SettingsAction::Back,
+            );
+            register_digit_button_stop(
+                "settings-app-lock-digit",
+                7,
+                Locale::En,
+                7,
+                SettingsAction::PinDigit(7),
+            );
+            register_indexed_joined_button_stop(
+                "device",
+                0,
+                &[wide_name.as_str(), ": ", "Log out"],
+                SettingsAction::Back,
+            );
+        };
+        let ((), first) =
+            collect_focus_stops(SettingsFocusStops::default(), None, || paint("Block", "C"));
+        assert_eq!(&*first[1].label, "Ana: Block");
+        assert_eq!(&*first[2].label, "Digit 7");
+        let first_pairs: Vec<_> =
+            first.iter().map(|stop| (stop.id.clone(), stop.label.clone())).collect();
+        let ((), replay) = collect_focus_stops(first, None, || paint("Block", "C"));
+        for (stop, (id, label)) in replay.iter().zip(&first_pairs) {
+            assert!(std::rc::Rc::ptr_eq(&stop.id, id), "the replay shares the id");
+            assert!(std::rc::Rc::ptr_eq(&stop.label, label), "the replay shares the label");
+        }
+        // A moved label keeps its standing id and
+        // interns its new words, the joined label
+        // alike, while the stops behind it still
+        // share whole.
+        let ((), moved) = collect_focus_stops(replay, None, || paint("Unblock", "C moved"));
+        assert!(std::rc::Rc::ptr_eq(&moved[0].id, &first_pairs[0].0));
+        assert!(!std::rc::Rc::ptr_eq(&moved[0].label, &first_pairs[0].1));
+        assert_eq!(&*moved[0].label, "C moved");
+        assert!(std::rc::Rc::ptr_eq(&moved[1].id, &first_pairs[1].0));
+        assert!(!std::rc::Rc::ptr_eq(&moved[1].label, &first_pairs[1].1));
+        assert_eq!(&*moved[1].label, "Ana: Unblock");
+        assert!(std::rc::Rc::ptr_eq(&moved[2].label, &first_pairs[2].1));
+        // A stop landing ahead of the standing stops
+        // on its first frame shares the standing pair
+        // behind it whole off the index, with no scan
+        // spending itself to the standing end and no
+        // fresh intern for a stop already standing.
+        let ((), landed) = collect_focus_stops(moved, None, || {
+            register_button_stop("new", || "New", SettingsAction::Back);
+            paint("Unblock", "C moved");
+        });
+        assert_eq!(&*landed[0].id, "new");
+        assert!(
+            std::rc::Rc::ptr_eq(&landed[1].id, &first_pairs[0].0),
+            "the stops behind a landing share"
+        );
+        let landed_pairs: Vec<_> =
+            landed.iter().map(|stop| (stop.id.clone(), stop.label.clone())).collect();
+        let ((), settled) = collect_focus_stops(landed, None, || {
+            register_button_stop("new", || "New", SettingsAction::Back);
+            paint("Unblock", "C moved");
+        });
+        for (stop, (id, label)) in settled.iter().zip(&landed_pairs) {
+            assert!(std::rc::Rc::ptr_eq(&stop.id, id), "the settled page shares the id");
+            assert!(
+                std::rc::Rc::ptr_eq(&stop.label, label),
+                "the settled page shares the label"
+            );
+        }
+        // A page step naming the standing stops in
+        // another order shares each pair whole off
+        // the index the same way.
+        let ((), stepped) = collect_focus_stops(settled, None, || {
+            paint("Unblock", "C moved");
+            register_button_stop("new", || "New", SettingsAction::Back);
+        });
+        assert!(std::rc::Rc::ptr_eq(&stepped[0].id, &landed_pairs[1].0));
+        assert!(std::rc::Rc::ptr_eq(&stepped[4].id, &landed_pairs[0].0));
+        assert!(std::rc::Rc::ptr_eq(&stepped[4].label, &landed_pairs[0].1));
+        // The dial label reads its catalog template
+        // in either locale through the registration
+        // itself.
+        let ((), dial) = collect_focus_stops(SettingsFocusStops::default(), None, || {
+            register_digit_button_stop(
+                "settings-app-lock-digit",
+                0,
+                Locale::Id,
+                0,
+                SettingsAction::PinDigit(0),
+            );
+        });
+        assert_eq!(&*dial[0].label, "Angka 0");
+        // The dedup index answers whole past a long
+        // run, a literal and an indexed spelling of
+        // one id standing as the same stop, and the
+        // joined wording reads from the label the
+        // registry holds, a duplicate and a paint
+        // collecting nothing joining their own parts.
+        let (wording, indexed) = collect_focus_stops(SettingsFocusStops::default(), None, || {
+            for index in 0..80 {
+                register_indexed_button_stop("row", index, || "Row", SettingsAction::Back);
+            }
+            register_button_stop("row-79", || "Literal again", SettingsAction::Back);
+            register_indexed_button_stop("row", 0, || "Row again", SettingsAction::Back);
+            register_joined_button_stop(
+                "person-row",
+                &["Ana", ": ", "Block"],
+                SettingsAction::Back,
+            )
+        });
+        assert_eq!(indexed.len(), 81, "the index admits each id once");
+        assert_eq!(&*wording, "Ana: Block");
+        assert_eq!(&*indexed[80].label, &*wording);
+        assert_eq!(indexed[80].word.as_deref(), Some(&*wording));
+        assert!(indexed[0].word.is_none(), "a stop no row stamps converts no wording");
+        let (duplicate, _) = collect_focus_stops(indexed, None, || {
+            register_joined_button_stop(
+                "person-row",
+                &["Ana", ": ", "Block"],
+                SettingsAction::Back,
+            );
+            register_joined_button_stop(
+                "person-row",
+                &["Ana", ": ", "Unblock"],
+                SettingsAction::Back,
+            )
+        });
+        assert_eq!(&*duplicate, "Ana: Unblock", "a duplicate joins its own parts");
+        assert_eq!(
+            &*register_joined_button_stop(
+                "person-row",
+                &["Ana", ": ", "Block"],
+                SettingsAction::Back
+            ),
+            "Ana: Block",
+            "a paint collecting nothing joins its own parts"
+        );
+        // A duplicate naming other wide words and
+        // a paint collecting nothing join their
+        // parts straight into the wording
+        // allocation itself, on the tiered stack
+        // spelling at or under the stack width and
+        // in the exact string it converts from past
+        // it alike, no intermediate exact joined
+        // string standing as that allocation under
+        // the width and no scratch standing beside
+        // the wording past it, the duplicate still
+        // joining its own parts whole every call.
+        let wide_word_name = "w".repeat(600);
+        let (wide_duplicate, wide_duplicate_stops) =
+            collect_focus_stops(SettingsFocusStops::default(), None, || {
+                register_joined_button_stop(
+                    "person-wide",
+                    &["Ana", ": ", "Block"],
+                    SettingsAction::Back,
+                );
+                register_joined_button_stop(
+                    "person-wide",
+                    &[wide_word_name.as_str(), ": ", "Unblock"],
+                    SettingsAction::Back,
+                )
+            });
+        assert_eq!(wide_duplicate_stops.len(), 1, "the wide duplicate admits once");
+        assert_eq!(&*wide_duplicate, format!("{wide_word_name}: Unblock"));
+        for width in [1024usize, 1025] {
+            let name = "w".repeat(width - 8);
+            assert_eq!(
+                &*register_joined_button_stop(
+                    "person-wide",
+                    &[name.as_str(), ": ", "Block"],
+                    SettingsAction::Back
+                ),
+                format!("{name}: Block"),
+                "the duplicate wording joins exact at {width} bytes"
+            );
+        }
+        let huge_word_name = "w".repeat(1500);
+        for _ in 0..2 {
+            assert_eq!(
+                &*register_joined_button_stop(
+                    "person-wide",
+                    &[huge_word_name.as_str(), ": ", "Block"],
+                    SettingsAction::Back
+                ),
+                format!("{huge_word_name}: Block"),
+                "a paint collecting nothing joins its huge parts whole"
+            );
+        }
+        // A literal landing ahead of its first paint
+        // hands the collector its ring allocation,
+        // and the stop it names shares that allocation
+        // whole instead of interning a second copy,
+        // the stops behind it standing as they did.
+        let ring: std::rc::Rc<str> = "settings-deep-search".into();
+        let ((), mut landed_ring) =
+            collect_focus_stops(SettingsFocusStops::default(), Some(&ring), || {
+                register_button_stop("settings-deep-back", || "Back", SettingsAction::Back);
+                register_button_stop("settings-deep-search", || "Search", SettingsAction::Back);
+            });
+        assert!(
+            std::rc::Rc::ptr_eq(&landed_ring[1].id, &ring),
+            "the first paint shares the landing allocation"
+        );
+        assert_eq!(&*landed_ring[0].id, "settings-deep-back");
+        // A literal landing on a standing stop reads
+        // its allocation direct off the index, and a
+        // literal standing nowhere names none.
+        let landed_id = standing_stop_id(&landed_ring, "settings-deep-search")
+            .expect("the standing stop answers");
+        assert!(std::rc::Rc::ptr_eq(&landed_id, &ring));
+        assert!(standing_stop_id(&landed_ring, "settings-deep-nowhere").is_none());
+        // A stop replaced in the standing buffer
+        // reseats its one index behind the replace:
+        // the dropped literal answers none off the
+        // probe, and the literal standing there
+        // hits its allocation direct.
+        landed_ring.replace(
+            0,
+            SettingsFocusStop::new(
+                "settings-deep-other".into(),
+                "Other".into(),
+                SettingsAction::Back,
+                None,
+            ),
+        );
+        assert!(standing_stop_id(&landed_ring, "settings-deep-back").is_none());
+        let other_id = standing_stop_id(&landed_ring, "settings-deep-other")
+            .expect("the reseated index seats the standing stop");
+        assert!(std::rc::Rc::ptr_eq(&other_id, &landed_ring[0].id));
+        // A second same-length replace reseats its
+        // one index the same way and answers the
+        // replaced-in literal first, sharing the
+        // standing allocation instead of interning
+        // fresh, and the next collection shares
+        // both replaced pairs whole.
+        landed_ring.replace(
+            1,
+            SettingsFocusStop::new(
+                "settings-deep-third".into(),
+                "Third".into(),
+                SettingsAction::Back,
+                None,
+            ),
+        );
+        let third_id = standing_stop_id(&landed_ring, "settings-deep-third")
+            .expect("the replaced-in stop answers its standing allocation");
+        assert!(std::rc::Rc::ptr_eq(&third_id, &landed_ring[1].id));
+        let replaced_pairs: Vec<_> = landed_ring
+            .iter()
+            .map(|stop| (stop.id.clone(), stop.label.clone()))
+            .collect();
+        let ((), replaced) = collect_focus_stops(landed_ring, None, || {
+            register_button_stop("settings-deep-other", || "Other", SettingsAction::Back);
+            register_button_stop("settings-deep-third", || "Third", SettingsAction::Back);
+        });
+        for (stop, (id, label)) in replaced.iter().zip(&replaced_pairs) {
+            assert!(
+                std::rc::Rc::ptr_eq(&stop.id, id),
+                "the replaced-in stop shares its id"
+            );
+            assert!(
+                std::rc::Rc::ptr_eq(&stop.label, label),
+                "the replaced-in stop shares its label"
+            );
+        }
+        // A literal standing nowhere answers none
+        // off the index probe alone behind the
+        // registry version the entry stands
+        // stamped with, validating no standing
+        // seat whole, and a same-length replace
+        // naming that same literal between two
+        // calls restamps the registry and reseats
+        // its one index behind the replace, so the
+        // entry stands stamped with the fresh
+        // sequence before any read names it: a hit
+        // naming another literal first leaves that
+        // stamp standing whole, a nowhere behind
+        // that hit probes alone with no whole
+        // validation by pointer, and the replaced-in
+        // literal answers its standing allocation
+        // direct instead of the nowhere the earlier
+        // version stood under.
+        let ((), mut nowhere_ring) = collect_focus_stops(SettingsFocusStops::default(), None, || {
+            register_button_stop("settings-deep-back", || "Back", SettingsAction::Back);
+            register_button_stop("settings-deep-search", || "Search", SettingsAction::Back);
+        });
+        assert!(standing_stop_id(&nowhere_ring, "settings-deep-nowhere").is_none());
+        assert!(standing_stop_id(&nowhere_ring, "settings-deep-nowhere").is_none());
+        let entry_stamp = |stops: &SettingsFocusStops| {
+            FOCUS_CACHE.with(|cache| {
+                cache
+                    .borrow()
+                    .iter()
+                    .find(|entry| entry.buffer == stops.as_ptr() as usize)
+                    .map(|entry| entry.version)
+                    .expect("the nowhere cache stands")
+            })
+        };
+        let stamped = entry_stamp(&nowhere_ring);
+        assert_eq!(stamped, nowhere_ring.version, "the entry seats the standing version");
+        nowhere_ring.replace(
+            0,
+            SettingsFocusStop::new(
+                "settings-deep-nowhere".into(),
+                "Nowhere".into(),
+                SettingsAction::Back,
+                None,
+            ),
+        );
+        assert_ne!(stamped, nowhere_ring.version, "the replace restamps the registry");
+        assert_eq!(
+            entry_stamp(&nowhere_ring),
+            nowhere_ring.version,
+            "the replace reseats and restamps the entry behind it"
+        );
+        let hit_id = standing_stop_id(&nowhere_ring, "settings-deep-search")
+            .expect("another literal hits under the fresh stamp");
+        assert!(std::rc::Rc::ptr_eq(&hit_id, &nowhere_ring[1].id));
+        assert_eq!(
+            entry_stamp(&nowhere_ring),
+            nowhere_ring.version,
+            "the hit leaves the entry stamped whole"
+        );
+        assert!(
+            standing_stop_id(&nowhere_ring, "settings-deep-back").is_none(),
+            "a nowhere behind the hit probes alone"
+        );
+        let nowhere_id = standing_stop_id(&nowhere_ring, "settings-deep-nowhere")
+            .expect("the replaced-in literal answers direct behind the reseat");
+        assert!(std::rc::Rc::ptr_eq(&nowhere_id, &nowhere_ring[0].id));
+        // A replace landing a duplicate shares the
+        // seat the stop it names already holds, the
+        // first of the pair answering its allocation,
+        // and a replace behind that duplicate
+        // reseats its one index alone and still
+        // answers the stop standing there and the
+        // duplicate left standing alike.
+        nowhere_ring.replace(
+            1,
+            SettingsFocusStop::new(
+                "settings-deep-nowhere".into(),
+                "Nowhere again".into(),
+                SettingsAction::Back,
+                None,
+            ),
+        );
+        let duplicate_id = standing_stop_id(&nowhere_ring, "settings-deep-nowhere")
+            .expect("the duplicate shares its seat");
+        assert!(std::rc::Rc::ptr_eq(&duplicate_id, &nowhere_ring[0].id));
+        nowhere_ring.replace(
+            0,
+            SettingsFocusStop::new(
+                "settings-deep-back".into(),
+                "Back".into(),
+                SettingsAction::Back,
+                None,
+            ),
+        );
+        let back_id = standing_stop_id(&nowhere_ring, "settings-deep-back")
+            .expect("the stop behind the duplicate answers");
+        assert!(std::rc::Rc::ptr_eq(&back_id, &nowhere_ring[0].id));
+        let left_id = standing_stop_id(&nowhere_ring, "settings-deep-nowhere")
+            .expect("the duplicate left standing answers");
+        assert!(std::rc::Rc::ptr_eq(&left_id, &nowhere_ring[1].id));
+        // A replace behind standing duplicates
+        // reseats its one index alone through the
+        // share counts, the head share, a later
+        // share and a triple share alike, landing
+        // and leaving duplicates with the duplicate
+        // seat count exact behind each replace and
+        // no refresh whole over the stops standing,
+        // the stale seat a landed duplicate retired
+        // standing in the table behind it.
+        let entry_state = |stops: &SettingsFocusStops| {
+            FOCUS_CACHE.with(|cache| {
+                cache
+                    .borrow()
+                    .iter()
+                    .find(|entry| entry.buffer == stops.as_ptr() as usize)
+                    .map(|entry| {
+                        (
+                            entry.version,
+                            entry.index.occupied,
+                            entry.index.duplicate_seats,
+                            entry.index.duplicate_seats > 0,
+                        )
+                    })
+                    .expect("the duplicate cache stands")
+            })
+        };
+        let stop = |id: &str, label: &str| {
+            SettingsFocusStop::new(id.into(), label.into(), SettingsAction::Back, None)
+        };
+        let mut dup_ring = SettingsFocusStops::new(vec![
+            stop("settings-deep-dup", "Dup first"),
+            stop("settings-deep-dup", "Dup second"),
+            stop("settings-deep-other", "Other"),
+        ]);
+        let dup_id = standing_stop_id(&dup_ring, "settings-deep-dup")
+            .expect("the first duplicate answers");
+        assert!(std::rc::Rc::ptr_eq(&dup_id, &dup_ring[0].id));
+        assert_eq!(entry_state(&dup_ring), (dup_ring.version, 2, 1, true));
+        dup_ring.replace(0, stop("settings-deep-third", "Third"));
+        let dup_id = standing_stop_id(&dup_ring, "settings-deep-dup")
+            .expect("the duplicate left standing answers behind its head");
+        assert!(std::rc::Rc::ptr_eq(&dup_id, &dup_ring[1].id));
+        assert_eq!(entry_state(&dup_ring), (dup_ring.version, 3, 0, false));
+        dup_ring.replace(2, stop("settings-deep-dup", "Dup third"));
+        let dup_id = standing_stop_id(&dup_ring, "settings-deep-dup")
+            .expect("the landed duplicate shares its seat");
+        assert!(std::rc::Rc::ptr_eq(&dup_id, &dup_ring[1].id));
+        assert!(standing_stop_id(&dup_ring, "settings-deep-other").is_none());
+        assert_eq!(
+            entry_state(&dup_ring),
+            (dup_ring.version, 3, 1, true),
+            "the retired seat stands stale behind the reseat, no refresh whole"
+        );
+        dup_ring.replace(2, stop("settings-deep-fourth", "Fourth"));
+        let dup_id = standing_stop_id(&dup_ring, "settings-deep-dup")
+            .expect("the head duplicate answers behind a later share");
+        assert!(std::rc::Rc::ptr_eq(&dup_id, &dup_ring[1].id));
+        assert_eq!(entry_state(&dup_ring).2, 0);
+        assert!(!entry_state(&dup_ring).3);
+        dup_ring.replace(1, stop("settings-deep-dup", "Dup fresh"));
+        let dup_id = standing_stop_id(&dup_ring, "settings-deep-dup")
+            .expect("the same id under a fresh allocation answers");
+        assert!(std::rc::Rc::ptr_eq(&dup_id, &dup_ring[1].id));
+        dup_ring.replace(0, stop("settings-deep-dup", "Dup head"));
+        let dup_id = standing_stop_id(&dup_ring, "settings-deep-dup")
+            .expect("the landed head duplicate answers");
+        assert!(std::rc::Rc::ptr_eq(&dup_id, &dup_ring[0].id));
+        assert_eq!(entry_state(&dup_ring).2, 1);
+        dup_ring.replace(0, stop("settings-deep-fifth", "Fifth"));
+        let dup_id = standing_stop_id(&dup_ring, "settings-deep-dup")
+            .expect("the duplicate behind the landed head answers");
+        assert!(std::rc::Rc::ptr_eq(&dup_id, &dup_ring[1].id));
+        assert_eq!(entry_state(&dup_ring).2, 0);
+        let mut triple_ring = SettingsFocusStops::new(vec![
+            stop("settings-deep-triple", "Triple first"),
+            stop("settings-deep-triple", "Triple second"),
+            stop("settings-deep-triple", "Triple third"),
+        ]);
+        let triple_id = standing_stop_id(&triple_ring, "settings-deep-triple")
+            .expect("the first triple share answers");
+        assert!(std::rc::Rc::ptr_eq(&triple_id, &triple_ring[0].id));
+        triple_ring.replace(1, stop("settings-deep-middle", "Middle"));
+        let triple_id = standing_stop_id(&triple_ring, "settings-deep-triple")
+            .expect("the triple head answers behind its middle share");
+        assert!(std::rc::Rc::ptr_eq(&triple_id, &triple_ring[0].id));
+        triple_ring.replace(0, stop("settings-deep-head", "Head"));
+        let triple_id = standing_stop_id(&triple_ring, "settings-deep-triple")
+            .expect("the last triple share answers behind its head");
+        assert!(std::rc::Rc::ptr_eq(&triple_id, &triple_ring[2].id));
+        assert_eq!(entry_state(&triple_ring).2, 0);
+        // A quadruple share reads its next share
+        // off the seat list direct behind a middle
+        // and a head replace alike, with no scan
+        // over the standing slot list whole, and
+        // the last share answers whole behind them.
+        let mut quad_ring = SettingsFocusStops::new(vec![
+            stop("settings-deep-quad", "Quad first"),
+            stop("settings-deep-quad", "Quad second"),
+            stop("settings-deep-quad", "Quad third"),
+            stop("settings-deep-quad", "Quad fourth"),
+        ]);
+        assert!(standing_stop_id(&quad_ring, "settings-deep-quad").is_some());
+        quad_ring.replace(1, stop("settings-deep-middle", "Middle"));
+        let quad_id = standing_stop_id(&quad_ring, "settings-deep-quad")
+            .expect("the quad head answers behind its middle share");
+        assert!(std::rc::Rc::ptr_eq(&quad_id, &quad_ring[0].id));
+        quad_ring.replace(0, stop("settings-deep-head", "Head"));
+        let quad_id = standing_stop_id(&quad_ring, "settings-deep-quad")
+            .expect("the third quad share answers behind its head");
+        assert!(std::rc::Rc::ptr_eq(&quad_id, &quad_ring[2].id));
+        quad_ring.replace(2, stop("settings-deep-third", "Third"));
+        let quad_id = standing_stop_id(&quad_ring, "settings-deep-quad")
+            .expect("the last quad share answers whole");
+        assert!(std::rc::Rc::ptr_eq(&quad_id, &quad_ring[3].id));
+        assert_eq!(entry_state(&quad_ring).2, 0);
+        // A replace landing while the cache stands
+        // borrowed stands owed beside it instead of
+        // leaving its entry under the earlier stamp:
+        // a hit naming another literal first reseats
+        // that one index and takes the standing
+        // stamp there, a nowhere behind that hit
+        // probes alone with no whole validation by
+        // pointer, and the replaced-in literal
+        // answers its standing allocation direct,
+        // behind standing duplicates and into the
+        // next collection alike.
+        let ((), mut borrowed_ring) =
+            collect_focus_stops(SettingsFocusStops::default(), None, || {
+                register_button_stop("settings-deep-back", || "Back", SettingsAction::Back);
+                register_button_stop("settings-deep-search", || "Search", SettingsAction::Back);
+            });
+        assert!(standing_stop_id(&borrowed_ring, "settings-deep-back").is_some());
+        FOCUS_CACHE.with(|cache| {
+            let _borrowed = cache.borrow_mut();
+            borrowed_ring.replace(0, stop("settings-deep-nowhere", "Nowhere"));
+        });
+        assert_ne!(
+            entry_stamp(&borrowed_ring),
+            borrowed_ring.version,
+            "the owed maintenance stands beside the borrowed cache"
+        );
+        let hit_id = standing_stop_id(&borrowed_ring, "settings-deep-search")
+            .expect("another literal hits behind the owed reseat");
+        assert!(std::rc::Rc::ptr_eq(&hit_id, &borrowed_ring[1].id));
+        assert_eq!(
+            entry_stamp(&borrowed_ring),
+            borrowed_ring.version,
+            "the hit reseats the owed index and takes the stamp"
+        );
+        assert!(
+            standing_stop_id(&borrowed_ring, "settings-deep-back").is_none(),
+            "a nowhere behind the hit probes alone"
+        );
+        let nowhere_id = standing_stop_id(&borrowed_ring, "settings-deep-nowhere")
+            .expect("the replaced-in literal answers behind the owed reseat");
+        assert!(std::rc::Rc::ptr_eq(&nowhere_id, &borrowed_ring[0].id));
+        let mut borrowed_dup = SettingsFocusStops::new(vec![
+            stop("settings-deep-dup", "Dup first"),
+            stop("settings-deep-dup", "Dup second"),
+            stop("settings-deep-other", "Other"),
+        ]);
+        assert!(standing_stop_id(&borrowed_dup, "settings-deep-dup").is_some());
+        FOCUS_CACHE.with(|cache| {
+            let _borrowed = cache.borrow_mut();
+            borrowed_dup.replace(0, stop("settings-deep-third", "Third"));
+        });
+        let hit_id = standing_stop_id(&borrowed_dup, "settings-deep-other")
+            .expect("another literal hits behind the owed duplicate reseat");
+        assert!(std::rc::Rc::ptr_eq(&hit_id, &borrowed_dup[2].id));
+        assert_eq!(entry_stamp(&borrowed_dup), borrowed_dup.version);
+        let dup_id = standing_stop_id(&borrowed_dup, "settings-deep-dup")
+            .expect("the duplicate left standing answers behind the owed reseat");
+        assert!(std::rc::Rc::ptr_eq(&dup_id, &borrowed_dup[1].id));
+        FOCUS_CACHE.with(|cache| {
+            let _borrowed = cache.borrow_mut();
+            borrowed_ring.replace(1, stop("settings-deep-third", "Third"));
+        });
+        let borrowed_pairs: Vec<_> = borrowed_ring
+            .iter()
+            .map(|stop| (stop.id.clone(), stop.label.clone()))
+            .collect();
+        let ((), borrowed_replay) = collect_focus_stops(borrowed_ring, None, || {
+            register_button_stop("settings-deep-nowhere", || "Nowhere", SettingsAction::Back);
+            register_button_stop("settings-deep-third", || "Third", SettingsAction::Back);
+        });
+        for (stop, (id, label)) in borrowed_replay.iter().zip(&borrowed_pairs) {
+            assert!(
+                std::rc::Rc::ptr_eq(&stop.id, id),
+                "the owed reseat shares its id into the collection"
+            );
+            assert!(
+                std::rc::Rc::ptr_eq(&stop.label, label),
+                "the owed reseat shares its label into the collection"
+            );
+        }
+        // One hash answers the read and the record
+        // behind it: each id seats whole under its
+        // own spelling, an id standing nowhere
+        // seats none, a fresh seat settles into the
+        // standing seat the next collection reads
+        // by the generation alone, and an id the
+        // paint drops seats none behind the settle,
+        // its stale slot standing for reuse.
+        let seat_stops = vec![
+            SettingsFocusStop::new("alpha".into(), "Alpha".into(), SettingsAction::Back, None),
+            SettingsFocusStop::new("beta".into(), "Beta".into(), SettingsAction::Back, None),
+            SettingsFocusStop::new("gamma".into(), "Gamma".into(), SettingsAction::Back, None),
+        ];
+        let mut seat_index = StopIndex::over(&seat_stops);
+        assert!(matches!(seat_index.seat("alpha"), Some(Seat::Standing(0))));
+        assert!(matches!(seat_index.seat("beta"), Some(Seat::Standing(1))));
+        assert!(matches!(seat_index.seat("gamma"), Some(Seat::Standing(2))));
+        assert!(seat_index.seat("delta").is_none());
+        seat_index.record(seat_stops[1].id.clone(), 0);
+        assert!(matches!(seat_index.seat("beta"), Some(Seat::Fresh(0))));
+        seat_index.settle();
+        assert!(matches!(seat_index.seat("beta"), Some(Seat::Standing(0))));
+        assert!(seat_index.seat("alpha").is_none(), "a dropped stop leaves the index");
+        // A reseat behind fresh stops admitted
+        // beside the standing ones stands whole
+        // where neither seat names a fresh stop,
+        // the fresh seat standing beside it, and a
+        // reseat naming a fresh stop or a seat a
+        // fresh stop took leaves the index whole
+        // for the caller to refresh instead.
+        let fresh_standing = vec![
+            stop("settings-deep-one", "One"),
+            stop("settings-deep-two", "Two"),
+            stop("settings-deep-three", "Three"),
+        ];
+        let mut fresh_index = StopIndex::over(&fresh_standing);
+        fresh_index.record("settings-deep-fresh".into(), 0);
+        let mut fresh_stops = fresh_standing.clone();
+        fresh_stops[1] = stop("settings-deep-landed", "Landed");
+        assert!(
+            fresh_index.reseat_standing(1, &fresh_stops),
+            "the reseat stands beside the fresh stop"
+        );
+        assert!(matches!(
+            fresh_index.seat("settings-deep-fresh"),
+            Some(Seat::Fresh(0))
+        ));
+        assert!(matches!(
+            fresh_index.seat("settings-deep-landed"),
+            Some(Seat::Standing(1))
+        ));
+        assert!(fresh_index.seat("settings-deep-two").is_none());
+        let mut fresh_named = fresh_stops.clone();
+        fresh_named[2] = stop("settings-deep-fresh", "Fresh named");
+        assert!(
+            !fresh_index.reseat_standing(2, &fresh_named),
+            "a reseat naming the fresh stop refreshes whole instead"
+        );
+        assert!(matches!(
+            fresh_index.seat("settings-deep-three"),
+            Some(Seat::Standing(2))
+        ));
+        // Past the load line a record compacts only
+        // where stale seats stand to leave whole:
+        // with none standing the table grows direct
+        // behind the line, and with stale seats
+        // standing the compaction seats the record
+        // at the standing capacity instead.
+        let load_stops: Vec<_> = (0..6)
+            .map(|index| stop(&format!("settings-deep-load-{index}"), "Load"))
+            .collect();
+        let mut load_index = StopIndex::over(&load_stops);
+        assert_eq!(load_index.capacity(), 8);
+        assert_eq!(load_index.stale_seats, 0);
+        load_index.record("settings-deep-load-new".into(), 0);
+        assert_eq!(load_index.capacity(), 16, "no stale seat, the growth stands direct");
+        assert_eq!(load_index.stale_seats, 0);
+        let mut stale_index = StopIndex::over(&load_stops);
+        stale_index.record(load_stops[0].id.clone(), 0);
+        stale_index.record(load_stops[1].id.clone(), 1);
+        stale_index.settle();
+        assert_eq!(stale_index.stale_seats, 4);
+        stale_index.record("settings-deep-load-new".into(), 2);
+        assert_eq!(stale_index.capacity(), 8, "the stale seats compact at capacity");
+        assert_eq!(stale_index.stale_seats, 0);
+        assert!(matches!(
+            stale_index.seat("settings-deep-load-new"),
+            Some(Seat::Fresh(2))
+        ));
+        // The chunk fold seats an id under one
+        // hash however its spelling stands in
+        // parts, across a chunk boundary
+        // included, tells neighbours apart on
+        // their last byte short or past one
+        // chunk, and stands still on the same
+        // id whole, so an indexed stop and its
+        // spelled form probe the one seat.
+        assert_eq!(hash_id("settings-deep-12"), hash_id_parts(&["settings-deep", "-", "12"]));
+        assert_eq!(hash_id("abcdefghij"), hash_id_parts(&["abc", "defgh", "ij"]));
+        assert_eq!(hash_id("abcdefghij"), hash_id_parts(&["abcdefgh", "ij"]));
+        assert_ne!(hash_id("stop-0"), hash_id("stop-1"));
+        assert_ne!(hash_id("settings-deep-load-0"), hash_id("settings-deep-load-1"));
+        assert_eq!(hash_id("settings-deep"), hash_id("settings-deep"));
+        // Sequential ids sharing one prefix scatter
+        // over the home slots under the final mix
+        // instead of gathering where their last
+        // digits left the fold's low bits, the
+        // privacy rows and the plain stops alike.
+        for prefix in ["settings-privacy-", "stop-"] {
+            let mut homes = std::collections::HashSet::new();
+            for at in 0..96 {
+                homes.insert(hash_id(&format!("{prefix}{at}")) & 127);
+            }
+            assert!(
+                homes.len() > 60,
+                "sequential {prefix} ids scatter over the home slots"
+            );
+        }
+        // A replace naming the id standing there
+        // reseats that seat alone, behind
+        // duplicates sharing it included, the
+        // seat taking the fresh allocation where
+        // the replaced index names it first.
+        let mut same_stops = vec![
+            stop("settings-deep-same", "Same"),
+            stop("settings-deep-same", "Same again"),
+            stop("settings-deep-other", "Other"),
+        ];
+        let mut same_index = StopIndex::over(&same_stops);
+        same_stops[1] = stop("settings-deep-same", "Same relabelled");
+        assert!(same_index.reseat_standing(1, &same_stops));
+        assert!(matches!(
+            same_index.seat("settings-deep-same"),
+            Some(Seat::Standing(0))
+        ));
+        same_stops[0] = stop("settings-deep-same", "Same head");
+        assert!(same_index.reseat_standing(0, &same_stops));
+        assert!(matches!(
+            same_index.seat("settings-deep-same"),
+            Some(Seat::Standing(0))
+        ));
+        assert_eq!(same_index.duplicate_seats, 1);
+        // Owed notes fold where a later note for
+        // the same buffer settles them whole: a
+        // build note leaves the notes before it
+        // beside it, a same-index replace chain
+        // folds under the stamp it replaced, a
+        // note already standing stands once, and
+        // the cap evicts the oldest buffer whole
+        // past sixteen owing at once.
+        let owed_len = || PENDING_MAINTAINS.with(|cell| cell.borrow().len());
+        assert_eq!(owed_len(), 0, "no owed note stands ahead of the fold");
+        queue_pending_maintain(usize::MAX - 1, 11, 3, Some((1, 10)));
+        queue_pending_maintain(usize::MAX - 1, 12, 3, Some((1, 11)));
+        queue_pending_maintain(usize::MAX - 1, 12, 3, Some((1, 11)));
+        assert_eq!(owed_len(), 1, "the same-index chain folds to one note");
+        let folded = take_pending_maintains(usize::MAX - 1);
+        assert_eq!(folded.len(), 1);
+        assert_eq!(folded[0].version, 12);
+        assert_eq!(folded[0].replaced, Some((1, 10)));
+        queue_pending_maintain(usize::MAX - 1, 13, 3, Some((0, 12)));
+        queue_pending_maintain(usize::MAX - 2, 21, 2, Some((0, 20)));
+        queue_pending_maintain(usize::MAX - 1, 14, 4, None);
+        assert_eq!(owed_len(), 2, "the build note settles its buffer notes whole");
+        assert_eq!(take_pending_maintains(usize::MAX - 1)[0].replaced, None);
+        discard_pending_maintains(usize::MAX - 2);
+        for buffer in 0..20usize {
+            queue_pending_maintain(usize::MAX - 100 - buffer, 100 + buffer as u64, 1, None);
+        }
+        assert_eq!(owed_len(), PENDING_MAINTAIN_MAX);
+        assert!(
+            take_pending_maintains(usize::MAX - 100).is_empty(),
+            "the oldest owed buffer leaves whole past the cap"
+        );
+        // A discard, a take and a build settle
+        // compact the standing list direct in
+        // place, so its capacity stands whole
+        // behind each instead of a taken list
+        // reallocating where the notes left
+        // standing land.
+        let owed_capacity = || PENDING_MAINTAINS.with(|cell| cell.borrow().capacity());
+        let standing_capacity = owed_capacity();
+        assert!(standing_capacity >= PENDING_MAINTAIN_MAX);
+        discard_pending_maintains(usize::MAX - 110);
+        assert_eq!(owed_capacity(), standing_capacity, "the discard keeps the capacity");
+        assert_eq!(take_pending_maintains(usize::MAX - 111).len(), 1);
+        assert_eq!(owed_capacity(), standing_capacity, "the take keeps the capacity");
+        queue_pending_maintain(usize::MAX - 112, 999, 1, None);
+        assert_eq!(
+            owed_capacity(),
+            standing_capacity,
+            "the build settle keeps the capacity"
+        );
+        // Interleaved notes take and leave
+        // direct in their standing order: the
+        // notes one buffer owes land in the
+        // taken list in the order they queued
+        // behind another buffer's notes, and
+        // the notes left standing keep theirs
+        // behind the take and a discard alike.
+        queue_pending_maintain(usize::MAX - 201, 31, 3, Some((0, 30)));
+        queue_pending_maintain(usize::MAX - 202, 41, 2, Some((0, 40)));
+        queue_pending_maintain(usize::MAX - 201, 33, 3, Some((1, 32)));
+        queue_pending_maintain(usize::MAX - 203, 51, 1, Some((0, 50)));
+        queue_pending_maintain(usize::MAX - 202, 43, 2, Some((1, 42)));
+        let interleaved = take_pending_maintains(usize::MAX - 201);
+        assert_eq!(interleaved.len(), 2, "both interleaved notes take whole");
+        assert_eq!(interleaved[0].version, 31, "the earlier note takes first");
+        assert_eq!(interleaved[1].version, 33, "the later note takes behind it");
+        discard_pending_maintains(usize::MAX - 203);
+        assert_eq!(
+            take_pending_maintains(usize::MAX - 203).len(),
+            0,
+            "the discarded note leaves whole"
+        );
+        let standing = take_pending_maintains(usize::MAX - 202);
+        assert_eq!(standing.len(), 2, "the standing notes keep whole");
+        assert_eq!(standing[0].version, 41, "the standing order holds first");
+        assert_eq!(standing[1].version, 43, "the standing order holds behind it");
+        PENDING_MAINTAINS.with(|cell| cell.borrow_mut().clear());
+        // A take stages its notes in the one
+        // compaction walk instead of counting
+        // them ahead of it: a take naming no
+        // standing note leaves the standing
+        // notes put and allocates nothing, a
+        // take at the cap stages every note
+        // standing and lands them in their order
+        // in a list at their count or wider
+        // behind a retained buffer, and a take
+        // behind it names nothing standing.
+        queue_pending_maintain(usize::MAX - 301, 61, 1, None);
+        let absent = take_pending_maintains(usize::MAX - 302);
+        assert!(absent.is_empty(), "a take naming no note takes nothing");
+        assert_eq!(absent.capacity(), 0, "a take naming no note allocates nothing");
+        assert_eq!(owed_len(), 1, "the standing note stays put behind it");
+        assert_eq!(
+            take_pending_maintains(usize::MAX - 301).len(),
+            1,
+            "the standing note takes whole behind it"
+        );
+        for version in 1..=PENDING_MAINTAIN_MAX as u64 {
+            queue_pending_maintain(
+                usize::MAX - 303,
+                version,
+                1,
+                Some((version as usize, version - 1)),
+            );
+        }
+        assert_eq!(owed_len(), PENDING_MAINTAIN_MAX, "the cap stages whole");
+        let capped = take_pending_maintains(usize::MAX - 303);
+        assert_eq!(capped.len(), PENDING_MAINTAIN_MAX, "every capped note takes");
+        assert!(
+            capped.capacity() >= PENDING_MAINTAIN_MAX,
+            "the taken list stands at its count or wider"
+        );
+        for (at, note) in capped.iter().enumerate() {
+            assert_eq!(
+                note.version,
+                at as u64 + 1,
+                "the capped notes land in their order"
+            );
+        }
+        assert_eq!(owed_len(), 0, "no capped note stands behind the take");
+        assert!(
+            take_pending_maintains(usize::MAX - 303).is_empty(),
+            "a take behind the cap take names nothing"
+        );
+        // The buffer a drain emptied stands
+        // back beside the cache, so the next
+        // take naming standing notes lands in
+        // that same buffer at its standing
+        // capacity instead of allocating fresh.
+        let capped_ptr = capped.as_ptr();
+        let capped_capacity = capped.capacity();
+        let mut capped = capped;
+        capped.clear();
+        PENDING_TAKEN_SPARE.with(|cell| *cell.borrow_mut() = capped);
+        queue_pending_maintain(usize::MAX - 304, 71, 1, None);
+        let reused = take_pending_maintains(usize::MAX - 304);
+        assert_eq!(reused.len(), 1, "the standing note takes whole");
+        assert_eq!(reused[0].version, 71, "the reused buffer names it");
+        assert!(
+            std::ptr::eq(reused.as_ptr(), capped_ptr),
+            "the take lands in the buffer stood back"
+        );
+        assert_eq!(
+            reused.capacity(),
+            capped_capacity,
+            "the reused buffer keeps its capacity"
+        );
+        assert_eq!(owed_len(), 0, "no note stands behind the reuse");
+        // The drain itself stands its emptied
+        // buffer back beside the cache whole:
+        // a build note settles its entry and
+        // leaves the buffer empty at its paid
+        // capacity, an empty drain leaves that
+        // spare put, chained replace notes
+        // settle in their order behind a wider
+        // buffer, a narrower drain behind it
+        // lands in that same wider buffer and
+        // stands it back at its standing
+        // capacity, and a note chained on no
+        // standing stamp or naming the standing
+        // stamp drops whole with the entry and
+        // the spare standing put behind it.
+        PENDING_TAKEN_SPARE.with(|cell| *cell.borrow_mut() = Vec::new());
+        let drain_stops = vec![
+            stop("settings-deep-drain-a", "Drain A"),
+            stop("settings-deep-drain-b", "Drain B"),
+        ];
+        let mut drain_entry = FocusCache {
+            buffer: usize::MAX - 305,
+            len: drain_stops.len(),
+            version: 80,
+            spare: None,
+            index: StopIndex::over(&drain_stops),
+        };
+        let spare_state = || {
+            PENDING_TAKEN_SPARE.with(|cell| {
+                let spare = cell.borrow();
+                (spare.as_ptr(), spare.capacity(), spare.len())
+            })
+        };
+        queue_pending_maintain(usize::MAX - 305, 81, 2, None);
+        drain_pending_maintains(&mut drain_entry, &drain_stops, 81);
+        assert_eq!(drain_entry.version, 81, "the build note settles its entry");
+        assert_eq!(drain_entry.len, 2, "the settled entry names its length");
+        assert_eq!(owed_len(), 0, "no note stands behind the drain");
+        let (drain_ptr, drain_capacity, drain_len) = spare_state();
+        assert!(drain_capacity >= 1, "the drain stands its buffer back");
+        assert_eq!(drain_len, 0, "the stood back buffer stands empty");
+        drain_pending_maintains(&mut drain_entry, &drain_stops, 81);
+        assert_eq!(drain_entry.version, 81, "an empty drain settles nothing");
+        assert_eq!(
+            spare_state(),
+            (drain_ptr, drain_capacity, 0),
+            "an empty drain leaves the spare put"
+        );
+        queue_pending_maintain(usize::MAX - 305, 82, 2, Some((0, 81)));
+        queue_pending_maintain(usize::MAX - 305, 83, 2, Some((1, 82)));
+        queue_pending_maintain(usize::MAX - 305, 84, 2, Some((0, 83)));
+        assert_eq!(owed_len(), 3, "the chained notes stand whole");
+        drain_pending_maintains(&mut drain_entry, &drain_stops, 84);
+        assert_eq!(drain_entry.version, 84, "the chained drain settles in order");
+        assert_eq!(owed_len(), 0, "no chained note stands behind the drain");
+        let (wide_ptr, wide_capacity, wide_len) = spare_state();
+        assert!(wide_capacity >= 3, "the wider drain stands its buffer back");
+        assert_eq!(wide_len, 0, "the wider buffer stands empty behind it");
+        queue_pending_maintain(usize::MAX - 305, 85, 2, None);
+        drain_pending_maintains(&mut drain_entry, &drain_stops, 85);
+        assert_eq!(drain_entry.version, 85, "the narrower drain settles whole");
+        assert_eq!(
+            spare_state(),
+            (wide_ptr, wide_capacity, 0),
+            "the narrower drain stands the wider buffer back"
+        );
+        queue_pending_maintain(usize::MAX - 305, 90, 2, Some((0, 999)));
+        drain_pending_maintains(&mut drain_entry, &drain_stops, 85);
+        assert_eq!(drain_entry.version, 85, "an unchained note settles nothing");
+        assert_eq!(owed_len(), 0, "the unchained note drops whole");
+        assert_eq!(
+            spare_state(),
+            (wide_ptr, wide_capacity, 0),
+            "the unchained drain stands the wider buffer back"
+        );
+        queue_pending_maintain(usize::MAX - 305, 85, 2, None);
+        drain_pending_maintains(&mut drain_entry, &drain_stops, 85);
+        assert_eq!(drain_entry.version, 85, "the standing stamp settles nothing");
+        assert_eq!(owed_len(), 0, "the standing stamp note drops whole");
+        assert_eq!(
+            spare_state(),
+            (wide_ptr, wide_capacity, 0),
+            "the standing stamp drain leaves the spare put"
+        );
+        PENDING_TAKEN_SPARE.with(|cell| *cell.borrow_mut() = Vec::new());
+        // The cap drops the oldest owed note off
+        // the front of the deque with no note
+        // behind it shifting and its capacity
+        // standing whole: interleaved notes for
+        // one buffer standing behind three
+        // evictions take in their queued order, a
+        // discard and a build settle compact the
+        // deque behind its moved front, the
+        // evicted buffers take nothing, and the
+        // notes left standing keep whole behind
+        // them all.
+        for offset in 0..PENDING_MAINTAIN_MAX {
+            queue_pending_maintain(usize::MAX - 400 - offset, 100 + offset as u64, 1, None);
+        }
+        assert_eq!(owed_len(), PENDING_MAINTAIN_MAX, "the cap stands whole");
+        let eviction_capacity = owed_capacity();
+        queue_pending_maintain(usize::MAX - 405, 205, 1, Some((1, 105)));
+        queue_pending_maintain(usize::MAX - 416, 116, 1, None);
+        queue_pending_maintain(usize::MAX - 405, 305, 1, Some((2, 205)));
+        assert_eq!(owed_len(), PENDING_MAINTAIN_MAX, "the evictions hold the cap");
+        assert_eq!(
+            owed_capacity(),
+            eviction_capacity,
+            "the evictions keep the capacity"
+        );
+        discard_pending_maintains(usize::MAX - 404);
+        let wrapped = take_pending_maintains(usize::MAX - 405);
+        assert_eq!(wrapped.len(), 3, "the interleaved notes take whole");
+        assert_eq!(wrapped[0].version, 105, "the first interleaved note takes first");
+        assert_eq!(wrapped[1].version, 205, "the second interleaved note takes behind it");
+        assert_eq!(wrapped[2].version, 305, "the third interleaved note takes last");
+        for offset in 0..3 {
+            assert!(
+                take_pending_maintains(usize::MAX - 400 - offset).is_empty(),
+                "the evicted buffer takes nothing"
+            );
+        }
+        assert_eq!(
+            take_pending_maintains(usize::MAX - 403)[0].version,
+            103,
+            "the oldest standing note keeps whole"
+        );
+        assert_eq!(
+            take_pending_maintains(usize::MAX - 416)[0].version,
+            116,
+            "the note behind the evictions keeps whole"
+        );
+        queue_pending_maintain(usize::MAX - 406, 999, 1, None);
+        let settled = take_pending_maintains(usize::MAX - 406);
+        assert_eq!(settled.len(), 1, "the build note stands once behind the front");
+        assert_eq!(settled[0].version, 999, "the build note settles its buffer whole");
+        for offset in 7..PENDING_MAINTAIN_MAX {
+            let standing = take_pending_maintains(usize::MAX - 400 - offset);
+            assert_eq!(standing.len(), 1, "the standing note keeps whole");
+            assert_eq!(
+                standing[0].version,
+                100 + offset as u64,
+                "the standing note names its stamp"
+            );
+        }
+        assert_eq!(owed_len(), 0, "no note stands behind the evictions");
+        assert_eq!(
+            owed_capacity(),
+            eviction_capacity,
+            "the deque keeps its capacity whole"
+        );
+        // Page after page of new ids at one page
+        // size reuses and compacts the stale seats
+        // the settles dropped instead of growing
+        // the table past the capacity the page
+        // sized, and each page still shares whole
+        // on its replay.
+        let mut churn = SettingsFocusStops::default();
+        let mut churn_capacity = 0;
+        for page in 0..12 {
+            let paint_page = || {
+                for index in 0..40 {
+                    register_indexed_button_stop(
+                        &format!("page{page}"),
+                        index,
+                        || "Seat",
+                        SettingsAction::Back,
+                    );
+                }
+            };
+            let ((), stops) = collect_focus_stops(churn, None, paint_page);
+            assert_eq!(stops.len(), 40);
+            assert_eq!(&*stops[0].id, format!("page{page}-0"));
+            let capacity = FOCUS_CACHE.with(|cache| {
+                cache
+                    .borrow()
+                    .iter()
+                    .find(|entry| entry.buffer == stops.as_ptr() as usize)
+                    .map(|entry| entry.index.capacity())
+                    .expect("the churn cache stands")
+            });
+            if page == 1 {
+                churn_capacity = capacity;
+            }
+            if page >= 1 {
+                assert_eq!(capacity, churn_capacity, "stale seats grow no table");
+            }
+            churn = stops;
+        }
+        // A duplicate naming the admitted words
+        // shares the wide joined wording by
+        // refcount, a wide indexed prefix included,
+        // joining and formatting nothing whole
+        // behind the guard.
+        let wide_prefix = "w".repeat(160);
+        let (wording, wide_stops) = collect_focus_stops(SettingsFocusStops::default(), None, || {
+            register_indexed_joined_button_stop(
+                &wide_prefix,
+                3,
+                &[wide_name.as_str(), ": ", "Block"],
+                SettingsAction::Back,
+            )
+        });
+        assert_eq!(&*wide_stops[0].id, format!("{wide_prefix}-3"));
+        let (duplicate_wording, duplicate_stops) = collect_focus_stops(wide_stops, None, || {
+            let first = register_indexed_joined_button_stop(
+                &wide_prefix,
+                3,
+                &[wide_name.as_str(), ": ", "Block"],
+                SettingsAction::Back,
+            );
+            let duplicate = register_indexed_joined_button_stop(
+                &wide_prefix,
+                3,
+                &[wide_name.as_str(), ": ", "Block"],
+                SettingsAction::Back,
+            );
+            (first, duplicate)
+        });
+        assert_eq!(duplicate_stops.len(), 1, "the wide duplicate admits once");
+        assert!(
+            std::ptr::eq(wording.as_ptr(), duplicate_wording.0.as_ptr()),
+            "the replay shares the wide wording"
+        );
+        assert!(
+            std::ptr::eq(duplicate_wording.0.as_ptr(), duplicate_wording.1.as_ptr()),
+            "the duplicate shares the wide wording"
+        );
+        // The fresh buffer and the index stand shared
+        // across collections per surface, and the joined
+        // wording shares the standing label's shared
+        // form by refcount on a replay: the buffer a
+        // collection returns answers as the fresh
+        // buffer two collections on, the spare index
+        // keeps the capacity the long run sized, and
+        // a long joined name's wording pointer stands
+        // whole across the replay.
+        let long_name = "Ana Maria ".repeat(8);
+        let paint_long = || {
+            for index in 0..40 {
+                register_indexed_button_stop("seat", index, || "Seat", SettingsAction::Back);
+            }
+            register_joined_button_stop(
+                "person-long",
+                &[long_name.as_str(), ": ", "Block"],
+                SettingsAction::Back,
+            )
+        };
+        let (first_wording, buffer_first) =
+            collect_focus_stops(SettingsFocusStops::default(), None, paint_long);
+        assert_eq!(buffer_first.len(), 41);
+        assert!(buffer_first[0].word.is_none(), "an unstamped stop converts nothing");
+        assert!(std::ptr::eq(
+            first_wording.as_ptr(),
+            buffer_first[40].word.as_ref().expect("the stamped row").as_ptr()
+        ));
+        let buffer_ptr = buffer_first.as_ptr();
+        let (replay_wording, buffer_replay) = collect_focus_stops(buffer_first, None, paint_long);
+        assert!(
+            std::ptr::eq(first_wording.as_ptr(), replay_wording.as_ptr()),
+            "the replay shares the joined wording by refcount"
+        );
+        let ((), buffer_again) = collect_focus_stops(buffer_replay, None, || {
+            let _ = paint_long();
+        });
+        assert_eq!(buffer_again.len(), 41);
+        assert!(
+            std::ptr::eq(buffer_ptr, buffer_again.as_ptr()),
+            "the fresh buffer stands shared across collections"
+        );
+        let spare_capacity = FOCUS_CACHE.with(|cache| {
+            cache
+                .borrow()
+                .iter()
+                .find(|entry| entry.buffer == buffer_again.as_ptr() as usize)
+                .map(|entry| {
+                    (
+                        entry.spare.as_ref().map_or(0, Vec::capacity),
+                        entry.spare.as_ref().map_or(std::ptr::null(), Vec::as_ptr),
+                        entry.index.capacity(),
+                    )
+                })
+        });
+        let (spare_buffer, spare_ptr, spare_index) = spare_capacity.expect("the spare stands");
+        assert!(spare_buffer >= 41, "the spare fresh buffer keeps its capacity");
+        assert!(spare_index >= 41, "the spare index keeps its capacity");
+        // An About collection standing between two
+        // settings collections leaves the largest
+        // settings buffer and index whole: the next
+        // settings collection paints into that spare
+        // at its standing capacity and grows neither.
+        let paint_about = || {
+            register_button_stop("about-field", || "About", SettingsAction::Back);
+            register_button_stop("about-close", || "Close", SettingsAction::Back);
+            register_button_stop("about-save", || "Save", SettingsAction::Back);
+        };
+        let ((), about_first) =
+            collect_focus_stops(SettingsFocusStops::default(), None, paint_about);
+        let ((), mut about_replay) = collect_focus_stops(about_first, None, paint_about);
+        assert_eq!(about_replay.len(), 3);
+        let ((), buffer_through_about) = collect_focus_stops(buffer_again, None, || {
+            let _ = paint_long();
+        });
+        assert_eq!(buffer_through_about.len(), 41);
+        assert!(
+            std::ptr::eq(spare_ptr, buffer_through_about.as_ptr()),
+            "the largest settings buffer stands through About"
+        );
+        assert_eq!(
+            buffer_through_about.capacity(),
+            spare_buffer,
+            "the next settings collection grows no buffer"
+        );
+        // The About dialog cleared while it stood
+        // closed and reopened behind the settings
+        // page takes its own spare back whole, the
+        // buffer alone keying the cache where its
+        // cleared length names no seated length,
+        // and the largest settings spare stands
+        // through the clear and the reopen alike:
+        // the next settings collection paints into
+        // that spare at its standing capacity and
+        // grows neither buffer nor index.
+        let spare_of = |buffer: *const SettingsFocusStop| {
+            FOCUS_CACHE.with(|cache| {
+                cache
+                    .borrow()
+                    .iter()
+                    .find(|entry| entry.buffer == buffer as usize)
+                    .map(|entry| {
+                        (
+                            entry.spare.as_ref().map_or(std::ptr::null(), Vec::as_ptr),
+                            entry.spare.as_ref().map_or(0, Vec::capacity),
+                            entry.index.capacity(),
+                        )
+                    })
+                    .expect("the surface cache stands")
+            })
+        };
+        let (about_spare_ptr, _, _) = spare_of(about_replay.as_ptr());
+        let (settings_spare_ptr, settings_spare_buffer, settings_spare_index) =
+            spare_of(buffer_through_about.as_ptr());
+        about_replay.clear();
+        let ((), about_reopened) = collect_focus_stops(about_replay, None, paint_about);
+        assert_eq!(about_reopened.len(), 3);
+        assert!(
+            std::ptr::eq(about_spare_ptr, about_reopened.as_ptr()),
+            "the reopened About paints into its standing spare"
+        );
+        let ((), buffer_through_reopen) = collect_focus_stops(buffer_through_about, None, || {
+            let _ = paint_long();
+        });
+        assert_eq!(buffer_through_reopen.len(), 41);
+        assert!(
+            std::ptr::eq(settings_spare_ptr, buffer_through_reopen.as_ptr()),
+            "the largest settings buffer stands through the About clear and reopen"
+        );
+        assert_eq!(
+            buffer_through_reopen.capacity(),
+            settings_spare_buffer,
+            "the settings collection behind the reopen grows no buffer"
+        );
+        assert_eq!(
+            spare_of(buffer_through_reopen.as_ptr()).2,
+            settings_spare_index,
+            "the settings collection behind the reopen grows no index"
+        );
+        // A row that stops stamping its stop drops
+        // the standing wording whole on that
+        // transition, and the row stamping it again
+        // builds the wording once there.
+        let long_label = format!("{long_name}: Block");
+        let ((), unstamped) = collect_focus_stops(buffer_through_reopen, None, || {
+            register_button_stop("person-long", || long_label.as_str(), SettingsAction::Back);
+        });
+        assert_eq!(unstamped.len(), 1);
+        assert!(unstamped[0].word.is_none(), "a stop no row stamps carries no wording");
+        let (restamped_wording, restamped) = collect_focus_stops(unstamped, None, || {
+            register_joined_button_stop(
+                "person-long",
+                &[long_name.as_str(), ": ", "Block"],
+                SettingsAction::Back,
+            )
+        });
+        assert_eq!(&*restamped_wording, long_label.as_str());
+        assert!(std::ptr::eq(
+            restamped_wording.as_ptr(),
+            restamped[0].word.as_ref().expect("the stamped row").as_ptr()
+        ));
+        let group = SettingsFocusStop::new(
+            "group".into(),
+            "Group".into(),
+            SettingsAction::Back,
+            Some(SegmentFocus::new(
+                &[
                     SettingsAction::Back,
                     SettingsAction::ClearSearch,
                     SettingsAction::EditSpellPersonal,
                 ],
-                selected: 2,
-            }),
-        };
+                2,
+            )),
+        );
+        assert_eq!(
+            group.segment.as_ref().expect("group").actions(),
+            [
+                SettingsAction::Back,
+                SettingsAction::ClearSearch,
+                SettingsAction::EditSpellPersonal
+            ]
+            .as_slice(),
+            "the inline seats read back in painted order"
+        );
         assert_eq!(group.arrow_action("right"), Some(SettingsAction::Back), "wraps");
         assert_eq!(group.arrow_action("left"), Some(SettingsAction::ClearSearch));
     }
@@ -9750,7 +16909,7 @@ mod tests {
         // order, and no wallpaper, font size, backup or
         // history row stands on the page. The theme set
         // is the egui dialog order, and the wallpaper
-        // drills from Custom theme, its egui home.
+        // drills from Appearance, its native home.
         assert_eq!(SettingsPage::Chats.title(), "Chat");
         assert_eq!(SettingsPage::Chats.title_key(), "chats_page.title");
         assert_eq!(ThemeChoice::ALL, [ThemeChoice::Light, ThemeChoice::Dark, ThemeChoice::System]);
@@ -9764,10 +16923,34 @@ mod tests {
         assert_eq!(state.page, SettingsPage::Chats);
         assert_eq!(theme_dialog_width(1440.0), 320.0);
         assert_eq!(theme_dialog_width(320.0), 288.0);
-        assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::CustomTheme));
+        assert_eq!(SettingsPage::Wallpaper.parent(), Some(SettingsPage::Appearance));
+        // The wallpaper swatch grid wraps inside the panel
+        // and each label ellipsizes in its tile column, so
+        // no choice clips off the page edge.
         let src = include_str!(concat!("settings_deep", ".rs"));
+        let wall_start = src.find("fn wallpaper_body").expect("wallpaper body");
+        let wall_end =
+            wall_start + src[wall_start..].find("fn notifications_body").expect("notifications");
+        let wall = &src[wall_start..wall_end];
+        assert!(wall.contains(concat!("flex_", "wrap()")), "the swatch grid wraps");
+        assert!(wall.contains(concat!("trun", "cate()")), "swatch labels ellipsize");
+        // The drilled chat theme page stands the mobile
+        // row anatomy under the swatches at the mobile
+        // framing, like the Appearance page above it:
+        // the doodle switch and the choose a photo row
+        // ride the mobile construction behind the mobile
+        // gate, and the desktop rows stand beside them.
+        assert!(wall.contains("mobile_panel(theme)"), "wallpaper mobile gate stands");
+        assert!(wall.contains("mobile_chat_row("), "wallpaper mobile rows stand");
+        assert!(
+            wall.contains(concat!("Trailing::", "MobileSwitch")),
+            "the doodle row carries the mobile switch"
+        );
+        let doodle_at = wall.find("settings-wallpaper-doodle").expect("doodle row stands");
+        let photo_at = wall.find("settings-wallpaper-photo").expect("photo row stands");
+        assert!(doodle_at < photo_at, "doodle stands above choose a photo");
         let start = src.find("fn chats_body").expect("chats body");
-        let end = start + src[start..].find("fn spell_personal_editor").expect("spell editor");
+        let end = start + src[start..].find("fn mobile_chats_body").expect("mobile chats body");
         let body = &src[start..end];
         let order = [
             "settings-chats-theme",
@@ -9790,6 +16973,48 @@ mod tests {
         ] {
             assert!(!body.contains(gone), "{gone} stays off the Chat panel");
         }
+        // The mobile body stands the frozen frame
+        // row set whole, in frame order, behind
+        // the mobile construction gate.
+        assert!(body.contains("mobile_panel(theme)"), "mobile gate stands");
+        let mstart = src.find("fn mobile_chats_body").expect("mobile chats body");
+        let mend = mstart
+            + src[mstart..]
+                .find("fn mobile_section_label")
+                .expect("mobile section label");
+        let mobile = &src[mstart..mend];
+        let mobile_order = [
+            "settings-chats-enter",
+            "settings-chats-media-visibility",
+            "settings-chats-font-size",
+            "settings-chats-default-reactions",
+            "settings-chats-voice-transcripts",
+            "settings-chats-sticker-suggestions",
+            "settings-chats-keep-archived",
+            "settings-chats-backup",
+            "settings-chats-transfer",
+            "settings-chats-history",
+        ];
+        let positions: Vec<usize> = mobile_order
+            .iter()
+            .map(|id| mobile.find(id).expect("mobile row stands"))
+            .collect();
+        assert!(
+            positions.windows(2).all(|pair| pair[0] < pair[1]),
+            "frozen mobile row order"
+        );
+        for kind in ChatDoorKind::ALL {
+            let page = SettingsPage::ChatDoor(kind);
+            assert_eq!(page.parent(), Some(SettingsPage::Chats));
+            assert_eq!(page.title(), kind.title());
+        }
+        assert_eq!(SettingsPage::FontSize.parent(), Some(SettingsPage::Chats));
+        let mut font_state =
+            SettingsDeepState { page: SettingsPage::FontSize, ..Default::default() };
+        assert!(font_state.apply(SettingsAction::SetFontSize(FontSizeChoice::Small)));
+        assert_eq!(font_state.font_size, FontSizeChoice::Small);
+        assert!(font_state.apply(SettingsAction::Back));
+        assert_eq!(font_state.page, SettingsPage::Chats);
         // The root subtitle is the egui panel line, and
         // wallpaper no longer matches the Chats root row.
         let chats_root = &ROOT_ROWS[2];
@@ -9848,7 +17073,10 @@ mod tests {
         let positions: Vec<usize> =
             order.iter().map(|id| home.find(id).expect("row stands")).collect();
         assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "egui row order");
-        assert_eq!(src.matches(concat!("notifications", ".sound\"")).count(), 1);
+        // The sound switch stands once per page
+        // construction, desktop and mobile, and never
+        // on a category page.
+        assert_eq!(src.matches(concat!("notifications", ".sound\"")).count(), 2);
         // The test row runs an action, it drills nowhere:
         // the egui row paints its title beside the quiet
         // Send button, with no bell seat and no chevron
@@ -9857,6 +17085,48 @@ mod tests {
         assert!(home.contains(concat!("notifications", ".test_send\"")), "the Send button label");
         assert!(home.contains(concat!("Trailing::", "Button")), "the button trailing");
         assert_eq!(home.matches("nav_row(").count(), 1, "only the category rows drill");
+        // The mobile body stands the same row set in
+        // the mobile row anatomy behind the mobile
+        // panel gate: category rows drill with the
+        // state word under the title and no chevron,
+        // the three switches ride the mobile switch
+        // on the standing toggles, and the test row
+        // keeps its Send button. The category page
+        // paints its one switch the same way.
+        assert!(home.contains("mobile_panel(props.theme)"), "mobile gate stands");
+        let mstart = src.find("fn mobile_notifications_body").expect("mobile body");
+        let mend = mstart
+            + src[mstart..]
+                .find("fn notification_category_body")
+                .expect("category body");
+        let mobile = &src[mstart..mend];
+        let mobile_order = [
+            "settings-notifications-preview",
+            "settings-notifications-sound",
+            "settings-notifications-outgoing",
+            "settings-notifications-test",
+        ];
+        let positions: Vec<usize> =
+            mobile_order.iter().map(|id| mobile.find(id).expect("mobile row stands")).collect();
+        assert!(positions.windows(2).all(|pair| pair[0] < pair[1]), "mobile row order");
+        assert!(mobile.contains("mobile_chat_row("), "mobile rows stand");
+        assert!(mobile.contains("Trailing::MobileSwitch"), "the mobile switch stands");
+        assert!(mobile.contains("Trailing::None"), "no chevron on the drill rows");
+        assert!(!mobile.contains("nav_row("), "no desktop nav row on mobile");
+        assert!(!mobile.contains("switch_row("), "no desktop switch row on mobile");
+        for toggle in [
+            "SettingToggle::NotificationPreview",
+            "SettingToggle::NotificationSound",
+            "SettingToggle::OutgoingSound",
+        ] {
+            assert!(mobile.contains(toggle), "{toggle} settles on mobile");
+        }
+        let cstart = mend;
+        let cend = cstart
+            + src[cstart..].find("fn storage_bar_widths").expect("storage body");
+        let category = &src[cstart..cend];
+        assert!(category.contains("mobile_panel(props.theme)"), "category mobile gate");
+        assert!(category.contains("Trailing::MobileSwitch"), "category mobile switch");
         // Storage keeps its drill: manage stands under
         // Storage and data, never at the root.
         assert_eq!(SettingsPage::ManageStorage.parent(), Some(SettingsPage::Storage));
@@ -9939,6 +17209,34 @@ mod tests {
     }
 
     #[test]
+    fn privacy_nav_rows_ellipsize_on_one_line() {
+        // The native row anatomy the root rows already
+        // paint through their text block: title and
+        // value each stand on one line. The shared row
+        // wrapped both, so a long audience value (last
+        // seen with its online line) grew the Privacy
+        // row taller in a narrow panel instead of
+        // ellipsizing. Switch captions are prose and
+        // keep wrapping whole, so only the chevron
+        // value line takes the one-line rule.
+        let src = include_str!(concat!("settings_deep", ".rs"));
+        let row_start = src.find("fn row<T").expect("shared row");
+        let row_end = row_start + src[row_start..].find("fn nav_row").expect("nav row");
+        let row = &src[row_start..row_end];
+        assert_eq!(row.matches(concat!(".trun", "cate()")).count(), 2, "title and value lines");
+        assert!(
+            row.contains(concat!("matches!(trailing, Trailing::", "Chevron)")),
+            "only the chevron value line ellipsizes"
+        );
+        let privacy_start = src.find("fn privacy_body").expect("privacy body");
+        let privacy_end =
+            privacy_start + src[privacy_start..].find("fn learn_more_link").expect("link");
+        let privacy = &src[privacy_start..privacy_end];
+        assert!(privacy.contains("settings-privacy-last-seen"), "the audience rows stand");
+        assert!(privacy.contains("switch_row("), "the caption rows keep the switch grammar");
+    }
+
+    #[test]
     fn status_audience_rows_match_the_egui_anatomy() {
         // The egui status section whole: each audience
         // stands in its disc (person, person-remove,
@@ -9973,7 +17271,7 @@ mod tests {
         assert!(row.contains("Icon::Check"), "the share-with badge glyph");
         assert!(row.contains(concat!("common", ".edit")), "the Edit subline");
         assert!(row.contains("settings-audience-edit"), "the Edit stop stands");
-        assert!(row.contains("register_button_stop"), "the Edit registry stop");
+        assert!(row.contains("register_indexed_joined_button_stop"), "the Edit registry stop");
         let body_end =
             body_start + src[body_start..].find("fn privacy_contacts_body").expect("contacts");
         let body = &src[body_start..body_end];
@@ -9992,7 +17290,7 @@ mod tests {
         // with a terms row and a contact row the egui
         // page does not carry.
         let titles: Vec<&str> = HelpKind::ALL.iter().map(|kind| kind.title()).collect();
-        assert_eq!(titles, ["About", "The whatNext project", "WhatsApp help"]);
+        assert_eq!(titles, ["About", "The WhatNext project", "WhatsApp help"]);
         for kind in HelpKind::ALL {
             let page = SettingsPage::HelpSub(kind);
             assert_eq!(page.parent(), Some(SettingsPage::Help));
@@ -10089,6 +17387,16 @@ mod tests {
         assert!((media - 0.75).abs() < 0.001);
         assert_eq!(other, 0.0);
         assert_eq!(StorageUsage::default().shares(), (0.0, 0.0, 0.0));
+        let full = StorageUsage {
+            chats_bytes: u64::MAX,
+            downloads_bytes: u64::MAX,
+            video_cache_bytes: 1,
+            other_bytes: 1,
+        };
+        assert_eq!(full.total(), u64::MAX);
+        assert_eq!(full.media_bytes(), u64::MAX);
+        let (chats, media, other) = full.shares();
+        assert!((chats + media + other - 1.0).abs() < 0.001);
         assert_eq!(format_bytes(0), "0 B");
         assert_eq!(format_bytes(1023), "1023 B");
         assert_eq!(format_bytes(1536), "1.5 KB");
@@ -10140,13 +17448,22 @@ mod tests {
         let root_end = root_start + src[root_start..].find("fn search_field").expect("search");
         let root = &src[root_start..root_end];
         assert!(!root.contains(concat!("section_", "label")), "no root section label");
+        // The retired doors stay off the desktop root
+        // rows whole. The mobile root rows carry
+        // Account and Storage and data in the frozen
+        // Android order, so the ban reads the desktop
+        // table alone, never the whole file.
+        let desktop_start = src.find("const ROOT_ROWS").expect("desktop root rows");
+        let desktop_end =
+            desktop_start + src[desktop_start..].find("const MOBILE_ROOT_ROWS").expect("mobile rows");
+        let desktop = &src[desktop_start..desktop_end];
         for gone in [
             concat!("settings-root-", "account"),
             concat!("settings-root-", "storage"),
             concat!("settings-root-", "custom-theme"),
             concat!("settings-root-", "app-lock"),
         ] {
-            assert!(!src.contains(gone), "{gone} stays off the root panel");
+            assert!(!desktop.contains(gone), "{gone} stays off the desktop root panel");
         }
         // Privacy closes on the link previews group and
         // the app lock pointer, no Account door behind
@@ -10184,6 +17501,7 @@ mod tests {
             "settings-advanced-render-scale",
             "settings-advanced-frame-cap",
             "settings-advanced-animations",
+            "settings-advanced-high-contrast",
             "settings-advanced-debug",
             "settings-advanced-media-quality",
             "settings-advanced-cache",
@@ -10246,6 +17564,12 @@ mod tests {
         assert_eq!(root_title(&props), "Chat", "drilled pages keep their title");
         assert!((ROOT_AVATAR_D - WIDTH / 3.0).abs() < 0.001);
         assert_eq!(ROOT_BUBBLE_H, 34.0);
+        // The block reserves bubble, dots, disc and pad
+        // whole, so it can never collapse over the rows
+        // below in the scrolling root column.
+        let block_h = account_block_height(theme.spacing.s3);
+        assert!(block_h > ROOT_BUBBLE_H + ROOT_AVATAR_D + theme.spacing.s3);
+        assert!((block_h - 229.72).abs() < 0.01, "block height {block_h}");
         let mut state = SettingsDeepState::default();
         assert!(!state.apply(SettingsAction::OpenAccountMenu));
         assert_eq!(state.page, SettingsPage::Root);
@@ -10255,7 +17579,214 @@ mod tests {
         let block = &src[block_start..block_end];
         assert!(block.contains("OpenAccountMenu"), "the block opens the account menu");
         assert!(block.contains("ROOT_AVATAR_D"), "the disc paints at the native measure");
+        // A long About ellipsizes inside the bubble pill
+        // instead of clipping at its edge: the text seat
+        // may shrink below its content width.
+        assert!(
+            block.contains(concat!("min_w(px(0.0)).overflow_hidden().", "truncate()")),
+            "the bubble line ellipsizes"
+        );
         assert!(!block.contains(concat!("Edit", "Profile")), "the block never opens the editor");
+    }
+
+    #[test]
+    fn mobile_root_rows_stand_at_the_measured_phone_pitch() {
+        // The frozen Android settings frame at the
+        // 405 pt measure: two-line rows 77.8 pt apart,
+        // the icon glyph centred 38.5 pt from the left
+        // edge and the text seat at 78 pt. The desktop
+        // panel keeps its 56 pt rows and 57 pt seat.
+        let desktop = Theme::for_scheme(Scheme::Dark);
+        assert!(!mobile_panel(desktop));
+        assert_eq!(root_row_measures(desktop), (PANEL_ROW_H, 24.0, icons::SIZE_MENU));
+        assert_eq!(desktop.spacing.s4 + 24.0 + desktop.spacing.s4, 56.0);
+        let mut mobile = desktop.portrait_ground();
+        mobile.layout.chat_list = 405.0;
+        assert!(mobile_panel(mobile));
+        let (row_h, seat_w, icon_size) = root_row_measures(mobile);
+        assert_eq!((row_h, seat_w, icon_size), (78.0, 46.0, 24.0));
+        // Side pad plus seat plus gap is the text
+        // seat; the glyph centres half a point past
+        // the frame's 38.5 pt.
+        assert_eq!(mobile.spacing.s4 + seat_w + mobile.spacing.s4, 78.0);
+        assert_eq!(mobile.spacing.s4 + seat_w / 2.0, 39.0);
+        // The portrait ground the shell hands the
+        // panel in portrait mode carries the measured
+        // phone tokens, never the desktop panel rung.
+        assert_eq!(mobile.colors.bg_panel.hex, 0x0b_1014);
+        assert_eq!(mobile.colors.bg_search.hex, 0x24_282c);
+        assert_eq!(mobile.colors.text_primary.hex, 0xfc_feff);
+        assert_eq!(mobile.colors.text_secondary.hex, 0x98_9ca0);
+        // The mobile root head stands the landing
+        // frame: the 128 pt disc, the centred name
+        // line under it, and no search pill at rest
+        // (the header seat is the door; a standing
+        // query brings the pill back editable). The
+        // desktop panel keeps its pill and disc.
+        assert_eq!(MOBILE_ROOT_AVATAR_D, 128.0);
+        assert!(!root_search_pill_stands(true, ""));
+        assert!(root_search_pill_stands(true, "priv"));
+        assert!(root_search_pill_stands(false, ""));
+        let mobile_block_h =
+            account_block_height_for(MOBILE_ROOT_AVATAR_D, mobile.spacing.s3, MOBILE_ROOT_NAME_H);
+        assert!(mobile_block_h > ROOT_BUBBLE_H + MOBILE_ROOT_AVATAR_D + MOBILE_ROOT_NAME_H);
+        assert!(MOBILE_ROOT_DOODLE_H > ROOT_BUBBLE_H + MOBILE_ROOT_AVATAR_D / 2.0);
+        // The head seats measured off the landing
+        // frame: the doodle band ends at 166 pt with
+        // the header phase, the disc top stands at
+        // 99.5 pt under the bubble, the bubble caps
+        // near the frame width, and the header glyph
+        // discs seat their ink centres on the frame
+        // centres with the QR disc centred between
+        // search and edit.
+        assert_eq!(mobile.layout.header + MOBILE_ROOT_DOODLE_H, 166.0);
+        assert_eq!(mobile.layout.header + MOBILE_ROOT_DISC_TOP, 99.5);
+        assert_eq!(MOBILE_ROOT_BUBBLE_MAX_W, 132.0);
+        // The mobile bubble stands the frame pill:
+        // 38 pt tall lifted 1.5 pt over the block top
+        // under the 64 pt header, so its top stands
+        // near 62.5 pt and its bottom near 100.5 pt,
+        // and its caption line inside 16 pt pads
+        // fills the cap to the frame ink width.
+        assert_eq!(MOBILE_ROOT_BUBBLE_H, 38.0);
+        assert_eq!(mobile.layout.header - MOBILE_ROOT_BUBBLE_LIFT, 62.5);
+        assert_eq!(
+            mobile.layout.header - MOBILE_ROOT_BUBBLE_LIFT + MOBILE_ROOT_BUBBLE_H,
+            100.5
+        );
+        assert_eq!(MOBILE_ROOT_BUBBLE_MAX_W - 2.0 * mobile.spacing.s4, 100.0);
+        assert_eq!(mobile.type_scale.caption, 12.0);
+        // The name ink seat measured off the landing
+        // frame: the name line lifts 26 pt over the
+        // disc spacer and the username stands 6 pt
+        // under it; the collapsed title ink starts
+        // at 61.5 pt on the scrolled frame.
+        assert_eq!(MOBILE_ROOT_NAME_LIFT, 26.0);
+        assert_eq!(MOBILE_ROOT_USERNAME_GAP, 6.0);
+        // The username flow sums to the reserved name
+        // measure, so the block stands the same height
+        // with the line painted or absent and the row
+        // seats below never move.
+        assert_eq!(
+            -MOBILE_ROOT_NAME_LIFT
+                + MOBILE_ROOT_NAME_H
+                + MOBILE_ROOT_USERNAME_GAP
+                + mobile.type_scale.leading_body2,
+            MOBILE_ROOT_NAME_H
+        );
+        assert_eq!(account_block_name_h(true), MOBILE_ROOT_NAME_H);
+        assert_eq!(account_block_name_h(false), 0.0);
+        assert!((MOBILE_ROOT_SEAT_EDGE + 40.0 + MOBILE_ROOT_TITLE_ML - 61.5).abs() < 0.01);
+        assert_eq!(MOBILE_ROOT_SCROLLED_OFFSET, 536.5);
+        assert_eq!(MOBILE_ROOT_GLYPH, 24.0);
+        assert!((MOBILE_ROOT_SEAT_EDGE + 20.0 - 25.8).abs() < 0.01);
+        assert!((405.0 - MOBILE_ROOT_SEAT_EDGE - 20.0 - 379.2).abs() < 0.01);
+        assert!(
+            (405.0
+                - MOBILE_ROOT_SEAT_EDGE
+                - 40.0
+                - MOBILE_ROOT_SEAT_GAP
+                - 40.0
+                - MOBILE_ROOT_SEAT_GAP
+                - 20.0
+                - 276.0)
+                .abs()
+                < 0.01
+        );
+        // The QR disc centre stands midway between
+        // the search and edit centres, on the frame
+        // seat near 327.3 pt. The half point over the
+        // measured search centre keeps the painted
+        // search ink on its frame seat at capture
+        // scale, where the exact centre painted it
+        // half a point left.
+        assert!(
+            (405.0 - MOBILE_ROOT_SEAT_EDGE - 40.0 - MOBILE_ROOT_SEAT_GAP - 20.0 - 327.6).abs()
+                < 0.01
+        );
+        // The header and row marks paint at the
+        // frames' ink widths, not one glyph edge: each
+        // seated glyph times its asset ink fraction and
+        // optical bump lands on the measured width, and
+        // the unmeasured Help and Advanced marks keep
+        // the standing edge.
+        for (icon, ink_w) in [
+            (Icon::ArrowBack, 18.0),
+            (Icon::Search, 19.5),
+            (Icon::QrCode, 20.0),
+            (Icon::Edit, 20.0),
+        ] {
+            let (min_x, _, max_x, _) = icons::ink_bounds(icon, false).expect("header ink");
+            let painted =
+                mobile_root_header_glyph(icon) * icon.optical() * (max_x - min_x) / icons::VIEW_BOX;
+            assert!((painted - ink_w).abs() < 0.01, "{icon:?} ink {painted}");
+        }
+        for (icon, ink_w) in [
+            (Icon::Diamond, 20.5),
+            (Icon::Devices, 21.5),
+            (Icon::Key, 24.5),
+            (Icon::Lock, 17.5),
+            (Icon::SwitchAccount, 22.0),
+            (Icon::ChatLines, 23.0),
+            (Icon::Palette, 21.5),
+            (Icon::BroadcastMessage, 22.5),
+            (Icon::CalendarMonth, 19.5),
+            (Icon::Bell, 17.5),
+            (Icon::DataUsage, 21.5),
+            (Icon::ShieldPerson, 17.5),
+            (Icon::AccessibilityNew, 19.0),
+            (Icon::Language, 22.0),
+        ] {
+            let (min_x, _, max_x, _) = icons::ink_bounds(icon, false).expect("row ink");
+            let painted =
+                mobile_root_row_glyph(icon) * icon.optical() * (max_x - min_x) / icons::VIEW_BOX;
+            assert!((painted - ink_w).abs() < 0.01, "{icon:?} ink {painted}");
+        }
+        assert_eq!(mobile_root_row_glyph_offset("settings-root-broadcasts"), (0.0, 0.0));
+        assert_eq!(mobile_root_row_glyph_offset("settings-root-parental"), (0.0, -1.5));
+        assert_eq!(mobile_root_row_glyph_offset("settings-root-lists"), (0.0, 0.0));
+        assert_eq!(mobile_root_row_glyph(Icon::Help), MOBILE_ICON_SIZE);
+        assert_eq!(mobile_root_row_glyph(Icon::Settings), MOBILE_ICON_SIZE);
+        // The name chevron ink centres on the frame
+        // seat, 37 pt in from the right edge at the
+        // name line's 251 pt under the 64 pt header,
+        // and the name caps short of it.
+        assert_eq!(MOBILE_ROOT_CHEVRON_INK_W, 12.0);
+        assert_eq!(405.0 - MOBILE_ROOT_CHEVRON_RIGHT, 368.0);
+        assert_eq!(mobile.layout.header + MOBILE_ROOT_CHEVRON_TOP, 251.0);
+        assert_eq!(405.0 - MOBILE_ROOT_NAME_MAX_TRIM, 285.0);
+    }
+
+    #[test]
+    fn mobile_page_header_stands_at_the_measured_toolbar() {
+        // The frozen Android chat settings frame at
+        // the 405 pt measure: the back arrow ink
+        // 18 pt wide at x 17 pt, the title ink
+        // at x 56.5 pt and the divider under the
+        // back row at y 53.5 pt, where the desktop
+        // panel header stood 64 pt with the title
+        // seat 69 pt in. The mobile root keeps its
+        // landing construction and the desktop
+        // panel its standing header whole.
+        let (glyph, button_x, title_gap) = mobile_page_back_seat();
+        let (min_x, _, max_x, _) =
+            icons::ink_bounds(Icon::ArrowBack, false).expect("the back arrow ink bounds stand");
+        let ink_x =
+            button_x + (MOBILE_PAGE_BACK_DISC - glyph) / 2.0 + glyph * min_x / icons::VIEW_BOX;
+        let ink_w = glyph * (max_x - min_x) / icons::VIEW_BOX;
+        assert!((ink_x - 17.0).abs() < 0.01, "back ink x {ink_x}");
+        assert!((ink_w - 18.0).abs() < 0.01, "back ink width {ink_w}");
+        assert!((button_x + MOBILE_PAGE_BACK_DISC + title_gap - 55.5).abs() < 0.01, "title seat");
+        assert_eq!(MOBILE_PAGE_HEADER_H, 53.5);
+        assert_eq!(MOBILE_PAGE_BACK_DISC, 40.0);
+        let desktop = Theme::for_scheme(Scheme::Dark);
+        assert!(!mobile_panel(desktop));
+        assert_eq!(desktop.layout.header, 64.0);
+        let mut mobile = desktop.portrait_ground();
+        mobile.layout.chat_list = 405.0;
+        assert!(mobile_panel(mobile));
+        assert!(SettingsPage::Chats.parent().is_some());
+        assert!(SettingsPage::Root.parent().is_none());
     }
 
     #[test]
@@ -10326,7 +17857,7 @@ mod tests {
         assert!(root_entry_matches(privacy, "privacy blocked", Locale::En));
         assert!(!root_entry_matches(privacy, "privacy wallpaper", Locale::En));
         assert!(!root_entry_matches(privacy, "renderer", Locale::En));
-        assert!(root_entry_matches(&ROOT_ROWS[5], "renderer", Locale::En));
+        assert!(root_entry_matches(&ROOT_ROWS[6], "renderer", Locale::En));
         assert!(root_entry_matches(privacy, "privasi diblokir", Locale::Id));
         // Spaces alone filter nothing: the account block
         // stands, the egui trim rule.
@@ -10360,6 +17891,7 @@ mod tests {
             SettingsPage::Chats,
             SettingsPage::Wallpaper,
             SettingsPage::Notifications,
+            SettingsPage::LinkedDevices,
             SettingsPage::Storage,
             SettingsPage::ManageStorage,
             SettingsPage::Help,
@@ -10399,7 +17931,7 @@ mod tests {
         for online in OnlineAudience::ALL {
             pairs.push((online.label_key(), online.label()));
         }
-        for entry in ROOT_ROWS {
+        for entry in ROOT_ROWS.iter().chain(MOBILE_ROOT_ROWS) {
             pairs.push((entry.title_key, entry.title));
             pairs.push((entry.subtitle_key, entry.subtitle));
         }
@@ -10455,7 +17987,7 @@ mod tests {
                     "{key} indonesian value is the english fallback standing"
                 );
             }
-            checked += 1;
+            checked = checked.saturating_add(1);
         }
         // 67 since batch 45 retired the Account page
         // title, its Privacy door pair and the security
@@ -10522,6 +18054,15 @@ mod tests {
         for toggle in [SettingToggle::BackupIncludeVideos, SettingToggle::BackupEncrypted] {
             assert!(!state.apply(SettingsAction::Toggle(toggle)), "{toggle:?}");
         }
+        // Keep chats archived paints no switch on any page
+        // (the phone owns it), so a stray toggle settles
+        // nothing and the carried value stands either way.
+        assert!(state.keep_chats_archived);
+        assert!(!state.apply(SettingsAction::Toggle(SettingToggle::KeepChatsArchived)));
+        assert!(state.keep_chats_archived);
+        state.keep_chats_archived = false;
+        assert!(!state.apply(SettingsAction::Toggle(SettingToggle::KeepChatsArchived)));
+        assert!(!state.keep_chats_archived);
         assert!(!state.apply(SettingsAction::SetRenderer(RendererChoice::Wgpu)));
         assert!(!state.apply(SettingsAction::SetBackupFrequency(BackupFrequency::Daily)));
     }
@@ -10544,8 +18085,18 @@ mod tests {
         assert!(!state.apply(SettingsAction::SetCacheScale(150)), "unoffered cache scale");
         assert_eq!(state.cache_scale, 200, "the standing cache scale keeps painting");
         assert!(state.animations);
+        assert_eq!(state.animations_choice, None, "untouched follows the system");
         assert!(state.apply(SettingsAction::Toggle(SettingToggle::Animations)));
         assert!(!state.animations);
+        assert_eq!(state.animations_choice, Some(false), "the flip is the explicit choice");
+        // Increase contrast rests off, so the native
+        // tokens paint until the user asks for more.
+        assert!(!state.high_contrast);
+        assert_eq!(state.high_contrast_choice, None, "untouched follows the system");
+        assert!(state.apply(SettingsAction::Toggle(SettingToggle::HighContrast)));
+        assert!(state.high_contrast);
+        assert_eq!(state.high_contrast_choice, Some(true));
+        assert!(state.toggle_value(SettingToggle::HighContrast));
         // A radius drag settles snapped to the step grid.
         assert!(state.apply(SettingsAction::RadiusDrag(137)));
         assert!((state.radius_slider.value - 1.35).abs() < 0.001);
@@ -10598,35 +18149,43 @@ mod tests {
             (Locale::En, "App language", ["System default", "English", "Bahasa Indonesia"]),
             (Locale::Id, "Bahasa aplikasi", ["Default sistem", "English", "Bahasa Indonesia"]),
         ] {
-            let ((), stops) = collect_focus_stops(|| {
+            let ((), stops) = collect_focus_stops(SettingsFocusStops::default(), None, || {
                 assert_eq!(register_language_field("language", locale), title);
                 for (index, choice) in LanguageChoice::ALL.iter().enumerate() {
                     let wording = label(choice.label_key(), choice.label(), locale);
-                    assert_eq!(
-                        register_language_menu_row("language", index, *choice, wording),
-                        format!("language-{index}")
-                    );
+                    register_language_menu_row("language", index, *choice, wording);
                 }
             });
             assert_eq!(stops.len(), 1 + LanguageChoice::ALL.len());
             let field = &stops[0];
-            assert_eq!(field.id, "language");
-            assert_eq!(field.label, title, "the field registers its title alone");
+            assert_eq!(&*field.id, "language");
+            assert_eq!(&*field.label, title, "the field registers its title alone");
             assert_eq!(field.action, SettingsAction::ToggleLanguageMenu);
             assert_eq!(field.segment, None);
             for (index, ((stop, choice), wording)) in
                 stops[1..].iter().zip(LanguageChoice::ALL).zip(expected).enumerate()
             {
-                assert_eq!(stop.id, format!("language-{index}"));
+                assert_eq!(&*stop.id, format!("language-{index}"));
                 assert_eq!(
-                    stop.label, wording,
+                    &*stop.label, wording,
                     "menu rows register the wording derived from their choice"
                 );
-                assert_ne!(stop.label, title, "a menu row never registers the title");
+                assert_ne!(&*stop.label, title, "a menu row never registers the title");
                 assert_eq!(stop.action, SettingsAction::SetLanguage(choice));
                 assert_eq!(stop.segment, None);
             }
         }
+        // A duplicate row registers nothing twice:
+        // the indexed guard admits the pair once, so
+        // the second paint of the same row formats
+        // no id and copies no wording for the
+        // registry to drop.
+        let ((), stops) = collect_focus_stops(SettingsFocusStops::default(), None, || {
+            register_language_menu_row("language", 1, LanguageChoice::English, "English");
+            register_language_menu_row("language", 1, LanguageChoice::English, "English");
+        });
+        assert_eq!(stops.len(), 1, "the duplicate language row builds nothing");
+        assert_eq!(&*stops[0].id, "language-1");
         // The dropdown wires those helpers in, checked
         // with every whitespace run dropped so a
         // reformat of the call sites cannot break it.
@@ -10640,13 +18199,44 @@ mod tests {
         );
         assert!(
             compact.contains(
-                ".map(|choice|(*choice,label(choice.label_key(),choice.label(),props.locale)))"
+                ".map(|choice|(choice,label(choice.label_key(),choice.label(),props.locale)))"
             ),
             "the dropdown derives each row wording from its choice"
         );
         assert!(
-            compact.contains("letstop_id=register_language_menu_row(id,index,choice,text);"),
+            compact.contains("register_language_menu_row(id,index,choice,text);"),
             "the dropdown registers menu rows through their helper"
         );
+        assert!(
+            compact.contains("letfocused=stop_focused_indexed(props,id,index);"),
+            "the menu row ring reads the standing stop without formatting its id"
+        );
+    }
+}
+
+#[cfg(test)]
+mod batch11_shortcuts_tests {
+    use super::*;
+
+    #[test]
+    fn stray_window_rests_empty_and_stacks() {
+        assert_eq!(shortcuts_dialog_size(f32::NAN, f32::INFINITY), (0.0, 0.0));
+        assert_eq!(shortcuts_dialog_size(1200.0, 800.0), (880.0, 640.0));
+        assert!(shortcut_row_stacks(f32::NAN, 100.0, "Ctrl+K"));
+        assert!(!shortcut_row_stacks(600.0, 100.0, "Ctrl+K"));
+    }
+}
+
+#[cfg(test)]
+mod batch12_storage_bar_tests {
+    use super::*;
+
+    #[test]
+    fn stray_shares_rest_empty() {
+        let widths = storage_bar_widths([f32::INFINITY, 0.5, f32::NAN], 100.0, 4.0);
+        assert_eq!(widths, [0.0, 50.0, 0.0]);
+        assert_eq!(storage_bar_widths([0.5, 0.5, 0.0], f32::NAN, 4.0), [0.0; 3]);
+        assert_eq!(storage_bar_widths([2.0, 2.0, 0.0], 104.0, 4.0), [50.0, 50.0, 0.0]);
+        assert_eq!(storage_bar_widths([1e38, 1e38, 0.0], 104.0, 4.0), [50.0, 50.0, 0.0]);
     }
 }

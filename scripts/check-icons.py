@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Icon pipeline fences for the whatNext workspace (DX-11).
+"""Icon pipeline fences for the WhatNext workspace (DX-11).
 
 The icon registries used to live twice: the Python font
 generators in packaging/ carried one table and the Rust

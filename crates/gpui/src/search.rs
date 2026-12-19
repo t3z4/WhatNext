@@ -11,7 +11,8 @@
 //! counted set `chat_list` paints), then results in two
 //! sections, chats first and messages under them, each message
 //! row carrying its chat name, its date, and the matched term
-//! highlighted in the snippet. With no query standing, the
+//! highlighted in the snippet. With no query or date
+//! standing, a filter or kind chip alone included, the
 //! panel shows recent searches (tap to run again, the disc to
 //! forget one, one row to clear them all) over the caller's
 //! recent chats, never a fabricated history. Archived chats
@@ -27,13 +28,15 @@
 //! Starred, labels, blocked and archived are destinations,
 //! not chips: a back chevron and title header, their own
 //! search pill where the native page searches itself, then
-//! rows. Wording resolves through [`Strings`]: fields that
-//! name a catalog key (the starred and labels empty
-//! states, the blocked caption, the label delete title,
-//! the starred kind labels) look it up in the central
+//! rows. Below the native panel width the Archived page
+//! paints the phone construction instead: the mobile
+//! ground, the measured back row with the white kebab
+//! at the right seat, no search pill, and the centred
+//! keep-archived banner between its dividers, its tap
+//! opening the chats settings page. Wording resolves
+//! through [`Strings`]: every field names a catalog key and looks it up in the central
 //! `i18n` catalog, so no copy here can drift from the
-//! catalogs, and the rest carry WhatsApp's own wording in
-//! both locales. Label colors resolve through
+//! catalogs. Label colors resolve through
 //! `business::label_color`, the one palette table, and a label
 //! row's chat count goes through the catalog's plural pair.
 //!
@@ -68,7 +71,9 @@
 //! match counter as a polite status, confirmations as alert
 //! dialogs. Light and dark paint through the one [`Theme`]
 //! token set; the only derived fills are the row hover wash
-//! (the `chat_list` derivation) and the match highlight,
+//! (global result rows take the `chat_list` derivation
+//! whole, destination rows the panel-to-search mix) and
+//! the match highlight,
 //! which rests on the theme's selection wash because the
 //! token table carries no dedicated highlight rung
 //! (UNVERIFIED against a native capture, like the row wash).
@@ -86,7 +91,8 @@ use crate::a11y;
 use crate::business::{label_color, Label};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
-use crate::model::{ChatFilter, ChatId, MessageId};
+use crate::avatar::AvatarKind;
+use crate::model::{ChatFilter, ChatId, MessageId, PhotoBytes};
 use crate::theme::{Color, Theme};
 
 // ----------------------------------------------------------------
@@ -106,6 +112,152 @@ pub const ROW_H: f32 = 72.0;
 pub const CHIP_H: f32 = 28.0;
 /// Header action disc diameter (back, new label, kebab).
 pub const HEADER_DISC: f32 = 40.0;
+/// Mobile Archived header height: the frozen Android
+/// frame's divider under the back row occupies
+/// y 53.5 to 54.5 pt (the border paints inside the
+/// box, so the box foot is the divider's foot),
+/// where the desktop header stands at the theme
+/// header measure over its search pill. The batch
+/// 105 anatomy measured the painted divider 1 pt
+/// high at 52.5 to 53.5 pt.
+const MOBILE_ARCHIVED_HEADER_H: f32 = 54.5;
+/// Mobile Archived header content seat: the frame's
+/// back arrow, title and kebab ink centres 2 pt
+/// above the painted seat, so the content centres
+/// at 24.75 pt in the 54.5 pt box instead of the
+/// box centre. The bottom pad carries the shift:
+/// (54.5 - 5) / 2 = 24.75.
+const MOBILE_ARCHIVED_HEADER_CONTENT_PB: f32 = 5.0;
+/// Mobile Archived back arrow ink seat and width: the
+/// frame's arrow ink stands near 17.25 pt wide from
+/// x 17.5 pt to x 34.75 pt at the ink threshold the
+/// batch 108 header measurement read (the painted
+/// capture stood a half point left of the frame),
+/// and the title ink starts at x 57 pt.
+const MOBILE_ARCHIVED_BACK_INK_X: f32 = 17.5;
+const MOBILE_ARCHIVED_BACK_INK_W: f32 = 17.25;
+const MOBILE_ARCHIVED_TITLE_X: f32 = 57.0;
+/// Mobile Archived kebab glyph box: the frame's white
+/// dots ink stands near 4 pt wide and 17 pt tall with
+/// its centre near 24 pt from the right edge, the home
+/// header's 24 pt mobile glyph in the 40 pt disc at
+/// the header's 4 pt right pad.
+const MOBILE_ARCHIVED_KEBAB_GLYPH: f32 = 24.0;
+/// Mobile Archived banner height between its two
+/// dividers: the header divider foot at y 54.5 pt
+/// and the banner divider occupying y 109 to
+/// 110 pt, the centred two line copy standing from
+/// y 68 pt to y 97.5 pt inside it. The copy keeps
+/// its measured absolute seat, so the top pad
+/// absorbs the header's extra point.
+const MOBILE_ARCHIVED_BANNER_H: f32 = 55.5;
+const MOBILE_ARCHIVED_BANNER_TOP: f32 = 13.5;
+const MOBILE_ARCHIVED_BANNER_LINE_H: f32 = 14.75;
+const MOBILE_ARCHIVED_BANNER_TEXT: f32 = 13.0;
+const MOBILE_ARCHIVED_BANNER_PAD_X: f32 = 24.0;
+/// Mobile Archived banner centre shift: the text
+/// layout centres a wrapped line with its trailing
+/// space counted, resting the first line's ink
+/// 2 pt left of the panel centre where the frame
+/// centres the trimmed line (measured on the
+/// batch 111 capture against a hard-break copy,
+/// whose ink centred at 202 pt against the
+/// frame's 202.25 pt). The pads stand asymmetric
+/// by twice the shift, so the wrap width keeps
+/// the measured measure and the block centres
+/// where the frame centres it.
+const MOBILE_ARCHIVED_BANNER_CENTER_SHIFT: f32 = 2.0;
+
+/// Whether the panel paints the mobile construction
+/// at the theme's list measure: below the native
+/// panel width the panel is the portrait phone or a
+/// yielded window, the chat list's own rule, so the
+/// panels change construction at one width.
+fn mobile_panel(theme: Theme) -> bool {
+    crate::chat_list::mobile_panel_width(theme.layout.chat_list)
+}
+
+/// Whether the search panel paints its right border:
+/// the desktop panel edge stands on every page at
+/// the native width, but the mobile Archived page
+/// is the phone construction whole, and the frozen
+/// frame carries no right rule. The border also
+/// stole a point of content width, seating the
+/// kebab ink centre a point left of the frame's
+/// 24 pt from the right edge, so dropping it
+/// seats the trailing disc at the frame measure.
+/// One seam, so the panel and its test read one
+/// rule.
+fn search_panel_border(theme: Theme, page: &SearchPage) -> bool {
+    !(*page == SearchPage::Archived && mobile_panel(theme))
+}
+
+/// The mobile Archived back seat whole: the glyph box
+/// that paints the arrow ink at its measured width,
+/// the button's left seat that rests that ink at its
+/// measured x inside the 40 pt hit target, and the
+/// title gap past the button that rests the title ink
+/// at its measured x. One seam for the header painter
+/// and its test, read off the asset's own ink bounds.
+fn mobile_archived_back_seat() -> (f32, f32, f32) {
+    let (min_x, _, max_x, _) =
+        icons::ink_bounds(Icon::ArrowBack, false).expect("the back arrow ink bounds stand");
+    let glyph = MOBILE_ARCHIVED_BACK_INK_W * icons::VIEW_BOX / (max_x - min_x);
+    let ink_left = glyph * min_x / icons::VIEW_BOX;
+    let button_x = MOBILE_ARCHIVED_BACK_INK_X - ink_left - (HEADER_DISC - glyph) / 2.0;
+    let title_gap = MOBILE_ARCHIVED_TITLE_X - button_x - HEADER_DISC;
+    (glyph, button_x, title_gap)
+}
+
+/// The mobile Archived title's size and weight: the
+/// phone toolbar step the drilled settings pages
+/// stand (dialog title at medium), never the desktop
+/// panel's heading semibold. The frozen frame's title
+/// stem stands near 2 pt and its cap ink 15.5 to
+/// 31.5 pt, where the heading semibold painted a
+/// 2.5 pt stem; batch 106 left the title weight as
+/// the header's dominant remaining diff. One seam,
+/// so the painted title and its test read one rule.
+fn mobile_archived_title(theme: Theme) -> (f32, FontWeight) {
+    (theme.type_scale.dialog_title, FontWeight::MEDIUM)
+}
+
+/// The mobile Archived divider ink: the frozen
+/// Android frame's header divider measures the
+/// blue-grey #14191D (20, 25, 29) and its banner
+/// divider #1E2327 (30, 35, 39), both far darker
+/// and cooler than the desktop border token
+/// #262828 the page painted, which read as a bright
+/// neutral rule. A custom border stands: only the
+/// native dark token takes the measured inks.
+/// Light keeps its token, no light phone frame
+/// stands to measure against.
+fn mobile_archived_divider(theme: Theme, banner: bool) -> Color {
+    if theme.is_dark() && theme.colors.border.hex == 0x26_2828 {
+        Color::opaque(if banner { 0x1e_2327 } else { 0x14_191d })
+    } else {
+        theme.colors.border
+    }
+}
+
+/// The theme the Archived page paints with: below the
+/// native width the page stands on the mobile ground
+/// (`bg_mobile_ground`, the measured Android dark
+/// 11, 16, 20) through the portrait derivation, never
+/// the desktop panel rung (22, 23, 23); at the native
+/// width the desktop theme stands byte for byte.
+fn archived_theme(theme: Theme) -> Theme {
+    if mobile_panel(theme) { theme.portrait_ground() } else { theme }
+}
+
+/// The query the Archived rows answer to: the mobile
+/// page paints no search pill, so a query typed at
+/// desktop width never narrows the phone list from
+/// behind a field that is not standing there.
+fn archived_query<'a>(theme: Theme, query: &'a str) -> &'a str {
+    if mobile_panel(theme) { "" } else { query }
+}
+
 /// Unread badge height and minimum width (ui-kit
 /// `BADGE_HEIGHT`).
 pub const BADGE_H: f32 = 20.0;
@@ -275,7 +427,9 @@ impl KindFilter {
     pub fn matches(self, hit: &MessageHit) -> bool {
         match self {
             KindFilter::All => true,
-            KindFilter::Media => matches!(hit.kind, HitKind::Photo | HitKind::Video),
+            KindFilter::Media => {
+                matches!(hit.kind, HitKind::Photo | HitKind::Video | HitKind::Gif)
+            }
             KindFilter::Links => hit.kind == HitKind::Link,
             KindFilter::Documents => hit.kind == HitKind::Document,
             KindFilter::Audio => matches!(hit.kind, HitKind::Voice | HitKind::Audio),
@@ -310,6 +464,9 @@ pub enum HitKind {
     Photo,
     /// Video.
     Video,
+    /// A GIF, the wire video with gif playback: its
+    /// own kind label, never an ordinary video.
+    Gif,
     /// Voice message.
     Voice,
     /// Audio file.
@@ -328,6 +485,8 @@ pub enum HitKind {
     Event,
     /// Shared contact card.
     Contact,
+    /// Standalone product.
+    Product,
 }
 
 impl HitKind {
@@ -337,7 +496,7 @@ impl HitKind {
         match self {
             HitKind::Text => None,
             HitKind::Photo => Some(Icon::Image),
-            HitKind::Video => Some(Icon::Videocam),
+            HitKind::Video | HitKind::Gif => Some(Icon::Videocam),
             HitKind::Voice => Some(Icon::Mic),
             HitKind::Audio => Some(Icon::Headphones),
             HitKind::Document => Some(Icon::Document),
@@ -347,6 +506,7 @@ impl HitKind {
             HitKind::Sticker => Some(Icon::Sticker),
             HitKind::Event => Some(Icon::CalendarMonth),
             HitKind::Contact => Some(Icon::Person),
+            HitKind::Product => Some(Icon::Storefront),
         }
     }
 
@@ -359,8 +519,10 @@ impl HitKind {
             HitKind::Text => None,
             HitKind::Photo => Some("message.photo"),
             HitKind::Video => Some("message.video"),
+            HitKind::Gif => Some("message.gif"),
             HitKind::Document => Some("message.document"),
             HitKind::Audio => Some("message.audio_file"),
+            HitKind::Product => Some("business.product"),
             _ => None,
         }
     }
@@ -379,6 +541,7 @@ impl HitKind {
             HitKind::Poll => Some(strings.kind_poll),
             HitKind::Sticker => Some(strings.kind_sticker),
             HitKind::Event => Some(strings.kind_event),
+            HitKind::Contact => Some(strings.kind_contact),
             _ => None,
         }
     }
@@ -433,6 +596,19 @@ pub struct ChatHit {
     /// Group chats stand under the Groups chip and wear the
     /// group avatar seat.
     pub group: bool,
+    /// The chat's avatar tint seed, so the disc wears
+    /// the chat list tint for that identity.
+    pub avatar_seed: u8,
+    /// The chat's profile photo bytes once delivered;
+    /// `None` keeps the native default form.
+    pub photo: Option<PhotoBytes>,
+    /// A profile photo fetch is in flight: the plain
+    /// loading disc stands, never the default form.
+    pub photo_loading: bool,
+    /// The native default form for this chat, the chat
+    /// list dispatch whole (Meta AI flower, group,
+    /// channel, own neutral, person).
+    pub avatar_kind: AvatarKind,
 }
 
 impl ChatHit {
@@ -440,9 +616,11 @@ impl ChatHit {
     /// caller raises the ones the chat carries.
     #[must_use]
     pub fn new(chat_id: ChatId, name: impl Into<String>, preview: impl Into<String>) -> Self {
+        let name = name.into();
         Self {
             chat_id,
-            name: name.into(),
+            avatar_seed: crate::avatar::seed_for(&name),
+            name,
             preview: preview.into(),
             time_label: String::new(),
             unread_count: 0,
@@ -452,6 +630,9 @@ impl ChatHit {
             archived: false,
             favorite: false,
             group: false,
+            photo: None,
+            photo_loading: false,
+            avatar_kind: AvatarKind::Person,
         }
     }
 }
@@ -492,6 +673,19 @@ pub struct MessageHit {
     pub chat_favorite: bool,
     /// The chat is a group, for the Groups chip.
     pub chat_group: bool,
+    /// The chat's avatar tint seed, so the disc wears
+    /// the chat list tint for that identity.
+    pub avatar_seed: u8,
+    /// The chat's profile photo bytes once delivered;
+    /// `None` keeps the native default form.
+    pub photo: Option<PhotoBytes>,
+    /// A profile photo fetch is in flight: the plain
+    /// loading disc stands, never the default form.
+    pub photo_loading: bool,
+    /// The native default form for this chat, the chat
+    /// list dispatch whole (Meta AI flower, group,
+    /// channel, own neutral, person).
+    pub avatar_kind: AvatarKind,
 }
 
 impl MessageHit {
@@ -504,10 +698,12 @@ impl MessageHit {
         chat_name: impl Into<String>,
         snippet: impl Into<String>,
     ) -> Self {
+        let chat_name = chat_name.into();
         Self {
             chat_id,
             message_id,
-            chat_name: chat_name.into(),
+            avatar_seed: crate::avatar::seed_for(&chat_name),
+            chat_name,
             sender_label: None,
             snippet: snippet.into(),
             date_label: String::new(),
@@ -518,6 +714,9 @@ impl MessageHit {
             chat_unread_count: 0,
             chat_favorite: false,
             chat_group: false,
+            photo: None,
+            photo_loading: false,
+            avatar_kind: AvatarKind::Person,
         }
     }
 }
@@ -566,6 +765,19 @@ pub struct LabelChat {
     pub pinned: bool,
     /// Group chats wear the group avatar seat.
     pub group: bool,
+    /// The chat's avatar tint seed, so the disc wears
+    /// the chat list tint for that identity.
+    pub avatar_seed: u8,
+    /// The chat's profile photo bytes once delivered;
+    /// `None` keeps the native default form.
+    pub photo: Option<PhotoBytes>,
+    /// A profile photo fetch is in flight: the plain
+    /// loading disc stands, never the default form.
+    pub photo_loading: bool,
+    /// The native default form for this chat, the chat
+    /// list dispatch whole (Meta AI flower, group,
+    /// channel, own neutral, person).
+    pub avatar_kind: AvatarKind,
 }
 
 /// One blocked contact. The id is opaque to this module; the
@@ -579,6 +791,8 @@ pub struct BlockedItem {
     /// Phone or username line under the name, when the name
     /// is not already the number.
     pub detail: Option<String>,
+    /// The chat's avatar tint seed.
+    pub avatar_seed: u8,
 }
 
 /// One archived chat on the Archived page.
@@ -602,6 +816,19 @@ pub struct ArchivedItem {
     pub pinned: bool,
     /// Group chats wear the group avatar seat.
     pub group: bool,
+    /// The chat's avatar tint seed, so the disc wears
+    /// the chat list tint for that identity.
+    pub avatar_seed: u8,
+    /// The chat's profile photo bytes once delivered;
+    /// `None` keeps the native default form.
+    pub photo: Option<PhotoBytes>,
+    /// A profile photo fetch is in flight: the plain
+    /// loading disc stands, never the default form.
+    pub photo_loading: bool,
+    /// The native default form for this chat, the chat
+    /// list dispatch whole (Meta AI flower, group,
+    /// channel, own neutral, person).
+    pub avatar_kind: AvatarKind,
 }
 
 /// Everything the pages paint, resolved by the caller per
@@ -610,7 +837,7 @@ pub struct ArchivedItem {
 /// first, labels by name, blocked and archived by name or
 /// recency as the caller keeps them); this module filters
 /// and highlights but never re-sorts caller truth.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchProps {
     /// Global results: chats matching the query.
     pub chat_hits: Vec<ChatHit>,
@@ -629,12 +856,40 @@ pub struct SearchProps {
     pub blocked: Vec<BlockedItem>,
     /// Archived chats.
     pub archived: Vec<ArchivedItem>,
+    /// The standing keep-chats-archived value the Archived
+    /// explainer names. The switch lives on the phone, so
+    /// the caller passes the persisted value it applies on
+    /// an incoming message; the page paints no switch.
+    pub keep_chats_archived: bool,
     /// Where the open page's data stands.
     pub load: LoadState,
     /// Search and starred cover this session only, with no
     /// archive behind them: the pages label the narrower
     /// scope instead of claiming the whole history.
     pub session_only: bool,
+}
+
+impl Default for SearchProps {
+    fn default() -> Self {
+        Self {
+            chat_hits: Vec::new(),
+            message_hits: Vec::new(),
+            recent_chats: Vec::new(),
+            starred: Vec::new(),
+            labels: Vec::new(),
+            label_chats: Vec::new(),
+            blocked: Vec::new(),
+            archived: Vec::new(),
+            // The standing default everywhere the value is
+            // seeded (the model and settings defaults): a
+            // caller that supplies nothing paints the
+            // stay-archived explainer, never the move-back
+            // line over an unobserved choice.
+            keep_chats_archived: true,
+            load: LoadState::default(),
+            session_only: false,
+        }
+    }
 }
 
 impl SearchProps {
@@ -653,14 +908,9 @@ impl SearchProps {
 // Strings
 // ----------------------------------------------------------------
 
-/// Page wording in one locale. Catalog-backed fields name
-/// their key and resolve through the central `i18n`
-/// catalog in [`Strings::for_locale`]. The rest (kind
-/// chips, section titles, recent-search rows) have no
-/// catalog key yet: they carry WhatsApp's own English and
-/// Indonesian wording for the same rows and are marked as
-/// such, so the eventual catalog copy is a move, not a
-/// re-translation.
+/// Page wording in one locale. Every field names its
+/// catalog key and resolves through the central `i18n`
+/// catalog in [`Strings::for_locale`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Strings {
     /// `starred.empty`.
@@ -685,67 +935,68 @@ pub struct Strings {
     pub kind_sticker: &'static str,
     /// `starred.kind_event`.
     pub kind_event: &'static str,
-    /// No catalog key yet: the link kind label.
+    /// `search.kind_contact`: the contact kind label.
+    pub kind_contact: &'static str,
+    /// `search.kind_link`: the link kind label.
     pub kind_link: &'static str,
-    /// No catalog key yet: the location kind label.
+    /// `search.kind_location`: the location kind label.
     pub kind_location: &'static str,
-    /// No catalog key yet: kind chip, resting.
+    /// `search.kind_all`: kind chip, resting.
     pub kind_all: &'static str,
-    /// No catalog key yet: kind chip.
+    /// `search.kind_media`: kind chip.
     pub kind_media: &'static str,
-    /// No catalog key yet: kind chip.
+    /// `search.kind_links`: kind chip.
     pub kind_links: &'static str,
-    /// No catalog key yet: kind chip.
+    /// `search.kind_documents`: kind chip.
     pub kind_documents: &'static str,
-    /// No catalog key yet: kind chip.
+    /// `starred.kind_audio`: kind chip.
     pub kind_audio: &'static str,
-    /// No catalog key yet: global results section title.
+    /// `search.section_chats`: global results section title.
     pub section_chats: &'static str,
-    /// No catalog key yet: global results section title.
+    /// `search.section_messages`: global results section title.
     pub section_messages: &'static str,
-    /// No catalog key yet: recent searches section title.
+    /// `search.recent_searches`: recent searches section title.
     pub recent_searches: &'static str,
-    /// No catalog key yet: forget every recent search.
+    /// `search.clear_recent_searches`: forget every recent search.
     pub clear_recent: &'static str,
-    /// No catalog key yet: recent chats section title.
+    /// `search.recent_chats`: recent chats section title.
     pub recent_chats: &'static str,
-    /// No catalog key yet: remove one recent search, the
-    /// disc's accessible name.
+    /// `search.remove_recent_search`: remove one recent
+    /// search, the disc's accessible name.
     pub remove_recent: &'static str,
-    /// No catalog key yet: the date-filter chip's name.
+    /// `search.by_date`: the date-filter chip's name.
     pub search_by_date: &'static str,
-    /// No catalog key yet: the date picker's previous
+    /// `search.previous_month`: the date picker's previous
     /// month disc's accessible name.
     pub prev_month: &'static str,
-    /// No catalog key yet: the date picker's next month
+    /// `search.next_month`: the date picker's next month
     /// disc's accessible name.
     pub next_month: &'static str,
-    /// No catalog key yet: archived selection bar verb.
+    /// `search.unarchive`: archived selection bar verb.
     pub unarchive_selected: &'static str,
-    /// No catalog key yet: select-mode entry on Archived.
+    /// `search.select`: select-mode entry on Archived.
     pub select: &'static str,
-    /// No catalog key yet: remove a chat from its label.
+    /// `labels.remove_from_label`: remove a chat from its label.
     pub remove_from_label: &'static str,
-    /// No catalog key yet: a label page with no chats.
+    /// `labels.no_chats`: a label page with no chats.
     pub label_no_chats: &'static str,
     /// `chats.archived_empty`.
     pub archived_empty: &'static str,
-    /// No catalog key yet: loading rows' status line.
+    /// `search.loading`: loading rows' status line.
     pub loading: &'static str,
-    /// No catalog key yet: the failed load's retry verb.
+    /// `common.retry`: the failed load's retry verb.
     pub retry: &'static str,
-    /// No catalog key yet: the session-only scope caption
+    /// `search.session_only`: the session-only scope caption
     /// over global results.
     pub session_only_search: &'static str,
-    /// No catalog key yet: the session-only scope caption
+    /// `starred.session_only`: the session-only scope caption
     /// over the starred page.
     pub session_only_starred: &'static str,
 }
 
 impl Strings {
-    /// The table for a locale: catalog fields resolve
-    /// through their keys, the rest pick between the
-    /// two wordings below.
+    /// The table for a locale: every field resolves
+    /// through its catalog key.
     #[must_use]
     pub fn for_locale(locale: Locale) -> Self {
         Self {
@@ -760,54 +1011,33 @@ impl Strings {
             kind_poll: i18n::t("starred.kind_poll", locale),
             kind_sticker: i18n::t("starred.kind_sticker", locale),
             kind_event: i18n::t("starred.kind_event", locale),
-            kind_link: pick(locale, "Link", "Tautan"),
-            kind_location: pick(locale, "Location", "Lokasi"),
-            kind_all: pick(locale, "All", "Semua"),
-            kind_media: pick(locale, "Photos & videos", "Foto & video"),
-            kind_links: pick(locale, "Links", "Tautan"),
-            kind_documents: pick(locale, "Documents", "Dokumen"),
-            kind_audio: pick(locale, "Audio", "Audio"),
-            section_chats: pick(locale, "Chats", "Chat"),
-            section_messages: pick(locale, "Messages", "Pesan"),
-            recent_searches: pick(locale, "Recent searches", "Pencarian terakhir"),
-            clear_recent: pick(locale, "Clear recent searches", "Hapus pencarian terakhir"),
-            recent_chats: pick(locale, "Recent chats", "Chat terbaru"),
-            remove_recent: pick(locale, "Remove recent search", "Hapus pencarian terakhir"),
-            search_by_date: pick(locale, "Search by date", "Cari berdasarkan tanggal"),
-            prev_month: pick(locale, "Previous month", "Bulan sebelumnya"),
-            next_month: pick(locale, "Next month", "Bulan berikutnya"),
-            unarchive_selected: pick(locale, "Unarchive", "Buka arsip"),
-            select: pick(locale, "Select", "Pilih"),
-            remove_from_label: pick(locale, "Remove from label", "Hapus dari label"),
-            label_no_chats: pick(
-                locale,
-                "No chats with this label",
-                "Tidak ada chat dengan label ini",
-            ),
+            kind_contact: i18n::t("search.kind_contact", locale),
+            kind_link: i18n::t("search.kind_link", locale),
+            kind_location: i18n::t("search.kind_location", locale),
+            kind_all: i18n::t("search.kind_all", locale),
+            kind_media: i18n::t("search.kind_media", locale),
+            kind_links: i18n::t("search.kind_links", locale),
+            kind_documents: i18n::t("search.kind_documents", locale),
+            kind_audio: i18n::t("starred.kind_audio", locale),
+            section_chats: i18n::t("search.section_chats", locale),
+            section_messages: i18n::t("search.section_messages", locale),
+            recent_searches: i18n::t("search.recent_searches", locale),
+            clear_recent: i18n::t("search.clear_recent_searches", locale),
+            recent_chats: i18n::t("search.recent_chats", locale),
+            remove_recent: i18n::t("search.remove_recent_search", locale),
+            search_by_date: i18n::t("search.by_date", locale),
+            prev_month: i18n::t("search.previous_month", locale),
+            next_month: i18n::t("search.next_month", locale),
+            unarchive_selected: i18n::t("search.unarchive", locale),
+            select: i18n::t("search.select", locale),
+            remove_from_label: i18n::t("labels.remove_from_label", locale),
+            label_no_chats: i18n::t("labels.no_chats", locale),
             archived_empty: i18n::t("chats.archived_empty", locale),
-            loading: pick(locale, "Loading…", "Memuat…"),
-            retry: pick(locale, "Retry", "Coba lagi"),
-            session_only_search: pick(
-                locale,
-                "Searching this session only. Older messages are not included.",
-                "Hanya mencari di sesi ini. Pesan lama tidak termasuk.",
-            ),
-            session_only_starred: pick(
-                locale,
-                "Showing this session only. Older starred messages are not included.",
-                "Hanya menampilkan sesi ini. Pesan berbintang lama tidak termasuk.",
-            ),
+            loading: i18n::t("search.loading", locale),
+            retry: i18n::t("common.retry", locale),
+            session_only_search: i18n::t("search.session_only", locale),
+            session_only_starred: i18n::t("starred.session_only", locale),
         }
-    }
-}
-
-/// One line with no catalog key yet, in the locale
-/// asked for: WhatsApp's own wording in both, kept
-/// side by side so the pair cannot drift apart.
-fn pick(locale: Locale, en: &'static str, id: &'static str) -> &'static str {
-    match locale {
-        Locale::En => en,
-        Locale::Id => id,
     }
 }
 
@@ -850,7 +1080,28 @@ pub fn match_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
 /// Byte ranges of every non-overlapping match of one query
 /// word in `text`, case-folded per character.
 fn phrase_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
-    let needle: Vec<char> = query.trim().chars().flat_map(char::to_lowercase).collect();
+    let trimmed = query.trim();
+    if text.is_ascii() && trimmed.is_ascii() {
+        // ASCII folds one byte to one byte, so the
+        // folded-char walk below answers these byte
+        // windows exactly, without collecting the folded
+        // haystack for every highlighted row.
+        if trimmed.is_empty() {
+            return Vec::new();
+        }
+        let mut ranges = Vec::new();
+        let mut at = 0;
+        while at + trimmed.len() <= text.len() {
+            if text.as_bytes()[at..at + trimmed.len()].eq_ignore_ascii_case(trimmed.as_bytes()) {
+                ranges.push(at..at + trimmed.len());
+                at += trimmed.len();
+            } else {
+                at += 1;
+            }
+        }
+        return ranges;
+    }
+    let needle: Vec<char> = trimmed.chars().flat_map(char::to_lowercase).collect();
     if needle.is_empty() {
         return Vec::new();
     }
@@ -875,14 +1126,14 @@ fn phrase_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
                 let last: &mut Range<usize> = last;
                 if start < last.end {
                     last.end = last.end.max(end);
-                    i += needle.len();
+                    i = i.saturating_add(needle.len());
                     continue;
                 }
             }
             ranges.push(start..end);
-            i += needle.len();
+            i = i.saturating_add(needle.len());
         } else {
-            i += 1;
+            i = i.saturating_add(1);
         }
     }
     ranges
@@ -959,6 +1210,11 @@ pub fn highlight_segments(text: &str, query: &str) -> Vec<(String, bool)> {
 /// never sits flush against the row's left edge.
 #[must_use]
 pub fn snippet_segments(text: &str, query: &str, max_chars: usize) -> Vec<(String, bool)> {
+    // A zero-width window paints nothing: indexing
+    // its start would walk past the text.
+    if max_chars == 0 {
+        return Vec::new();
+    }
     let chars: Vec<(usize, char)> = text.char_indices().collect();
     if chars.len() <= max_chars {
         return highlight_segments(text, query);
@@ -1090,8 +1346,8 @@ impl InChatState {
         // fresh query lands; the clamp keeps both ends
         // standing instead of wrapping to the far end.
         let len = self.matches.len() as i64;
-        let from = self.current.map_or(len - 1, |index| index as i64);
-        let next = (from + delta).clamp(0, len - 1);
+        let from = self.current.map_or(len - 1, |index| index.min(self.matches.len() - 1) as i64);
+        let next = from.saturating_add(delta).clamp(0, len - 1);
         self.current = usize::try_from(next).ok();
         self.current_match()
     }
@@ -1112,17 +1368,24 @@ impl InChatState {
     /// The counter the bar paints: `3/12` while matches
     /// stand, empty while the query is blank, and the
     /// catalog's no-results line once a query found nothing.
-    /// The caller passes the locale so the line localizes.
+    /// No standing match counts as the newest, the seat
+    /// stepping starts from, never a `0` the bar cannot
+    /// stand on. The caller passes the locale so the line
+    /// localizes.
     #[must_use]
     pub fn counter_label(&self, locale: Locale) -> String {
         if self.query.trim().is_empty() {
             String::new()
         } else if self.failed {
-            pick(locale, "Search failed", "Pencarian gagal").to_owned()
+            i18n::t("search.failed", locale).to_owned()
         } else if self.matches.is_empty() {
             i18n::t("search.no_results", locale).to_owned()
         } else {
-            format!("{}/{}", self.current.map_or(0, |index| index + 1), self.matches.len())
+            format!(
+                "{}/{}",
+                self.current.map_or(self.matches.len(), |index| index.min(self.matches.len() - 1) + 1),
+                self.matches.len()
+            )
         }
     }
 
@@ -1146,8 +1409,8 @@ impl InChatState {
             return false;
         }
         let len = self.matches.len() as i64;
-        let from = self.current.map_or(len - 1, |index| index as i64);
-        (from + delta).clamp(0, len - 1) != from
+        let from = self.current.map_or(len - 1, |index| index.min(self.matches.len() - 1) as i64);
+        from.saturating_add(delta).clamp(0, len - 1) != from
     }
 }
 
@@ -1479,6 +1742,10 @@ pub enum SearchAction {
     ToggleArchivedSelected(ChatId),
     /// Ask to unarchive every ticked chat (confirmation).
     AskUnarchiveSelected,
+    /// The mobile Archived banner's tap: the chats
+    /// settings page, where the keep-archived choice
+    /// lives on this client.
+    OpenArchivedSettings,
     /// The failed load's retry.
     Retry,
     /// Confirm the standing dialog; the caller runs the step
@@ -1552,6 +1819,24 @@ impl SearchState {
             SearchAction::FocusSearch | SearchAction::FocusInChatSearch => false,
             SearchAction::ClearSearch => {
                 self.clear_page_query();
+                // On the global page the clear is the way
+                // back to rest, pill disc and no-match link
+                // alike: a standing filter, kind or date
+                // chip left behind would keep narrowing
+                // the next query from behind the recent
+                // panel, and a standing date would keep
+                // the panel in results, so the no-match
+                // link would loop back into the same
+                // empty results it promised to clear.
+                // Destination pages clear only their own
+                // query.
+                if self.page == SearchPage::Global {
+                    self.filter = SearchFilter::All;
+                    self.kind_filter = KindFilter::All;
+                    self.date_filter = None;
+                    self.date_day = None;
+                    self.date_picker_open = false;
+                }
                 true
             }
             SearchAction::SelectFilter(filter) => {
@@ -1662,6 +1947,7 @@ impl SearchState {
                     Some(Confirm::UnarchiveSelected { count: self.archived_selected.len() });
                 true
             }
+            SearchAction::OpenArchivedSettings => false,
             SearchAction::Retry => false,
             SearchAction::Confirm => {
                 // The dialog closes here. Clearing recents is
@@ -1713,6 +1999,24 @@ fn row_hover(theme: Theme) -> Color {
     theme.colors.bg_panel.mix(theme.colors.bg_search, 0.55)
 }
 
+/// Global result row hover wash: the `chat_list` row
+/// derivation whole, because global search replaces the
+/// chat list in place and its rows rest on the same
+/// ground. Dark steps from the panel toward the ink, so
+/// the wash follows the portrait ground the shell moves
+/// the panel rung to instead of painting the desktop
+/// search grey over it; light keeps the panel-to-search
+/// mix on its measured rung. Destination rows keep
+/// [`row_hover`]; only the global rows take this wash.
+fn global_row_hover(theme: Theme) -> Color {
+    let colors = theme.colors;
+    if theme.is_dark() {
+        colors.bg_panel.mix(colors.text_primary, 0.06)
+    } else {
+        colors.bg_panel.mix(colors.bg_search, 0.55)
+    }
+}
+
 /// A pressable row or control: id, a11y node, hover wash,
 /// one action. The caller adds geometry and children.
 fn pressable<T: 'static>(
@@ -1723,7 +2027,20 @@ fn pressable<T: 'static>(
     cx: &mut Context<T>,
     on_action: SearchHandler<T>,
 ) -> Stateful<Div> {
-    let hover = row_hover(theme);
+    pressable_with_wash(row_hover(theme), id, node, action, cx, on_action)
+}
+
+/// [`pressable`] with the wash named by the caller, for
+/// the global rows whose wash follows the chat list.
+#[allow(clippy::too_many_arguments)]
+fn pressable_with_wash<T: 'static>(
+    hover: Color,
+    id: impl Into<gpui::ElementId>,
+    node: a11y::A11y,
+    action: SearchAction,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Stateful<Div> {
     node.apply(div().id(id).cursor_pointer().hover(move |style| style.bg(hover.gpui()))).on_click(
         cx.listener(move |this, _event, _window, cx| {
             on_action(this, action.clone(), cx);
@@ -1776,6 +2093,7 @@ fn icon_button_disabled(
     a11y::button(label)
         .with_disabled(true)
         .apply(div().id(id))
+        .cursor(gpui::CursorStyle::Arrow)
         .size(px(theme.layout.hit_target_min))
         .flex_none()
         .rounded_full()
@@ -1785,16 +2103,33 @@ fn icon_button_disabled(
         .child(icons::element_resting(icon, icons::SIZE_CONTROL, theme.colors.text_faint))
 }
 
-/// Avatar seat through the shared facade: the native
-/// default form until this surface's model carries photos.
-fn avatar(theme: Theme, name: &str, group: bool) -> AnyElement {
-    let kind =
-        if group { crate::avatar::AvatarKind::Group } else { crate::avatar::AvatarKind::Person };
-    crate::avatar::element(theme, name, kind, None, theme.layout.avatar_list)
+/// Avatar seat through the shared facade: the chat's
+/// delivered photo, the plain loading disc while its
+/// fetch stands, else the native default form in the
+/// chat's own tint seed and kind, the chat list seat
+/// whole. Search once painted every row photo-less in
+/// a name-derived tint, Meta AI and the own chat
+/// included.
+#[allow(clippy::too_many_arguments)]
+fn avatar_sized(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    seed: u8,
+    photo: &Option<PhotoBytes>,
+    photo_loading: bool,
+    size: f32,
+) -> AnyElement {
+    crate::avatar::seeded_bytes_state(
+        theme,
+        name,
+        kind,
+        &crate::avatar::avatar_photo_state(photo.as_ref(), photo_loading),
+        size,
+        seed,
+    )
 }
 
-/// Unread badge: the native green disc, quiet on muted
-/// chats, capped the way the chat list caps it.
 /// The mention circle beside the count pill, the chat
 /// list badge stack on the search row: badge fill and
 /// ink at the pill's height, never greyed by mute.
@@ -1814,12 +2149,16 @@ fn mention_badge(theme: Theme) -> Div {
         .child("@")
 }
 
+/// Unread badge: the native green disc, the grey muted
+/// derivation on muted chats (`Colors::muted_badge`, the
+/// chat row's treatment), capped the way the chat list
+/// caps it.
 fn unread_badge(theme: Theme, unread: u32, muted: bool) -> Div {
     let colors = theme.colors;
     let (fill, ink) = if muted {
-        (colors.bg_search, colors.text_secondary)
+        colors.muted_badge()
     } else {
-        (colors.badge_bg, colors.badge_text)
+        (crate::chat_list::unread_green(theme, colors.badge_bg), colors.badge_text)
     };
     div()
         .min_w(px(BADGE_H))
@@ -1918,7 +2257,7 @@ fn highlighted_run(
         text.push_str(segment);
         if *is_match {
             marks.push((start..text.len(), current == Some(match_index)));
-            match_index += 1;
+            match_index = match_index.saturating_add(1);
         }
     }
     (text, marks)
@@ -1944,6 +2283,7 @@ fn search_pill<T: 'static>(
     let node = a11y::search_input(placeholder.to_owned(), query.to_owned(), placeholder.to_owned());
     let mut pill = node
         .apply(div().id(id))
+        .min_w(px(0.0))
         .h(px(theme.layout.search_pill))
         .px(px(theme.spacing.s4))
         .flex()
@@ -1956,8 +2296,10 @@ fn search_pill<T: 'static>(
         .child(
             div()
                 .flex_1()
+                .min_w(px(0.0))
                 .overflow_hidden()
                 .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.dialog_body))
                 .text_color(if empty { colors.text_secondary } else { colors.text_primary }.gpui())
                 .child(if empty { placeholder.to_owned() } else { query.to_owned() }),
@@ -2031,6 +2373,9 @@ fn section_title(theme: Theme, label: &str, index: usize) -> Stateful<Div> {
         .px(px(theme.spacing.s4))
         .pt(px(theme.spacing.s4))
         .pb(px(theme.spacing.s1_5))
+        .overflow_hidden()
+        .truncate()
+        .whitespace_nowrap()
         .text_size(px(theme.type_scale.caption))
         .font_weight(FontWeight::MEDIUM)
         .text_color(theme.colors.text_secondary.gpui())
@@ -2182,6 +2527,102 @@ fn no_match_state<T: 'static>(
 // Header and rows
 // ----------------------------------------------------------------
 
+/// The mobile Archived header whole, measured
+/// against the frozen Android frame: the back arrow
+/// ink 17.25 pt wide at x 17.5 pt in the primary ink,
+/// the title ink at x 57 pt, and the trailing seat
+/// carrying the white kebab in the primary ink (the
+/// done disc while selecting), the content centred
+/// 2 pt above the box centre over the divider at
+/// y 53.5 to 54.5 pt. No search pill stands under
+/// it on the phone page.
+fn mobile_archived_header<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    trailing: Vec<AnyElement>,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let (glyph, button_x, title_gap) = mobile_archived_back_seat();
+    let (title_size, title_weight) = mobile_archived_title(theme);
+    div()
+        .h(px(MOBILE_ARCHIVED_HEADER_H))
+        .flex_none()
+        .flex()
+        .items_center()
+        .pb(px(MOBILE_ARCHIVED_HEADER_CONTENT_PB))
+        .border_b_1()
+        .border_color(mobile_archived_divider(theme, false).gpui())
+        .child(
+            pressable(
+                theme,
+                "search-back",
+                a11y::button(i18n::t("common.back", locale).to_owned()),
+                SearchAction::Back,
+                cx,
+                on_action,
+            )
+            .ml(px(button_x))
+            .size(px(HEADER_DISC))
+            .flex_none()
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icons::element_resting(Icon::ArrowBack, glyph, colors.text_primary)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .ml(px(title_gap))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
+                .text_size(px(title_size))
+                .font_weight(title_weight)
+                .text_color(colors.text_primary.gpui())
+                .child(i18n::t("nav.archived", locale).to_owned()),
+        )
+        .child(div().flex_none().pr(px(theme.spacing.s1)).flex().children(trailing))
+}
+
+/// The mobile Archived banner: the keep-archived line
+/// centred over two lines between the header divider
+/// and its own divider at y 109 to 110 pt, the whole banner
+/// the tap the copy names, opening the chats settings
+/// page where the choice lives on this client.
+fn mobile_archived_banner<T: 'static>(
+    theme: Theme,
+    locale: Locale,
+    keep_chats_archived: bool,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Stateful<Div> {
+    let copy = i18n::archived_banner(keep_chats_archived, locale).to_owned();
+    pressable(
+        theme,
+        "search-archived-banner",
+        a11y::button(copy.clone()),
+        SearchAction::OpenArchivedSettings,
+        cx,
+        on_action,
+    )
+    .h(px(MOBILE_ARCHIVED_BANNER_H))
+    .flex_none()
+    .pt(px(MOBILE_ARCHIVED_BANNER_TOP))
+    .pl(px(MOBILE_ARCHIVED_BANNER_PAD_X + MOBILE_ARCHIVED_BANNER_CENTER_SHIFT))
+    .pr(px(MOBILE_ARCHIVED_BANNER_PAD_X - MOBILE_ARCHIVED_BANNER_CENTER_SHIFT))
+    .border_b_1()
+    .border_color(mobile_archived_divider(theme, true).gpui())
+    .text_center()
+    .text_size(px(MOBILE_ARCHIVED_BANNER_TEXT))
+    .line_height(px(MOBILE_ARCHIVED_BANNER_LINE_H))
+    .text_color(theme.colors.text_secondary.gpui())
+    .child(copy)
+}
+
 /// Destination header: back chevron, semibold title, and the
 /// page's trailing discs. Global search wears the same
 /// header over its pill, the way the archived destination
@@ -2256,6 +2697,14 @@ fn chat_preview_segments(preview: &str, query: &str) -> Vec<(String, bool)> {
 /// with the query highlighted, preview under it, time and
 /// badge at the right edge, pin and mute glyphs beside the
 /// badge, the Archived tag where the chat is archived.
+/// Below the native width the row stands on the mobile
+/// chat-list measures whole (the batch 111 archived seat:
+/// the frozen frame's row pitch, avatar seat and diameter,
+/// text column, title and preview line heights, snippet
+/// pull, preview ink and right seat, the time on the title
+/// line and the badge stack on the preview line, as the
+/// home rows paint them); at the native width the desktop
+/// row stands byte for byte.
 #[allow(clippy::too_many_arguments)]
 fn chat_row<T: 'static>(
     theme: Theme,
@@ -2269,6 +2718,8 @@ fn chat_row<T: 'static>(
     on_action: SearchHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
+    let mobile = mobile_panel(theme);
+    let (row_h, avatar_size, text_x, pad_right) = crate::chat_list::row_measures(theme);
     let label = a11y::chat_row_label(
         &hit.name,
         hit.unread_count,
@@ -2277,30 +2728,19 @@ fn chat_row<T: 'static>(
         hit.pinned,
         locale,
     );
-    let mut name_row = div().flex().items_center().gap(px(theme.spacing.s2)).child(
-        div()
-            .flex_1()
-            .min_w(px(0.0))
-            .overflow_hidden()
-            .truncate()
-            .text_size(px(theme.type_scale.body))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(colors.text_primary.gpui())
-            .child(render_highlighted_text(theme, &hit.name, query, None)),
-    );
-    if hit.archived {
-        name_row = name_row.child(archived_tag(theme, locale));
-    }
-    let mut meta = div().flex_none().flex().flex_col().items_end().gap(px(theme.spacing.s1)).child(
-        div()
-            .text_size(px(theme.type_scale.caption))
-            .text_color(
-                if hit.unread_count > 0 && !hit.muted { colors.accent } else { colors.text_faint }
-                    .gpui(),
-            )
-            .child(hit.time_label.clone()),
-    );
-    let mut glyphs = div().flex().items_center().gap(px(theme.spacing.s1_5));
+    let time = div()
+        .flex_none()
+        .text_size(px(theme.type_scale.caption))
+        .text_color(
+            if hit.unread_count > 0 && !hit.muted {
+                crate::chat_list::unread_green(theme, colors.accent)
+            } else {
+                colors.text_faint
+            }
+            .gpui(),
+        )
+        .child(hit.time_label.clone());
+    let mut glyphs = div().flex_none().flex().items_center().gap(px(theme.spacing.s1_5));
     if hit.muted {
         glyphs =
             glyphs.child(icons::element_resting(Icon::BellOff, icons::SIZE_ROW, colors.text_faint));
@@ -2314,44 +2754,136 @@ fn chat_row<T: 'static>(
     if hit.unread_count > 0 {
         glyphs = glyphs.child(unread_badge(theme, hit.unread_count, hit.muted));
     }
-    meta = meta.child(glyphs);
-    pressable(
-        theme,
+    let mut name_row = div().flex().items_center().gap(px(theme.spacing.s2)).child(
+        div()
+            .flex_1()
+            .min_w(px(0.0))
+            .overflow_hidden()
+            .truncate()
+            .whitespace_nowrap()
+            .text_size(px(theme.type_scale.body))
+            .when(mobile, |name| {
+                name.line_height(px(theme.type_scale.leading_body))
+            })
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(colors.text_primary.gpui())
+            .child(render_highlighted_text(theme, &hit.name, query, None)),
+    );
+    if hit.archived {
+        name_row = name_row.child(archived_tag(theme, locale));
+    }
+    let preview = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .truncate()
+        .whitespace_nowrap()
+        .text_size(px(theme.type_scale.body2))
+        .when(mobile, |preview| {
+            preview.line_height(px(theme.type_scale.leading_body2))
+        })
+        .text_color(crate::chat_list::preview_ink(theme).gpui())
+        .child(highlighted_segments(
+            theme,
+            &chat_preview_segments(&hit.preview, query),
+            None,
+        ));
+    let (name_row, preview_row, meta) = if mobile {
+        (
+            name_row.child(time),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(theme.spacing.s1_5))
+                .mt(px(crate::chat_list::snippet_top_margin(theme)))
+                .child(preview)
+                .child(glyphs),
+            None,
+        )
+    } else {
+        (
+            name_row,
+            div().flex().child(preview),
+            Some(
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_col()
+                    .items_end()
+                    .gap(px(theme.spacing.s1))
+                    .child(time)
+                    .child(glyphs),
+            ),
+        )
+    };
+    let avatar_seat = if mobile {
+        div()
+            .w(px(text_x))
+            .flex_none()
+            .flex()
+            .pl(px(crate::chat_list::avatar_left(theme)))
+            .child(avatar_sized(theme, &hit.name, hit.avatar_kind, hit.avatar_seed, &hit.photo, hit.photo_loading, avatar_size))
+            .into_any_element()
+    } else {
+        avatar_sized(
+            theme,
+            &hit.name,
+            hit.avatar_kind,
+            hit.avatar_seed,
+            &hit.photo,
+            hit.photo_loading,
+            theme.layout.avatar_list,
+        )
+    };
+    let mut row = pressable_with_wash(
+        global_row_hover(theme),
         ("search-chat", hit.chat_id.0 as usize),
         a11y::list_item(label, false, position, size),
         action,
         cx,
         on_action,
     )
-    .min_h(px(ROW_H))
-    .px(px(theme.spacing.s4))
-    .py(px(theme.spacing.s2_5))
+    .when(mobile, |row| row.w_full().min_w(px(0.0)))
+    .min_h(px(if mobile { row_h } else { ROW_H }))
+    // The wash stands inset and rounded like the chat
+    // list row it replaces; the s2 margin plus s2 padding
+    // keeps the avatar on the s4 seat the section title
+    // and pill already align to. Below the native width
+    // the row stands at the full panel width on the
+    // mobile measures, no inset.
+    .mx(px(if mobile { 0.0 } else { theme.spacing.s2 }))
+    .px(px(if mobile { 0.0 } else { theme.spacing.s2 }))
+    .rounded(px(theme.radius.small))
+    .py(px(if mobile { 0.0 } else { theme.spacing.s2_5 }))
     .flex()
     .items_center()
-    .gap(px(theme.spacing.s3))
-    .child(avatar(theme, &hit.name, hit.group))
+    .gap(px(if mobile { 0.0 } else { theme.spacing.s3 }))
+    .child(avatar_seat)
     .child(
         div()
             .flex_1()
+            .min_w(px(0.0))
             .overflow_hidden()
+            .when(mobile, |column| column.pr(px(pad_right)))
             .flex()
             .flex_col()
             .gap(px(theme.spacing.half))
             .child(name_row)
-            .child(
-                div()
-                    .overflow_hidden()
-                    .truncate()
-                    .text_size(px(theme.type_scale.body2))
-                    .text_color(colors.text_secondary.gpui())
-                    .child(highlighted_segments(
-                        theme,
-                        &chat_preview_segments(&hit.preview, query),
-                        None,
-                    )),
-            ),
-    )
-    .child(meta)
+            .child(preview_row),
+    );
+    if let Some(meta) = meta {
+        row = row.child(meta);
+    }
+    row
+}
+
+/// The sender prefix as highlight segments, colon
+/// standing unmarked after the name, so the row paints
+/// one truncatable run.
+fn sender_segments(sender: &str, query: &str) -> Vec<(String, bool)> {
+    let mut segments = highlight_segments(sender, query);
+    segments.push((":".to_owned(), false));
+    segments
 }
 
 /// One message result row: chat name and date on the title
@@ -2372,15 +2904,20 @@ fn message_row<T: 'static>(
 ) -> Stateful<Div> {
     let colors = theme.colors;
     let label = format!("{}, {}", hit.chat_name, hit.snippet);
+    // The chat name marks the query like a chat row's
+    // name: a message surfaced by its chat's name alone
+    // still shows why it stands.
     let mut title_row = div().flex().items_center().gap(px(theme.spacing.s2)).child(
         div()
             .flex_1()
+            .min_w(px(0.0))
             .overflow_hidden()
             .truncate()
+            .whitespace_nowrap()
             .text_size(px(theme.type_scale.body))
             .font_weight(FontWeight::MEDIUM)
             .text_color(colors.text_primary.gpui())
-            .child(hit.chat_name.clone()),
+            .child(render_highlighted_text(theme, &hit.chat_name, query, None)),
     );
     if hit.starred {
         title_row = title_row.child(icons::element(
@@ -2411,24 +2948,49 @@ fn message_row<T: 'static>(
             snippet_row.child(icons::element_resting(icon, icons::SIZE_ROW, colors.text_secondary));
     }
     if let Some(sender) = &hit.sender_label {
-        snippet_row = snippet_row
-            .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(format!("{sender}:")));
+        // The sender prefix shrinks and ellipsizes ahead
+        // of the snippet instead of pushing it off the
+        // row, and marks the query like the snippet: a
+        // sender-name match shows its term.
+        snippet_row = snippet_row.child(
+            div()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
+                .font_weight(FontWeight::MEDIUM)
+                .child(highlighted_segments(theme, &sender_segments(sender, query), None)),
+        );
     }
     if hit.snippet.is_empty() {
         if let Some(kind_label) = hit.kind.label(locale, strings) {
-            snippet_row = snippet_row.child(div().child(kind_label.to_owned()));
+            snippet_row = snippet_row.child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .overflow_hidden()
+                    .truncate()
+                    .whitespace_nowrap()
+                    .child(kind_label.to_owned()),
+            );
         }
     } else {
         snippet_row = snippet_row.child(
-            div().flex_1().min_w(px(0.0)).overflow_hidden().truncate().child(highlighted_segments(
-                theme,
-                &snippet_segments(&hit.snippet, query, SNIPPET_CHARS),
-                None,
-            )),
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .truncate()
+                .whitespace_nowrap()
+                .child(highlighted_segments(
+                    theme,
+                    &snippet_segments(&hit.snippet, query, SNIPPET_CHARS),
+                    None,
+                )),
         );
     }
-    pressable(
-        theme,
+    pressable_with_wash(
+        global_row_hover(theme),
         ("search-message", hit.message_id.0 as usize),
         a11y::list_item(label, false, position, size),
         SearchAction::OpenMessage { chat_id: hit.chat_id, message_id: hit.message_id },
@@ -2436,15 +2998,26 @@ fn message_row<T: 'static>(
         on_action,
     )
     .min_h(px(ROW_H))
-    .px(px(theme.spacing.s4))
+    .mx(px(theme.spacing.s2))
+    .px(px(theme.spacing.s2))
+    .rounded(px(theme.radius.small))
     .py(px(theme.spacing.s2_5))
     .flex()
     .items_center()
     .gap(px(theme.spacing.s3))
-    .child(avatar(theme, &hit.chat_name, hit.chat_group))
+    .child(avatar_sized(
+            theme,
+            &hit.chat_name,
+            hit.avatar_kind,
+            hit.avatar_seed,
+            &hit.photo,
+            hit.photo_loading,
+            theme.layout.avatar_list,
+        ))
     .child(
         div()
             .flex_1()
+            .min_w(px(0.0))
             .overflow_hidden()
             .flex()
             .flex_col()
@@ -2463,6 +3036,28 @@ fn message_row<T: 'static>(
 /// the count stands, in the egui `format_count` form the
 /// chat list chips paint, exact below a thousand and
 /// floored above.
+/// How many distinct chats stand under one filter chip
+/// across both result sections. The chip narrows chat
+/// hits and message hits alike, so counting chat hits
+/// alone left a chip bare while its message results
+/// stood below, and undercounted every chat the query
+/// matched by message only. A chat matched both ways
+/// counts once, the way the native chip counts chats.
+fn filter_chip_count(props: &SearchProps, filter: SearchFilter) -> usize {
+    let mut chats: Vec<ChatId> = Vec::new();
+    for hit in props.chat_hits.iter().filter(|hit| filter.matches(hit)) {
+        if !chats.contains(&hit.chat_id) {
+            chats.push(hit.chat_id);
+        }
+    }
+    for hit in props.message_hits.iter().filter(|hit| filter.matches_message(hit)) {
+        if !chats.contains(&hit.chat_id) {
+            chats.push(hit.chat_id);
+        }
+    }
+    chats.len()
+}
+
 fn filter_chip_label(filter: SearchFilter, count: usize, locale: Locale) -> String {
     let name = i18n::t(filter.label_key(), locale);
     if filter != SearchFilter::All && count > 0 {
@@ -2489,7 +3084,7 @@ fn global_chips<T: 'static>(
         .iter()
         .enumerate()
         .map(|(index, filter)| {
-            let count = props.chat_hits.iter().filter(|hit| filter.matches(hit)).count();
+            let count = filter_chip_count(props, *filter);
             let label = filter_chip_label(*filter, count, locale);
             chip(
                 theme,
@@ -2631,8 +3226,8 @@ fn recent_body<T: 'static>(
             .iter()
             .enumerate()
             .map(|(index, term)| {
-                let row = pressable(
-                    theme,
+                let row = pressable_with_wash(
+                    global_row_hover(theme),
                     ("search-recent", index),
                     a11y::list_item(term.clone(), false, index + 1, state.recent.len()),
                     SearchAction::RunRecent(term.clone()),
@@ -2640,7 +3235,9 @@ fn recent_body<T: 'static>(
                     on_action,
                 )
                 .min_h(px(48.0))
-                .px(px(theme.spacing.s4))
+                .mx(px(theme.spacing.s2))
+                .px(px(theme.spacing.s2))
+                .rounded(px(theme.radius.small))
                 .flex()
                 .items_center()
                 .gap(px(theme.spacing.s3))
@@ -2652,8 +3249,10 @@ fn recent_body<T: 'static>(
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .overflow_hidden()
                         .truncate()
+                        .whitespace_nowrap()
                         .text_size(px(theme.type_scale.body))
                         .text_color(colors.text_primary.gpui())
                         .child(term.clone()),
@@ -2673,8 +3272,8 @@ fn recent_body<T: 'static>(
             })
             .collect();
         body = body.children(rows).child(
-            pressable(
-                theme,
+            pressable_with_wash(
+                global_row_hover(theme),
                 "search-clear-recent",
                 a11y::button(strings.clear_recent.to_owned()),
                 SearchAction::AskClearRecent,
@@ -2682,7 +3281,9 @@ fn recent_body<T: 'static>(
                 on_action,
             )
             .min_h(px(48.0))
-            .px(px(theme.spacing.s4))
+            .mx(px(theme.spacing.s2))
+            .px(px(theme.spacing.s2))
+            .rounded(px(theme.radius.small))
             .flex()
             .items_center()
             .text_size(px(theme.type_scale.body2))
@@ -2732,8 +3333,8 @@ fn session_only_caption(theme: Theme, text: &str) -> Div {
 }
 
 /// The global page body under the pill and chips: recent
-/// while the query is blank, else the two result sections,
-/// loading and failure standing in for both.
+/// while no query or date stands, else the two result
+/// sections, loading and failure standing in for both.
 fn global_body<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -2760,6 +3361,18 @@ fn global_body<T: 'static>(
     global_results_body(theme, locale, strings, state, props, cx, on_action)
 }
 
+/// Whether the global panel paints the recent panel: no
+/// query and no date standing. A filter or kind chip on
+/// its own does not leave the recent panel, because the
+/// caller supplies no hits for a blank query, so treating
+/// a chip alone as a search would paint a no-match state
+/// for a search that never ran. The chips narrow the
+/// results once a query or a date stands, and only then
+/// can empty results earn the no-match state.
+fn global_shows_recent(state: &SearchState) -> bool {
+    state.global_query.trim().is_empty() && state.date_day.is_none() && state.date_filter.is_none()
+}
+
 /// Global results under the scope caption, or whole when an
 /// archive stands behind them.
 #[allow(clippy::too_many_arguments)]
@@ -2772,7 +3385,7 @@ fn global_results_body<T: 'static>(
     cx: &mut Context<T>,
     on_action: SearchHandler<T>,
 ) -> Div {
-    if state.global_query.trim().is_empty() && state.date_day.is_none() {
+    if global_shows_recent(state) {
         return recent_body(theme, locale, strings, state, props, cx, on_action);
     }
     let chats = state.visible_chat_hits(props);
@@ -3343,6 +3956,10 @@ fn search_label_chat_row<T: 'static>(
         archived: false,
         favorite: false,
         group: chat.group,
+        avatar_seed: chat.avatar_seed,
+        photo: chat.photo.clone(),
+        photo_loading: chat.photo_loading,
+        avatar_kind: chat.avatar_kind,
     };
     div()
         .flex()
@@ -3519,7 +4136,15 @@ fn search_blocked_row<T: 'static>(
     .flex()
     .items_center()
     .gap(px(theme.spacing.s3))
-    .child(avatar(theme, &item.name, false))
+    .child(avatar_sized(
+            theme,
+            &item.name,
+            AvatarKind::Person,
+            item.avatar_seed,
+            &None,
+            false,
+            theme.layout.avatar_list,
+        ))
     .child(text_col)
     .child(
         div()
@@ -3555,22 +4180,36 @@ fn archived_body<T: 'static>(
         LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
         LoadState::Ready => {}
     }
-    let visible = state.visible_archived(props);
+    let query = archived_query(theme, &state.archived_query).to_owned();
+    let visible: Vec<&ArchivedItem> = props
+        .archived
+        .iter()
+        .filter(|item| matches_fields(&[Some(&item.name), Some(&item.preview)], &query))
+        .collect();
     let content = archived_content(props.archived.len(), visible.len());
     let size = visible.len();
     let snapshot: Rc<[ArchivedItem]> = visible.into_iter().cloned().collect::<Vec<_>>().into();
-    let (query, selecting, selected) =
-        (state.archived_query.clone(), state.archived_selecting, state.archived_selected.clone());
+    let (selecting, selected) = (state.archived_selecting, state.archived_selected.clone());
     let mut body = div().flex_1().min_h(px(0.0)).flex().flex_col();
-    body = body.child(
-        div()
-            .flex_none()
-            .px(px(theme.spacing.s4))
-            .pb(px(theme.spacing.s3))
-            .text_size(px(theme.type_scale.body2))
-            .text_color(colors.text_secondary.gpui())
-            .child(i18n::t("chats.archived_explainer", locale).to_owned()),
-    );
+    if mobile_panel(theme) {
+        body = body.child(mobile_archived_banner(
+            theme,
+            locale,
+            props.keep_chats_archived,
+            cx,
+            on_action,
+        ));
+    } else {
+        body = body.child(
+            div()
+                .flex_none()
+                .px(px(theme.spacing.s4))
+                .pb(px(theme.spacing.s3))
+                .text_size(px(theme.type_scale.body2))
+                .text_color(colors.text_secondary.gpui())
+                .child(i18n::archived_explainer(props.keep_chats_archived, locale).to_owned()),
+        );
+    }
     body = body.child(match content {
         ArchivedContent::Empty => {
             empty_state(theme, Icon::Archive, strings.archived_empty, None, None, cx, on_action)
@@ -3673,6 +4312,16 @@ fn archived_content(archived: usize, visible: usize) -> ArchivedContent {
     }
 }
 
+/// Whether an archived row paints its trailing
+/// unarchive button: the desktop row's edge action,
+/// never on the mobile page, where the frozen frame
+/// rests the time at the right seat and unarchiving
+/// stands in the kebab's selection. One seam for the
+/// row painter and its test.
+fn archived_row_unarchive_button(theme: Theme, selecting: bool) -> bool {
+    !selecting && !mobile_panel(theme)
+}
+
 /// One archived row: selection disc while selecting,
 /// the chat row, unarchive at the edge otherwise.
 #[allow(clippy::too_many_arguments)]
@@ -3701,13 +4350,20 @@ fn search_archived_row<T: 'static>(
         archived: false,
         favorite: false,
         group: item.group,
+        avatar_seed: item.avatar_seed,
+        photo: item.photo.clone(),
+        photo_loading: item.photo_loading,
+        avatar_kind: item.avatar_kind,
     };
     let action = if selecting {
         SearchAction::ToggleArchivedSelected(item.chat_id)
     } else {
         SearchAction::OpenChat(item.chat_id)
     };
-    let mut row = div().flex().items_center();
+    let mut row = div()
+        .flex()
+        .items_center()
+        .when(mobile_panel(theme), |row| row.w_full().min_w(px(0.0)));
     if selecting {
         row = row.child(
             div().pl(px(theme.spacing.s4)).flex_none().child(
@@ -3741,7 +4397,7 @@ fn search_archived_row<T: 'static>(
         cx,
         on_action,
     )));
-    if !selecting {
+    if archived_row_unarchive_button(theme, selecting) {
         row = row.child(icon_button(
             theme,
             ("search-unarchive", index),
@@ -3914,7 +4570,7 @@ pub fn render_in_chat_bar<T: 'static>(
         .bg(colors.bg_panel.gpui())
         .border_b_1()
         .border_color(colors.border.gpui())
-        .child(div().flex_1().overflow_hidden().child(search_pill(
+        .child(div().flex_1().min_w(px(0.0)).overflow_hidden().child(search_pill(
             theme,
             locale,
             "search-in-chat-pill",
@@ -3927,10 +4583,19 @@ pub fn render_in_chat_bar<T: 'static>(
         )));
     if !counter.is_empty() {
         bar = bar.child(
+            // A fixed, centered seat wide enough for a
+            // three-digit count on both sides, so stepping
+            // across a power of ten never moves the
+            // steppers; the no-results and failed lines
+            // take their full width past it instead of
+            // truncating into a claim they do not make,
+            // and the pill ellipsizes to make room.
             a11y::status(counter.clone())
                 .apply(div().id("search-in-chat-counter"))
                 .flex_none()
-                .min_w(px(48.0))
+                .min_w(px(56.0))
+                .text_center()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.body2))
                 .text_color(colors.text_secondary.gpui())
                 .child(counter),
@@ -3951,7 +4616,7 @@ pub fn render_in_chat_bar<T: 'static>(
     } else {
         bar.child(icon_button_disabled(
             theme,
-            "search-in-chat-previous-disabled",
+            "search-in-chat-previous",
             Icon::ChevronUp,
             i18n::t("search.previous_match", locale).to_owned(),
         ))
@@ -3971,7 +4636,7 @@ pub fn render_in_chat_bar<T: 'static>(
     } else {
         bar.child(icon_button_disabled(
             theme,
-            "search-in-chat-next-disabled",
+            "search-in-chat-next",
             Icon::ChevronDown,
             i18n::t("search.next_match", locale).to_owned(),
         ))
@@ -4001,29 +4666,29 @@ pub fn render_in_chat_bar<T: 'static>(
 /// algorithm, the core `rich` calendar's arithmetic).
 #[must_use]
 pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
+    let y = if month <= 2 { year.saturating_sub(1) } else { year };
     let era = y.div_euclid(400);
     let yoe = y.rem_euclid(400);
     let mp = if month > 2 { i64::from(month) - 3 } else { i64::from(month) + 9 };
     let doy = (153 * mp + 2) / 5 + i64::from(day) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
+    era.saturating_mul(146_097).saturating_add(doe).saturating_sub(719_468)
 }
 
 /// The civil date of an epoch day, inverse of
 /// [`days_from_civil`].
 #[must_use]
 pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
+    let z = days.saturating_add(719_468);
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
+    let y = yoe.saturating_add(era.saturating_mul(400));
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
+    (if m <= 2 { y.saturating_add(1) } else { y }, m, d)
 }
 
 fn shift_month((year, month): (i64, u32), delta: i64) -> Option<(i64, u32)> {
@@ -4037,7 +4702,7 @@ fn shift_month((year, month): (i64, u32), delta: i64) -> Option<(i64, u32)> {
 #[must_use]
 pub fn month_shape(year: i64, month: u32) -> (u32, u32) {
     // Epoch day 0 was a Thursday, index 3 Monday-first.
-    let leading = (days_from_civil(year, month, 1) + 3).rem_euclid(7) as u32;
+    let leading = days_from_civil(year, month, 1).saturating_add(3).rem_euclid(7) as u32;
     let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
     let days = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
         [(month.clamp(1, 12) - 1) as usize];
@@ -4079,10 +4744,15 @@ fn date_picker_overlay<T: 'static>(
     let (year, month) = state.date_shown;
     let (leading, days) = month_shape(year, month);
     let month_name = i18n::month_name(locale, month);
-    let weekdays: [&str; 7] = match locale {
-        Locale::En => ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
-        Locale::Id => ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"],
-    };
+    let weekdays: [&str; 7] = [
+        i18n::t("search.weekday_mon", locale),
+        i18n::t("search.weekday_tue", locale),
+        i18n::t("search.weekday_wed", locale),
+        i18n::t("search.weekday_thu", locale),
+        i18n::t("search.weekday_fri", locale),
+        i18n::t("search.weekday_sat", locale),
+        i18n::t("search.weekday_sun", locale),
+    ];
     let first = days_from_civil(year, month, 1);
     let mut cells: Vec<AnyElement> = Vec::new();
     for blank in 0..leading {
@@ -4267,6 +4937,109 @@ fn date_picker_overlay<T: 'static>(
         .child(card)
 }
 
+/// The Archived page whole over the standing panel:
+/// below the native width the trailing white kebab
+/// (the done disc while selecting), at it the
+/// trailing Select text (nothing over an empty
+/// archive), then the phone construction or the
+/// desktop header, pill and explainer.
+#[allow(clippy::too_many_arguments)]
+fn archived_panel<T: 'static>(
+    panel: Div,
+    theme: Theme,
+    locale: Locale,
+    strings: &Strings,
+    state: &SearchState,
+    props: &SearchProps,
+    cx: &mut Context<T>,
+    on_action: SearchHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let trailing: Vec<AnyElement> = if state.archived_selecting {
+        vec![icon_button(
+            theme,
+            "search-archived-done",
+            Icon::Check,
+            i18n::t("common.done", locale).to_owned(),
+            colors.accent,
+            true,
+            SearchAction::EndArchivedSelection,
+            cx,
+            on_action,
+        )
+        .into_any_element()]
+    } else if mobile_panel(theme) {
+        // The frozen Android frame rests a white kebab
+        // at the right seat, never the green Select
+        // text the desktop chrome carries; its tap
+        // opens the selection the kebab menu names.
+        vec![pressable(
+            theme,
+            "search-archived-kebab",
+            a11y::button(i18n::t("conversation.more_options", locale).to_owned()),
+            SearchAction::StartArchivedSelection,
+            cx,
+            on_action,
+        )
+        .size(px(HEADER_DISC))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icons::element_resting(
+            Icon::MoreVert,
+            MOBILE_ARCHIVED_KEBAB_GLYPH,
+            colors.text_primary,
+        ))
+        .into_any_element()]
+    } else if props.archived.is_empty() {
+        Vec::new()
+    } else {
+        vec![pressable(
+            theme,
+            "search-archived-select",
+            a11y::button(strings.select.to_owned()),
+            SearchAction::StartArchivedSelection,
+            cx,
+            on_action,
+        )
+        .px(px(theme.spacing.s3))
+        .py(px(theme.spacing.s2))
+        .rounded(px(theme.radius.button_medium))
+        .text_size(px(theme.type_scale.body2))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(colors.accent.gpui())
+        .child(strings.select.to_owned())
+        .into_any_element()]
+    };
+    if mobile_panel(theme) {
+        panel
+            .child(mobile_archived_header(theme, locale, trailing, cx, on_action))
+            .child(archived_body(theme, locale, strings, state, props, cx, on_action))
+    } else {
+        panel
+            .child(header(
+                theme,
+                locale,
+                i18n::t("nav.archived", locale).to_owned(),
+                None,
+                trailing,
+                cx,
+                on_action,
+            ))
+            .child(page_pill(
+                theme,
+                locale,
+                state,
+                i18n::t("profile.search", locale),
+                cx,
+                on_action,
+            ))
+            .child(archived_body(theme, locale, strings, state, props, cx, on_action))
+    }
+}
+
 pub fn render<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -4276,16 +5049,23 @@ pub fn render<T: 'static>(
     on_action: SearchHandler<T>,
 ) -> Div {
     let strings = Strings::for_locale(locale);
+    // The Archived page below the native width stands
+    // on the mobile ground and paints the phone
+    // construction; every other page, and Archived at
+    // the native width, keeps the caller's theme whole.
+    let theme = if state.page == SearchPage::Archived { archived_theme(theme) } else { theme };
     let colors = theme.colors;
     let mut panel = div()
         .relative()
-        .w(px(theme.layout.chat_list))
+        .w_full()
+        .max_w(px(theme.layout.chat_list))
         .h_full()
         .flex()
         .flex_col()
         .bg(colors.bg_panel.gpui())
-        .border_r_1()
-        .border_color(colors.border.gpui())
+        .when(search_panel_border(theme, &state.page), |panel| {
+            panel.border_r_1().border_color(colors.border.gpui())
+        })
         .text_color(colors.text_primary.gpui());
     panel = match &state.page {
         SearchPage::Global => panel
@@ -4411,58 +5191,7 @@ pub fn render<T: 'static>(
             ))
             .child(blocked_body(theme, locale, &strings, state, props, cx, on_action)),
         SearchPage::Archived => {
-            let trailing: Vec<AnyElement> = if state.archived_selecting {
-                vec![icon_button(
-                    theme,
-                    "search-archived-done",
-                    Icon::Check,
-                    i18n::t("common.done", locale).to_owned(),
-                    colors.accent,
-                    true,
-                    SearchAction::EndArchivedSelection,
-                    cx,
-                    on_action,
-                )
-                .into_any_element()]
-            } else if props.archived.is_empty() {
-                Vec::new()
-            } else {
-                vec![pressable(
-                    theme,
-                    "search-archived-select",
-                    a11y::button(strings.select.to_owned()),
-                    SearchAction::StartArchivedSelection,
-                    cx,
-                    on_action,
-                )
-                .px(px(theme.spacing.s3))
-                .py(px(theme.spacing.s2))
-                .rounded(px(theme.radius.button_medium))
-                .text_size(px(theme.type_scale.body2))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.accent.gpui())
-                .child(strings.select.to_owned())
-                .into_any_element()]
-            };
-            panel
-                .child(header(
-                    theme,
-                    locale,
-                    i18n::t("nav.archived", locale).to_owned(),
-                    None,
-                    trailing,
-                    cx,
-                    on_action,
-                ))
-                .child(page_pill(
-                    theme,
-                    locale,
-                    state,
-                    i18n::t("profile.search", locale),
-                    cx,
-                    on_action,
-                ))
-                .child(archived_body(theme, locale, &strings, state, props, cx, on_action))
+            archived_panel(panel, theme, locale, &strings, state, props, cx, on_action)
         }
     };
     if state.date_picker_open {
@@ -4514,6 +5243,39 @@ mod tests {
         assert_eq!(filter_chip_label(SearchFilter::Unread, 2_075, Locale::En), "Unread 2K+");
         assert_eq!(filter_chip_label(SearchFilter::Unread, 0, Locale::En), "Unread");
         assert_eq!(filter_chip_label(SearchFilter::All, 2_075, Locale::En), "All");
+    }
+
+    #[test]
+    fn filter_chip_count_spans_both_result_sections_once_per_chat() {
+        // One unread chat matched by name and by message,
+        // one unread chat matched by message only, and a
+        // read favorite matched by name: the Unread chip
+        // counts both unread chats once each, the
+        // Favorites chip the one favorite.
+        let mut unread = chat_hit(1, "Emma");
+        unread.unread_count = 2;
+        let mut favorite = chat_hit(3, "Liam");
+        favorite.favorite = true;
+        let mut own = message_hit(1, "the slice");
+        own.chat_unread_count = 2;
+        let mut other = MessageHit::new(ChatId(2), MessageId(2), "Studio", "the slice");
+        other.chat_unread_count = 1;
+        let props = SearchProps {
+            chat_hits: vec![unread, favorite],
+            message_hits: vec![own, other],
+            ..SearchProps::default()
+        };
+        assert_eq!(filter_chip_count(&props, SearchFilter::Unread), 2);
+        assert_eq!(filter_chip_count(&props, SearchFilter::Favorites), 1);
+        assert_eq!(filter_chip_count(&props, SearchFilter::Groups), 0);
+        // Every kind but plain text names itself in both
+        // locales; the contact kind used to fall through
+        // to no label at all.
+        for locale in [Locale::En, Locale::Id] {
+            let strings = Strings::for_locale(locale);
+            assert!(HitKind::Contact.label(locale, &strings).is_some());
+            assert!(HitKind::Text.label(locale, &strings).is_none());
+        }
     }
 
     #[test]
@@ -4655,6 +5417,7 @@ mod tests {
         // No match windows from the start.
         let head = snippet_segments(&text, "absent", 10);
         assert_eq!(head.first().map(|(s, _)| s.as_str()), Some("aaaaaaaaaa"));
+        assert!(snippet_segments(&text, "needle", 0).is_empty());
     }
 
     #[test]
@@ -4775,6 +5538,92 @@ mod tests {
     }
 
     #[test]
+    fn global_row_hover_follows_the_chat_list_derivation() {
+        // Dark steps from the panel toward the ink, never
+        // the desktop search grey the destination wash
+        // mixes toward, so the wash follows the portrait
+        // ground; light keeps the measured panel-to-search
+        // mix the two derivations share.
+        let dark = Theme::dark();
+        assert_eq!(
+            global_row_hover(dark),
+            dark.colors.bg_panel.mix(dark.colors.text_primary, 0.06)
+        );
+        // On the desktop rung the two mixes round to
+        // the same color; the portrait ground is where
+        // they part, the panel rung moved to the mobile
+        // ground while the search grey stands.
+        let mut portrait = dark;
+        portrait.colors.bg_panel = portrait.colors.bg_mobile_ground;
+        assert_eq!(
+            global_row_hover(portrait),
+            portrait.colors.bg_panel.mix(portrait.colors.text_primary, 0.06)
+        );
+        assert_ne!(global_row_hover(portrait), row_hover(portrait));
+        let light = Theme::light();
+        assert_eq!(global_row_hover(light), row_hover(light));
+    }
+
+    #[test]
+    fn clearing_global_search_returns_the_panel_to_rest() {
+        // The no-match link and the pill disc share the
+        // clear: query and every standing narrowing go
+        // together, so the recovery never loops into the
+        // same empty results.
+        let mut state = SearchState::new();
+        state.global_query = "slice".to_owned();
+        state.filter = SearchFilter::Unread;
+        state.kind_filter = KindFilter::Media;
+        state.date_filter = Some("10 Dec 2026".to_owned());
+        state.date_day = Some(20_000);
+        assert!(!global_shows_recent(&state));
+        assert!(state.apply(&SearchAction::ClearSearch));
+        assert!(global_shows_recent(&state));
+        assert_eq!(state.filter, SearchFilter::All);
+        assert_eq!(state.kind_filter, KindFilter::All);
+        assert!(state.date_filter.is_none());
+        assert!(state.date_day.is_none());
+        // A blank query under a standing filter or kind
+        // chip still paints the recent panel: the caller
+        // supplies no hits for a blank query, so a chip
+        // alone must never earn the no-match state. Only
+        // a standing query or date leaves the panel.
+        state.filter = SearchFilter::Groups;
+        assert!(global_shows_recent(&state));
+        state.kind_filter = KindFilter::Media;
+        assert!(global_shows_recent(&state));
+        state.date_day = Some(20_000);
+        assert!(!global_shows_recent(&state));
+        state.date_day = None;
+        state.global_query = "slice".to_owned();
+        assert!(!global_shows_recent(&state));
+        state.global_query.clear();
+        // Destination pages clear only their own query;
+        // the global narrowing stands untouched.
+        state.page = SearchPage::Archived;
+        state.archived_query = "old".to_owned();
+        assert!(state.apply(&SearchAction::ClearSearch));
+        assert!(state.archived_query.is_empty());
+        assert_eq!(state.filter, SearchFilter::Groups);
+    }
+
+    #[test]
+    fn sender_segments_mark_the_name_and_rest_the_colon() {
+        assert_eq!(
+            sender_segments("Emma Wilson", "emma"),
+            vec![
+                ("Emma".to_owned(), true),
+                (" Wilson".to_owned(), false),
+                (":".to_owned(), false),
+            ]
+        );
+        assert_eq!(
+            sender_segments("Emma", ""),
+            vec![("Emma".to_owned(), false), (":".to_owned(), false)]
+        );
+    }
+
+    #[test]
     fn page_queries_are_kept_per_page() {
         let mut state = SearchState::new();
         state.set_page_query("global term");
@@ -4807,6 +5656,30 @@ mod tests {
         assert_eq!(search.counter_label(Locale::Id), "Pencarian gagal");
         search.set_query("other");
         assert!(!search.failed, "a new query drops the old failure");
+    }
+
+    #[test]
+    fn in_chat_counter_without_a_standing_match_counts_the_newest() {
+        let mut search = InChatState::default();
+        search.open(ChatId(1));
+        search.set_query("slice");
+        search.matches = vec![MessageId(1), MessageId(2), MessageId(3)];
+        search.current = None;
+        assert_eq!(search.counter_label(Locale::En), "3/3");
+        assert!(!search.can_step_next());
+        assert!(search.can_step_previous());
+    }
+
+    #[test]
+    fn in_chat_stale_current_rests_on_the_newest_match() {
+        let mut search = InChatState::default();
+        search.open(ChatId(1));
+        search.set_query("slice");
+        search.matches = vec![MessageId(1), MessageId(2), MessageId(3)];
+        search.current = Some(99);
+        assert_eq!(search.counter_label(Locale::En), "3/3");
+        assert!(!search.can_step_next());
+        assert_eq!(search.step_previous(), Some(MessageId(2)));
     }
 
     #[test]
@@ -4948,6 +5821,109 @@ mod tests {
         assert_eq!(archived_content(0, 0), ArchivedContent::Empty);
         assert_eq!(archived_content(3, 0), ArchivedContent::NoMatch);
         assert_eq!(archived_content(3, 2), ArchivedContent::Rows);
+        // An unsupplied keep-chats-archived value stands at
+        // the seeded default, so the explainer never claims
+        // chats move back over an unobserved choice.
+        assert!(SearchProps::default().keep_chats_archived);
+    }
+
+    #[test]
+    fn mobile_archived_seats_at_the_measured_anatomy() {
+        // The frozen Android frame at the 405 pt panel:
+        // the back arrow ink 17.25 pt wide at x 17.5 pt, the
+        // title ink at x 57 pt, the header divider
+        // occupying y 53.5 to 54.5 pt and the banner
+        // divider y 109 to 110 pt with the centred copy
+        // from y 68 pt to y 97.5 pt, the header content
+        // centred at 24.75 pt.
+        let (glyph, button_x, title_gap) = mobile_archived_back_seat();
+        let (min_x, _, max_x, _) =
+            icons::ink_bounds(Icon::ArrowBack, false).expect("the back arrow ink bounds stand");
+        let ink_x = button_x + (HEADER_DISC - glyph) / 2.0 + glyph * min_x / icons::VIEW_BOX;
+        let ink_w = glyph * (max_x - min_x) / icons::VIEW_BOX;
+        assert!((ink_x - 17.5).abs() < 0.01, "back ink x {ink_x}");
+        assert!((ink_w - 17.25).abs() < 0.01, "back ink width {ink_w}");
+        assert!((button_x + HEADER_DISC + title_gap - 57.0).abs() < 0.01, "title seat");
+        assert_eq!(MOBILE_ARCHIVED_KEBAB_GLYPH, 24.0);
+        // The title stands the phone toolbar step,
+        // dialog title at medium, never the desktop
+        // heading semibold.
+        assert_eq!(
+            mobile_archived_title(Theme::dark()),
+            (20.0, FontWeight::MEDIUM)
+        );
+        assert_eq!(MOBILE_ARCHIVED_HEADER_H, 54.5);
+        assert_eq!(
+            (MOBILE_ARCHIVED_HEADER_H - MOBILE_ARCHIVED_HEADER_CONTENT_PB) / 2.0,
+            24.75
+        );
+        assert_eq!(MOBILE_ARCHIVED_HEADER_H + MOBILE_ARCHIVED_BANNER_H, 110.0);
+        // The measured divider inks stand only over the
+        // native dark border token; light and a custom
+        // border keep their token.
+        assert_eq!(mobile_archived_divider(Theme::dark(), false).hex, 0x14_191d);
+        assert_eq!(mobile_archived_divider(Theme::dark(), true).hex, 0x1e_2327);
+        assert_eq!(
+            mobile_archived_divider(Theme::light(), false).hex,
+            Theme::light().colors.border.hex
+        );
+        let mut custom = Theme::dark();
+        custom.colors.border = Color::opaque(0x33_3333);
+        assert_eq!(mobile_archived_divider(custom, true).hex, 0x33_3333);
+        assert_eq!(MOBILE_ARCHIVED_HEADER_H + MOBILE_ARCHIVED_BANNER_TOP, 68.0);
+        assert_eq!(MOBILE_ARCHIVED_BANNER_CENTER_SHIFT, 2.0);
+        assert!(
+            (MOBILE_ARCHIVED_HEADER_H
+                + MOBILE_ARCHIVED_BANNER_TOP
+                + 2.0 * MOBILE_ARCHIVED_BANNER_LINE_H
+                - 97.5)
+                .abs()
+                < 0.01,
+            "banner copy foot"
+        );
+        // Below the native width the page stands on the
+        // mobile ground and answers to no query; at the
+        // native width the desktop theme and query stand
+        // byte for byte.
+        let mut mobile = Theme::dark();
+        mobile.layout.chat_list = 405.0;
+        assert!(mobile_panel(mobile));
+        assert_eq!(archived_theme(mobile).colors.bg_panel.hex, 0x0b_1014);
+        assert_eq!(archived_query(mobile, "noa"), "");
+        let desktop = Theme::dark();
+        assert!(!mobile_panel(desktop));
+        assert_eq!(archived_theme(desktop).colors, desktop.colors);
+        assert_eq!(archived_query(desktop, "noa"), "noa");
+        // The mobile Archived page paints no right
+        // panel border, so the kebab disc seats at
+        // the frame's right measure; every other
+        // page and width keeps the desktop edge.
+        assert!(!search_panel_border(mobile, &SearchPage::Archived));
+        assert!(search_panel_border(mobile, &SearchPage::Global));
+        assert!(search_panel_border(desktop, &SearchPage::Archived));
+        // The mobile rows stand on the home row measures
+        // whole: the 82 pt pitch, the 51.5 pt avatar on
+        // its 12 pt seat, the 76.5 pt text column and
+        // the 16 pt right seat, where the desktop row
+        // keeps its 72 pt pitch and 49 pt avatar. The
+        // trailing unarchive button is the desktop
+        // row's alone; the mobile page rests the time
+        // at the right seat.
+        assert_eq!(
+            crate::chat_list::row_measures(mobile),
+            (82.0, 51.5, 76.5, 16.0)
+        );
+        assert_eq!(crate::chat_list::avatar_left(mobile), 12.0);
+        assert_eq!(crate::chat_list::snippet_top_margin(mobile), -3.5);
+        assert_eq!(crate::chat_list::row_measures(desktop).0, ROW_H);
+        assert!(!archived_row_unarchive_button(mobile, false));
+        assert!(archived_row_unarchive_button(desktop, false));
+        assert!(!archived_row_unarchive_button(desktop, true));
+        // The banner tap is the caller's step, never a
+        // state move this module settles itself.
+        let mut state = SearchState::new();
+        state.page = SearchPage::Archived;
+        assert!(!state.apply(&SearchAction::OpenArchivedSettings));
     }
 
     #[test]
@@ -5021,6 +5997,8 @@ mod tests {
         assert_eq!(days_from_civil(2026, 12, 10), 20_797);
         assert_eq!(civil_from_days(20_797), (2026, 12, 10));
         assert_eq!(civil_from_days(days_from_civil(2024, 2, 29)), (2024, 2, 29));
+        assert!((1..=12).contains(&civil_from_days(i64::MAX).1));
+        assert!((1..=12).contains(&civil_from_days(i64::MIN).1));
         assert_eq!(month_shape(2026, 12), (1, 31));
         assert_eq!(month_shape(2024, 2).1, 29);
         assert_eq!(date_label(20_797, Locale::En), "10 Dec 2026");
@@ -5084,6 +6062,7 @@ mod tests {
                 id: "c1".into(),
                 name: "Liam".into(),
                 detail: Some("+62 812".into()),
+                avatar_seed: crate::avatar::seed_for("Liam"),
             }],
             archived: vec![ArchivedItem {
                 chat_id: ChatId(6),
@@ -5095,6 +6074,10 @@ mod tests {
                 muted: false,
                 pinned: false,
                 group: false,
+                avatar_seed: crate::avatar::seed_for("Noah"),
+                photo: None,
+                photo_loading: false,
+                avatar_kind: AvatarKind::Person,
             }],
             ..SearchProps::default()
         };
@@ -5146,11 +6129,16 @@ mod tests {
                 muted: false,
                 pinned: false,
                 group: false,
+                avatar_seed: crate::avatar::seed_for("Emma"),
+                photo: None,
+                photo_loading: false,
+                avatar_kind: AvatarKind::Person,
             }],
             blocked: vec![BlockedItem {
                 id: "c1".into(),
                 name: "Liam".into(),
                 detail: Some("@northgate".into()),
+                avatar_seed: crate::avatar::seed_for("Liam"),
             }],
             archived: vec![ArchivedItem {
                 chat_id: ChatId(6),
@@ -5162,6 +6150,10 @@ mod tests {
                 muted: false,
                 pinned: false,
                 group: false,
+                avatar_seed: crate::avatar::seed_for("Noah"),
+                photo: None,
+                photo_loading: false,
+                avatar_kind: AvatarKind::Person,
             }],
             ..SearchProps::default()
         };
@@ -5216,6 +6208,14 @@ mod tests {
         assert_eq!(en.starred_empty, "Nothing starred yet");
         assert_eq!(id.starred_empty, "Belum ada yang dibintangi");
         assert_eq!(HitKind::Photo.label(Locale::En, &en), Some("Photo"));
+        // A GIF hit names its own kind in both locales
+        // and stands under the Media chip beside photos
+        // and videos.
+        assert_eq!(HitKind::Gif.label(Locale::En, &en), Some("GIF"));
+        assert_eq!(HitKind::Gif.label(Locale::Id, &id), Some("GIF"));
+        let mut gif = message_hit(9, "the loop");
+        gif.kind = HitKind::Gif;
+        assert!(KindFilter::Media.matches(&gif));
         assert_eq!(HitKind::Voice.label(Locale::Id, &id), Some("Pesan suara"));
         assert_eq!(HitKind::Text.label(Locale::En, &en), None);
         assert!(HitKind::Text.icon().is_none());
@@ -5277,6 +6277,31 @@ mod tests {
                 (strings.kind_sticker, "starred.kind_sticker"),
                 (strings.kind_event, "starred.kind_event"),
                 (strings.archived_empty, "chats.archived_empty"),
+                (strings.kind_contact, "search.kind_contact"),
+                (strings.kind_link, "search.kind_link"),
+                (strings.kind_location, "search.kind_location"),
+                (strings.kind_all, "search.kind_all"),
+                (strings.kind_media, "search.kind_media"),
+                (strings.kind_links, "search.kind_links"),
+                (strings.kind_documents, "search.kind_documents"),
+                (strings.kind_audio, "starred.kind_audio"),
+                (strings.section_chats, "search.section_chats"),
+                (strings.section_messages, "search.section_messages"),
+                (strings.recent_searches, "search.recent_searches"),
+                (strings.clear_recent, "search.clear_recent_searches"),
+                (strings.recent_chats, "search.recent_chats"),
+                (strings.remove_recent, "search.remove_recent_search"),
+                (strings.search_by_date, "search.by_date"),
+                (strings.prev_month, "search.previous_month"),
+                (strings.next_month, "search.next_month"),
+                (strings.unarchive_selected, "search.unarchive"),
+                (strings.select, "search.select"),
+                (strings.remove_from_label, "labels.remove_from_label"),
+                (strings.label_no_chats, "labels.no_chats"),
+                (strings.loading, "search.loading"),
+                (strings.retry, "common.retry"),
+                (strings.session_only_search, "search.session_only"),
+                (strings.session_only_starred, "starred.session_only"),
             ] {
                 assert_eq!(
                     i18n::try_t(key, locale),

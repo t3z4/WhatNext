@@ -21,9 +21,13 @@
 //! Metrics port the settled egui stream, not new inventions: header
 //! 64 with a 40 avatar, bubble radius 12 capped at 0.72 of the
 //! stream and 620 wide at most (a channel post takes its column
-//! up to 760), 8 pt bubble padding, run spacing 12 between sender
-//! runs and 2 inside one, system chips at 8 pt corners, scroll
-//! pill a 46 pt circle. Consecutive photos and videos from one
+//! up to 760), 8 pt bubble padding, the egui side margin (10 pt
+//! under a 480 pt pane, else 5.5 percent clamped into 14..=72),
+//! run spacing after each bubble (12 closing a sender run or
+//! under a reaction pill, 2 inside one), the reaction pill
+//! itself 18 pt straddling the bubble's bottom edge half
+//! and half, system chips at 8 pt corners, scroll pill a
+//! 46 pt circle. Consecutive photos and videos from one
 //! sender collapse into the album grid card, a carried link
 //! preview paints its embed card above the body, and official
 //! notices paint their own rows, all the egui stream's shapes.
@@ -73,7 +77,7 @@ use crate::latex;
 use crate::model::{
     civil_from_wall_minutes, format_clock, format_day_label, voice_duration_label, Chat, ChatKind,
     EventMessage, EventRsvp, Message, MessageId, MessageKind, MessageStatus, NoticeKind,
-    PhotoBytes, PollMessage, Sender,
+    ButtonAction, InteractiveMessage, PhotoBytes, PollMessage, Sender,
 };
 use crate::msginfo::MessageSelection;
 use crate::rich_text;
@@ -87,16 +91,30 @@ use crate::voice::VoiceSpeed;
 /// only the unknown-width fallback.
 const STREAM_MARGIN: f32 = 63.0;
 
-/// The stream side margin for a pane of `pane_width` points:
-/// 5.5 percent clamped into 14..=72, the egui stream rule. A
-/// fixed desktop margin would crush bubbles in a single-pane
-/// phone window or beside a push drawer.
+/// Phone-width pane threshold and its fixed side margin,
+/// the egui `side_margin` whole: under 480 pt the
+/// percentage would leave the stream (and the composer
+/// pill under it) too little width, so the margin stands
+/// at 10 pt instead of the percentage clamp.
+const STREAM_MARGIN_PHONE_BELOW: f32 = 480.0;
+const STREAM_MARGIN_PHONE: f32 = 10.0;
+
+/// The stream side margin for a pane of `pane_width` points,
+/// the egui `side_margin` whole: a phone-width pane under
+/// 480 pt keeps the fixed 10 pt inset, wider panes take
+/// 5.5 percent clamped into 14..=72. The tail reaches
+/// 7 pt past the bubble edge, so even the phone margin
+/// keeps the whole tail inside the pane.
 #[must_use]
 pub fn stream_margin_for_width(pane_width: f32) -> f32 {
     if !pane_width.is_finite() || pane_width <= 0.0 {
         return STREAM_MARGIN;
     }
-    (pane_width * 0.055).clamp(14.0, 72.0)
+    if pane_width < STREAM_MARGIN_PHONE_BELOW {
+        STREAM_MARGIN_PHONE
+    } else {
+        (pane_width * 0.055).clamp(14.0, 72.0)
+    }
 }
 /// Widest a bubble may grow, however wide the stream gets.
 const MAX_BUBBLE_W: f32 = 620.0;
@@ -138,17 +156,58 @@ const TAIL_SIDE_DROP: f32 = 9.0;
 /// Bubble inner padding, horizontal and vertical.
 const BUBBLE_PAD_X: f32 = 8.0;
 const BUBBLE_PAD_Y: f32 = 6.0;
-/// Gap before the first bubble of a sender run / inside a run.
+/// Gap after a bubble, the egui stream rhythm whole:
+/// 12 pt after the last bubble of a sender run (and
+/// after a reacted bubble, whose hanging pill takes
+/// that same clearance), 2 pt inside a run. The space
+/// rides after the bubble, never before it, so the
+/// first bubble under a date chip or notice stands at
+/// that row's own after-space and the last bubble
+/// keeps its breathing room above the composer.
 const RUN_GAP: f32 = 12.0;
 const RUN_TIGHT: f32 = 2.0;
-/// Extra room under a reacted bubble for the hanging pill.
-const REACTION_CLEARANCE: f32 = 14.0;
+/// How far the reaction pill hangs below its bubble's
+/// bottom edge: half the pill, so the chip straddles
+/// the edge the WhatsApp way, the egui reaction strip
+/// whole (an 18 pt pill whose first row stands at
+/// `rect.bottom() - 9`). The reacted after-space above
+/// is the run gap, so the hanging half keeps 3 pt of
+/// clearance before the next bubble and the pill
+/// paints whole inside its own row, never reaching
+/// past the row into the bubble below or back over
+/// the stream's top edge by its own height.
+pub const REACTION_PILL_OVERHANG: f32 = 9.0;
+/// After-space under a date chip, the encryption
+/// notice and the unread divider: the egui stream's
+/// `SP_2` step after each of those rows.
+const SEPARATOR_GAP: f32 = 8.0;
+
+/// The space after one bubble: the run gap when it
+/// closes a sender run or carries reactions, the
+/// tight step inside a run, the egui
+/// `RUN_GAP_SPACE` / `RUN_TIGHT_SPACE` /
+/// `REACTED_SPACE` dispatch whole.
+#[must_use]
+pub fn bubble_bottom_gap(last_in_run: bool, reacted: bool) -> f32 {
+    if last_in_run || reacted {
+        RUN_GAP
+    } else {
+        RUN_TIGHT
+    }
+}
 /// The failed-send disc beside an outgoing bubble.
 const FAILED_DISC: f32 = 20.0;
+/// The bubble meta row's status glyph size (ticks and the
+/// pending clock): the icon grid's 16 pt row step, the
+/// egui `META_GLYPH_SIZE` whole, so the ticks read beside
+/// the caption-size meta text instead of sitting at the
+/// 12 pt badge step.
+const META_GLYPH: f32 = icons::SIZE_ROW;
 /// Scroll-to-bottom pill diameter.
 const SCROLL_PILL: f32 = 46.0;
-/// Header presence size, one step under the name.
-const PRESENCE_SIZE: f32 = 13.0;
+/// Header presence size: the caption step of the type
+/// ladder, one step under the name.
+const PRESENCE_SIZE: f32 = 12.0;
 /// Header title size: the egui header's medium 16 pt,
 /// fixed chrome that never follows the chat font size
 /// step, which scales message bodies alone.
@@ -183,6 +242,182 @@ const POLL_W: f32 = 320.0;
 const CONTACT_W: f32 = 280.0;
 const CONTACT_ACTION_H: f32 = 36.0;
 const EVENT_W: f32 = 340.0;
+/// Carousel geometry, the egui carousel whole: cards
+/// stand two per row at the native 150 pt card width
+/// with an 8 pt gap, so a full row measures 308 pt,
+/// and a card stands at least the egui 118 pt floor
+/// with its button block anchored to its bottom. At
+/// most ten cards paint and at most ten buttons per
+/// card, the egui caps that keep a hostile or
+/// malformed payload from growing a bubble without
+/// bound.
+const CAROUSEL_CARDS_PER_ROW: usize = 2;
+const CAROUSEL_MAX_CARDS: usize = 10;
+const CAROUSEL_MAX_BUTTONS_PER_CARD: usize = 10;
+const CAROUSEL_CARD_W: f32 = 150.0;
+const CAROUSEL_GAP: f32 = 8.0;
+const CAROUSEL_ROW_W: f32 =
+    CAROUSEL_CARDS_PER_ROW as f32 * CAROUSEL_CARD_W + CAROUSEL_GAP;
+const CAROUSEL_CARD_MIN_H: f32 = 118.0;
+
+/// One carousel card's width inside a bubble inner
+/// width, the egui `carousel_card_w` whole: the
+/// native 150 pt card while two of them plus their
+/// gap fit, yielding together when a narrower pane
+/// leaves less room, so the second card never
+/// paints past the bubble's edge. A stray
+/// non-finite measure rests at no width instead of
+/// handing layout a NaN.
+#[must_use]
+pub fn carousel_card_width(inner_w: f32) -> f32 {
+    if !inner_w.is_finite() {
+        return 0.0;
+    }
+    ((inner_w - CAROUSEL_GAP) / CAROUSEL_CARDS_PER_ROW as f32).clamp(0.0, CAROUSEL_CARD_W)
+}
+
+/// The rows `card_count` carousel cards paint in:
+/// two per row up to the painted cap, a lone last
+/// card keeping its own row at the card width
+/// instead of stretching across the bubble.
+#[must_use]
+pub fn carousel_rows(card_count: usize) -> usize {
+    card_count.min(CAROUSEL_MAX_CARDS).div_ceil(CAROUSEL_CARDS_PER_ROW)
+}
+
+/// The flat choice index a tap on button
+/// `button_index` of carousel card `card_index`
+/// dispatches, card by card over every button the
+/// payload carries. The painted caps never shift
+/// it: a card carrying more buttons than paint
+/// still counts whole, so the index names the same
+/// label the backend resolves it against.
+#[must_use]
+pub fn carousel_choice_index(
+    button_counts: &[usize],
+    card_index: usize,
+    button_index: usize,
+) -> usize {
+    button_counts
+        .iter()
+        .take(card_index)
+        .fold(button_index, |index, count| index.saturating_add(*count))
+}
+
+/// The image label a carousel card paints its tile
+/// for, trimmed: a present non-blank label names the
+/// tile, and a blank one names nothing instead of
+/// painting an empty description.
+#[must_use]
+pub fn carousel_image_label(image: Option<&str>) -> Option<&str> {
+    image.map(str::trim).filter(|label| !label.is_empty())
+}
+
+/// One carousel card image tile's size inside a card
+/// of width `card_w`: the card's inner width (the
+/// 8 pt card padding both sides) at the media
+/// tile's fallback proportion, 300 by 200, so the
+/// tile yields with a narrow pane the way the card
+/// does and never paints past the card's edge. A
+/// stray non-finite measure rests at no size.
+#[must_use]
+pub fn carousel_image_tile_size(card_w: f32) -> (f32, f32) {
+    if !card_w.is_finite() {
+        return (0.0, 0.0);
+    }
+    let w = (card_w - 16.0).clamp(0.0, CAROUSEL_CARD_W - 16.0);
+    (w, w * MEDIA_H / MEDIA_W)
+}
+
+/// The labelled placeholder a carousel card tile
+/// stands on when no picture paints: the image mark
+/// over the trimmed label on the tile rung, the
+/// location tile's form, never a fake photo. The
+/// label truncates to the tile, so a long URL label
+/// never widens the card.
+fn carousel_tile_placeholder(theme: Theme, label: &str, tile_w: f32) -> Div {
+    let colors = theme.colors;
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(theme.spacing.s1))
+        .px(px(theme.spacing.s2))
+        .child(icons::element_resting(Icon::Image, icons::SIZE_LARGE, colors.text_faint))
+        .child(
+            div()
+                .max_w(px((tile_w - 16.0).max(0.0)))
+                .overflow_hidden()
+                .truncate()
+                .text_size(px(theme.type_scale.caption))
+                .line_height(px(theme.type_scale.leading_caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(label.to_owned()),
+        )
+}
+
+/// One carousel card's image tile at the card's
+/// head, or `None` when the card carries neither a
+/// picture nor a label to name one. Thumbnail bytes
+/// the header carried paint as the picture itself,
+/// cover-cropped into the tile the way a quoted
+/// photo's thumbnail paints, over the tile ground
+/// while they decode; bytes no known format claims,
+/// bytes past the decode bound, and a decode that
+/// fails all fall back to the labelled placeholder,
+/// and a card with bytes but no words still paints
+/// its picture. The tile takes the card's inner
+/// width at the media fallback proportion, so it
+/// yields with a narrow pane the way the card does.
+fn carousel_image_tile(
+    theme: Theme,
+    image: Option<&str>,
+    thumbnail: Option<&[u8]>,
+    card_w: f32,
+) -> Option<Div> {
+    let label = carousel_image_label(image);
+    let source = thumbnail.and_then(crate::avatar::media_source);
+    if source.is_none() && label.is_none() {
+        return None;
+    }
+    let (tile_w, tile_h) = carousel_image_tile_size(card_w);
+    let ground = theme.colors.bg_tile;
+    let mut tile = div()
+        .relative()
+        .w(px(tile_w))
+        .h(px(tile_h))
+        .flex_none()
+        .rounded(px(theme.radius.micro))
+        .overflow_hidden()
+        .bg(ground.gpui());
+    tile = match source {
+        Some(source) => {
+            let fallback_label = label.map(str::to_owned);
+            tile.child(
+                img(source)
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .with_loading(move || div().size_full().bg(ground.gpui()).into_any_element())
+                    .with_fallback(move || match &fallback_label {
+                        Some(label) => {
+                            carousel_tile_placeholder(theme, label, tile_w).into_any_element()
+                        }
+                        None => div().size_full().bg(ground.gpui()).into_any_element(),
+                    }),
+            )
+        }
+        None => tile.child(carousel_tile_placeholder(
+            theme,
+            label.expect("a tile without a picture stands on its label"),
+            tile_w,
+        )),
+    };
+    Some(tile)
+}
 
 /// The stream room one row paints in: the side
 /// margin, the pane width behind it, the width row
@@ -216,6 +451,13 @@ struct StreamRoom<'a> {
     /// stable seat a date chip's accessibility node
     /// keys on, in flow or floating.
     index: usize,
+    /// The history loading spinner's clock and motion
+    /// standing, the chat list loading paint's pair:
+    /// the shell's elapsed milliseconds and its
+    /// animations choice, so the arc turns only while
+    /// animation stands.
+    spinner_now_ms: u64,
+    spinner_animated: bool,
 }
 
 /// The card measure for a pane of `pane_width` points:
@@ -226,9 +468,14 @@ struct StreamRoom<'a> {
 /// pane keeps the fixed measure.
 #[must_use]
 pub fn card_width_for_pane(fixed: f32, pane_width: f32, extra: f32) -> f32 {
+    // A stray non-finite measure rests at the
+    // fixed card or no extra furniture instead
+    // of handing layout a NaN width.
+    let fixed = if fixed.is_finite() { fixed.clamp(0.0, 16_384.0) } else { 0.0 };
     if !pane_width.is_finite() || pane_width <= 0.0 {
         return fixed;
     }
+    let extra = if extra.is_finite() { extra.clamp(0.0, 16_384.0) } else { 0.0 };
     let room = pane_width - 2.0 * stream_margin_for_width(pane_width) - 2.0 * BUBBLE_PAD_X - extra;
     fixed.min(room.max(0.0))
 }
@@ -246,11 +493,22 @@ pub fn bubble_max_width(pane_width: f32, extra: f32, channel_post: bool) -> f32 
     if !pane_width.is_finite() || pane_width <= 0.0 {
         return if channel_post { CHANNEL_POST_MAX_W } else { MAX_BUBBLE_W };
     }
+    let extra = if extra.is_finite() { extra.clamp(0.0, 16_384.0) } else { 0.0 };
     let stream = (pane_width - 2.0 * stream_margin_for_width(pane_width) - extra).max(0.0);
     if channel_post {
         stream.clamp(0.0, CHANNEL_POST_MAX_W)
     } else {
         (stream * BUBBLE_SHARE).clamp(0.0, MAX_BUBBLE_W)
+    }
+}
+
+/// The safety card text floor for a card width: a
+/// stray non-finite read rests at the measured floor.
+fn safety_card_min_width(card_width: f32) -> f32 {
+    if card_width.is_finite() {
+        (card_width - 32.0).clamp(48.0, 240.0)
+    } else {
+        48.0
     }
 }
 
@@ -263,8 +521,17 @@ pub fn bubble_max_width(pane_width: f32, extra: f32, channel_post: bool) -> f32 
 /// with the window like a text bubble.
 #[must_use]
 pub fn album_grid(avail_w: f32, cap: f32) -> (f32, f32, f32) {
+    if avail_w.is_nan() || cap.is_nan() || avail_w <= 0.0 || cap <= 0.0 {
+        return (0.0, 0.0, 0.0);
+    }
+    if avail_w == f32::INFINITY && cap == f32::INFINITY {
+        return (ALBUM_TILE_W, ALBUM_TILE_H, ALBUM_TILE_W * 2.0 + ALBUM_GAP);
+    }
     let full_w = ALBUM_TILE_W * 2.0 + ALBUM_GAP;
-    let grid_w = if cap > MAX_BUBBLE_W { cap.min(avail_w) } else { full_w.min(cap) }.max(0.0);
+    // A huge finite cap or stream rests at the paint
+    // ceiling instead of an unbounded album grid.
+    let grid_w = if cap > MAX_BUBBLE_W { cap.min(avail_w) } else { full_w.min(cap) }
+        .clamp(0.0, 16_384.0);
     let tile_w = ((grid_w - ALBUM_GAP) / 2.0).max(0.0);
     let tile_h = tile_w * ALBUM_TILE_H / ALBUM_TILE_W;
     (tile_w, tile_h, grid_w)
@@ -299,6 +566,22 @@ pub fn preview_site(url: &str) -> String {
     let after_scheme = url.split("://").nth(1).unwrap_or(url);
     let host = after_scheme.split('/').next().unwrap_or(after_scheme);
     host.strip_prefix("www.").unwrap_or(host).to_owned()
+}
+
+/// The label on a list message's opener row: the
+/// sender's button text, or the localized fallback
+/// when the wire message carried none. `buttonText`
+/// is optional on the wire; without the fallback
+/// the bubble would paint no opener, leaving the
+/// list's sections unreachable, the egui
+/// `list_opener_label` whole.
+#[must_use]
+pub fn list_opener_label(button_label: &str, locale: Locale) -> String {
+    if button_label.is_empty() {
+        i18n::t("conversation.list_open", locale).to_owned()
+    } else {
+        button_label.to_owned()
+    }
 }
 
 /// The learn-more span a notice body ends with, as a
@@ -341,8 +624,18 @@ pub enum ConversationAction {
     Search,
     /// Header overflow button.
     More,
-    /// A bubble tapped: its context menu.
+    /// A bubble tapped: its context menu. A bare
+    /// sticker tap raises [`Self::OpenStickerPack`]
+    /// instead, and the secondary click raises this
+    /// for every bubble, the egui doors whole.
     Message(MessageId),
+    /// A bare sticker tapped: open its sticker pack
+    /// panel, the native tap on a sticker, never the
+    /// message menu. A deleted sticker's tombstone, a
+    /// spent view-once receipt and a channel sticker
+    /// post keep the menu tap; Select messages keeps
+    /// the pick toggle.
+    OpenStickerPack(MessageId),
     /// A failed bubble's error disc tapped: the
     /// two-row resend/delete menu, the egui disc menu,
     /// never the context menu.
@@ -375,6 +668,18 @@ pub enum ConversationAction {
     /// A poll option row tapped: cast, move or retract
     /// my vote, the egui option click.
     PollVote(MessageId, usize),
+    /// An interactive choice row tapped: a button or
+    /// a carousel label at its flat index, the egui
+    /// choice click. The owner performs an action
+    /// button itself and answers the rest through
+    /// the port. A list message never raises this:
+    /// its opener raises [`Self::OpenListSheet`].
+    InteractiveChoice(MessageId, usize),
+    /// A list message's opener row tapped: open its
+    /// selection sheet, the egui `OpenListSheet`.
+    /// The sheet names the message's sections and
+    /// rows, and only a pick inside it answers.
+    OpenListSheet(MessageId),
     /// The poll's View votes row tapped: expand or
     /// collapse the voter rows.
     TogglePollVotes(MessageId),
@@ -465,7 +770,34 @@ pub const FOCUS_SELECTION_DELETE: &str = "message-selection-delete";
 /// stands on, in conversation order in the registry.
 #[must_use]
 pub fn selection_pick_focus_stop(id: MessageId) -> String {
-    format!("message-selection-pick-{}", id.0)
+    let mut spelling = [0u8; 48];
+    selection_pick_spelling(id, &mut spelling).to_owned()
+}
+
+/// The pick stop id spelled on the caller's stack,
+/// the [`selection_pick_focus_stop`] words without
+/// the formatted string, so a caller comparing the
+/// standing registry against the pick, or interning
+/// the id it falls back to, builds no string first.
+#[must_use]
+pub fn selection_pick_spelling<'a>(id: MessageId, spelling: &'a mut [u8; 48]) -> &'a str {
+    const PREFIX: &[u8] = b"message-selection-pick-";
+    spelling[..PREFIX.len()].copy_from_slice(PREFIX);
+    let mut digits = [0u8; 20];
+    let mut at = digits.len();
+    let mut rest = id.0;
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (rest % 10) as u8;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    let digits = &digits[at..];
+    spelling[PREFIX.len()..PREFIX.len() + digits.len()].copy_from_slice(digits);
+    std::str::from_utf8(&spelling[..PREFIX.len() + digits.len()])
+        .expect("pick spelling stands utf8")
 }
 
 /// The message a pick focus stop names, `None` for the
@@ -668,9 +1000,11 @@ impl QuoteMedia {
 pub struct MessageRow {
     /// The message itself.
     pub message: Message,
-    /// First bubble of a sender run: carries the tail and the
-    /// wider gap above.
+    /// First bubble of a sender run: carries the tail.
     pub first_in_run: bool,
+    /// Last bubble of a sender run: carries the wider
+    /// gap after it (see [`bubble_bottom_gap`]).
+    pub last_in_run: bool,
     /// Group sender name line, shown on the first incoming bubble
     /// of a run in a group chat.
     pub sender_name: Option<String>,
@@ -710,7 +1044,7 @@ pub struct MessageRow {
     /// still override them with caller-resolved full
     /// pixels. Shared behind the model's `Arc`, so the
     /// row snapshot clone is a refcount, never a copy of
-    /// the picture. `None` paints the labelled
+    /// the picture. `None` paints the undownloaded
     /// placeholder tile, and view-once rows always stand
     /// there.
     pub photo: Option<PhotoBytes>,
@@ -786,9 +1120,11 @@ pub fn unread_divider_for(unread: u32, messages: &[&Message]) -> Option<UnreadDi
         if remaining == 0 {
             break;
         }
-        if !message.is_outgoing() && message.kind != MessageKind::Notice {
+        if !message.is_outgoing()
+            && !matches!(message.kind, MessageKind::Notice | MessageKind::System)
+        {
             first = Some(message.id);
-            remaining -= 1;
+            remaining = remaining.saturating_sub(1);
         }
     }
     first.map(|first_unread_id| UnreadDivider { count: unread, first_unread_id })
@@ -816,6 +1152,18 @@ pub enum ConversationRow {
     Album(Vec<MessageRow>),
     /// Typing indicator bubble for the named participant.
     Typing(String),
+    /// The history-boundary pill at the stream top: the
+    /// phone still holds messages older than the loaded
+    /// window, and the label names the oldest loaded
+    /// day, the egui pill whole. Painted only while the
+    /// adapter's boundary latch stands.
+    HistoryBoundary(String),
+    /// The older-history loading row at the stream top,
+    /// painted only while a page request stands
+    /// outstanding with the phone: a fetch with no row
+    /// would be a silent wait, a row with no fetch
+    /// behind it a fake.
+    HistoryLoading,
 }
 
 impl ConversationRow {
@@ -833,7 +1181,9 @@ impl ConversationRow {
             Self::DateChip(_)
             | Self::UnreadDivider(_)
             | Self::EncryptionNotice
-            | Self::Typing(_) => Vec::new(),
+            | Self::Typing(_)
+            | Self::HistoryBoundary(_)
+            | Self::HistoryLoading => Vec::new(),
         }
     }
 
@@ -852,7 +1202,9 @@ impl ConversationRow {
             Self::DateChip(_)
             | Self::UnreadDivider(_)
             | Self::EncryptionNotice
-            | Self::Typing(_) => 0,
+            | Self::Typing(_)
+            | Self::HistoryBoundary(_)
+            | Self::HistoryLoading => 0,
         }
     }
 
@@ -1063,14 +1415,19 @@ pub fn build_rows_localized(
     // `group_key` rule.
     let make_row = |index: usize, message: &Message| -> MessageRow {
         let day = message.sent_at.div_euclid(24 * 60);
-        let participant = !matches!(message.kind, MessageKind::Notice | MessageKind::Unsupported);
+        let participant = !matches!(
+            message.kind,
+            MessageKind::Notice | MessageKind::Unsupported | MessageKind::System
+        );
         let first_in_run = !participant
             || index == 0
             || divider.is_some_and(|divider| divider.first_unread_id == message.id)
             || {
                 let prev = messages[index - 1];
-                matches!(prev.kind, MessageKind::Notice | MessageKind::Unsupported)
-                    || !same_sender_identity(prev, message)
+                matches!(
+                    prev.kind,
+                    MessageKind::Notice | MessageKind::Unsupported | MessageKind::System
+                ) || !same_sender_identity(prev, message)
                     || prev.sent_at.div_euclid(24 * 60) != day
             };
         let sender_name = match (&message.sender, chat.is_group(), first_in_run, participant) {
@@ -1085,8 +1442,10 @@ pub fn build_rows_localized(
         let avatar_column =
             participant && chat.is_group() && matches!(message.sender, Sender::Other(_));
         let last_in_run = messages.get(index + 1).is_none_or(|next| {
-            matches!(next.kind, MessageKind::Notice | MessageKind::Unsupported)
-                || !same_sender_identity(next, message)
+            matches!(
+                next.kind,
+                MessageKind::Notice | MessageKind::Unsupported | MessageKind::System
+            ) || !same_sender_identity(next, message)
                 || next.sent_at.div_euclid(24 * 60) != day
                 || divider.is_some_and(|divider| divider.first_unread_id == next.id)
         });
@@ -1102,6 +1461,7 @@ pub fn build_rows_localized(
         MessageRow {
             message: message.clone(),
             first_in_run,
+            last_in_run,
             sender_name,
             sender_color_slot,
             avatar_column,
@@ -1114,7 +1474,10 @@ pub fn build_rows_localized(
             // upgraded them. Only the tile kinds take
             // them; view-once never does.
             photo: match message.kind {
-                MessageKind::Image | MessageKind::Video | MessageKind::Location => {
+                MessageKind::Image
+                | MessageKind::Video
+                | MessageKind::Sticker
+                | MessageKind::Location => {
                     message.paintable_media_bytes().cloned()
                 }
                 _ => None,
@@ -1163,11 +1526,11 @@ pub fn build_rows_localized(
         if run >= 2 {
             let items = (index..index + run).map(|i| make_row(i, messages[i])).collect();
             rows.push(ConversationRow::Album(items));
-            index += run;
+            index = index.saturating_add(run);
             continue;
         }
         rows.push(ConversationRow::Message(Box::new(make_row(index, message))));
-        index += 1;
+        index = index.saturating_add(1);
     }
 
     if !notice_placed && !stored_e2e_notice {
@@ -1189,9 +1552,15 @@ pub fn build_rows_localized(
 /// plain photo or video, not the view-once kind
 /// (those carry their own open-once flow), not a
 /// tombstone, and not a reply (a quote makes the
-/// bubble stand alone), the egui `is_album_item`.
+/// bubble stand alone), the egui `is_album_item`. A
+/// round video note never joins the grid: it is its
+/// own round bubble, and filing it as an album tile
+/// cover-crops the note into a rectangular cell with
+/// a play disc, the identity the note kind exists to
+/// keep.
 fn is_album_item(message: &Message) -> bool {
     matches!(message.kind, MessageKind::Image | MessageKind::Video)
+        && !message.video_note
         && !message.view_once
         && !message.deleted
         && message.reply_to.is_none()
@@ -1218,7 +1587,7 @@ fn album_run_len(messages: &[&Message], start: usize) -> usize {
         {
             break;
         }
-        n += 1;
+        n = n.saturating_add(1);
     }
     n
 }
@@ -1252,7 +1621,9 @@ pub fn attach_photo_bytes(
             _ => continue,
         };
         for row in items {
-            if row.message.kind == MessageKind::Image && !row.message.view_once {
+            if matches!(row.message.kind, MessageKind::Image | MessageKind::Sticker)
+                && !row.message.view_once
+            {
                 if let Some(bytes) = lookup(row.message.id) {
                     row.photo = Some(bytes);
                 }
@@ -1294,9 +1665,52 @@ pub fn attach_sender_photos(
     }
 }
 
-/// The photo message ids a shown-row fetch should ask
-/// about, in stream order: every image row that is not
-/// view-once. The adapter's fetch marks deduplicate
+/// Stamp each open View votes expansion's voter seats
+/// with the voter's picture state whole, resolved by
+/// the caller from the wire address the ballot stated
+/// through the sender-avatar funnel, the group sender
+/// seat's rule: landed bytes paint the photo, a fetch
+/// in flight the plain loading disc, known-absent the
+/// identity-tinted default form. A closed expansion
+/// stamps nothing and the lookup never runs for it, so
+/// no fetch leaves for a seat nobody paints; a voter
+/// with no address (the demo fixture) keeps the
+/// name-seeded default form whole.
+pub fn attach_poll_voter_photos(
+    rows: &mut [ConversationRow],
+    lookup: impl Fn(&str) -> crate::avatar::AvatarPhotoBytes,
+) {
+    for row in rows {
+        let ConversationRow::Message(row) = row else { continue };
+        if !row.poll_votes_open {
+            continue;
+        }
+        let Some(poll) = &mut row.message.poll else { continue };
+        for voter in &mut poll.voters {
+            let Some(address) = voter.address.as_deref() else { continue };
+            match lookup(address) {
+                crate::avatar::AvatarPhotoBytes::Photo(bytes) => {
+                    voter.photo = Some(bytes);
+                    voter.photo_loading = false;
+                }
+                crate::avatar::AvatarPhotoBytes::Loading => {
+                    voter.photo = None;
+                    voter.photo_loading = true;
+                }
+                crate::avatar::AvatarPhotoBytes::Absent => {
+                    voter.photo = None;
+                    voter.photo_loading = false;
+                }
+            }
+        }
+    }
+}
+
+/// The photo and sticker message ids a shown-row fetch
+/// should ask about, in stream order: every image or
+/// sticker row that is not view-once, one shown set the
+/// photo and sticker fetches each filter by kind in the
+/// adapter. The adapter's fetch marks deduplicate
 /// in-flight, landed, and failed fetches, so the caller
 /// asks for every shown row on every rebuild, the same
 /// contract as the contact-details fetch; view-once rows
@@ -1305,7 +1719,10 @@ pub fn attach_sender_photos(
 pub fn shown_photo_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
     rows.iter()
         .flat_map(|row| row.message_rows())
-        .filter(|row| row.message.kind == MessageKind::Image && !row.message.view_once)
+        .filter(|row| {
+            matches!(row.message.kind, MessageKind::Image | MessageKind::Sticker)
+                && !row.message.view_once
+        })
         .map(|row| row.message.id)
         .collect()
 }
@@ -1323,6 +1740,34 @@ pub fn shown_video_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
         .flat_map(|row| row.message_rows())
         .filter(|row| {
             row.message.kind == MessageKind::Video && !row.message.view_once && row.photo.is_none()
+        })
+        .map(|row| row.message.id)
+        .collect()
+}
+
+/// The carousel message ids a shown-row card picture
+/// fetch should ask about, in stream order: every
+/// carousel row standing a fetchable card with no
+/// picture yet, inside the painted card cap. The
+/// adapter's per-card marks deduplicate, so the
+/// caller asks for every shown row on every rebuild,
+/// the photo contract; a card with bytes or with no
+/// fetchable reference names no ask.
+#[must_use]
+pub fn shown_carousel_ids(rows: &[ConversationRow]) -> Vec<MessageId> {
+    rows.iter()
+        .flat_map(|row| row.message_rows())
+        .filter(|row| {
+            row.message.kind == MessageKind::Carousel
+                && !row.message.view_once
+                && matches!(
+                    &row.message.interactive,
+                    Some(InteractiveMessage::Carousel { cards })
+                        if cards
+                            .iter()
+                            .take(10)
+                            .any(|card| card.thumbnail.is_none() && card.image_fetchable)
+                )
         })
         .map(|row| row.message.id)
         .collect()
@@ -1350,7 +1795,7 @@ pub fn shown_voice_ids(
         .rev()
         .flat_map(|row| row.message_rows())
         .filter(|row| {
-            row.message.kind == MessageKind::Voice
+            matches!(row.message.kind, MessageKind::Voice | MessageKind::Audio)
                 && !row.message.view_once
                 && !held(row.message.id)
         })
@@ -1421,19 +1866,36 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
         // file name, ahead of the rich caption; the mention
         // ranges shift by the label prefix.
         Some(quoted) => {
+            // A quoted typed summary states its
+            // localized label alone through the summary
+            // door, never a kind prefix repeating the
+            // backend English.
             let (preview, mention_spans) = if quoted.deleted
                 || quoted.view_once
                 || quoted.display_text().is_empty()
+                || quoted.typed_summary_label(locale).is_some()
             {
                 (quoted.preview_in(locale), Vec::new())
             } else {
                 let label = match quoted.kind {
                     MessageKind::Image => Some(i18n::t("message.photo", locale).to_owned()),
+                    MessageKind::Sticker => {
+                        Some(i18n::t("stickers.sticker", locale).to_owned())
+                    }
                     MessageKind::Video if quoted.video_note => {
                         Some(i18n::t("message.video_note", locale).to_owned())
                     }
+                    MessageKind::Video if quoted.gif_playback => {
+                        Some(i18n::t("message.gif", locale).to_owned())
+                    }
                     MessageKind::Video => Some(i18n::t("message.video", locale).to_owned()),
                     MessageKind::Voice => Some(i18n::t("voice.record_label", locale).to_owned()),
+                    MessageKind::Audio => Some(match &quoted.document_name {
+                        Some(name) if !name.is_empty() => {
+                            format!("{}: {name}", i18n::t("message.audio_file", locale))
+                        }
+                        _ => i18n::t("message.audio_file", locale).to_owned(),
+                    }),
                     MessageKind::Location => Some(i18n::t("attach.location", locale).to_owned()),
                     MessageKind::Document => Some(match &quoted.document_name {
                         Some(name) if !name.is_empty() => {
@@ -1441,14 +1903,29 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                         }
                         _ => i18n::t("message.document", locale).to_owned(),
                     }),
+                    // A quoted poll or event names its
+                    // kind beside the question or name,
+                    // the preview label whole, so the
+                    // quote never reads as plain text.
+                    MessageKind::Poll => {
+                        Some(i18n::t("starred.kind_poll", locale).to_owned())
+                    }
+                    MessageKind::Event => {
+                        Some(i18n::t("starred.kind_event", locale).to_owned())
+                    }
+                    MessageKind::Product => {
+                        Some(i18n::t("business.product", locale).to_owned())
+                    }
                     MessageKind::Text
                     | MessageKind::Contact
                     | MessageKind::Unsupported
-                    | MessageKind::Poll
-                    | MessageKind::Event
                     | MessageKind::Order
+                    | MessageKind::Buttons
+                    | MessageKind::ListMsg
+                    | MessageKind::Carousel
                     | MessageKind::Unavailable
-                    | MessageKind::Notice => None,
+                    | MessageKind::Notice
+                    | MessageKind::System => None,
                 };
                 match label {
                     Some(label) => {
@@ -1480,9 +1957,12 @@ fn resolve_quote(messages: &[&Message], message: &Message, id: MessageId, locale
                     None
                 } else {
                     match quoted.kind {
-                        MessageKind::Image => {
+                        MessageKind::Image | MessageKind::Sticker => {
                             Some(QuoteMedia::Photo(quoted.paintable_media_bytes().cloned()))
                         }
+                        MessageKind::Product => Some(QuoteMedia::Photo(
+                            quoted.product.as_ref().and_then(|p| p.thumbnail.clone()),
+                        )),
                         MessageKind::Video => {
                             Some(QuoteMedia::Video(quoted.paintable_media_bytes().cloned()))
                         }
@@ -1534,6 +2014,118 @@ pub fn new_list_state(row_count: usize) -> ListState {
 #[must_use]
 pub fn should_show_scroll_pill(state: &ListState) -> bool {
     state.is_scrolled_to_end() == Some(false)
+}
+
+/// What the stream's scroll standing asks of the
+/// older-history trigger, the egui section 22 latch
+/// read in the units the virtualized list reports: a
+/// top row index plus an offset inside that row, never
+/// a pixel distance from the stream top. The trigger
+/// zone is a threshold band near the top, not the
+/// first row alone, so the page is asked while a few
+/// rows still stand above the reading position and
+/// can land before the scroll hits the hard top; the
+/// arm zone stands well below it, and the rows
+/// between hold the latch, so jitter around either
+/// edge neither re-arms nor re-asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OlderHistoryScroll {
+    /// The stream stands well away from its top: arm
+    /// the trigger, so the next arrival in the trigger
+    /// zone asks once.
+    Arm,
+    /// The stream top stands inside the threshold
+    /// zone: ask, if armed.
+    Trigger,
+    /// Between the zones: hold the latch as it stands.
+    Hold,
+}
+
+/// The last row index inside the trigger zone: the
+/// stream top standing on one of the first three rows
+/// asks, a few bubbles of headroom for the page to
+/// land in.
+pub const OLDER_HISTORY_TRIGGER_ROW: usize = 2;
+
+/// The deepest offset inside the top row that still
+/// stands in the trigger zone, in points: the egui
+/// 240 pt travel measure. A top row taller than the
+/// zone, a media bubble or a long text, holds until
+/// the scroll stands within this much of its top, so
+/// one tall row never widens the zone without bound.
+pub const OLDER_HISTORY_TRIGGER_OFFSET: f32 = 240.0;
+
+/// Rows from the top the stream must scroll past
+/// before the trigger re-arms: several bubbles of
+/// travel below the trigger zone, the hysteresis band
+/// the rows between the zones hold.
+pub const OLDER_HISTORY_ARM_ROW: usize = 6;
+
+/// The trigger standing for a scroll top at row
+/// `top_item_ix`, offset `offset_in_item` points into
+/// it. Inside the first
+/// [`OLDER_HISTORY_TRIGGER_ROW`] rows and within
+/// [`OLDER_HISTORY_TRIGGER_OFFSET`] points of the top
+/// row's own top the standing triggers; at or past
+/// [`OLDER_HISTORY_ARM_ROW`] it arms; between the
+/// zones it holds. A stray offset, non-finite or
+/// negative, holds and never moves the latch.
+#[must_use]
+pub fn older_history_scroll(top_item_ix: usize, offset_in_item: f32) -> OlderHistoryScroll {
+    if !offset_in_item.is_finite() || offset_in_item < 0.0 {
+        return OlderHistoryScroll::Hold;
+    }
+    if top_item_ix >= OLDER_HISTORY_ARM_ROW {
+        OlderHistoryScroll::Arm
+    } else if top_item_ix <= OLDER_HISTORY_TRIGGER_ROW
+        && offset_in_item <= OLDER_HISTORY_TRIGGER_OFFSET
+    {
+        OlderHistoryScroll::Trigger
+    } else {
+        OlderHistoryScroll::Hold
+    }
+}
+
+/// The rows an older page filed above the standing
+/// first message, when the row rebuild is a pure
+/// prepend: the first message's row moved down by
+/// exactly the net rows the stream gained, and
+/// nothing left it. The shell splices that many rows
+/// at the top instead of resetting the list, so the
+/// scroll standing keeps its row and the reading
+/// position does not jump; any other shape, a chat
+/// switch, an append, a deletion, a divider moving,
+/// answers `None` and resets whole. The net reckoning
+/// already absorbs the stream-top standings: a
+/// loading row retiring as the page lands moves the
+/// first message and the row count by the same one.
+#[must_use]
+pub fn prepended_row_delta(
+    old_len: usize,
+    new_len: usize,
+    old_first_at: usize,
+    new_first_at: usize,
+) -> Option<usize> {
+    if new_len <= old_len {
+        return None;
+    }
+    new_first_at
+        .checked_sub(old_first_at)
+        .filter(|delta| *delta > 0 && *delta == new_len - old_len)
+}
+
+/// The history-boundary pill's label for a loaded
+/// window reaching back to `oldest_minutes`: the
+/// catalog line naming that oldest loaded day, the
+/// boundary the window actually reaches, the egui
+/// label whole.
+#[must_use]
+pub fn history_boundary_label(oldest_minutes: i64, now_minutes: i64, locale: Locale) -> String {
+    i18n::tf(
+        "conversation.history_boundary",
+        locale,
+        &[("date", &day_label(oldest_minutes, now_minutes, locale))],
+    )
 }
 
 /// Jumps to the newest row and resumes tail-following. The owner
@@ -1630,6 +2222,21 @@ pub struct Conversation<'a> {
     /// is not beside the conversation. Two-pane never
     /// paints it, the list itself is the way back.
     pub show_back: bool,
+    /// The pinned message banner the shell built for
+    /// the open chat, painted directly under the
+    /// conversation header and above the stream, the
+    /// WhatsApp seat. The shell owns its content and
+    /// reveal click; the pane only gives it the seat
+    /// under its own header, never above it. `None`
+    /// while no message stands pinned.
+    pub pinned_banner: Option<Stateful<Div>>,
+    /// The history loading spinner's clock, the shell's
+    /// elapsed milliseconds; zero at rest, where no
+    /// loading row stands to paint it.
+    pub spinner_now_ms: u64,
+    /// Whether animation stands, the spinner's motion
+    /// gate beside its clock.
+    pub spinner_animated: bool,
 }
 
 impl<'a> Conversation<'a> {
@@ -1663,6 +2270,9 @@ impl<'a> Conversation<'a> {
             search_term: "",
             own_profile_name: "",
             show_back: false,
+            pinned_banner: None,
+            spinner_now_ms: 0,
+            spinner_animated: false,
         }
     }
 
@@ -1688,7 +2298,8 @@ impl<'a> Conversation<'a> {
         self
     }
 
-    /// Builds the pane: header, virtualized stream, scroll pill.
+    /// Builds the pane: header, the pinned banner
+    /// under it, virtualized stream, scroll pill.
     /// With no chat open this is the native empty right side.
     pub fn render<T: 'static>(self, cx: &mut Context<T>, on_action: ConversationHandler<T>) -> Div {
         let theme = scaled_theme(self.theme, self.font_size_points);
@@ -1712,6 +2323,8 @@ impl<'a> Conversation<'a> {
         // The list closure is 'static: the term rides
         // in owned, the picked set's own pattern.
         let search_term = self.search_term.to_owned();
+        let spinner_now_ms = self.spinner_now_ms;
+        let spinner_animated = self.spinner_animated;
         let focused_stop = self.focused_stop;
         // Once the in-flow day chip scrolls past the
         // stream's top edge, the native floating pill
@@ -1725,7 +2338,7 @@ impl<'a> Conversation<'a> {
             &self.rows,
             scroll_top.item_ix,
             f32::from(scroll_top.offset_in_item),
-            theme.spacing.s3,
+            date_chip_top_pad(scroll_top.item_ix),
         );
         let suppressed_date_chip = floating_chip.map(|(chip_ix, _label)| chip_ix);
         let floating_date = floating_chip.map(|(chip_ix, label)| (chip_ix, label.to_owned()));
@@ -1741,6 +2354,8 @@ impl<'a> Conversation<'a> {
                 search_term: &search_term,
                 date_chip_suppressed: suppressed_date_chip == Some(index),
                 index,
+                spinner_now_ms,
+                spinner_animated,
             };
             row_element(theme, row, locale, room, &weak, on_action, gif_frame.as_ref())
                 .into_any_element()
@@ -1765,6 +2380,7 @@ impl<'a> Conversation<'a> {
                 cx,
                 on_action,
             ))
+            .when_some(self.pinned_banner, |pane, banner| pane.child(banner))
             .when_some(self.selection, |pane, selection| {
                 pane.child(selection_bar(theme, selection, locale, focused_stop, cx, on_action))
             })
@@ -1908,14 +2524,27 @@ pub fn doodle_origins(width: f32, height: f32, tile_w: f32, tile_h: f32) -> Vec<
 /// stream, columns and rows derived from the pane
 /// bounds the caller measured, clipped by the layer
 /// itself, the egui rect rule.
-fn doodle_layer(theme: Theme, width: f32, height: f32) -> Div {
+pub(crate) fn doodle_layer(theme: Theme, width: f32, height: f32) -> Div {
+    doodle_layer_at(theme, width, height, 0.0)
+}
+
+/// The doodle layer with its tile grid shifted up by
+/// `y_offset`, so a band painted below a header
+/// continues the header's own doodle phase instead of
+/// restarting the tile at the seam.
+pub(crate) fn doodle_layer_at(theme: Theme, width: f32, height: f32, y_offset: f32) -> Div {
     let dark = theme.scheme == crate::theme::Scheme::Dark;
     let (tile_w, tile_h) = if dark { (540.0, 981.0) } else { (550.0, 999.0) };
     let mut layer = div().absolute().inset_0().overflow_hidden();
     if let Some(source) = doodle_source(dark) {
-        for (x, y) in doodle_origins(width, height, tile_w, tile_h) {
+        for (x, y) in doodle_origins(width, height + y_offset, tile_w, tile_h) {
             layer = layer.child(
-                img(source.clone()).absolute().left(px(x)).top(px(y)).w(px(tile_w)).h(px(tile_h)),
+                img(source.clone())
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y - y_offset))
+                    .w(px(tile_w))
+                    .h(px(tile_h)),
             );
         }
     }
@@ -2100,7 +2729,7 @@ pub fn safety_card<T: 'static>(
         .child(
             div()
                 .flex_1()
-                .min_w(px((card_width - 32.0).clamp(48.0, 240.0)))
+                .min_w(px(safety_card_min_width(card_width)))
                 .text_size(px(15.0))
                 .text_color(colors.text_primary.gpui())
                 .child(i18n::t("conversation.unknown_business_safety", locale)),
@@ -2218,7 +2847,7 @@ fn selection_bar<T: 'static>(
             div()
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(13.0))
+                .text_size(px(theme.type_scale.body2))
                 .text_color(colors.text_primary.gpui())
                 .child(i18n::tf(
                     "conversation.selected_count",
@@ -2390,6 +3019,9 @@ fn header<T: 'static>(
             }))
     });
 
+    // The title never wraps: a long group or chat name
+    // ellipsizes on the header's one title line, the
+    // native header, with the badge past the title ink.
     let title = crate::chat_list::display_title(chat, own_profile_name, locale);
     let identity = a11y::button(title.clone())
         .with_description(presence.clone())
@@ -2413,12 +3045,14 @@ fn header<T: 'static>(
                             div()
                                 .flex()
                                 .items_center()
+                                .min_w(px(0.0))
                                 .gap(px(4.0))
                                 .child(
                                     div()
                                         .min_w(px(0.0))
                                         .overflow_hidden()
                                         .truncate()
+                                        .whitespace_nowrap()
                                         .text_color(colors.text_primary.gpui())
                                         .text_size(px(HEADER_TITLE_SIZE))
                                         .font_weight(FontWeight::MEDIUM)
@@ -2442,15 +3076,23 @@ fn header<T: 'static>(
                                     )
                                 }),
                         )
-                        .child(
-                            div()
-                                .overflow_hidden()
-                                .truncate()
-                                .text_color(presence_color.gpui())
-                                .text_size(px(PRESENCE_SIZE))
-                                .line_height(px(theme.type_scale.leading_caption))
-                                .child(presence),
-                        ),
+                        .when(!presence.is_empty(), |col| {
+                            col.child(
+                                // The presence line never wraps:
+                                // a long participant list
+                                // ellipsizes on this one line,
+                                // the native header.
+                                div()
+                                    .min_w(px(0.0))
+                                    .overflow_hidden()
+                                    .truncate()
+                                    .whitespace_nowrap()
+                                    .text_color(presence_color.gpui())
+                                    .text_size(px(PRESENCE_SIZE))
+                                    .line_height(px(theme.type_scale.leading_caption))
+                                    .child(presence),
+                            )
+                        }),
                 ),
         )
         .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -2485,8 +3127,7 @@ fn header<T: 'static>(
                 ConversationAction::Search => {
                     (Icon::Search, i18n::t("search.in_chat_hint", locale))
                 }
-                // No core i18n key for the overflow label yet.
-                _ => (Icon::MoreVert, "More options"),
+                _ => (Icon::MoreVert, i18n::t("conversation.more_options", locale)),
             };
             a11y::button(label)
                 .apply(
@@ -2538,12 +3179,13 @@ fn header<T: 'static>(
 
 /// Header avatar through the shared facade: a delivered
 /// profile photo as itself, the plain loading disc while
-/// its fetch is still in flight, otherwise one initial
-/// letter in the identity tint pair for a named person,
-/// the silhouette for a bare number, the group glyph for
-/// a group, and the WDS flower in its measured gradient
-/// for the Meta AI bot (the model's `meta_ai` flag, never
-/// the display name). No presence dot: WhatsApp shows
+/// its fetch is still in flight, otherwise the
+/// silhouette in the identity tint pair for a person,
+/// named or a bare number alike, the group silhouette
+/// on its circle for a group, and the official avatar
+/// form, the WDS flower in its measured gradient
+/// filling the white disc, for the Meta AI bot (the
+/// model's `meta_ai` flag, never the display name). No presence dot: WhatsApp shows
 /// online state as the subtitle text only, never as a
 /// badge on the avatar.
 fn avatar(theme: Theme, chat: &Chat) -> gpui::AnyElement {
@@ -2577,11 +3219,29 @@ const SENDER_AVATAR: f32 = 26.0;
 /// through the shared facade with the sender record's
 /// picture state whole: the photo when it landed, the
 /// plain tile disc while its fetch is still in flight,
-/// and the sender's initial (or silhouette) in their own
+/// and the sender's silhouette in their own
 /// tint pair only when no picture stands behind the seat,
 /// the egui `paint_sender_avatar` dispatch. The other
 /// bubbles of the run keep the empty seat so their edges
 /// align.
+/// The tint seed behind one group sender seat: the
+/// author's wire identity when the message stated one,
+/// so the disc wears the chat list tint for that member
+/// and a rename never recolors it, and the display name
+/// only for a message that stated no address (the demo
+/// fixtures, an archive row filed before the address was
+/// kept), the same identity key the run grouping and
+/// the seat photo lookup already stand on.
+fn sender_avatar_seed(row: &MessageRow) -> u8 {
+    match (&row.message.sender, row.message.sender_jid.as_deref()) {
+        (Sender::Other(_), Some(address)) if !address.is_empty() => {
+            crate::avatar::seed_for_identity(address)
+        }
+        (Sender::Other(name), _) => crate::avatar::seed_for(name),
+        (Sender::Me, _) => 0,
+    }
+}
+
 fn sender_avatar_seat(theme: Theme, row: &MessageRow) -> Div {
     let seat = div().w(px(SENDER_AVATAR_SLOT)).flex_none().flex();
     match (&row.message.sender, row.show_avatar) {
@@ -2592,7 +3252,7 @@ fn sender_avatar_seat(theme: Theme, row: &MessageRow) -> Div {
                 crate::avatar::AvatarKind::Person,
                 &row.sender_photo,
                 SENDER_AVATAR,
-                crate::avatar::seed_for(name),
+                sender_avatar_seed(row),
             )))
         }
         _ => seat,
@@ -2614,10 +3274,16 @@ fn row_element<T: 'static>(
 ) -> Div {
     match row {
         ConversationRow::DateChip(label) => {
+            let top = date_chip_top_pad(room.index);
             if room.date_chip_suppressed {
-                system_row(theme, room.margin, date_chip_spacer(theme))
+                system_row(room.margin, top, SEPARATOR_GAP, date_chip_spacer(theme))
             } else {
-                system_row(theme, room.margin, date_separator(theme, label, room.index))
+                system_row(
+                    room.margin,
+                    top,
+                    SEPARATOR_GAP,
+                    date_separator(theme, label, room.index),
+                )
             }
         }
         ConversationRow::UnreadDivider(count) => {
@@ -2636,7 +3302,7 @@ fn row_element<T: 'static>(
                     },
                 );
             }
-            system_row(theme, room.margin, card)
+            system_row(room.margin, 0.0, SEPARATOR_GAP, card)
         }
         ConversationRow::Message(row) => {
             message_row(theme, row, locale, room, weak, on_action, gif_frame)
@@ -2645,19 +3311,40 @@ fn row_element<T: 'static>(
             album_row(theme, items, locale, room, weak, on_action, gif_frame)
         }
         ConversationRow::Typing(_name) => typing_row(theme, room.margin),
+        ConversationRow::HistoryBoundary(label) => system_row(
+            room.margin,
+            SEPARATOR_GAP,
+            SEPARATOR_GAP,
+            history_boundary_pill(theme, label),
+        ),
+        ConversationRow::HistoryLoading => div().w_full().child(history_loading_row(theme, locale, room)),
     }
 }
 
-/// Centered system row with the stream's breathing room.
-fn system_row(theme: Theme, margin: f32, chip: impl IntoElement) -> Div {
-    div()
-        .w_full()
-        .flex()
-        .justify_center()
-        .px(px(margin))
-        .pt(px(theme.spacing.s3))
-        .pb(px(theme.spacing.s1))
-        .child(chip)
+/// The space above a date chip row: the stream's top
+/// step for the first row, nothing later, where the
+/// previous bubble's after-space already stands
+/// between the run and the chip, the egui stream
+/// rhythm whole.
+fn date_chip_top_pad(index: usize) -> f32 {
+    if index == 0 {
+        SEPARATOR_GAP
+    } else {
+        0.0
+    }
+}
+
+/// Centered system row: the caller names the space
+/// above and after it, because the egui stream puts
+/// each row's breathing room after the row before
+/// it, never as a fixed pad on every system row.
+fn system_row(margin: f32, top: f32, bottom: f32, chip: impl IntoElement) -> Div {
+    // Stray row measures rest finite instead of
+    // padding the chip without bound.
+    let margin = if margin.is_finite() { margin.clamp(0.0, 16_384.0) } else { 0.0 };
+    let top = if top.is_finite() { top.clamp(0.0, 16_384.0) } else { 0.0 };
+    let bottom = if bottom.is_finite() { bottom.clamp(0.0, 16_384.0) } else { 0.0 };
+    div().w_full().flex().justify_center().px(px(margin)).pt(px(top)).pb(px(bottom)).child(chip)
 }
 
 /// Day separator: the small solid pill of the system family.
@@ -2763,9 +3450,9 @@ fn floating_date_chip(
 
 /// The floating date pill pinned below the header: the
 /// in-flow chip's own surface, centred over the stream
-/// at the system row's top pad under the stream's top
-/// edge, so its top stands that pad below the header's
-/// bottom edge and the pill paints whole. It carries
+/// 12 pt under the stream's top edge, so its top
+/// stands clear of the header's bottom edge and the
+/// pill paints whole. It carries
 /// the chip row's accessibility node under that row's
 /// own id while it stands for the chip, the day's one
 /// representation in the tree.
@@ -2773,8 +3460,8 @@ fn floating_date_pill(theme: Theme, label: &str, chip_ix: usize) -> Div {
     div()
         .absolute()
         .top(px(theme.spacing.s3))
-        .left(px(0.0))
-        .right(px(0.0))
+        .left(px(theme.spacing.s4))
+        .right(px(theme.spacing.s4))
         .flex()
         .justify_center()
         .child(date_separator(theme, label, chip_ix))
@@ -2787,6 +3474,11 @@ fn system_chip(theme: Theme, label: &str, ink: crate::theme::Color) -> Div {
     let colors = theme.colors;
     div()
         .flex_none()
+        .max_w_full()
+        .min_w(px(0.0))
+        .overflow_hidden()
+        .truncate()
+        .whitespace_nowrap()
         .px(px(theme.spacing.s3))
         .py(px(theme.spacing.s1_5))
         .rounded(px(theme.radius.micro))
@@ -2800,6 +3492,59 @@ fn system_chip(theme: Theme, label: &str, ink: crate::theme::Color) -> Div {
         .child(label.to_owned())
 }
 
+/// The share of the stream width a system notice chip may
+/// take before its label wraps, the egui
+/// `system_pill_layout` event measure whole: the wrap
+/// width is 85 percent of the available stream width,
+/// the chip padding inside that share.
+const SYSTEM_CHIP_WRAP_SHARE: f32 = 0.85;
+
+/// The widest a system notice chip may paint in a pane of
+/// `pane_width` points beside the stream `margin`: the
+/// native 85 percent share of the stream width between
+/// the margins, so a long pin, album or channel comment
+/// label wraps onto further centered lines instead of
+/// truncating on one. An unknown pane width keeps the
+/// notice card's 560 pt fallback measure, and the row
+/// margins still bound the chip on a narrower pane.
+#[must_use]
+pub fn system_chip_wrap_width(pane_width: f32, margin: f32) -> f32 {
+    if !pane_width.is_finite() || pane_width <= 0.0 {
+        return 560.0;
+    }
+    let margin = if margin.is_finite() { margin.clamp(0.0, 16_384.0) } else { 0.0 };
+    let stream = (pane_width - 2.0 * margin).max(0.0);
+    (stream * SYSTEM_CHIP_WRAP_SHARE).clamp(0.0, 16_384.0)
+}
+
+/// One system notice chip: the date chip's surface and
+/// seat, but the label wraps over as many centered lines
+/// as it needs at the native share of the stream width,
+/// the egui `system_chip` event pill whole. The short
+/// date and unread labels keep the one-line chip above,
+/// whose fixed height the floating date pill seats on;
+/// a typed summary label has no such seat, so it grows
+/// by one caption line per wrapped line inside the same
+/// 12 pt side and 6 pt vertical padding.
+fn system_notice_chip(theme: Theme, label: &str, room: StreamRoom) -> Div {
+    let colors = theme.colors;
+    div()
+        .max_w(px(system_chip_wrap_width(room.pane_width, room.margin)))
+        .min_w(px(0.0))
+        .px(px(theme.spacing.s3))
+        .py(px(theme.spacing.s1_5))
+        .rounded(px(theme.radius.micro))
+        .border_1()
+        .border_color(colors.border.gpui())
+        .bg(colors.bg_panel_alt.gpui())
+        .shadow_sm()
+        .text_color(colors.text_secondary.gpui())
+        .text_size(px(theme.type_scale.caption))
+        .line_height(px(theme.type_scale.leading_caption))
+        .text_center()
+        .child(label.to_owned())
+}
+
 /// The unread divider: a hairline across the stream with the
 /// system pill in the middle carrying the unread count as it
 /// was when the chat was opened, its label the catalog pair
@@ -2808,10 +3553,13 @@ fn system_chip(theme: Theme, label: &str, ink: crate::theme::Color) -> Div {
 /// `unread_divider_row` whole: a 28 pt row, the line through
 /// its centre behind the pill.
 fn unread_divider_row(theme: Theme, margin: f32, count: u32, locale: Locale) -> Div {
+    // A stray margin rests finite beside the guarded
+    // system row instead of padding without bound.
+    let margin = if margin.is_finite() { margin.clamp(0.0, 16_384.0) } else { 0.0 };
     let colors = theme.colors;
     let label = a11y::unread_badge_label(count, locale).unwrap_or_default();
     let hairline = || div().flex_1().h(px(1.0)).bg(colors.border.gpui());
-    div().w_full().flex().items_center().px(px(margin)).pt(px(theme.spacing.s3)).child(
+    div().w_full().flex().items_center().px(px(margin)).pb(px(SEPARATOR_GAP)).child(
         div()
             .flex_1()
             .h(px(28.0))
@@ -2863,7 +3611,7 @@ fn notice_card(theme: Theme, kind: NoticeKind, body: &str, room: StreamRoom) -> 
         }
     };
     let max_w = if room.pane_width.is_finite() && room.pane_width > 0.0 {
-        ((room.pane_width - 2.0 * room.margin) * 0.92).max(0.0)
+        ((room.pane_width - 2.0 * room.margin) * 0.92).clamp(0.0, 16_384.0)
     } else {
         560.0
     };
@@ -2893,7 +3641,7 @@ fn notice_card(theme: Theme, kind: NoticeKind, body: &str, room: StreamRoom) -> 
         .justify_center()
         .gap(px(theme.spacing.s2))
         .text_color(ink.gpui())
-        .text_size(px(12.5))
+        .text_size(px(theme.type_scale.caption))
         .line_height(px(theme.type_scale.leading_caption));
     if let Some(icon) = icon {
         card = card.child(icons::element_resting(icon, icons::SIZE_BADGE, ink));
@@ -2908,10 +3656,16 @@ fn notice_card(theme: Theme, kind: NoticeKind, body: &str, room: StreamRoom) -> 
 /// `otp_notice_bubble` whole. The trailing learn-more
 /// span rides bold in the accent tone and the time
 /// closes the bubble at its right.
-fn otp_notice_bubble(theme: Theme, row: &MessageRow, room: StreamRoom) -> Div {
+fn otp_notice_bubble(theme: Theme, row: &MessageRow, locale: Locale, room: StreamRoom) -> Div {
     let colors = theme.colors;
     let message = &row.message;
-    let body = message.display_text();
+    // The passcode sentence is a fixed typed summary:
+    // it paints in the caller's locale through the
+    // one summary door, never the backend English.
+    let painted = message
+        .typed_summary_label(locale)
+        .unwrap_or_else(|| message.display_text().to_owned());
+    let body = painted.as_str();
     let mut highlights = Vec::new();
     if let Some(range) = notice_learn_more_span(body) {
         let highlight = HighlightStyle {
@@ -2921,7 +3675,7 @@ fn otp_notice_bubble(theme: Theme, row: &MessageRow, room: StreamRoom) -> Div {
         };
         highlights.push((range, highlight));
     }
-    div().w_full().flex().px(px(room.margin)).pt(px(RUN_GAP)).child(
+    div().w_full().flex().px(px(room.margin)).pb(px(RUN_GAP)).child(
         div()
             .relative()
             .max_w(px(bubble_max_width(room.pane_width, 0.0, false)))
@@ -2954,7 +3708,7 @@ fn otp_notice_bubble(theme: Theme, row: &MessageRow, room: StreamRoom) -> Div {
                     .flex()
                     .justify_end()
                     .text_color(colors.text_faint.gpui())
-                    .text_size(px(11.0))
+                    .text_size(px(theme.type_scale.caption))
                     .child(format_clock(message.sent_at)),
             )
             .when_some(room.locate.filter(|(id, _)| *id == message.id), |bubble, (_, alpha)| {
@@ -2964,9 +3718,60 @@ fn otp_notice_bubble(theme: Theme, row: &MessageRow, room: StreamRoom) -> Div {
 }
 
 /// Typing indicator: an incoming bubble carrying three dots.
-fn typing_row(theme: Theme, margin: f32) -> Div {
+/// The history-boundary pill: a slim centered pill in
+/// the system notice tones at the very top of the
+/// stream, carrying the use-your-phone line whole. The
+/// label wraps instead of truncating: the date it names
+/// is the point of the row, and a narrow pane must not
+/// clip it away, the egui pill's measure.
+fn history_boundary_pill(theme: Theme, label: &str) -> Stateful<Div> {
     let colors = theme.colors;
-    div().w_full().flex().px(px(margin)).pt(px(RUN_GAP)).pb(px(theme.spacing.s4)).child(
+    a11y::A11y::new(Role::Label, label.to_owned()).apply(
+        div()
+            .id("conversation-history-boundary")
+            .max_w_full()
+            .min_w(px(0.0))
+            .px(px(theme.spacing.s3))
+            .py(px(theme.spacing.s1_5))
+            .rounded(px(theme.radius.micro))
+            .bg(colors.notice_system.gpui())
+            .text_color(colors.notice_system_text.gpui())
+            .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
+            .text_center()
+            .child(label.to_owned()),
+    )
+}
+
+/// The older-history loading row: one centred native
+/// spinner in its 72 pt block, no blank bubbles or
+/// bars, the egui `loading_history` form whole. The
+/// progress node alone speaks the wait.
+fn history_loading_row(theme: Theme, locale: Locale, room: StreamRoom) -> Stateful<Div> {
+    let label = i18n::t("conversation.loading_history", locale);
+    a11y::progress(label, None).apply(
+        div()
+            .id("conversation-history-loading")
+            .w_full()
+            .h(px(72.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(crate::primitives::spinner(
+                theme.colors.text_primary,
+                24.0,
+                room.spinner_now_ms,
+                room.spinner_animated,
+            )),
+    )
+}
+
+fn typing_row(theme: Theme, margin: f32) -> Div {
+    // A stray margin rests finite beside the guarded
+    // system row instead of padding without bound.
+    let margin = if margin.is_finite() { margin.clamp(0.0, 16_384.0) } else { 0.0 };
+    let colors = theme.colors;
+    div().w_full().flex().px(px(margin)).pb(px(theme.spacing.s4)).child(
         div()
             .px(px(theme.spacing.s3))
             .py(px(theme.spacing.s2_5))
@@ -3016,7 +3821,7 @@ fn album_row<T: 'static>(
     let shown = items.len().min(ALBUM_MAX_TILES);
     let extra = if first.avatar_column { SENDER_AVATAR_SLOT } else { 0.0 };
     let avail = if room.pane_width.is_finite() && room.pane_width > 0.0 {
-        (room.pane_width - 2.0 * room.margin - extra).max(0.0)
+        (room.pane_width - 2.0 * room.margin - extra).clamp(0.0, 16_384.0)
     } else {
         ALBUM_TILE_W * 2.0 + ALBUM_GAP
     };
@@ -3105,25 +3910,15 @@ fn album_row<T: 'static>(
     let reacted: Vec<&MessageRow> =
         items.iter().filter(|row| !row.message.reactions.is_empty()).collect();
     if !reacted.is_empty() {
-        let mut strip = div().absolute().bottom(px(-10.0)).flex().gap(px(theme.spacing.s1));
+        let mut strip =
+            div().absolute().bottom(px(-REACTION_PILL_OVERHANG)).flex().gap(px(theme.spacing.s1));
         strip = if outgoing {
             strip.right(px(theme.spacing.s2))
         } else {
             strip.left(px(theme.spacing.s2))
         };
         for row in reacted {
-            strip = strip.child(
-                div()
-                    .px(px(6.0))
-                    .py(px(2.0))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(colors.hairline.gpui())
-                    .bg(colors.popup.gpui())
-                    .shadow_sm()
-                    .text_size(px(theme.type_scale.caption))
-                    .child(reaction_tally_label(&row.message.reactions)),
-            );
+            strip = strip.child(reaction_pill_surface(theme, &row.message.reactions));
         }
         card = card.child(strip);
     }
@@ -3165,12 +3960,10 @@ fn album_row<T: 'static>(
         }
     }
 
-    let top = if first.first_in_run { RUN_GAP } else { RUN_TIGHT };
-    let bottom = if items.iter().any(|row| !row.message.reactions.is_empty()) {
-        REACTION_CLEARANCE
-    } else {
-        0.0
-    };
+    // The album card closes its run segment: the run
+    // gap after it either way, reacted or not, the
+    // egui album after-space whole.
+    let bottom = RUN_GAP;
     let line = if first.avatar_column {
         // The avatar disc paints under the run's last
         // bubble; an album is the whole run segment, so
@@ -3185,7 +3978,6 @@ fn album_row<T: 'static>(
         .w_full()
         .flex()
         .px(px(room.margin))
-        .pt(px(top))
         .pb(px(bottom))
         .when(channel_post, |row| row.justify_center())
         .when(outgoing && !channel_post, |row| row.justify_end())
@@ -3237,6 +4029,14 @@ fn album_tile<T: 'static>(
                 .h(px(tile_h))
                 .object_fit(ObjectFit::Cover)
                 .into_any_element(),
+            // A video cell with no poster stands on the
+            // plain tile rung under its play disc, the
+            // native undownloaded tile: no videocam mark
+            // clashing under the disc and no fake frame.
+            // A photo cell keeps its image mark.
+            None if message.kind == MessageKind::Video => {
+                div().w(px(tile_w)).h(px(tile_h)).bg(colors.bg_tile.gpui()).into_any_element()
+            }
             None => div()
                 .w(px(tile_w))
                 .h(px(tile_h))
@@ -3244,11 +4044,7 @@ fn album_tile<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element_resting(
-                    if message.kind == MessageKind::Video { Icon::Video } else { Icon::Image },
-                    icons::SIZE_LARGE,
-                    colors.text_faint,
-                ))
+                .child(icons::element_resting(Icon::Image, icons::SIZE_LARGE, colors.text_faint))
                 .into_any_element(),
         },
     };
@@ -3278,11 +4074,33 @@ fn album_tile<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element_resting(
+                .child(icons::element_selected(
                     Icon::Play,
                     icons::SIZE_ROW,
                     crate::theme::Color::opaque(0xFF_FFFF),
                 )),
+        );
+    }
+    // The stated length on its scrim at the cell's
+    // bottom left, the native album video cell; the
+    // +N overlay tile stands without it.
+    if message.kind == MessageKind::Video
+        && !animating
+        && message.video_secs > 0
+        && !(index == shown - 1 && total > shown)
+    {
+        tile = tile.child(
+            div()
+                .absolute()
+                .left(px(theme.spacing.s1))
+                .bottom(px(theme.spacing.s1))
+                .px(px(theme.spacing.s1))
+                .py(px(1.0))
+                .rounded(px(theme.radius.hairline))
+                .bg(colors.modal_backdrop.gpui())
+                .text_color(crate::theme::Color::opaque(0xFF_FFFF).gpui())
+                .text_size(px(theme.type_scale.caption))
+                .child(crate::model::voice_duration_label(message.video_secs)),
         );
     }
     if index == shown - 1 && total > shown {
@@ -3352,22 +4170,31 @@ fn message_row<T: 'static>(
     // centered cards, the passcode notice keeps its
     // incoming-bubble silhouette, the egui stream
     // interception whole.
-    if message.kind == MessageKind::Unsupported {
-        // One quiet centered system line carrying the
-        // not-supported notice, never a participant
-        // bubble with a sender header and no per-kind
-        // subtitle: the payload kind (a live location
-        // share above all) stays in the preview and
-        // search body, the egui stream row whole.
+    if matches!(message.kind, MessageKind::Unsupported | MessageKind::System) {
+        // One quiet centered system chip, never a
+        // participant bubble with a sender header: the
+        // unsupported line carries the not-supported
+        // notice (its payload kind stays in the preview
+        // and search body), and a typed summary carries
+        // its own label, so a pin, an album header or a
+        // channel comment reads as the native system
+        // row, the egui `system_chip` whole.
         // A locate can target this row: the wash
         // covers the whole notice row expanded past
         // it, the egui notice rect, never only the
         // centered chip.
-        let row = system_row(
-            theme,
-            room.margin,
-            date_chip(theme, i18n::t("conversation.unsupported", locale)),
-        );
+        // A fixed typed summary (pin, album, channel
+        // comment) paints its catalog label in the
+        // caller's locale; a summary carrying its own
+        // words keeps them as stated.
+        let label = if message.kind == MessageKind::System {
+            message
+                .typed_summary_label(locale)
+                .unwrap_or_else(|| message.display_text().to_owned())
+        } else {
+            i18n::t("conversation.unsupported", locale).to_owned()
+        };
+        let row = system_row(room.margin, 0.0, RUN_GAP, system_notice_chip(theme, &label, room));
         return match room.locate {
             Some((id, alpha)) if id == message.id => {
                 div().relative().w_full().child(row).child(locate_overlay(theme, alpha))
@@ -3377,13 +4204,20 @@ fn message_row<T: 'static>(
     }
     if let Some(kind) = message.notice {
         if kind == NoticeKind::OneTimeCode {
-            return otp_notice_bubble(theme, row, room);
+            return otp_notice_bubble(theme, row, locale, room);
         }
-        let mut card = notice_card(theme, kind, message.display_text(), room);
-        if notice_learn_more_span(message.display_text()).is_some() {
+        // An official notice sentence is a fixed typed
+        // summary: it paints in the caller's locale
+        // through the one summary door; a notice
+        // carrying its own words stands as stated.
+        let painted = message
+            .typed_summary_label(locale)
+            .unwrap_or_else(|| message.display_text().to_owned());
+        let mut card = notice_card(theme, kind, &painted, room);
+        if notice_learn_more_span(&painted).is_some() {
             let weak = weak.clone();
             let id = message.id;
-            card = a11y::link(message.display_text().to_owned())
+            card = a11y::link(painted.clone())
                 .apply(card.cursor_pointer())
                 .on_click(move |_event, _window, app| {
                     let _ = weak.update(app, |this, cx| {
@@ -3400,12 +4234,11 @@ fn message_row<T: 'static>(
             }
             _ => card.into_any_element(),
         };
-        return system_row(theme, room.margin, card);
+        return system_row(room.margin, 0.0, RUN_GAP, card);
     }
     let outgoing = message.is_outgoing();
     let failed = outgoing && message.status == MessageStatus::Failed;
-    let top = if row.first_in_run { RUN_GAP } else { RUN_TIGHT };
-    let bottom = if message.reactions.is_empty() { 0.0 } else { REACTION_CLEARANCE };
+    let bottom = bubble_bottom_gap(row.last_in_run, !message.reactions.is_empty());
 
     // Room the row furniture beside the bubble takes
     // from a capped card: the avatar seat, or the
@@ -3438,7 +4271,6 @@ fn message_row<T: 'static>(
         .w_full()
         .flex()
         .px(px(room.margin))
-        .pt(px(top))
         .pb(px(bottom))
         .when(row.channel_post, |row| row.justify_center())
         .when(outgoing && !row.channel_post, |row| row.justify_end())
@@ -3475,6 +4307,14 @@ fn bubble<T: 'static>(
     // bubble fill.
     let picked = room.selected.map(|set| set.contains(&message.id));
     let fill = if outgoing { colors.bubble_out } else { colors.bubble_in };
+    // A bare sticker: the artwork stands transparent
+    // with no bubble fill, padding, shadow or tail,
+    // and the timestamp rides in its own pill below
+    // the artwork, the egui bare sticker whole. A
+    // deleted sticker's tombstone and a spent
+    // view-once sticker's receipt keep the bubble, and
+    // a channel post keeps its card column.
+    let bare_sticker = sticker_tap_opens_pack(message, row.channel_post);
     let radius = px(theme.radius.bubble);
     // The width cap is the egui bubble law: 0.72 of
     // the stream beside the row furniture, at most
@@ -3489,11 +4329,10 @@ fn bubble<T: 'static>(
         .relative()
         .max_w(px(max_w))
         .when(row.channel_post, |bubble| bubble.w(px(max_w)))
-        .px(px(BUBBLE_PAD_X))
-        .py(px(BUBBLE_PAD_Y))
+        .when(!bare_sticker, |bubble| {
+            bubble.px(px(BUBBLE_PAD_X)).py(px(BUBBLE_PAD_Y)).bg(fill.gpui()).shadow_sm()
+        })
         .rounded(radius)
-        .bg(fill.gpui())
-        .shadow_sm()
         .text_color(colors.text_primary.gpui())
         .cursor_pointer();
 
@@ -3531,13 +4370,41 @@ fn bubble<T: 'static>(
             on_action(this, ConversationAction::MessageAnchor(id, x, y), cx);
         });
     });
-    bubble = bubble.on_click(move |_event, _window, app| {
-        let _ = weak_click.update(app, |this, cx| {
+    // The secondary click is the context menu door
+    // for every bubble, the egui rule: it anchors at
+    // the pointer and opens the message menu, so a
+    // bare sticker keeps its menu here while its
+    // primary tap opens the pack panel below. While
+    // Select messages stands the menu stays shut and
+    // the click toggles nothing, the chat list rule.
+    let selecting = room.selected.is_some();
+    let weak_context = weak.clone();
+    bubble = bubble.on_mouse_down(gpui::MouseButton::Right, move |event, _window, app| {
+        if selecting {
+            return;
+        }
+        let (x, y) = (f32::from(event.position.x), f32::from(event.position.y));
+        let _ = weak_context.update(app, |this, cx| {
+            on_action(this, ConversationAction::MessageAnchor(id, x, y), cx);
             on_action(this, ConversationAction::Message(id), cx);
         });
     });
+    // A bare sticker's primary tap opens its pack
+    // panel, never the menu; while selecting, the
+    // tap is the pick toggle like every bubble.
+    let opens_pack = bare_sticker && !selecting;
+    bubble = bubble.on_click(move |_event, _window, app| {
+        let _ = weak_click.update(app, |this, cx| {
+            let action = if opens_pack {
+                ConversationAction::OpenStickerPack(id)
+            } else {
+                ConversationAction::Message(id)
+            };
+            on_action(this, action, cx);
+        });
+    });
 
-    if row.first_in_run && !row.channel_post {
+    if row.first_in_run && !row.channel_post && !bare_sticker {
         bubble = bubble.child(tail_triangle(outgoing, fill));
     }
     if let Some((label, many)) = message.forwarded_label(locale) {
@@ -3589,7 +4456,20 @@ fn bubble<T: 'static>(
     // A captionless photo carries its meta as an overlay on
     // the tile, the native placement; every other bubble
     // keeps the meta line under its body.
-    if !meta_overlays_media(message) {
+    if bare_sticker {
+        // The timestamp pill below the artwork's
+        // bottom right, the overlay pill's own form
+        // standing static under a bare sticker.
+        bubble = bubble.child(
+            div().flex().justify_end().pt(px(theme.spacing.s1)).child(
+                div()
+                    .px(px(theme.spacing.s1_5))
+                    .rounded_full()
+                    .bg(theme.colors.modal_backdrop.gpui())
+                    .child(meta_line(theme, message, locale, true)),
+            ),
+        );
+    } else if !meta_overlays_media(message) {
         bubble = bubble.child(meta_line(theme, message, locale, false));
     }
     if !message.reactions.is_empty() {
@@ -3736,7 +4616,7 @@ fn link_preview_card<T: 'static>(
         .child(
             div()
                 .text_color(colors.text_faint.gpui())
-                .text_size(px(10.0))
+                .text_size(px(theme.type_scale.caption))
                 .line_height(px(13.0))
                 .truncate()
                 .child(preview_site(&preview.url)),
@@ -3893,6 +4773,9 @@ fn quote_card<T: 'static>(
 /// land or when no known format claims them, and the
 /// play disc over a video poster, the egui thumbnail.
 fn quote_thumbnail(theme: Theme, media: &QuoteMedia, side: f32) -> Div {
+    // A stray side measure rests finite instead of
+    // painting an unbounded thumbnail square.
+    let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
     let colors = theme.colors;
     let mut thumb = div()
         .relative()
@@ -3928,7 +4811,7 @@ fn quote_thumbnail(theme: Theme, media: &QuoteMedia, side: f32) -> Div {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element_resting(
+                .child(icons::element_selected(
                     Icon::Play,
                     icons::SIZE_BADGE,
                     crate::theme::ON_SCRIM,
@@ -3955,10 +4838,12 @@ fn message_body<T: 'static>(
             text_body(theme, row, weak, on_action, math_room(row, room), room.search_term)
         }
         MessageKind::Image => media_body(theme, row, locale, weak, on_action, room.search_term),
+        MessageKind::Sticker => sticker_body(theme, row, locale),
         MessageKind::Video => {
             video_body(theme, row, locale, weak, on_action, gif_frame, room.search_term)
         }
         MessageKind::Voice => voice_body(theme, row, locale, weak, on_action),
+        MessageKind::Audio => audio_body(theme, row, locale, weak, on_action),
         MessageKind::Document => {
             document_body(theme, row, locale, weak, on_action, room.search_term)
         }
@@ -3967,11 +4852,15 @@ fn message_body<T: 'static>(
         MessageKind::Poll => poll_body(theme, row, locale, room, weak, on_action),
         MessageKind::Event => event_body(theme, row, locale, room, weak, on_action),
         MessageKind::Order => order_body(theme, row, locale, room, weak, on_action),
+        MessageKind::Product => product_body(theme, row, locale, room, weak, on_action),
+        MessageKind::Buttons | MessageKind::ListMsg | MessageKind::Carousel => {
+            interactive_body(theme, row, locale, room, weak, on_action)
+        }
         // Notices paint their own rows in
         // `message_row` and never reach the bubble
         // body; the text fallback keeps the match
         // total without inventing a second anatomy.
-        MessageKind::Notice | MessageKind::Unsupported => {
+        MessageKind::Notice | MessageKind::Unsupported | MessageKind::System => {
             text_body(theme, row, weak, on_action, None, room.search_term)
         }
         // The undecryptable placeholder: the standard
@@ -4085,6 +4974,12 @@ fn view_once_row(message: &Message) -> Option<ViewOnceRow> {
         MessageKind::Video => ViewOnceRow::Sealed("view_once.video"),
         MessageKind::Voice if message.view_once_opened => ViewOnceRow::OpenedReceipt,
         MessageKind::Voice => ViewOnceRow::Sealed("view_once.voice"),
+        // A spent view-once sticker collapses to its
+        // opened receipt, the egui sticker row whole; an
+        // unopened one stands on the bare sticker tile
+        // placeholder in `sticker_body`, never a photo
+        // sentence and never bytes.
+        MessageKind::Sticker if message.view_once_opened => ViewOnceRow::OpenedReceipt,
         _ => return None,
     })
 }
@@ -4140,9 +5035,11 @@ fn view_once_body(theme: Theme, message: &Message, locale: Locale) -> Option<Div
 /// into the tile at its fixed measure (loading and failed
 /// decode stand on the tile rung, so layout never shifts);
 /// until they resolve, or when no known format claims them,
-/// the tile is an honest labelled placeholder at the native
-/// fallback proportion, never a fake photo: the vector image
-/// mark over a plain "Photo" label on the tile rung.
+/// the tile is the native undownloaded placeholder at the
+/// fallback proportion, never a fake photo and never a
+/// kind label: the vector image mark alone on the tile
+/// rung, the way the reference client stands a photo it
+/// holds no thumbnail for.
 fn media_body<T: 'static>(
     theme: Theme,
     row: &MessageRow,
@@ -4205,30 +5102,136 @@ fn media_body<T: 'static>(
     }
 }
 
-/// The labelled placeholder a photo tile stands on until
-/// pixels resolve: the vector image mark over a plain
-/// "Photo" label, centred at the tile measure.
+/// The placeholder a photo tile stands on until pixels
+/// resolve: the vector image mark alone, centred on the
+/// theme tile rung at the tile measure and the media
+/// tile radius. No kind label stands under the mark:
+/// the reference client never captions an undownloaded
+/// photo tile with its kind, and the video placeholder
+/// beside it carries no label either, so the two
+/// undownloaded tiles read as one anatomy.
 fn photo_placeholder(theme: Theme) -> Div {
     let colors = theme.colors;
     div()
         .w(px(MEDIA_W))
         .h(px(MEDIA_H))
+        .rounded(px(theme.radius.micro))
         .bg(colors.bg_tile.gpui())
         .flex()
-        .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(theme.spacing.s2))
         .child(icons::element_resting(Icon::Image, icons::SIZE_LARGE, colors.text_faint))
-        .child(
-            div()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.caption))
-                .line_height(px(theme.type_scale.leading_caption))
-                // No core i18n key for the photo label yet; the
-                // model preview uses the same word.
-                .child("Photo"),
-        )
+}
+
+/// A sticker's paint size, the egui `sticker_dims`
+/// whole: its longest side capped at 160 with its own
+/// aspect kept, a square 140 until the bytes state an
+/// aspect. A stray aspect rests on the square instead
+/// of painting unbounded.
+fn sticker_dims(aspect: Option<f32>) -> (f32, f32) {
+    match aspect {
+        Some(a) if a.is_finite() && a > 0.05 && a < 20.0 => {
+            if a >= 1.0 {
+                (160.0, 160.0 / a)
+            } else {
+                (160.0 * a, 160.0)
+            }
+        }
+        _ => (140.0, 140.0),
+    }
+}
+
+/// The aspect the sticker bytes themselves state, from
+/// their header alone; bytes no format claims state
+/// none and the square stands.
+fn sticker_aspect(bytes: &[u8]) -> Option<f32> {
+    let (width, height) = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
+    (width > 0 && height > 0).then(|| width as f32 / height as f32)
+}
+
+/// Whether a primary tap on this bubble opens the
+/// sticker pack panel instead of the message menu:
+/// the bare sticker alone, the egui sticker click
+/// whole. A deleted sticker is its tombstone, a
+/// spent view-once sticker its opened receipt, and
+/// a channel sticker post its card column; none of
+/// those is artwork a pack stands behind, so their
+/// tap keeps the menu. An unopened view-once
+/// sticker still opens the panel, as in egui.
+#[must_use]
+pub fn sticker_tap_opens_pack(message: &Message, channel_post: bool) -> bool {
+    message.kind == MessageKind::Sticker
+        && !message.deleted
+        && !(message.view_once && message.view_once_opened)
+        && !channel_post
+}
+
+/// Sticker body: bare artwork at sticker size, no
+/// frame, no caption, no kind label, the egui sticker
+/// paint whole. Until pixels resolve, and for an
+/// unopened view-once sticker whose bytes never stand
+/// on this model, the rounded tile with the sticker
+/// mark stands at the square measure; a spent
+/// view-once sticker is its opened receipt alone.
+fn sticker_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
+    let colors = theme.colors;
+    let message = &row.message;
+    if message.view_once && message.view_once_opened {
+        if let Some(body) = view_once_body(theme, message, locale) {
+            return body;
+        }
+    }
+    let bytes = if message.view_once { None } else { row.photo.as_deref() };
+    let (w, h) = sticker_dims(bytes.and_then(sticker_aspect));
+    match bytes.and_then(crate::avatar::media_source) {
+        Some(source) => {
+            let loading = theme;
+            let fallback = theme;
+            div().w(px(w)).h(px(h)).child(
+                img(source)
+                    .w(px(w))
+                    .h(px(h))
+                    .object_fit(ObjectFit::Contain)
+                    .with_loading(move || {
+                        div()
+                            .w(px(w))
+                            .h(px(h))
+                            .rounded(px(16.0))
+                            .bg(loading.colors.bg_tile.gpui())
+                            .into_any_element()
+                    })
+                    .with_fallback(move || {
+                        div()
+                            .w(px(w))
+                            .h(px(h))
+                            .rounded(px(16.0))
+                            .bg(fallback.colors.bg_tile.gpui())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(icons::element_resting(
+                                Icon::Sticker,
+                                icons::SIZE_LARGE,
+                                fallback.colors.text_faint,
+                            ))
+                            .into_any_element()
+                    }),
+            )
+        }
+        None => div()
+            .w(px(w))
+            .h(px(h))
+            .rounded(px(16.0))
+            .bg(colors.bg_tile.gpui())
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icons::element_resting(Icon::Sticker, icons::SIZE_LARGE, colors.text_faint)),
+    }
 }
 
 /// The meta cluster over a captionless photo: time and ticks
@@ -4276,7 +5279,7 @@ fn view_once_sealed_row(theme: Theme, sentence: &str) -> Div {
 /// overlay on the tile corner when no caption does.
 /// The poster is the wire thumbnail or the fetched
 /// hosted frame; until either resolves the tile is
-/// the labelled placeholder under the same controls,
+/// the plain placeholder rung under the same controls,
 /// never a fake frame. A GIF whose tile player
 /// presents a frame paints that frame over the
 /// poster instead, and the disc and duration stand
@@ -4322,18 +5325,14 @@ fn video_body<T: 'static>(
                     .h(px(tile_h))
                     .object_fit(ObjectFit::Cover)
                     .with_loading(move || {
-                        div()
-                            .w(px(tile_w))
-                            .h(px(tile_h))
-                            .bg(loading.colors.bg_tile.gpui())
-                            .into_any_element()
+                        video_placeholder(loading, tile_w, tile_h).into_any_element()
                     })
                     .with_fallback(move || {
-                        video_placeholder(fallback, locale, tile_w).into_any_element()
+                        video_placeholder(fallback, tile_w, tile_h).into_any_element()
                     })
                     .into_any_element()
             }
-            None => video_placeholder(theme, locale, tile_w).into_any_element(),
+            None => video_placeholder(theme, tile_w, tile_h).into_any_element(),
         },
     };
     let animating = matches!(gif_frame, Some((id, _)) if *id == message.id) && message.gif_playback;
@@ -4350,7 +5349,10 @@ fn video_body<T: 'static>(
         .cursor_pointer()
         .child(content);
     // The centre disc: a dark translucent circle with
-    // the white play glyph, the egui tile. A GIF
+    // the solid white play glyph, the native tile. No
+    // WDS play file stands in packaging/wds, so the
+    // filled play outline is the solid triangle native
+    // paints; the resting outline would hollow it. A GIF
     // presenting its live frame offers no disc, the
     // frame covering it in the egui paint; the tap
     // still opens the viewer.
@@ -4366,18 +5368,18 @@ fn video_body<T: 'static>(
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icons::element_resting(
+                .child(icons::element_selected(
                     Icon::Play,
                     icons::SIZE_LARGE,
                     crate::theme::Color::opaque(0xFF_FFFF),
                 )),
         );
     }
-    // The duration chip on its dark scrim at the
-    // tile's bottom left, the egui placement; a clip
-    // whose wire stated no length wears none rather
-    // than an invented 0:00.
-    if message.video_secs > 0 && !animating {
+    // The facts chip on its dark scrim at the tile's
+    // bottom left, the native placement: the stated
+    // length and size, each only when the wire stated
+    // it, never an invented 0:00 or size.
+    if let Some(facts) = video_tile_facts(message).filter(|_| !animating) {
         tile = tile.child(
             div()
                 .absolute()
@@ -4389,7 +5391,7 @@ fn video_body<T: 'static>(
                 .bg(colors.modal_backdrop.gpui())
                 .text_color(crate::theme::Color::opaque(0xFF_FFFF).gpui())
                 .text_size(px(theme.type_scale.caption))
-                .child(crate::model::voice_duration_label(message.video_secs)),
+                .child(facts),
         );
     }
     if message.gif_playback {
@@ -4440,28 +5442,72 @@ fn video_body<T: 'static>(
     }
 }
 
-/// The labelled placeholder a video tile stands on
-/// until its poster resolves: the video mark over
-/// the plain label, the photo tile's rung.
-fn video_placeholder(theme: Theme, locale: Locale, tile_w: f32) -> Div {
-    let colors = theme.colors;
+/// The placeholder a video tile stands on until its
+/// poster resolves: the plain tile rung alone at the
+/// tile measure, the native undownloaded tile. The
+/// play disc and facts chip the tile paints over it
+/// are the whole presentation; no videocam mark, no
+/// kind label and no fake frame stand under them.
+fn video_placeholder(theme: Theme, tile_w: f32, tile_h: f32) -> Div {
+    // Stray tile measures rest finite instead of
+    // painting the placeholder without bound.
+    let tile_w = if tile_w.is_finite() { tile_w.clamp(0.0, 16_384.0) } else { 0.0 };
+    let tile_h = if tile_h.is_finite() { tile_h.clamp(0.0, 16_384.0) } else { 0.0 };
     div()
         .w(px(tile_w))
-        .h(px(MEDIA_H))
-        .bg(colors.bg_tile.gpui())
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap(px(theme.spacing.s2))
-        .child(icons::element_resting(Icon::Video, icons::SIZE_LARGE, colors.text_faint))
-        .child(
-            div()
-                .text_color(colors.text_secondary.gpui())
-                .text_size(px(theme.type_scale.caption))
-                .line_height(px(theme.type_scale.leading_caption))
-                .child(i18n::t("message.video", locale).to_owned()),
-        )
+        .h(px(tile_h))
+        .rounded(px(theme.radius.micro))
+        .bg(theme.colors.bg_tile.gpui())
+}
+
+/// The facts a video tile's chip states: the length
+/// when the wire stated one and, on the wide tile,
+/// the announced size when it stated one, joined the
+/// native way. A round video note states its length
+/// alone, its centred chip. `None` when the wire
+/// stated neither, so no chip is invented.
+fn video_tile_facts(message: &Message) -> Option<String> {
+    let mut parts = Vec::new();
+    if message.video_secs > 0 {
+        parts.push(crate::model::voice_duration_label(message.video_secs));
+    }
+    if !message.video_note && message.video_size_bytes > 0 {
+        parts.push(human_size(message.video_size_bytes));
+    }
+    (!parts.is_empty()).then(|| parts.join(" \u{00b7} "))
+}
+
+/// The painted voice bars for one wire waveform: the
+/// whole waveform resampled into `crate::voice::WAVEFORM_BARS`
+/// peak buckets, the `resample_bars` rule, without
+/// first collecting one `f32` per wire byte. The wire
+/// states no waveform length bound, so a large note
+/// must not allocate four bytes per byte on every
+/// bubble paint only to keep 28 bars. The bars stand
+/// in one fixed array, so the paint allocates no
+/// level buffer beside them either. The level map is
+/// monotonic, so a bucket's peak byte maps to the
+/// bucket's peak level exactly; a short waveform pads
+/// with empty bars and a missing one stands flat, as
+/// before.
+fn voice_bars(waveform: Option<&[u8]>) -> [f32; crate::voice::WAVEFORM_BARS] {
+    let bars = crate::voice::WAVEFORM_BARS;
+    let level = |byte: u8| 0.12 + f32::from(byte) / 255.0 * 0.88;
+    match waveform {
+        Some(waveform) if !waveform.is_empty() && waveform.len() <= bars => {
+            let mut levels = [0.0; crate::voice::WAVEFORM_BARS];
+            for (slot, byte) in levels.iter_mut().zip(waveform.iter().copied()) {
+                *slot = level(byte);
+            }
+            levels
+        }
+        Some(waveform) if !waveform.is_empty() => std::array::from_fn(|bar| {
+            let start = bar * waveform.len() / bars;
+            let end = ((bar + 1) * waveform.len() / bars).max(start + 1);
+            level(waveform[start..end].iter().copied().max().unwrap_or(0))
+        }),
+        _ => [0.3; crate::voice::WAVEFORM_BARS],
+    }
 }
 
 fn voice_body<T: 'static>(
@@ -4499,27 +5545,22 @@ fn voice_body<T: 'static>(
     // on the wire's 0..=255 scale with the egui
     // floor, so a loud passage and a quiet one keep
     // their relation instead of both clamping tall.
-    let levels: Vec<f32> = match message.voice_waveform.as_deref() {
-        Some(waveform) if !waveform.is_empty() => {
-            waveform.iter().map(|byte| 0.12 + f32::from(*byte) / 255.0 * 0.88).collect()
-        }
-        _ => vec![0.3; crate::voice::WAVEFORM_BARS],
-    };
-    let levels = crate::voice::resample_bars(&levels, crate::voice::WAVEFORM_BARS);
-    let bars: Vec<_> = (0..crate::voice::WAVEFORM_BARS)
-        .map(|index| {
-            let level = levels.get(index).copied().unwrap_or(0.3);
-            let height = 4.0 + level.clamp(0.04, 1.0) * 18.0;
-            let consumed = row.voice_session
-                && (index as f32 + 0.5) / crate::voice::WAVEFORM_BARS as f32 <= row.voice_progress;
-            let color = if consumed || (played && !row.voice_session) {
-                colors.accent
-            } else {
-                colors.text_faint
-            };
-            div().w(px(3.0)).h(px(height)).rounded_full().bg(color.gpui())
-        })
-        .collect();
+    let levels = voice_bars(message.voice_waveform.as_deref());
+    // The bar elements stream into the strip below
+    // instead of collecting into a fresh vector on
+    // every bubble paint.
+    let bars = (0..crate::voice::WAVEFORM_BARS).map(|index| {
+        let level = levels.get(index).copied().unwrap_or(0.3);
+        let height = 4.0 + level.clamp(0.04, 1.0) * 18.0;
+        let consumed = row.voice_session
+            && (index as f32 + 0.5) / crate::voice::WAVEFORM_BARS as f32 <= row.voice_progress;
+        let color = if consumed || (played && !row.voice_session) {
+            colors.accent
+        } else {
+            colors.text_faint
+        };
+        div().w(px(3.0)).h(px(height)).rounded_full().bg(color.gpui())
+    });
     // Elapsed while a session stands, the total length
     // otherwise, both m:ss; a note whose wire stated no
     // length keeps its body label.
@@ -4529,14 +5570,20 @@ fn voice_body<T: 'static>(
     } else if message.voice_secs > 0 {
         voice_duration_label(message.voice_secs)
     } else if message.body.is_empty() {
-        "Voice message".to_owned()
+        i18n::t("voice.record_label", locale).to_owned()
     } else {
-        message.body.clone()
+        message
+            .typed_summary_label(locale)
+            .unwrap_or_else(|| message.body.clone())
     };
     let id = message.id;
     let weak_play = weak.clone();
     let play_disc =
-        a11y::button(if row.voice_playing { "Pause voice message" } else { "Play voice message" })
+        a11y::button(if row.voice_playing {
+            i18n::t("voice.pause_message", locale)
+        } else {
+            i18n::t("voice.play_message", locale)
+        })
             .apply(
                 div()
                     .id(("voice-play", id.0 as usize))
@@ -4578,7 +5625,11 @@ fn voice_body<T: 'static>(
         })
         .when(row.voice_session, |row_el| {
             row_el.child(
-                a11y::button(format!("Playback speed: {}", row.voice_speed.label()))
+                a11y::button(format!(
+                    "{}: {}",
+                    i18n::t("voice.speed_label", locale),
+                    row.voice_speed.label()
+                ))
                     .apply(
                         div()
                             .id(("voice-speed", id.0 as usize))
@@ -4635,7 +5686,7 @@ fn voice_body<T: 'static>(
         let drag_seek = seek_at.clone();
         let weak_click = weak.clone();
         a11y::slider(
-            "Seek voice message",
+            i18n::t("voice.seek_message", locale),
             a11y::NumericValue {
                 value: f64::from(row.voice_progress),
                 min: 0.0,
@@ -4718,6 +5769,122 @@ fn voice_body<T: 'static>(
         )
 }
 
+/// An audio file's sub-line, the egui
+/// `audio_sub_line`: the duration and the honest size,
+/// each stated only when the wire stated it.
+fn audio_sub_line(message: &Message, locale: Locale) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if message.voice_secs > 0 {
+        parts.push(voice_duration_label(message.voice_secs));
+    }
+    if message.document_size_bytes > 0 {
+        parts.push(human_size(message.document_size_bytes));
+    }
+    if parts.is_empty() {
+        i18n::t("message.audio_file", locale).to_owned()
+    } else {
+        parts.join(" \u{00b7} ")
+    }
+}
+
+/// The audio file card, the egui audio card whole: the
+/// document card's grammar with a speaker disc and the
+/// duration and size under the file name or format
+/// label, inside the same one inner card, never the
+/// voice-note waveform bubble. The disc is the play
+/// gesture the voice bubble already served this file
+/// through, so hearing it never regresses behind the
+/// card; a received file keeps its download chip.
+fn audio_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let message = &row.message;
+    let name = message
+        .document_name
+        .clone()
+        .filter(|name| !name.trim().is_empty())
+        .or_else(|| message.typed_summary_label(locale))
+        .or_else(|| (!message.body.trim().is_empty()).then(|| message.body.clone()))
+        .unwrap_or_else(|| i18n::t("message.audio_file", locale).to_owned());
+    let id = message.id;
+    let weak_play = weak.clone();
+    let disc = a11y::button(if row.voice_playing {
+        i18n::t("voice.pause_message", locale)
+    } else {
+        i18n::t("voice.play_message", locale)
+    })
+    .apply(
+        div()
+            .id(("audio-play", id.0 as usize))
+            .size(px(38.0))
+            .flex_none()
+            .rounded(px(theme.radius.small))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .bg(colors.bg_search.gpui())
+            .child(icons::element_resting(
+                if row.voice_playing {
+                    Icon::Pause
+                } else if row.voice_session {
+                    Icon::VolumeUp
+                } else {
+                    Icon::Play
+                },
+                icons::SIZE_MENU,
+                if row.voice_fetching { colors.text_faint } else { colors.accent },
+            )),
+    )
+    .on_click(move |_event, _window, app| {
+        let _ = weak_play.update(app, |this, cx| {
+            cx.stop_propagation();
+            on_action(this, ConversationAction::VoicePlay(id), cx);
+        });
+    });
+    let tile = div()
+        .flex()
+        .items_center()
+        .gap(px(10.0))
+        .px(px(8.0))
+        .py(px(6.0))
+        .child(disc)
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.0))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(name),
+                )
+                .child(
+                    div()
+                        .text_color(colors.text_secondary.gpui())
+                        .text_size(px(theme.type_scale.caption))
+                        .child(audio_sub_line(message, locale)),
+                ),
+        )
+        .when(!message.is_outgoing() && !message.view_once, |tile| {
+            tile.child(download_chip(theme, row, locale, weak, on_action))
+        });
+    div()
+        .w(px(MEDIA_W))
+        .rounded(px(theme.radius.small))
+        .overflow_hidden()
+        .bg(inner_fill(theme, message.is_outgoing()).gpui())
+        .child(tile)
+}
+
 fn document_body<T: 'static>(
     theme: Theme,
     row: &MessageRow,
@@ -4730,7 +5897,7 @@ fn document_body<T: 'static>(
     let name = message
         .document_name
         .clone()
-        .filter(|name| !name.is_empty())
+        .filter(|name| !name.trim().is_empty())
         .unwrap_or_else(|| i18n::t("message.document", locale).to_owned());
     // The egui document card whole: one inner card in
     // the bubble, the document's own embedded preview
@@ -4835,7 +6002,7 @@ fn document_sub_line(message: &Message, locale: Locale) -> String {
     } else {
         i18n::t("attach.document", locale).to_owned()
     };
-    if let Some(pages) = message.document_page_count {
+    if let Some(pages) = message.document_page_count.filter(|pages| *pages > 0) {
         if pages == 1 {
             line.push_str(&format!(" \u{00b7} {}", i18n::t("message.page_one", locale)));
         } else {
@@ -4964,16 +6131,14 @@ fn document_tile<T: 'static>(
 /// label. The snapshot bytes the message carries paint
 /// cover-cropped into the tile at its fixed measure;
 /// until they resolve, or when no known format claims
-/// them, the tile stands on the pin mark, never an
-/// invented map.
+/// them, the tile stands on the labelled pin
+/// placeholder, never an invented map.
 fn location_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
     let colors = theme.colors;
     let message = &row.message;
-    let label = if message.body.is_empty() {
-        i18n::t("attach.location", locale).to_owned()
-    } else {
-        message.body.clone()
-    };
+    let label = message
+        .typed_summary_label(locale)
+        .unwrap_or_else(|| message.body.clone());
     let content: AnyElement = match row.photo.as_deref().and_then(crate::avatar::media_source) {
         Some(source) => {
             let loading = theme;
@@ -4989,10 +6154,10 @@ fn location_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
                         .bg(loading.colors.bg_tile.gpui())
                         .into_any_element()
                 })
-                .with_fallback(move || location_placeholder(fallback).into_any_element())
+                .with_fallback(move || location_placeholder(fallback, locale).into_any_element())
                 .into_any_element()
         }
-        None => location_placeholder(theme).into_any_element(),
+        None => location_placeholder(theme, locale).into_any_element(),
     };
     div()
         .flex()
@@ -5009,24 +6174,41 @@ fn location_body(theme: Theme, row: &MessageRow, locale: Locale) -> Div {
         )
         .child(
             div()
+                .w(px(MEDIA_W))
+                .px(px(theme.spacing.half))
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
                 .child(label),
         )
 }
 
-/// The pin tile a location stands on until its map
-/// snapshot resolves, at the tile measure.
-fn location_placeholder(theme: Theme) -> Div {
+/// The labelled placeholder a location tile stands on
+/// until its map snapshot resolves: the pin mark over
+/// the plain location label, centred on the theme tile
+/// rung at the tile measure and the media tile radius,
+/// the egui banner fallback. The pin rests in the faint
+/// placeholder ink, never the danger ink a failed
+/// state wears, and no streets are invented under it.
+fn location_placeholder(theme: Theme, locale: Locale) -> Div {
     let colors = theme.colors;
     div()
         .w(px(MEDIA_W))
         .h(px(LOCATION_H))
+        .rounded(px(theme.radius.micro))
         .bg(colors.bg_tile.gpui())
         .flex()
+        .flex_col()
         .items_center()
         .justify_center()
-        .child(icons::element_resting(Icon::LocationOn, icons::SIZE_LARGE, colors.danger))
+        .gap(px(theme.spacing.s2))
+        .child(icons::element_resting(Icon::LocationOn, icons::SIZE_LARGE, colors.text_faint))
+        .child(
+            div()
+                .text_color(colors.text_secondary.gpui())
+                .text_size(px(theme.type_scale.caption))
+                .line_height(px(theme.type_scale.leading_caption))
+                .child(i18n::t("attach.location", locale).to_owned()),
+        )
 }
 
 /// The inner-card fill inside a bubble: the bubble's
@@ -5062,7 +6244,21 @@ fn contact_body<T: 'static>(
     let card_w = card_width_for_pane(CONTACT_W, room.pane_width, room.extra);
     let id = message.id;
     let weak_head = weak.clone();
-    let head = a11y::button(format!("{}, {}", contact.name, contact.phone))
+    // A nameless card and a fixed detail line (the
+    // neutral card label, a multi-contact count)
+    // paint in the caller's locale through the
+    // summary door; a stated name and number stand.
+    let name = if contact.name.trim().is_empty() {
+        message
+            .typed_summary_label(locale)
+            .unwrap_or_else(|| contact.name.clone())
+    } else {
+        contact.name.clone()
+    };
+    let phone = message
+        .contact_detail_label(locale)
+        .unwrap_or_else(|| contact.phone.clone());
+    let head = a11y::button(format!("{name}, {phone}"))
         .apply(
             div()
                 .id(("contact-head", id.0 as usize))
@@ -5072,7 +6268,7 @@ fn contact_body<T: 'static>(
                 .cursor_pointer()
                 .child(crate::avatar::element(
                     theme,
-                    &contact.name,
+                    &name,
                     crate::avatar::AvatarKind::Person,
                     None,
                     26.0,
@@ -5088,14 +6284,14 @@ fn contact_body<T: 'static>(
                                 .truncate()
                                 .text_size(px(theme.type_scale.body))
                                 .line_height(px(theme.type_scale.leading_body))
-                                .child(contact.name.clone()),
+                                .child(name.clone()),
                         )
                         .child(
                             div()
                                 .truncate()
                                 .text_size(px(theme.type_scale.caption))
                                 .text_color(colors.text_secondary.gpui())
-                                .child(contact.phone.clone()),
+                                .child(phone.clone()),
                         ),
                 ),
         )
@@ -5118,7 +6314,7 @@ fn contact_body<T: 'static>(
             a11y::button(i18n::t(label, locale))
                 .apply(
                     div()
-                        .id(("contact-action", (id.0 as usize) * 4 + index))
+                        .id(("contact-action", (id.0 as usize).saturating_mul(4).saturating_add(index)))
                         .mt(px(theme.spacing.s1))
                         .h(px(CONTACT_ACTION_H))
                         .border_t_1()
@@ -5228,6 +6424,389 @@ fn order_body<T: 'static>(
     )
 }
 
+
+/// Product card body: the snapshot's picture tile
+/// (its embedded thumbnail, else the labelled tile),
+/// the title, the price line when the snapshot states
+/// one, the description, and the catalog or footer
+/// line under it. A kind with no standing paints its
+/// body alone, never an invented product.
+fn product_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    room: StreamRoom,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let message = &row.message;
+    let Some(product) = &message.product else {
+        return text_body(theme, row, weak, on_action, None, room.search_term);
+    };
+    let card_w = card_width_for_pane(CONTACT_W, room.pane_width, room.extra);
+    let title = if product.title.trim().is_empty() {
+        i18n::t("business.product", locale).to_owned()
+    } else {
+        product.title.clone()
+    };
+    let mut body = div().w(px(card_w)).flex().flex_col();
+    if let Some(tile) = carousel_image_tile(
+        theme,
+        Some(title.as_str()),
+        product.thumbnail.as_deref(),
+        card_w + 16.0,
+    ) {
+        body = body.child(tile.mb(px(theme.spacing.s1_5)));
+    }
+    body = body.child(
+        div()
+            .text_size(px(theme.type_scale.body))
+            .line_height(px(theme.type_scale.leading_body))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(title),
+    );
+    if let Some(price) = product.price_amount_1000 {
+        body = body.child(
+            div()
+                .pt(px(2.0))
+                .text_size(px(theme.type_scale.body2))
+                .line_height(px(theme.type_scale.leading_body2))
+                .text_color(colors.text_secondary.gpui())
+                .child(crate::business::format_money(price, &product.currency)),
+        );
+    }
+    if !product.description.trim().is_empty() {
+        body = body.child(
+            div()
+                .pt(px(2.0))
+                .text_size(px(theme.type_scale.caption))
+                .line_height(px(theme.type_scale.leading_caption))
+                .text_color(colors.text_secondary.gpui())
+                .child(product.description.clone()),
+        );
+    }
+    let foot = if !product.catalog_title.trim().is_empty() {
+        product.catalog_title.clone()
+    } else {
+        product.footer.clone()
+    };
+    if !foot.trim().is_empty() {
+        body = body.child(
+            div()
+                .pt(px(4.0))
+                .text_size(px(theme.type_scale.caption))
+                .line_height(px(theme.type_scale.leading_caption))
+                .text_color(colors.text_faint.gpui())
+                .child(foot),
+        );
+    }
+    body
+}
+
+/// Interactive body, the egui anatomy whole: the
+/// body text, the footer or description under it,
+/// then one hairline action row per button with
+/// its icon and label centred in the accent. A
+/// list paints the single opener row instead: its
+/// sections live behind the opener, in the
+/// selection sheet, the way the official client
+/// keeps them; they never stack inside the
+/// bubble. Carousel cards stand two per row with
+/// their labels as rows inside each card, the
+/// egui grid. On a received message the rows are
+/// the answer control; on my own they are static
+/// labels, because there is nothing to answer. A
+/// kind with no standing paints its body alone,
+/// never invented choices.
+fn interactive_body<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    locale: Locale,
+    room: StreamRoom,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> Div {
+    let colors = theme.colors;
+    let message = &row.message;
+    let Some(interactive) = &message.interactive else {
+        return text_body(theme, row, weak, on_action, None, room.search_term);
+    };
+    // A carousel stands on its full row measure, two
+    // native cards plus their gap, so the row fills
+    // the bubble instead of leaving slack beside the
+    // second card; the other kinds keep the poll
+    // measure. Both cap at the pane room whole.
+    let fixed_w = if matches!(interactive, InteractiveMessage::Carousel { .. }) {
+        CAROUSEL_ROW_W
+    } else {
+        POLL_W
+    };
+    let card_w = card_width_for_pane(fixed_w, room.pane_width, room.extra);
+    // A buttons, list or carousel message with no
+    // words of its own heads with its localized kind
+    // label through the summary door, never the
+    // backend English or a blank line.
+    let head: Div = match message.typed_summary_label(locale) {
+        Some(label) => div()
+            .text_size(px(theme.type_scale.body))
+            .line_height(px(theme.type_scale.leading_body))
+            .child(label),
+        None => text_body(theme, row, weak, on_action, None, room.search_term),
+    };
+    let mut body = div().w(px(card_w)).flex().flex_col().child(head);
+    let faint_line = |text: &str| {
+        div()
+            .pt(px(4.0))
+            .text_size(px(theme.type_scale.caption))
+            .line_height(px(theme.type_scale.leading_caption))
+            .text_color(colors.text_faint.gpui())
+            .child(text.to_owned())
+    };
+    match interactive {
+        InteractiveMessage::Buttons { footer, buttons, .. } => {
+            if !footer.is_empty() {
+                body = body.child(faint_line(footer));
+            }
+            for (index, button) in buttons.iter().enumerate() {
+                let icon = match &button.action {
+                    None => Icon::Reply,
+                    Some(ButtonAction::Url(_)) => Icon::OpenInNew,
+                    Some(ButtonAction::Call(_)) => Icon::Phone,
+                    Some(ButtonAction::CopyCode(_)) => Icon::Copy,
+                };
+                body = body.child(interactive_choice_row(
+                    theme,
+                    row,
+                    index,
+                    icon,
+                    &button.text,
+                    "",
+                    ConversationAction::InteractiveChoice(message.id, index),
+                    weak,
+                    on_action,
+                ));
+            }
+        }
+        InteractiveMessage::List { description, button_label, footer, .. } => {
+            if !description.is_empty() {
+                body = body.child(
+                    div()
+                        .pt(px(4.0))
+                        .text_size(px(theme.type_scale.caption))
+                        .line_height(px(theme.type_scale.leading_caption))
+                        .text_color(colors.text_secondary.gpui())
+                        .child(description.clone()),
+                );
+            }
+            if !footer.is_empty() {
+                body = body.child(faint_line(footer));
+            }
+            // The single opener row: a hairline over a
+            // full-width row with the list icon and the
+            // label centred in the accent, the egui
+            // opener whole. A tap opens the selection
+            // sheet; it answers nothing by itself. On
+            // my own message the row is a static label.
+            let label = list_opener_label(button_label, locale);
+            body = body.child(interactive_choice_row(
+                theme,
+                row,
+                0,
+                Icon::ListBulleted,
+                &label,
+                "",
+                ConversationAction::OpenListSheet(message.id),
+                weak,
+                on_action,
+            ));
+        }
+        InteractiveMessage::Carousel { cards } => {
+            // Two cards per row, the egui grid whole:
+            // the native 150 pt card yielding with the
+            // pane, an 8 pt gap both ways, the first
+            // row 6 pt under the body. A lone last
+            // card keeps the card width. Cards in a
+            // row stretch to one height and the button
+            // block anchors to the card's bottom, so
+            // labels line up across the row the way
+            // the egui uniform card height lines them
+            // up. At most ten cards and ten buttons
+            // per card paint, the egui caps; the flat
+            // choice index still counts every button
+            // the payload carries, so a tap names the
+            // label the backend resolves it against.
+            let shown = cards.len().min(CAROUSEL_MAX_CARDS);
+            let one_card_w = carousel_card_width(card_w);
+            let button_counts: Vec<usize> =
+                cards.iter().map(|card| card.buttons.len()).collect();
+            for (row_index, pair) in cards[..shown].chunks(CAROUSEL_CARDS_PER_ROW).enumerate() {
+                let mut row_el = div()
+                    .mt(px(if row_index == 0 { 6.0 } else { CAROUSEL_GAP }))
+                    .flex()
+                    .gap(px(CAROUSEL_GAP));
+                for (column, card) in pair.iter().enumerate() {
+                    let card_index = row_index * CAROUSEL_CARDS_PER_ROW + column;
+                    let mut card_el = div()
+                        .w(px(one_card_w))
+                        .flex_none()
+                        .min_h(px(CAROUSEL_CARD_MIN_H))
+                        .rounded(px(theme.radius.micro))
+                        .bg(inner_fill(theme, message.is_outgoing()).gpui())
+                        .px(px(theme.spacing.s2))
+                        .py(px(theme.spacing.s1_5))
+                        .flex()
+                        .flex_col();
+                    if let Some(mut tile) = carousel_image_tile(
+                        theme,
+                        card.image.as_deref(),
+                        card.thumbnail.as_deref(),
+                        one_card_w,
+                    ) {
+                        if !card.title.is_empty()
+                            || !card.body.is_empty()
+                            || !card.buttons.is_empty()
+                        {
+                            tile = tile.mb(px(theme.spacing.s1_5));
+                        }
+                        card_el = card_el.child(tile);
+                    }
+                    if !card.title.is_empty() {
+                        card_el = card_el.child(
+                            div()
+                                .text_size(px(theme.type_scale.body2))
+                                .line_height(px(theme.type_scale.leading_body2))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(card.title.clone()),
+                        );
+                    }
+                    if !card.body.is_empty() {
+                        card_el = card_el.child(
+                            div()
+                                .text_size(px(theme.type_scale.caption))
+                                .line_height(px(theme.type_scale.leading_caption))
+                                .text_color(colors.text_secondary.gpui())
+                                .child(card.body.clone()),
+                        );
+                    }
+                    if !card.buttons.is_empty() {
+                        card_el = card_el.child(div().flex_1());
+                    }
+                    for (button_index, label) in
+                        card.buttons.iter().take(CAROUSEL_MAX_BUTTONS_PER_CARD).enumerate()
+                    {
+                        let index =
+                            carousel_choice_index(&button_counts, card_index, button_index);
+                        card_el = card_el.child(interactive_choice_row(
+                            theme,
+                            row,
+                            index,
+                            Icon::Reply,
+                            label,
+                            "",
+                            ConversationAction::InteractiveChoice(message.id, index),
+                            weak,
+                            on_action,
+                        ));
+                    }
+                    row_el = row_el.child(card_el);
+                }
+                body = body.child(row_el);
+            }
+        }
+    }
+    body
+}
+
+/// One interactive action row: a hairline over a
+/// full-width row, icon and label centred in the
+/// accent on a received message, static secondary
+/// ink on my own, the egui action row. The row
+/// raises `action` whole: a button or carousel
+/// label answers at its flat index, a list opener
+/// opens the selection sheet and answers nothing.
+/// The click never opens the bubble menu over the
+/// answer, the poll row rule.
+#[allow(clippy::too_many_arguments)]
+fn interactive_choice_row<T: 'static>(
+    theme: Theme,
+    row: &MessageRow,
+    index: usize,
+    icon: Icon,
+    label: &str,
+    description: &str,
+    action: ConversationAction,
+    weak: &gpui::WeakEntity<T>,
+    on_action: ConversationHandler<T>,
+) -> AnyElement {
+    let colors = theme.colors;
+    let message = &row.message;
+    let live = !message.is_outgoing() && !message.deleted;
+    let ink = if live { colors.accent } else { colors.text_secondary };
+    let inner = div()
+        .min_h(px(38.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(theme.spacing.s1_5))
+        .child(icons::element_resting(icon, icons::SIZE_ROW, ink))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .child(
+                    div()
+                        .text_size(px(theme.type_scale.body2))
+                        .line_height(px(theme.type_scale.leading_body2))
+                        .text_color(ink.gpui())
+                        .child(label.to_owned()),
+                )
+                .when(!description.is_empty(), |col| {
+                    col.child(
+                        div()
+                            .text_size(px(theme.type_scale.caption))
+                            .text_color(colors.text_secondary.gpui())
+                            .child(description.to_owned()),
+                    )
+                }),
+        );
+    let inner: AnyElement = if live {
+        let id = message.id;
+        let weak_click = weak.clone();
+        a11y::button(label.to_owned())
+            .apply(
+                inner
+                    .id((
+                        "interactive-choice",
+                        // The stride clears a full
+                        // carousel's hundred painted
+                        // labels, so one message's last
+                        // card never shares an element id
+                        // with the next message's first.
+                        (id.0 as usize).saturating_mul(128).saturating_add(index),
+                    ))
+                    .cursor_pointer(),
+            )
+            .on_click(move |_event, _window, app| {
+                let _ = weak_click.update(app, |this, cx| {
+                    cx.stop_propagation();
+                    on_action(this, action, cx);
+                });
+            })
+            .into_any_element()
+    } else {
+        inner.into_any_element()
+    };
+    div()
+        .mt(px(6.0))
+        .flex()
+        .flex_col()
+        .child(div().h(px(1.0)).bg(colors.border.gpui()))
+        .child(inner)
+        .into_any_element()
+}
+
 /// Poll body, the egui card anatomy whole: semibold
 /// question, the select hint under it, one row per
 /// option (13 pt check box, label, vote count at the
@@ -5265,13 +6844,19 @@ fn poll_body<T: 'static>(
                 .text_size(px(theme.type_scale.body))
                 .line_height(px(theme.type_scale.leading_body))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(poll.question.clone()),
+                .child(if poll.question.trim().is_empty() {
+                    message
+                        .typed_summary_label(locale)
+                        .unwrap_or_else(|| poll.question.clone())
+                } else {
+                    poll.question.clone()
+                }),
         )
         .child(
             div()
                 .pt(px(2.0))
                 .pb(px(theme.spacing.s2))
-                .text_size(px(13.0))
+                .text_size(px(theme.type_scale.caption))
                 .text_color(theme.colors.text_secondary.gpui())
                 .child(i18n::t(
                     if poll.multiple { "poll.select_multiple" } else { "poll.select_one" },
@@ -5319,7 +6904,10 @@ fn poll_option_row<T: 'static>(
     } else {
         None
     };
-    let share = votes as f32 / total as f32;
+    // A poll nobody voted in yet has no share to
+    // paint: zero over zero would hand the bar a
+    // NaN width instead of an empty track.
+    let share = if total == 0 { 0.0 } else { (votes as f32 / total as f32).clamp(0.0, 1.0) };
     let id = message.id;
     let weak_click = weak.clone();
     let node = if poll.multiple {
@@ -5329,7 +6917,7 @@ fn poll_option_row<T: 'static>(
     };
     node.apply(
         div()
-            .id(("poll-option", (id.0 as usize) * 16 + index))
+            .id(("poll-option", (id.0 as usize).saturating_mul(16).saturating_add(index)))
             .min_h(px(36.0))
             .flex()
             .cursor_pointer()
@@ -5337,7 +6925,7 @@ fn poll_option_row<T: 'static>(
                 div().w(px(21.0)).flex_none().pt(px(2.0)).child(
                     div()
                         .size(px(13.0))
-                        .rounded(px(3.0))
+                        .rounded(px(theme.radius.tiny))
                         .border_1()
                         .border_color(colors.text_secondary.gpui())
                         .flex()
@@ -5381,7 +6969,11 @@ fn poll_option_row<T: 'static>(
                             .child(
                                 div()
                                     .h(px(4.0))
-                                    .w(px((card_w - 21.0).max(0.0) * share))
+                                    .w(px(if card_w.is_finite() {
+                                        ((card_w - 21.0).max(0.0) * share).min(16_384.0)
+                                    } else {
+                                        0.0
+                                    }))
                                     .rounded_full()
                                     .bg(colors.accent.gpui()),
                             ),
@@ -5442,12 +7034,40 @@ fn poll_votes_block<T: 'static>(
     if open {
         // Every exposed ballot, mine built from my_votes
         // under the catalog self name, the egui voter
-        // list; no ballot, no row.
-        let mut voters: Vec<(String, Vec<usize>)> = poll.voters.clone();
-        if !poll.my_votes.is_empty() {
-            voters.push((i18n::t("profile.you", locale).to_owned(), poll.my_votes.clone()));
-        }
-        for (voter, picks) in voters {
+        // list; no ballot, no row. The ballots paint by
+        // reference: a large group's voter roster must
+        // not deep-clone every name and pick list on
+        // each paint of the open list.
+        let mine = (!poll.my_votes.is_empty())
+            .then(|| (i18n::t("profile.you", locale), poll.my_votes.as_slice()));
+        // Other voters paint through the avatar facade
+        // whole: the landed photo, the loading disc
+        // while its fetch stands, or the default form
+        // tinted by the wire identity seed the ballot
+        // carried, never a name seed beside a known
+        // address. My row keeps the standing form.
+        let voters = poll
+            .voters
+            .iter()
+            .map(|voter| {
+                (
+                    voter.label.as_str(),
+                    voter.picks.as_slice(),
+                    Some(crate::avatar::seeded_bytes_state(
+                        theme,
+                        &voter.label,
+                        crate::avatar::AvatarKind::Person,
+                        &crate::avatar::avatar_photo_state(
+                            voter.photo.as_ref(),
+                            voter.photo_loading,
+                        ),
+                        18.0,
+                        voter.avatar_seed,
+                    )),
+                )
+            })
+            .chain(mine.map(|(label, picks)| (label, picks, None)));
+        for (voter, picks, seat) in voters {
             let pick_labels: Vec<&str> = picks
                 .iter()
                 .filter_map(|pick| poll.options.get(*pick).map(|(label, _)| label.as_str()))
@@ -5458,20 +7078,22 @@ fn poll_votes_block<T: 'static>(
                     .flex()
                     .items_center()
                     .gap(px(theme.spacing.s1_5))
-                    .child(crate::avatar::element(
-                        theme,
-                        &voter,
-                        crate::avatar::AvatarKind::Person,
-                        None,
-                        18.0,
-                    ))
+                    .child(seat.unwrap_or_else(|| {
+                        crate::avatar::element(
+                            theme,
+                            voter,
+                            crate::avatar::AvatarKind::Person,
+                            None,
+                            18.0,
+                        )
+                    }))
                     .child(
                         div()
                             .flex_1()
                             .overflow_hidden()
                             .truncate()
                             .text_size(px(theme.type_scale.caption))
-                            .child(voter),
+                            .child(voter.to_owned()),
                     )
                     .when(!pick_labels.is_empty(), |row_el| {
                         row_el.child(
@@ -5580,12 +7202,12 @@ fn event_body<T: 'static>(
             let (_, month, day) = civil_from_wall_minutes(event.start_wall_minutes);
             tile.child(
                 div()
-                    .text_size(px(10.0))
+                    .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_secondary.gpui())
                     .child(i18n::month_name(locale, month).chars().take(3).collect::<String>()),
             )
             .child(
-                div().text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD).child(day.to_string()),
+                div().text_size(px(theme.type_scale.body)).font_weight(FontWeight::SEMIBOLD).child(day.to_string()),
             )
         });
     let mut body = div()
@@ -5602,7 +7224,13 @@ fn event_body<T: 'static>(
                         div()
                             .text_size(px(theme.type_scale.body))
                             .line_height(px(theme.type_scale.leading_body))
-                            .child(event.name.clone()),
+                            .child(if event.name.trim().is_empty() {
+                                message
+                                    .typed_summary_label(locale)
+                                    .unwrap_or_else(|| event.name.clone())
+                            } else {
+                                event.name.clone()
+                            }),
                     )
                     .when_some(event_when_line(event, locale), |col, when| {
                         col.child(
@@ -5741,7 +7369,7 @@ fn event_rsvp_row<T: 'static>(
             a11y::radio(i18n::t(key, locale), selected, index + 1, 3)
                 .apply(
                     div()
-                        .id(("event-rsvp", (id.0 as usize) * 4 + index))
+                        .id(("event-rsvp", (id.0 as usize).saturating_mul(4).saturating_add(index)))
                         .flex_1()
                         .flex()
                         .items_center()
@@ -5786,7 +7414,7 @@ fn event_guest_stepper<T: 'static>(
         a11y::button(label)
             .apply(
                 div()
-                    .id(("event-guests", (id.0 as usize) * 2 + usize::from(delta > 0)))
+                    .id(("event-guests", (id.0 as usize).saturating_mul(2).saturating_add(usize::from(delta > 0))))
                     .size(px(26.0))
                     .flex_none()
                     .rounded_full()
@@ -5856,6 +7484,12 @@ fn meta_line(theme: Theme, message: &Message, locale: Locale, overlay: bool) -> 
     if message.starred {
         line = line.child(icons::element_selected(Icon::Star, icons::SIZE_BADGE, meta_color));
     }
+    if message.kept {
+        // The kept bookmark beside the time, the
+        // native mark on a disappearing message kept
+        // in the chat.
+        line = line.child(icons::element_selected(Icon::Bookmark, icons::SIZE_BADGE, meta_color));
+    }
     if failed {
         line = line.child(div().child(i18n::t("message.not_sent", locale)));
     }
@@ -5872,7 +7506,7 @@ fn meta_line(theme: Theme, message: &Message, locale: Locale, overlay: bool) -> 
             color
         };
         if let Some(ticks) = ticks {
-            line = line.child(icons::element_resting(ticks, icons::SIZE_BADGE, color));
+            line = line.child(icons::element_resting(ticks, META_GLYPH, color));
         }
     }
     line
@@ -5894,32 +7528,121 @@ fn tick_icon(status: MessageStatus, theme: Theme) -> (Option<Icon>, crate::theme
 
 /// The tally label inside the reaction pill: each emoji
 /// with its count when more than one actor stands on it,
-/// the native pill (`\u{2764}\u{fe0f} 2 \u{1f44d}`).
+/// the native pill (`\u{2764}\u{fe0f} 2 \u{1f44d}`). The
+/// fold ignores the variation selector, the status
+/// viewers sheet rule: the bare heart some clients send
+/// (U+2764) and the emoji-presentation heart the quick
+/// strip sends (U+2764 U+FE0F) are one tally, painted in
+/// the variation-selector form, because the bare form
+/// asks the text face for a glyph it may not carry and
+/// paints tofu in the pill. An empty glyph is a removal
+/// on the wire and a zero count stands for nobody:
+/// neither paints.
 #[must_use]
 pub fn reaction_tally_label(reactions: &[(String, u32)]) -> String {
-    reactions
-        .iter()
-        .map(|(emoji, count)| if *count > 1 { format!("{emoji} {count}") } else { emoji.clone() })
-        .collect::<Vec<_>>()
-        .join(" ")
+    reaction_tally_text(reactions).0
 }
 
-/// Reaction pill hanging below the bubble's sender-side
-/// edge, carrying the whole tally.
-fn reaction_pill(theme: Theme, reactions: &[(String, u32)], outgoing: bool) -> Div {
+/// The tally label with the byte range of each emoji in
+/// it, built in one pass so the ranges can never drift
+/// from the label. The pill shapes each emoji range
+/// against the color emoji family itself
+/// ([`crate::emoji_font::emoji_family`]), the rich text
+/// mono override pattern, and leaves the counts on the
+/// text face: WhatsApp paints the chip as a small emoji
+/// beside its count, and a fallback list alone never
+/// gets there, because a text face carrying U+2764
+/// shapes the heart monochrome without ever asking the
+/// color face, while the thumbs up beside it paints
+/// tofu whenever that face was never registered.
+#[must_use]
+pub fn reaction_tally_text(reactions: &[(String, u32)]) -> (String, Vec<std::ops::Range<usize>>) {
+    let bare = |glyph: &str| glyph.chars().filter(|c| *c != '\u{fe0f}').collect::<String>();
+    let mut merged: Vec<(String, u32)> = Vec::new();
+    for (emoji, count) in reactions {
+        if emoji.is_empty() || *count == 0 {
+            continue;
+        }
+        let glyph = if emoji == "\u{2764}" { "\u{2764}\u{fe0f}" } else { emoji.as_str() };
+        let key = bare(glyph);
+        match merged.iter_mut().find(|(seen, _)| bare(seen) == key) {
+            Some((seen, total)) => {
+                *total = total.saturating_add(*count);
+                if !seen.contains('\u{fe0f}') && glyph.contains('\u{fe0f}') {
+                    *seen = glyph.to_owned();
+                }
+            }
+            None => merged.push((glyph.to_owned(), *count)),
+        }
+    }
+    let mut label = String::new();
+    let mut emoji_ranges = Vec::with_capacity(merged.len());
+    for (emoji, count) in &merged {
+        if !label.is_empty() {
+            label.push(' ');
+        }
+        let start = label.len();
+        label.push_str(emoji);
+        emoji_ranges.push(start..label.len());
+        if *count > 1 {
+            label.push(' ');
+            label.push_str(&count.to_string());
+        }
+    }
+    (label, emoji_ranges)
+}
+
+/// The painted height of the reaction pill: its
+/// hairline borders around one caption line, the egui
+/// strip's 18 pt pill whole. The caption leading is
+/// pinned on the pill itself, the system chip pattern,
+/// so this number is the layout height, not an
+/// estimate: unpinned, the text backend's default
+/// line box stands taller than the caption leading
+/// and the pill grows past its seat, which is how the
+/// chip in the `c587163f` capture reached back over
+/// the pinned banner divider and painted with its top
+/// cut flat at the stream's top edge.
+#[must_use]
+pub fn reaction_pill_height(theme: Theme) -> f32 {
+    2.0 + theme.type_scale.leading_caption
+}
+
+/// The reaction pill surface, shared by the bubble pill
+/// and the album strip so the two never drift. The tally
+/// paints as a styled text run, the bubble body pattern,
+/// each emoji range shaped against the color emoji
+/// family itself and the counts left on the text face,
+/// the native chip. The pill also carries the emoji font
+/// fallbacks on its own text style, the shell root
+/// pattern: a plain string child under a surface that
+/// never inherited the root fallbacks shapes the emoji
+/// against the text face alone and paints tofu, and the
+/// fallbacks stay the safety net under a run whose
+/// family the device does not carry.
+fn reaction_pill_surface(theme: Theme, reactions: &[(String, u32)]) -> Div {
     let colors = theme.colors;
-    let pill = div()
-        .absolute()
-        .bottom(px(-10.0))
+    let (label, emoji_ranges) = reaction_tally_text(reactions);
+    let mut pill = div()
         .px(px(6.0))
-        .py(px(2.0))
         .rounded_full()
         .border_1()
         .border_color(colors.hairline.gpui())
         .bg(colors.popup.gpui())
         .shadow_sm()
         .text_size(px(theme.type_scale.caption))
-        .child(reaction_tally_label(reactions));
+        .line_height(px(theme.type_scale.leading_caption))
+        .child(crate::emoji_font::emoji_styled_text(label, emoji_ranges));
+    pill.text_style().font_fallbacks = Some(crate::emoji_font::font_fallbacks());
+    pill
+}
+
+/// Reaction pill straddling the bubble's bottom edge
+/// on the sender side, half over the bubble and half
+/// hanging below it, carrying the whole tally.
+fn reaction_pill(theme: Theme, reactions: &[(String, u32)], outgoing: bool) -> Div {
+    let pill =
+        reaction_pill_surface(theme, reactions).absolute().bottom(px(-REACTION_PILL_OVERHANG));
     if outgoing {
         pill.right(px(theme.spacing.s2))
     } else {
@@ -5985,9 +7708,9 @@ fn scroll_pill<T: 'static>(
     on_action: ConversationHandler<T>,
 ) -> Stateful<Div> {
     let colors = theme.colors;
-    // No core i18n key for the scroll-to-bottom label yet; the
-    // unread count rides in the description through its keys.
-    let node = a11y::button("Scroll to bottom");
+    // The unread count rides in the description through
+    // its keys.
+    let node = a11y::button(i18n::t("conversation.scroll_to_bottom", locale));
     let node = if unread_below > 0 {
         node.with_description(i18n::plural(
             "conversation.unread_one",
@@ -6042,7 +7765,7 @@ fn scroll_pill<T: 'static>(
 
 /// No chat open: the native empty right side, centered mark and
 /// one line of guidance over the chat ground.
-fn empty_pane(theme: Theme, _locale: Locale) -> Div {
+fn empty_pane(theme: Theme, locale: Locale) -> Div {
     let colors = theme.colors;
     div()
         .flex_1()
@@ -6068,7 +7791,7 @@ fn empty_pane(theme: Theme, _locale: Locale) -> Div {
                 .text_color(colors.text_primary.gpui())
                 .text_size(px(theme.type_scale.title))
                 .line_height(px(theme.type_scale.leading_title))
-                .child("whatNext"),
+                .child("WhatNext"),
         )
         .child(
             div()
@@ -6078,8 +7801,7 @@ fn empty_pane(theme: Theme, _locale: Locale) -> Div {
                 .text_color(colors.text_secondary.gpui())
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
-                // No core i18n key for the empty-pane guidance yet.
-                .child("Select a chat to start messaging."),
+                .child(i18n::t("conversation.empty_guidance", locale)),
         )
         .child(
             div()
@@ -6089,8 +7811,7 @@ fn empty_pane(theme: Theme, _locale: Locale) -> Div {
                 .text_color(colors.text_faint.gpui())
                 .text_size(px(theme.type_scale.caption))
                 .child(icons::element_resting(Icon::Lock, icons::SIZE_ROW, colors.text_faint))
-                // No core i18n key for this line yet.
-                .child("End-to-end encrypted"),
+                .child(i18n::t("conversation.empty_encrypted", locale)),
         )
 }
 
@@ -6115,6 +7836,143 @@ mod tests {
     }
 
     #[test]
+    fn voice_bars_resample_a_large_waveform_into_the_painted_bars() {
+        // The bars match the collect-then-resample rule
+        // exactly, peak bucket by peak bucket, while the
+        // result never grows past the painted bar count
+        // however large the wire waveform stands.
+        let waveform: Vec<u8> = (0..100_000u32).map(|index| (index % 251) as u8).collect();
+        let levels: Vec<f32> = waveform
+            .iter()
+            .map(|byte| 0.12 + f32::from(*byte) / 255.0 * 0.88)
+            .collect();
+        assert_eq!(
+            voice_bars(Some(&waveform)).as_slice(),
+            crate::voice::resample_bars(&levels, crate::voice::WAVEFORM_BARS).as_slice()
+        );
+        assert_eq!(voice_bars(Some(&waveform)).len(), crate::voice::WAVEFORM_BARS);
+        // One byte past the painted count keeps the
+        // bucket bounds the resample rule names, the
+        // loud second byte peaking the second bar
+        // alone, and a waveform standing exactly at
+        // the count maps byte for byte.
+        let mut past = [0_u8; crate::voice::WAVEFORM_BARS + 1];
+        past[1] = 255;
+        let past_bars = voice_bars(Some(&past));
+        assert_eq!(past_bars[0], 0.12);
+        assert_eq!(past_bars[1], 1.0);
+        assert!(past_bars[2..].iter().all(|level| *level == 0.12));
+        let exact = [255_u8; crate::voice::WAVEFORM_BARS];
+        assert!(voice_bars(Some(&exact)).iter().all(|level| *level == 1.0));
+        let short = voice_bars(Some(&[255, 0]));
+        assert_eq!(short.len(), crate::voice::WAVEFORM_BARS);
+        assert_eq!(short[0], 1.0);
+        assert_eq!(short[1], 0.12);
+        assert!(
+            short[2..].iter().all(|level| *level == 0.0),
+            "a short waveform pads with empty bars"
+        );
+        assert_eq!(voice_bars(None), [0.3; crate::voice::WAVEFORM_BARS]);
+        assert_eq!(voice_bars(Some(&[])), [0.3; crate::voice::WAVEFORM_BARS]);
+    }
+
+    #[test]
+    fn older_history_scroll_arms_away_and_triggers_at_the_top() {
+        use OlderHistoryScroll::{Arm, Hold, Trigger};
+        // The threshold zone: the top standing on any
+        // of the first three rows triggers, so the page
+        // is asked with rows still above the reading
+        // position instead of at the hard top.
+        for row in 0..=OLDER_HISTORY_TRIGGER_ROW {
+            assert_eq!(older_history_scroll(row, 0.0), Trigger, "row {row}");
+            assert_eq!(
+                older_history_scroll(row, OLDER_HISTORY_TRIGGER_OFFSET),
+                Trigger,
+                "row {row} at the offset edge"
+            );
+        }
+        // One tall top row never widens the zone
+        // without bound: past the offset edge the
+        // standing holds until the scroll nears the
+        // row's own top.
+        assert_eq!(older_history_scroll(0, OLDER_HISTORY_TRIGGER_OFFSET + 0.5), Hold);
+        assert_eq!(older_history_scroll(2, 400.0), Hold);
+        // Between the zones the latch holds, so jitter
+        // neither re-arms nor re-asks.
+        for row in (OLDER_HISTORY_TRIGGER_ROW + 1)..OLDER_HISTORY_ARM_ROW {
+            assert_eq!(older_history_scroll(row, 0.0), Hold, "row {row}");
+        }
+        // Well away from the top the trigger re-arms,
+        // whatever the offset inside that row.
+        assert_eq!(older_history_scroll(OLDER_HISTORY_ARM_ROW, 0.0), Arm);
+        assert_eq!(older_history_scroll(500, 12.0), Arm);
+        assert_eq!(older_history_scroll(500, 400.0), Arm);
+        // A stray offset never moves the latch.
+        assert_eq!(older_history_scroll(0, f32::NAN), Hold);
+        assert_eq!(older_history_scroll(500, f32::INFINITY), Hold);
+        assert_eq!(older_history_scroll(0, -1.0), Hold);
+        // The latch sequence the shell runs over these
+        // standings: opening arms, the zone asks once
+        // and disarms, resting in the zone never asks
+        // again, the hold band never re-arms, and only
+        // scrolling well away arms the next ask. A
+        // landed page disarms the same way, so the
+        // splice moving the top below the arm row is
+        // what arms the page after it.
+        let mut armed = true;
+        let mut asks = 0;
+        fn step(row: usize, offset: f32, armed: &mut bool, asks: &mut i32) {
+            match older_history_scroll(row, offset) {
+                OlderHistoryScroll::Arm => *armed = true,
+                OlderHistoryScroll::Hold => {}
+                OlderHistoryScroll::Trigger => {
+                    if std::mem::replace(armed, false) {
+                        *asks += 1;
+                    }
+                }
+            }
+        }
+        step(40, 0.0, &mut armed, &mut asks);
+        step(5, 0.0, &mut armed, &mut asks);
+        step(3, 0.0, &mut armed, &mut asks);
+        step(2, 30.0, &mut armed, &mut asks);
+        assert_eq!(asks, 1, "entering the zone asks once");
+        step(1, 0.0, &mut armed, &mut asks);
+        step(0, 0.0, &mut armed, &mut asks);
+        step(4, 0.0, &mut armed, &mut asks);
+        step(2, 0.0, &mut armed, &mut asks);
+        assert_eq!(asks, 1, "resting in the zone never re-asks");
+        step(OLDER_HISTORY_ARM_ROW, 0.0, &mut armed, &mut asks);
+        step(2, 0.0, &mut armed, &mut asks);
+        assert_eq!(asks, 2, "scrolling away re-arms the next ask");
+        // The prepend anchor reckoning the shell
+        // splices by: a pure page above the standing
+        // first message answers its row delta, the
+        // loading row retiring in the same rebuild
+        // already netted out.
+        assert_eq!(prepended_row_delta(50, 100, 2, 52), Some(50));
+        assert_eq!(prepended_row_delta(51, 100, 3, 52), Some(49));
+        // Any other shape resets whole: an append, a
+        // deletion, a same-length rebuild, a shrink,
+        // and a first message that moved without the
+        // stream gaining exactly those rows.
+        assert_eq!(prepended_row_delta(50, 51, 2, 2), None);
+        assert_eq!(prepended_row_delta(50, 60, 2, 5), None);
+        assert_eq!(prepended_row_delta(50, 50, 2, 2), None);
+        assert_eq!(prepended_row_delta(50, 40, 2, 0), None);
+        assert_eq!(prepended_row_delta(50, 60, 5, 2), None);
+        // The boundary pill names the oldest loaded
+        // day in the standing locale.
+        let oldest = 1_700_000_300 / 60;
+        let label = history_boundary_label(oldest, oldest + 30 * 24 * 60, Locale::En);
+        assert!(
+            label.starts_with("Use WhatsApp on your phone to see messages from before "),
+            "{label}"
+        );
+        assert!(!label.contains("{date}"), "{label}");
+    }
+
+    #[test]
     fn floating_date_pill_stands_whole_below_the_header() {
         // Points: header 64, stream at its bottom edge,
         // pill top pad 12, chip 30 tall (6 + 6 padding,
@@ -6132,6 +7990,45 @@ mod tests {
     }
 
     #[test]
+    fn reaction_pill_straddles_the_bubble_edge_inside_its_row() {
+        // The egui strip whole: an 18 pt pill, half over
+        // the bubble's bottom edge and half hanging
+        // below it, inside the reacted row's 12 pt
+        // after-space with 3 pt to spare before the
+        // next bubble. The height is the pinned caption
+        // leading plus the hairlines, never the text
+        // backend's default line box, so the chip cannot
+        // grow back over the pinned banner divider the
+        // way the unpinned pill did in the c587163f
+        // capture, its top cut flat at the stream edge.
+        let theme = Theme::dark();
+        assert_eq!(reaction_pill_height(theme), 18.0);
+        assert_eq!(REACTION_PILL_OVERHANG * 2.0, reaction_pill_height(theme));
+        assert_eq!(bubble_bottom_gap(false, true), 12.0);
+        assert_eq!(bubble_bottom_gap(false, true) - REACTION_PILL_OVERHANG, 3.0);
+        // The surface pins that leading and carries no
+        // vertical padding of its own, so the painted
+        // pill stands at the height above on the bubble
+        // and on the album strip alike.
+        let source = include_str!(concat!("conversation", ".rs"));
+        let surface = source
+            .split("fn reaction_pill_surface")
+            .nth(1)
+            .and_then(|rest| rest.split("fn reaction_pill(").next())
+            .expect("the reaction pill surface stands in this file");
+        assert!(
+            surface.contains(".line_height(px(theme.type_scale.leading_caption))"),
+            "the pill pins the caption leading"
+        );
+        assert!(!surface.contains(".py("), "the pill carries no vertical padding");
+        assert_eq!(
+            source.matches(concat!("bottom(px(-REACTION_PILL_", "OVERHANG))")).count(),
+            2,
+            "the bubble pill and the album strip hang by the one overhang"
+        );
+    }
+
+    #[test]
     fn floating_date_label_follows_the_topmost_visible_day() {
         let rows = vec![
             ConversationRow::DateChip("Yesterday".to_owned()),
@@ -6139,7 +8036,12 @@ mod tests {
             ConversationRow::DateChip("Today".to_owned()),
             ConversationRow::UnreadDivider(2),
         ];
-        let pad = Theme::dark().spacing.s3;
+        // The first chip row carries the stream's top
+        // step; a later chip row carries none, the
+        // previous bubble's after-space stands there.
+        let pad = date_chip_top_pad(0);
+        assert_eq!(pad, SEPARATOR_GAP);
+        assert_eq!(date_chip_top_pad(2), 0.0);
         // Chip row on top, offset inside its pad: the
         // in-flow pill is whole, no floating duplicate.
         assert_eq!(floating_date_label(&rows, 0, 0.0, pad), None);
@@ -6149,7 +8051,7 @@ mod tests {
         assert_eq!(floating_date_label(&rows, 0, pad + 1.0, pad), Some("Yesterday"));
         // A later row on top carries its most recent day.
         assert_eq!(floating_date_label(&rows, 1, 0.0, pad), Some("Yesterday"));
-        assert_eq!(floating_date_label(&rows, 2, 0.0, pad), None);
+        assert_eq!(floating_date_label(&rows, 2, 0.0, date_chip_top_pad(2)), None);
         assert_eq!(floating_date_label(&rows, 3, 0.0, pad), Some("Today"));
         // A stale index clamps; empty or non-finite
         // scroll state shows nothing.
@@ -6167,19 +8069,19 @@ mod tests {
             ConversationRow::UnreadDivider(2),
         ];
         let theme = Theme::dark();
-        let pad = theme.spacing.s3;
+        let pad = date_chip_top_pad(0);
         let chip_height = system_chip_height(theme);
-        // The chip row is 46 pt: the 12 pt top pad, the
-        // 30 pt chip, the 4 pt bottom pad. The floating
-        // pill spans 12..42 under the stream's top edge,
-        // and the in-flow chip's bottom edge sits at
-        // 42 minus the scroll offset, so without
-        // suppression the same day would paint twice for
-        // every offset in 12..42.
-        assert_eq!(pad, 12.0);
+        // The first chip row is 46 pt: the 8 pt top
+        // step, the 30 pt chip, the 8 pt after-space.
+        // The floating pill spans 12..42 under the
+        // stream's top edge, and the in-flow chip's
+        // bottom edge sits at 38 minus the scroll
+        // offset, so without suppression the same day
+        // would paint twice for every offset in 8..38.
+        assert_eq!(pad, 8.0);
         assert_eq!(chip_height, 30.0);
-        assert_eq!(pad + chip_height + theme.spacing.s1, 46.0);
-        assert_eq!(pad + chip_height, 42.0);
+        assert_eq!(pad + chip_height + SEPARATOR_GAP, 46.0);
+        assert_eq!(pad + chip_height, 38.0);
         // Painted pills for one chip row under the render
         // rule: the floating pill when the state stands,
         // plus the in-flow chip unless the state names
@@ -6200,12 +8102,12 @@ mod tests {
         // Inside the window the floating pill stands for
         // row 0 while that chip would still be partly
         // visible in flow, down to its bottom edge flush
-        // with the stream's top edge at offset 42. The
+        // with the stream's top edge at offset 38. The
         // state names row 0, so its in-flow paint is the
         // empty spacer and exactly one pill paints. The
         // spacer carries the chip height inside the same
         // system row pads, keeping the row at 46 pt.
-        for offset in [pad + 0.5, 27.0, 41.5, 42.0] {
+        for offset in [pad + 0.5, 27.0, 37.5, 38.0] {
             assert!(pad + chip_height - offset >= 0.0);
             let state = floating_date_chip(&rows, 0, offset, pad);
             assert_eq!(state, Some((0, "Yesterday")));
@@ -6217,14 +8119,14 @@ mod tests {
         assert_eq!(state, Some((0, "Yesterday")));
         assert_eq!(painted(state, 0), 1);
         // The next day's chip then stands whole in flow
-        // with no floating pill, and past its own pad the
-        // floating pill stands for that exact row.
-        for offset in [0.0, pad] {
-            let state = floating_date_chip(&rows, 2, offset, pad);
-            assert_eq!(state, None);
-            assert_eq!(painted(state, 2), 1);
-        }
-        let state = floating_date_chip(&rows, 2, pad + 0.5, pad);
+        // with no floating pill; it carries no top pad
+        // of its own, so any scroll into its row hands
+        // the day to the floating pill for that row.
+        let later_pad = date_chip_top_pad(2);
+        let state = floating_date_chip(&rows, 2, 0.0, later_pad);
+        assert_eq!(state, None);
+        assert_eq!(painted(state, 2), 1);
+        let state = floating_date_chip(&rows, 2, later_pad + 0.5, later_pad);
         assert_eq!(state, Some((2, "Today")));
         assert_eq!(painted(state, 2), 1);
     }
@@ -6253,18 +8155,17 @@ mod tests {
             ConversationRow::DateChip("Today".to_owned()),
             ConversationRow::UnreadDivider(2),
         ];
-        let pad = Theme::dark().spacing.s3;
+        let pad = date_chip_top_pad(0);
         for (top, offset, chip_ix) in [
             (0, 0.0, 0),
             (0, pad, 0),
             (0, pad + 0.5, 0),
             (1, 0.0, 0),
             (2, 0.0, 2),
-            (2, pad, 2),
-            (2, pad + 0.5, 2),
+            (2, 0.5, 2),
             (3, 0.0, 2),
         ] {
-            let state = floating_date_chip(&rows, top, offset, pad);
+            let state = floating_date_chip(&rows, top, offset, date_chip_top_pad(top));
             let floating_node = state.map(|(ix, _label)| ix);
             let in_flow_node = (floating_node != Some(chip_ix)).then_some(chip_ix);
             let representations =
@@ -6325,6 +8226,32 @@ mod tests {
             shown_photo_ids(&rows),
             vec![MessageId(1), MessageId(2), MessageId(5), MessageId(7), MessageId(8)]
         );
+        // A round video note between photos stands as
+        // its own bubble and breaks the run: the photo
+        // before it stands alone and the pair after it
+        // opens its own album, so the note never paints
+        // as a rectangular album tile.
+        let mut note = photo(10, alex(), 201);
+        note.kind = MessageKind::Video;
+        note.video_note = true;
+        let messages =
+            [photo(9, alex(), 200), note, photo(11, alex(), 202), photo(12, alex(), 203)];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let rows = build_rows(&chat, &refs, 300, None);
+        let albums: Vec<Vec<MessageId>> = rows
+            .iter()
+            .filter_map(|row| match row {
+                ConversationRow::Album(items) => {
+                    Some(items.iter().map(|item| item.message.id).collect())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(albums, vec![vec![MessageId(11), MessageId(12)]]);
+        assert!(rows.iter().any(|row| matches!(
+            row,
+            ConversationRow::Message(item) if item.message.id == MessageId(10)
+        )));
     }
 
     #[test]
@@ -6371,6 +8298,9 @@ mod tests {
         // The album grid keeps full size at desktop
         // widths and shrinks with a narrow stream.
         assert_eq!(album_grid(900.0, 620.0), (166.0, 124.0, 334.0));
+        assert_eq!(album_grid(f32::NAN, 620.0), (0.0, 0.0, 0.0));
+        assert_eq!(album_grid(900.0, f32::INFINITY), (449.0, 449.0 * 124.0 / 166.0, 900.0));
+        assert_eq!(album_grid(f32::INFINITY, f32::INFINITY), (166.0, 124.0, 334.0));
         let (tile_w, tile_h, grid_w) = album_grid(300.0, 216.0);
         assert_eq!(grid_w, 216.0);
         assert!((tile_h - tile_w * 124.0 / 166.0).abs() < 0.01);
@@ -6395,6 +8325,16 @@ mod tests {
     }
 
     #[test]
+    fn list_opener_label_falls_back_when_the_wire_named_none() {
+        // The sender's button text stands whole; an
+        // empty wire label falls back to the localized
+        // opener, so the sections stay reachable.
+        assert_eq!(list_opener_label("View trails", Locale::En), "View trails");
+        assert_eq!(list_opener_label("", Locale::En), "View list");
+        assert_eq!(list_opener_label("", Locale::Id), "Lihat daftar");
+    }
+
+    #[test]
     fn math_typesets_only_for_meta_ai_text_bodies() {
         let room = StreamRoom {
             margin: STREAM_MARGIN,
@@ -6406,6 +8346,8 @@ mod tests {
             search_term: "",
             date_chip_suppressed: false,
             index: 0,
+            spinner_now_ms: 0,
+            spinner_animated: false,
         };
         let row = |meta_ai: bool, kind: MessageKind, body: &str| {
             let mut message = Message::outgoing(1, 1, body, 0);
@@ -6413,6 +8355,7 @@ mod tests {
             MessageRow {
                 message,
                 first_in_run: true,
+                last_in_run: true,
                 sender_name: None,
                 sender_color_slot: None,
                 avatar_column: false,
@@ -6477,6 +8420,17 @@ mod tests {
     }
 
     #[test]
+    fn audio_sub_line_states_duration_and_size_only_when_stated() {
+        let mut audio = Message::outgoing(1, 1, "MP3", 0);
+        audio.kind = MessageKind::Audio;
+        assert_eq!(audio_sub_line(&audio, Locale::En), "Audio file");
+        audio.voice_secs = 214;
+        assert_eq!(audio_sub_line(&audio, Locale::En), "3:34");
+        audio.document_size_bytes = 5_242_880;
+        assert_eq!(audio_sub_line(&audio, Locale::En), "3:34 \u{00b7} 5.0 MB");
+    }
+
+    #[test]
     fn document_caption_never_repeats_the_file_name() {
         // The uncaptioned shape: the body repeats the
         // file name the card already states, so no
@@ -6517,6 +8471,26 @@ mod tests {
         bare.document_name = Some("report.pdf".to_owned());
         let quote = resolve_quote(&[&bare], &reply, MessageId(4), Locale::Id);
         assert_eq!(quote.preview, "Dokumen: report.pdf");
+        // A quoted GIF, poll and event name their kind
+        // beside the caption, question and name, never
+        // as an ordinary video or plain text.
+        let mut gif = Message::outgoing(5, 1, "the loop", 0);
+        gif.kind = MessageKind::Video;
+        gif.gif_playback = true;
+        let quote = resolve_quote(&[&gif], &reply, MessageId(5), Locale::En);
+        assert_eq!(quote.preview, "GIF: the loop");
+        let mut poll = Message::outgoing(6, 1, "Lunch where?", 0);
+        poll.kind = MessageKind::Poll;
+        let quote = resolve_quote(&[&poll], &reply, MessageId(6), Locale::En);
+        assert_eq!(quote.preview, "Poll: Lunch where?");
+        let mut event = Message::outgoing(7, 1, "Trail day", 0);
+        event.kind = MessageKind::Event;
+        let quote = resolve_quote(&[&event], &reply, MessageId(7), Locale::Id);
+        assert_eq!(quote.preview, "Acara: Trail day");
+        let mut product = Message::outgoing(8, 1, "Demo Trail Shoes", 0);
+        product.kind = MessageKind::Product;
+        let quote = resolve_quote(&[&product], &reply, MessageId(8), Locale::En);
+        assert_eq!(quote.preview, "Product: Demo Trail Shoes");
     }
 
     #[test]
@@ -6642,6 +8616,52 @@ mod tests {
     }
 
     #[test]
+    fn header_title_ellipsizes_on_one_line() {
+        // A long group or chat title never wraps to a
+        // second line in the header: the title seat
+        // carries the one-line ellipsis pattern whole,
+        // ahead of the presence line below it.
+        let source = include_str!(concat!("conversation", ".rs"));
+        let header = source
+            .split("fn header<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn avatar(").next())
+            .expect("the conversation header stands in this file");
+        let nowrap_at = header.find(".whitespace_nowrap()").expect("the title never wraps");
+        let title_at = header.find(".child(title),").expect("the title text stands");
+        assert!(nowrap_at < title_at, "nowrap stands on the title seat");
+        let compact: String = header.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            compact.contains(".min_w(px(0.0)).overflow_hidden().truncate().whitespace_nowrap()"),
+            "the title seat carries the one-line ellipsis pattern whole"
+        );
+    }
+
+    #[test]
+    fn header_presence_ellipsizes_on_one_line() {
+        // A long presence line never wraps to a second
+        // line in the header: the presence seat carries
+        // the one-line ellipsis pattern whole.
+        let source = include_str!(concat!("conversation", ".rs"));
+        let header = source
+            .split("fn header<")
+            .nth(1)
+            .and_then(|rest| rest.split("fn avatar(").next())
+            .expect("the conversation header stands in this file");
+        let nowrap_at =
+            header.rfind(".whitespace_nowrap()").expect("the presence line never wraps");
+        let presence_at = header.find(".child(presence),").expect("the presence text stands");
+        assert!(nowrap_at < presence_at, "nowrap stands on the presence seat");
+        let compact: String = header.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            compact.contains(
+                ".min_w(px(0.0)).overflow_hidden().truncate().whitespace_nowrap().text_color(presence_color.gpui())"
+            ),
+            "the presence seat carries the one-line ellipsis pattern whole"
+        );
+    }
+
+    #[test]
     fn blocked_strip_stands_only_on_a_blocked_direct_chat() {
         let model = DemoModel::demo();
         let plain = model.chat(ChatId(1)).unwrap();
@@ -6729,6 +8749,14 @@ mod tests {
             selection_control_action(FOCUS_SELECTION_DELETE),
             Some(ConversationAction::SelectDelete)
         );
+        for id in [MessageId(0), MessageId(42), MessageId(u64::MAX)] {
+            let mut spelling = [0u8; 48];
+            assert_eq!(
+                selection_pick_spelling(id, &mut spelling),
+                selection_pick_focus_stop(id),
+                "the stack spelling stands the pick stop id"
+            );
+        }
         let pick = selection_pick_focus_stop(MessageId(42));
         assert_eq!(selection_pick_id(&pick), Some(MessageId(42)));
         assert_eq!(selection_control_action(&pick), None);
@@ -6796,6 +8824,104 @@ mod tests {
         assert_eq!(wash.hex, 0x21_c063);
         assert_eq!(wash.alpha, 70);
         assert_eq!(LOCATE_OVERLAY_EXPAND, 3.0);
+    }
+
+    #[test]
+    fn a_system_summary_breaks_the_run_and_carries_no_sender_seat() {
+        // A pin notice between two bubbles from one
+        // sender: the chip row stands as a message row
+        // with no sender name or avatar column, and the
+        // bubbles around it close and open their runs,
+        // the egui system row whole.
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(1)).unwrap().clone();
+        let theirs = |id: u64, sent_at: i64| {
+            let mut message = Message::outgoing(id, 1, "hi", sent_at);
+            message.sender = Sender::Other("Ana".to_owned());
+            message
+        };
+        let mut pin = theirs(2, 101);
+        pin.kind = MessageKind::System;
+        pin.body = "Pinned a message".to_owned();
+        let messages = [theirs(1, 100), pin, theirs(3, 102)];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let rows = build_rows_localized(&chat, &refs, 200, None, Locale::En, None);
+        let bubbles: Vec<&MessageRow> = rows
+            .iter()
+            .filter_map(|row| match row {
+                ConversationRow::Message(row) => Some(row.as_ref()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(bubbles.len(), 3);
+        assert_eq!(bubbles[1].message.kind, MessageKind::System);
+        assert_eq!(bubbles[1].message.body, "Pinned a message");
+        assert!(bubbles[1].sender_name.is_none());
+        assert!(!bubbles[1].avatar_column);
+        assert!(bubbles[0].last_in_run, "the chip closes the run before it");
+        assert!(bubbles[2].first_in_run, "the chip opens a fresh run after it");
+        // The chip never anchors or consumes the unread
+        // divider, the notice rule.
+        let divider = unread_divider_for(1, &refs).expect("one unread anchors");
+        assert_eq!(divider.first_unread_id, MessageId(3));
+    }
+
+    #[test]
+    fn a_long_system_chip_wraps_at_the_native_share_centered() {
+        // The native measure: 85 percent of the stream
+        // width between the margins, the egui event pill
+        // whole. A phone pane wraps the long demo label
+        // over several lines; a wide pane keeps the same
+        // share instead of stretching edge to edge.
+        assert_eq!(system_chip_wrap_width(390.0, 10.0), 314.5);
+        assert!((system_chip_wrap_width(1200.0, 66.0) - 907.8).abs() < 0.01);
+        assert_eq!(system_chip_wrap_width(390.0, 0.0), 331.5);
+        // An unknown or stray pane keeps the notice
+        // card fallback, and a stray margin rests at
+        // zero instead of eating the whole stream.
+        assert_eq!(system_chip_wrap_width(0.0, 10.0), 560.0);
+        assert_eq!(system_chip_wrap_width(f32::NAN, 10.0), 560.0);
+        assert_eq!(system_chip_wrap_width(390.0, f32::NAN), 331.5);
+        assert_eq!(system_chip_wrap_width(100.0, 60.0), 0.0);
+        // The painted chip wraps and centers: no
+        // truncation, no nowrap, the family padding and
+        // corner, the caption leading each wrapped line
+        // grows by. The short date chip keeps its
+        // one-line seat for the floating pill.
+        let source = include_str!(concat!("conversation", ".rs"));
+        let chip = source
+            .split("fn system_notice_chip")
+            .nth(1)
+            .and_then(|rest| rest.split("fn unread_divider_row").next())
+            .expect("the system notice chip stands in this file");
+        assert!(chip.contains(".text_center()"), "the label centers on every line");
+        assert!(chip.contains("system_chip_wrap_width"), "the chip caps at the native share");
+        assert!(chip.contains(".px(px(theme.spacing.s3))"), "12 pt side padding stands");
+        assert!(chip.contains(".py(px(theme.spacing.s1_5))"), "6 pt vertical padding stands");
+        assert!(!chip.contains(".truncate()"), "a long label never truncates");
+        assert!(!chip.contains("whitespace_nowrap"), "a long label wraps");
+        assert!(!chip.contains("overflow_hidden"), "wrapped lines stay painted");
+        // The labelled demo fixture carries the long
+        // English chip in the group, filed as a system
+        // row with no sender seat, and the group's last
+        // message still names the preview.
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(2)).unwrap().clone();
+        let messages = model.messages_for(ChatId(2));
+        let rows = build_rows(&chat, &messages, model.now_minutes(), None);
+        let chip_row = rows
+            .iter()
+            .filter_map(|row| match row {
+                ConversationRow::Message(row) => Some(row.as_ref()),
+                _ => None,
+            })
+            .find(|row| row.message.kind == MessageKind::System)
+            .expect("the demo group carries the long system chip");
+        assert!(chip_row.message.body.len() > 100, "{}", chip_row.message.body);
+        assert!(chip_row.message.body.contains("pinned a message"));
+        assert!(chip_row.sender_name.is_none());
+        assert!(!chip_row.avatar_column);
+        assert_eq!(model.last_message(ChatId(2)).map(|m| m.id), Some(MessageId(7)));
     }
 
     #[test]
@@ -6897,6 +9023,17 @@ mod tests {
         // one run after the first of them.
         let firsts: Vec<bool> = bubbles.iter().map(|row| row.first_in_run).collect();
         assert_eq!(firsts, vec![true, true, true, false, false, false]);
+        // The after-space reads the run's last bubble:
+        // run closers and the reacted bubble keep the
+        // 12 pt gap, the run's middle bubbles the 2 pt
+        // step, never both spaces stacked.
+        let lasts: Vec<bool> = bubbles.iter().map(|row| row.last_in_run).collect();
+        assert_eq!(lasts, vec![true, true, false, false, false, true]);
+        let gaps: Vec<f32> = bubbles
+            .iter()
+            .map(|row| bubble_bottom_gap(row.last_in_run, !row.message.reactions.is_empty()))
+            .collect();
+        assert_eq!(gaps, vec![12.0, 12.0, 12.0, 2.0, 2.0, 12.0]);
         assert!(bubbles[1].message.starred);
         assert_eq!(
             bubbles[2].message.reactions,
@@ -6909,7 +9046,41 @@ mod tests {
         );
         let quote = bubbles[4].quote.as_ref().unwrap();
         assert_eq!(quote.sender, "You");
-        assert_eq!(quote.preview, "Rail 64, list 440, bubble radius 8.");
+        assert_eq!(quote.preview, "Dinner at my place on Saturday at seven.");
+        // The bare heart paints in emoji presentation,
+        // folds with its variation-selector form into one
+        // tally, and a removal glyph or zero count paints
+        // nothing, so the pill never shapes a bare text
+        // glyph against the text face.
+        assert_eq!(reaction_tally_label(&[("\u{2764}".to_owned(), 1)]), "\u{2764}\u{fe0f}");
+        assert_eq!(
+            reaction_tally_label(&[
+                ("\u{2764}".to_owned(), 1),
+                ("\u{2764}\u{fe0f}".to_owned(), 2),
+                (String::new(), 5),
+                ("\u{1f44d}".to_owned(), 0),
+            ]),
+            "\u{2764}\u{fe0f} 3"
+        );
+        // Each emoji range covers exactly its glyph in
+        // the label and never the count beside it, so
+        // the pill shapes the emoji against the color
+        // family and the count against the text face:
+        // the heart with its selector, then the thumbs
+        // up standing alone at count one.
+        let (label, ranges) = reaction_tally_text(&bubbles[2].message.reactions);
+        assert_eq!(label, "\u{2764}\u{fe0f} 2 \u{1f44d}");
+        assert_eq!(ranges, vec![0..6, 9..13]);
+        assert_eq!(&label[ranges[0].clone()], "\u{2764}\u{fe0f}");
+        assert_eq!(&label[ranges[1].clone()], "\u{1f44d}");
+        // A folded tally keeps one range, over the
+        // folded glyph alone.
+        let (label, ranges) = reaction_tally_text(&[
+            ("\u{2764}".to_owned(), 1),
+            ("\u{2764}\u{fe0f}".to_owned(), 2),
+        ]);
+        assert_eq!(label, "\u{2764}\u{fe0f} 3");
+        assert_eq!(ranges, vec![0..6]);
         // Direct chat: no sender name lines.
         assert!(bubbles.iter().all(|row| row.sender_name.is_none()));
     }
@@ -6929,11 +9100,27 @@ mod tests {
             })
             .collect();
         // Liam's text and poll share one run, my event
-        // carries no name, Sofia closes.
-        assert_eq!(names, vec![Some("Liam Carter"), None, None, Some("Sofia Reyes")]);
+        // carries no name, his interactive messages
+        // open a second run, the long demo system chip
+        // carries no sender name, Sofia closes.
+        assert_eq!(
+            names,
+            vec![
+                Some("Liam Carter"),
+                None,
+                None,
+                Some("Liam Carter"),
+                None,
+                None,
+                None,
+                Some("Liam Carter"),
+                Some("Sofia Reyes")
+            ]
+        );
         // Incoming group bubbles reserve the avatar
         // column; the disc paints on each run's last
-        // bubble, the poll for Liam's run.
+        // bubble, the poll for Liam's run. The system
+        // chip reserves no avatar seat at all.
         let seats: Vec<(bool, bool)> = rows
             .iter()
             .filter_map(|row| match row {
@@ -6941,7 +9128,20 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(seats, vec![(true, false), (true, true), (false, false), (true, true)]);
+        assert_eq!(
+            seats,
+            vec![
+                (true, false),
+                (true, true),
+                (false, false),
+                (true, false),
+                (true, false),
+                (true, true),
+                (false, false),
+                (true, true),
+                (true, true)
+            ]
+        );
     }
 
     #[test]
@@ -6980,8 +9180,9 @@ mod tests {
             .collect();
         // Both of Liam's run rows carry the landed photo
         // behind the one shared allocation, my own row
-        // keeps absent, and Sofia's seat loads instead of
-        // painting her initial while the fetch stands.
+        // and the system chip keep absent, and Sofia's
+        // seat loads instead of painting her silhouette
+        // while the fetch stands.
         assert!(matches!(
             states[0],
             AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
@@ -6991,13 +9192,25 @@ mod tests {
             AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
         ));
         assert!(matches!(states[2], AvatarPhotoBytes::Absent));
-        assert!(matches!(states[3], AvatarPhotoBytes::Loading));
+        assert!(matches!(
+            states[5],
+            AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
+        ));
+        assert!(matches!(states[6], AvatarPhotoBytes::Absent));
+        assert!(matches!(
+            states[7],
+            AvatarPhotoBytes::Photo(got) if std::sync::Arc::ptr_eq(got, &bytes)
+        ));
+        assert!(matches!(states[8], AvatarPhotoBytes::Loading));
         // The lookup ran only where a seat stands: never
-        // for my own bubble.
-        assert_eq!(looked_up.borrow().as_slice(), ["Liam Carter", "Liam Carter", "Sofia Reyes"]);
+        // for my own bubble or the system chip.
+        assert_eq!(
+            looked_up.borrow().as_slice(),
+            ["Liam Carter", "Liam Carter", "Liam Carter", "Liam Carter", "Liam Carter", "Liam Carter", "Sofia Reyes"]
+        );
         // An album stamps every item, because the card's
         // seat clones the first one: a loading sender
-        // never falls back to the initial there either.
+        // never falls back to the silhouette there either.
         let album = |id: u64, sent_at: i64| {
             let mut message = Message::outgoing(id, 2, "", sent_at);
             message.sender = Sender::Other("Sofia Reyes".to_owned());
@@ -7013,6 +9226,81 @@ mod tests {
         assert!(items.iter().all(|row| {
             row.avatar_column && matches!(row.sender_photo, AvatarPhotoBytes::Loading)
         }));
+    }
+
+    #[test]
+    fn poll_voter_seats_stamp_by_address_only_while_open() {
+        use crate::avatar::AvatarPhotoBytes;
+        use crate::model::PollVoter;
+        // The demo poll's voters carry no wire identity;
+        // the live ballot's voter carries the address and
+        // its identity seed. The stamp resolves by that
+        // address, only while the expansion stands open,
+        // and the addressless voter keeps its name-seeded
+        // default form with no lookup claimed.
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(2)).unwrap().clone();
+        let messages = model.messages_for(ChatId(2));
+        let mut rows = build_rows(&chat, &messages, model.now_minutes(), None);
+        let poll_row = rows
+            .iter_mut()
+            .filter_map(|row| match row {
+                ConversationRow::Message(row) => Some(row.as_mut()),
+                _ => None,
+            })
+            .find(|row| row.message.poll.is_some())
+            .expect("demo poll row");
+        poll_row.message.poll.as_mut().unwrap().voters.push(PollVoter {
+            label: "Ben".to_owned(),
+            picks: vec![0],
+            address: Some("10000000001@s.whatsapp.net".to_owned()),
+            avatar_seed: crate::avatar::seed_for_identity("10000000001@s.whatsapp.net"),
+            photo: None,
+            photo_loading: false,
+        });
+        let bytes: PhotoBytes = std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG);
+        let looked_up = std::cell::RefCell::new(Vec::new());
+        // Closed: no lookup, no stamp.
+        attach_poll_voter_photos(&mut rows, |address| {
+            looked_up.borrow_mut().push(address.to_owned());
+            AvatarPhotoBytes::Photo(bytes.clone())
+        });
+        assert!(looked_up.borrow().is_empty(), "a closed expansion asks nothing");
+        for row in rows.iter_mut().flat_map(|row| match row {
+            ConversationRow::Message(row) => Some(row.as_mut()),
+            _ => None,
+        }) {
+            if row.message.poll.is_some() {
+                row.poll_votes_open = true;
+            }
+        }
+        attach_poll_voter_photos(&mut rows, |address| {
+            looked_up.borrow_mut().push(address.to_owned());
+            AvatarPhotoBytes::Loading
+        });
+        assert_eq!(looked_up.borrow().as_slice(), ["10000000001@s.whatsapp.net"]);
+        let poll = rows
+            .iter()
+            .flat_map(|row| row.message_rows())
+            .find_map(|row| row.message.poll.as_ref())
+            .expect("demo poll");
+        let ben = poll.voters.iter().find(|voter| voter.label == "Ben").unwrap();
+        assert!(ben.photo.is_none() && ben.photo_loading, "the fetch stands, no silhouette");
+        assert_eq!(ben.avatar_seed, crate::avatar::seed_for_identity("10000000001@s.whatsapp.net"));
+        assert_ne!(ben.avatar_seed, crate::avatar::seed_for("Ben"));
+        let liam = poll.voters.iter().find(|voter| voter.label == "Liam Carter").unwrap();
+        assert!(liam.address.is_none() && liam.photo.is_none() && !liam.photo_loading);
+        assert_eq!(liam.avatar_seed, crate::avatar::seed_for("Liam Carter"));
+        // Landed bytes replace the loading disc whole.
+        attach_poll_voter_photos(&mut rows, |_| AvatarPhotoBytes::Photo(bytes.clone()));
+        let poll = rows
+            .iter()
+            .flat_map(|row| row.message_rows())
+            .find_map(|row| row.message.poll.as_ref())
+            .expect("demo poll");
+        let ben = poll.voters.iter().find(|voter| voter.label == "Ben").unwrap();
+        assert!(!ben.photo_loading);
+        assert!(matches!(&ben.photo, Some(got) if std::sync::Arc::ptr_eq(got, &bytes)));
     }
 
     #[test]
@@ -7050,6 +9338,21 @@ mod tests {
         assert!(matches!(states[0], AvatarPhotoBytes::Photo(_)));
         assert!(matches!(states[1], AvatarPhotoBytes::Loading));
         assert!(matches!(states[2], AvatarPhotoBytes::Absent));
+        // The tint seed keys on the same identity: the
+        // two same-name members wear their own identity
+        // tints, never one shared name tint, and only
+        // the unaddressed message keeps the name seed.
+        let seeds: Vec<u8> =
+            rows.iter().flat_map(|row| row.message_rows()).map(sender_avatar_seed).collect();
+        assert_eq!(
+            seeds,
+            vec![
+                crate::avatar::seed_for_identity("10000000001@s.whatsapp.net"),
+                crate::avatar::seed_for_identity("10000000002@s.whatsapp.net"),
+                crate::avatar::seed_for("Alex Example"),
+            ]
+        );
+        assert_ne!(seeds[0], seeds[1]);
     }
 
     #[test]
@@ -7282,13 +9585,18 @@ mod tests {
 
     #[test]
     fn stream_margin_follows_the_pane_width_clamp() {
-        // Phone single-pane and drawer-narrowed panes keep a
-        // small margin instead of the desktop 63.
-        assert!((stream_margin_for_width(360.0) - 19.8).abs() < 0.01);
+        // The egui side margin whole: a phone-width pane
+        // under 480 pt keeps the fixed 10 pt inset (the
+        // 7 pt tail still lands inside the pane), wider
+        // panes take 5.5 percent clamped into 14..=72.
+        assert_eq!(stream_margin_for_width(360.0), 10.0);
+        assert_eq!(stream_margin_for_width(479.0), 10.0);
+        assert!((stream_margin_for_width(480.0) - 26.4).abs() < 0.01);
         assert!((stream_margin_for_width(936.0) - 51.48).abs() < 0.01);
-        assert_eq!(stream_margin_for_width(200.0), 14.0);
+        assert_eq!(stream_margin_for_width(200.0), 10.0);
         assert_eq!(stream_margin_for_width(2000.0), 72.0);
         assert_eq!(stream_margin_for_width(f32::NAN), STREAM_MARGIN);
+        assert!(stream_margin_for_width(360.0) > TAIL_REACH);
     }
 
     #[test]
@@ -7300,7 +9608,11 @@ mod tests {
         assert_eq!(card_width_for_pane(POLL_W, 936.0, 0.0), POLL_W);
         assert_eq!(card_width_for_pane(EVENT_W, 936.0, 0.0), EVENT_W);
         let room = 360.0 - 2.0 * stream_margin_for_width(360.0) - 2.0 * BUBBLE_PAD_X;
-        assert_eq!(card_width_for_pane(POLL_W, 360.0, 0.0), room);
+        // The poll card fixed width stands narrower
+        // than the room, so it keeps its measure; a
+        // narrower pane caps it at the room instead.
+        assert_eq!(card_width_for_pane(POLL_W, 360.0, 0.0), POLL_W);
+        assert_eq!(card_width_for_pane(POLL_W, 340.0, 0.0), 304.0);
         assert_eq!(card_width_for_pane(EVENT_W, 360.0, 0.0), room);
         assert_eq!(
             card_width_for_pane(EVENT_W, 360.0, SENDER_AVATAR_SLOT),
@@ -7308,6 +9620,86 @@ mod tests {
         );
         assert_eq!(card_width_for_pane(EVENT_W, 0.0, 0.0), EVENT_W);
         assert_eq!(card_width_for_pane(EVENT_W, f32::NAN, 0.0), EVENT_W);
+    }
+
+    #[test]
+    fn carousel_cards_stand_two_per_row_at_the_native_width() {
+        // The egui carousel whole: a full row is two
+        // native 150 pt cards plus the 8 pt gap, and
+        // the cards yield together when the pane
+        // leaves less than the row measure, so the
+        // second card never paints past the edge.
+        assert_eq!(CAROUSEL_ROW_W, 308.0);
+        assert_eq!(carousel_card_width(CAROUSEL_ROW_W), 150.0);
+        assert_eq!(carousel_card_width(400.0), 150.0);
+        assert_eq!(carousel_card_width(200.0), 96.0);
+        assert_eq!(carousel_card_width(8.0), 0.0);
+        assert_eq!(carousel_card_width(0.0), 0.0);
+        assert_eq!(carousel_card_width(f32::NAN), 0.0);
+        // Two per row up to the painted cap; a lone
+        // last card keeps its own row.
+        assert_eq!(carousel_rows(0), 0);
+        assert_eq!(carousel_rows(1), 1);
+        assert_eq!(carousel_rows(2), 1);
+        assert_eq!(carousel_rows(3), 2);
+        assert_eq!(carousel_rows(4), 2);
+        assert_eq!(carousel_rows(10), 5);
+        assert_eq!(carousel_rows(25), 5);
+        // The flat choice index counts every button
+        // the payload carries card by card, so the
+        // painted caps never shift the label a tap
+        // names: the second card's first label stands
+        // past all twelve of the first card's, not
+        // past the ten that paint.
+        let counts = [12, 2, 1];
+        assert_eq!(carousel_choice_index(&counts, 0, 0), 0);
+        assert_eq!(carousel_choice_index(&counts, 0, 9), 9);
+        assert_eq!(carousel_choice_index(&counts, 1, 0), 12);
+        assert_eq!(carousel_choice_index(&counts, 1, 1), 13);
+        assert_eq!(carousel_choice_index(&counts, 2, 0), 14);
+        // The image tile stands only for a present
+        // non-blank label, trimmed, at the card's
+        // inner width in the media fallback
+        // proportion, yielding with the card and
+        // resting at no size on a stray measure.
+        assert_eq!(carousel_image_label(None), None);
+        assert_eq!(carousel_image_label(Some("")), None);
+        assert_eq!(carousel_image_label(Some("   ")), None);
+        assert_eq!(
+            carousel_image_label(Some("  Ridge at sunrise  ")),
+            Some("Ridge at sunrise")
+        );
+        assert_eq!(carousel_image_tile_size(150.0), (134.0, 134.0 * 200.0 / 300.0));
+        assert_eq!(carousel_image_tile_size(96.0), (80.0, 80.0 * 200.0 / 300.0));
+        assert_eq!(carousel_image_tile_size(16.0), (0.0, 0.0));
+        assert_eq!(carousel_image_tile_size(0.0), (0.0, 0.0));
+        assert_eq!(carousel_image_tile_size(f32::NAN), (0.0, 0.0));
+        assert_eq!(
+            carousel_image_tile_size(400.0),
+            (134.0, 134.0 * 200.0 / 300.0)
+        );
+        // Thumbnail bytes paint the tile even with no
+        // label to name them, a label alone paints the
+        // labelled placeholder, and bytes no format
+        // claims fall back to that placeholder instead
+        // of a broken picture. Neither bytes nor a
+        // label paints no tile at all.
+        let theme = Theme::dark();
+        assert!(carousel_image_tile(
+            theme,
+            None,
+            Some(crate::model::DEMO_MEDIA_PHOTO_JPEG),
+            150.0
+        )
+        .is_some());
+        assert!(carousel_image_tile(theme, Some("Ridge at sunrise"), None, 150.0).is_some());
+        assert!(
+            carousel_image_tile(theme, Some("Ridge at sunrise"), Some(b"not an image"), 150.0)
+                .is_some()
+        );
+        assert!(carousel_image_tile(theme, None, Some(b"not an image"), 150.0).is_none());
+        assert!(carousel_image_tile(theme, None, None, 150.0).is_none());
+        assert!(carousel_image_tile(theme, Some("   "), None, 150.0).is_none());
     }
 
     #[test]
@@ -7337,20 +9729,27 @@ mod tests {
     }
 
     #[test]
-    fn rows_carry_the_model_bytes_without_a_lookup() {
+    fn demo_media_rows_carry_their_thumbnail_fixtures() {
         let (_model, rows) = demo_rows();
         for row in &rows {
             if let ConversationRow::Message(row) = row {
-                if matches!(row.message.kind, MessageKind::Image | MessageKind::Video) {
-                    // The demo photo's and video poster's
-                    // labelled bytes ride the row straight
-                    // from the model, and the shared
-                    // sniffer claims them.
-                    let bytes = row.photo.as_deref().expect("image row carries model bytes");
-                    assert_eq!(bytes, crate::model::DEMO_PHOTO_PNG);
-                    assert!(crate::avatar::photo_source(bytes).is_some());
-                } else {
-                    assert!(row.photo.is_none(), "only tile kinds take bytes");
+                // The labelled thumbnail fixtures ride the
+                // demo media rows in the wire thumbnail
+                // field, so the photo and video tiles
+                // paint scenic previews the native way,
+                // never the undownloaded placeholder and
+                // never the stretched profile fixture.
+                // Every other row carries no media bytes.
+                match row.message.kind {
+                    MessageKind::Image => assert_eq!(
+                        row.photo.as_deref(),
+                        Some(crate::model::DEMO_MEDIA_PHOTO_JPEG)
+                    ),
+                    MessageKind::Video => assert_eq!(
+                        row.photo.as_deref(),
+                        Some(crate::model::DEMO_MEDIA_VIDEO_POSTER_JPEG)
+                    ),
+                    _ => assert!(row.photo.is_none(), "only media rows carry bytes"),
                 }
             }
         }
@@ -7369,6 +9768,122 @@ mod tests {
     }
 
     #[test]
+    fn video_tile_chip_states_length_and_size_only_when_stated() {
+        let (_model, rows) = demo_rows();
+        let mut video = rows
+            .iter()
+            .find_map(|row| match row {
+                ConversationRow::Message(row) if row.message.kind == MessageKind::Video => {
+                    Some(row.message.clone())
+                }
+                _ => None,
+            })
+            .unwrap();
+        // The demo clip states a length and no size:
+        // the chip is the length alone, nothing invented.
+        assert_eq!(video_tile_facts(&video).as_deref(), Some("1:05"));
+        video.video_size_bytes = 2_400_000;
+        assert_eq!(video_tile_facts(&video).as_deref(), Some("1:05 \u{00b7} 2.3 MB"));
+        // A stated size with no stated length stands
+        // alone; neither stated wears no chip at all.
+        video.video_secs = 0;
+        assert_eq!(video_tile_facts(&video).as_deref(), Some("2.3 MB"));
+        video.video_size_bytes = 0;
+        assert_eq!(video_tile_facts(&video), None);
+        // The round video note states its length alone,
+        // its centred chip, size or not.
+        video.video_secs = 9;
+        video.video_size_bytes = 2_400_000;
+        video.video_note = true;
+        assert_eq!(video_tile_facts(&video).as_deref(), Some("0:09"));
+    }
+
+    #[test]
+    fn sticker_dims_album_and_shown_fetch_stand_apart_from_photos() {
+        // The egui sticker measure whole: longest side
+        // 160 with the aspect kept, square 140 unknown.
+        assert_eq!(sticker_dims(None), (140.0, 140.0));
+        assert_eq!(sticker_dims(Some(2.0)), (160.0, 80.0));
+        assert_eq!(sticker_dims(Some(0.5)), (80.0, 160.0));
+        assert_eq!(sticker_dims(Some(f32::NAN)), (140.0, 140.0));
+        let model = DemoModel::demo();
+        let chat = model.chat(ChatId(1)).unwrap().clone();
+        let base = model.messages_for(ChatId(1))[0].clone();
+        let make = |id: u64, kind: MessageKind| {
+            let mut message = base.clone();
+            message.id = MessageId(id);
+            message.kind = kind;
+            message.body = String::new();
+            message.reply_to = None;
+            message.quoted_body = None;
+            message.view_once = false;
+            message.deleted = false;
+            message
+        };
+        // Two stickers and a photo from one sender never
+        // collapse into the photo album grid, and the
+        // shown fetch set names all three rows.
+        let messages = [
+            make(1, MessageKind::Sticker),
+            make(2, MessageKind::Sticker),
+            make(3, MessageKind::Image),
+        ];
+        let refs: Vec<&Message> = messages.iter().collect();
+        let rows = build_rows(&chat, &refs, model.now_minutes(), None);
+        assert!(
+            rows.iter().all(|row| !matches!(row, ConversationRow::Album(_))),
+            "stickers never enter the album grid"
+        );
+        assert_eq!(
+            shown_photo_ids(&rows),
+            vec![MessageId(1), MessageId(2), MessageId(3)],
+            "the shown set carries sticker rows to their fetch"
+        );
+        // A spent view-once sticker is the opened
+        // receipt; an unopened one paints no sealed
+        // photo sentence and carries no bytes.
+        let mut spent = make(4, MessageKind::Sticker);
+        spent.view_once = true;
+        spent.view_once_opened = true;
+        assert_eq!(view_once_row(&spent), Some(ViewOnceRow::OpenedReceipt));
+        let mut sealed = make(5, MessageKind::Sticker);
+        sealed.view_once = true;
+        assert_eq!(view_once_row(&sealed), None);
+    }
+
+    #[test]
+    fn sticker_tap_opens_the_pack_only_for_bare_artwork() {
+        let model = DemoModel::demo();
+        let base = model.messages_for(ChatId(1))[0].clone();
+        let mut sticker = base.clone();
+        sticker.kind = MessageKind::Sticker;
+        sticker.deleted = false;
+        sticker.view_once = false;
+        sticker.view_once_opened = false;
+        // The bare sticker, loaded or still fetching,
+        // opens the pack panel on its primary tap.
+        assert!(sticker_tap_opens_pack(&sticker, false));
+        // An unopened view-once sticker still opens
+        // it, the egui sticker click whole.
+        sticker.view_once = true;
+        assert!(sticker_tap_opens_pack(&sticker, false));
+        // The spent receipt, the tombstone and the
+        // channel card keep the menu tap: no artwork
+        // stands for a pack to open behind.
+        sticker.view_once_opened = true;
+        assert!(!sticker_tap_opens_pack(&sticker, false));
+        sticker.view_once = false;
+        sticker.view_once_opened = false;
+        sticker.deleted = true;
+        assert!(!sticker_tap_opens_pack(&sticker, false));
+        sticker.deleted = false;
+        assert!(!sticker_tap_opens_pack(&sticker, true));
+        // No other kind takes the sticker door.
+        sticker.kind = MessageKind::Image;
+        assert!(!sticker_tap_opens_pack(&sticker, false));
+    }
+
+    #[test]
     fn attach_overrides_image_rows_and_a_miss_keeps_the_thumbnail() {
         let (_model, mut rows) = demo_rows();
         let full: PhotoBytes = std::sync::Arc::from(&[0xff, 0xd8, 0xff, 1][..]);
@@ -7378,9 +9893,13 @@ mod tests {
                 if row.message.kind == MessageKind::Image {
                     assert_eq!(row.photo.as_deref(), Some(&full[..]));
                 } else if row.message.kind == MessageKind::Video {
-                    // The poster stands: the photo override
-                    // never replaces a video's frame.
-                    assert_eq!(row.photo.as_deref(), Some(crate::model::DEMO_PHOTO_PNG));
+                    // The photo override never replaces a
+                    // video's poster: the demo video keeps
+                    // its poster fixture whole.
+                    assert_eq!(
+                        row.photo.as_deref(),
+                        Some(crate::model::DEMO_MEDIA_VIDEO_POSTER_JPEG)
+                    );
                 } else {
                     assert!(row.photo.is_none(), "only image rows take the override");
                 }
@@ -7578,6 +10097,10 @@ mod tests {
 
     #[test]
     fn ticks_follow_native_grammar() {
+        // The bubble ticks stand at the 16 pt meta glyph
+        // step, not the 12 pt badge step.
+        assert_eq!(META_GLYPH, 16.0);
+        assert_eq!(META_GLYPH, icons::SIZE_ROW);
         let theme = Theme::dark();
         assert_eq!(tick_icon(MessageStatus::Sent, theme).0, Some(Icon::Done));
         assert_eq!(tick_icon(MessageStatus::Read, theme).0, Some(Icon::DoneAll));
@@ -7681,6 +10204,9 @@ mod tests {
         let model = DemoModel::demo();
         let mut chat = model.chat(ChatId(1)).unwrap().clone();
         // Delivered bytes win even while a fetch stands.
+        // The demo chat itself is photo-less, so the
+        // delivered bytes are staged here outright.
+        chat.photo = Some(std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG));
         chat.photo_loading = true;
         assert!(matches!(
             header_photo_state(&chat),
@@ -7692,5 +10218,17 @@ mod tests {
         // No bytes and no fetch: known-absent.
         chat.photo_loading = false;
         assert!(matches!(header_photo_state(&chat), AvatarPhotoBytes::Absent));
+    }
+}
+
+#[cfg(test)]
+mod batch12_safety_card_tests {
+    use super::*;
+
+    #[test]
+    fn stray_card_width_rests_at_floor() {
+        assert_eq!(safety_card_min_width(f32::NAN), 48.0);
+        assert_eq!(safety_card_min_width(200.0), 168.0);
+        assert_eq!(safety_card_min_width(999.0), 240.0);
     }
 }

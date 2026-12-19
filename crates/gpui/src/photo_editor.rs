@@ -109,7 +109,13 @@ impl CropAspect {
     pub fn ratio(self, image_aspect: f32) -> Option<f32> {
         match self {
             Self::Free => None,
-            Self::Original => Some(image_aspect),
+            Self::Original => {
+                if image_aspect.is_finite() && image_aspect > 0.0 {
+                    Some(image_aspect)
+                } else {
+                    None
+                }
+            }
             Self::Square => Some(1.0),
             Self::FourThree => Some(4.0 / 3.0),
             Self::ThreeFour => Some(3.0 / 4.0),
@@ -445,7 +451,7 @@ impl PhotoEditor {
         let (w, h) = self.image_size();
         rotate_elements(&mut self.elements, w, h);
         self.image = self.image.rotate90();
-        self.rotations = (self.rotations + 1) % 4;
+        self.rotations = (self.rotations % 4 + 1) % 4;
         self.crop = rotated_crop(self.crop);
         self.aspect = self.aspect.turned();
         self.refresh_preview();
@@ -481,13 +487,19 @@ impl PhotoEditor {
 
     /// Set the pen width (a fraction of the image width).
     pub fn set_pen_width(&mut self, width: f32) {
-        self.pen_width = width;
+        // The chip range whole: a stray non-finite or
+        // out-of-range width never reaches a stroke.
+        if width.is_finite() {
+            self.pen_width = width.clamp(0.006, 0.024);
+        }
     }
 
     /// Set the text height (a fraction of the image
     /// height).
     pub fn set_text_size(&mut self, size: f32) {
-        self.text_size = size;
+        if size.is_finite() {
+            self.text_size = size.clamp(0.05, 0.13);
+        }
     }
 
     /// Places the text draft at the centre for dragging
@@ -560,9 +572,14 @@ impl PhotoEditor {
     /// bytes are by construction what gets sent.
     pub fn render_edited(&self) -> Result<Vec<u8>, String> {
         let (w, h) = self.image_size();
+        if w == 0 || h == 0 {
+            return Err("the photo has no pixels to edit".to_owned());
+        }
         let crop = clamped_crop(self.crop);
-        let x = (crop[0] * w as f32).round() as u32;
-        let y = (crop[1] * h as f32).round() as u32;
+        // The origin stays inside the frame even when
+        // rounding lands it on the far edge.
+        let x = ((crop[0] * w as f32).round() as u32).min(w - 1);
+        let y = ((crop[1] * h as f32).round() as u32).min(h - 1);
         let cw = (((crop[2] - crop[0]) * w as f32).round() as u32).max(1).min(w - x);
         let ch = (((crop[3] - crop[1]) * h as f32).round() as u32).max(1).min(h - y);
         let cropped = self.image.crop_imm(x, y, cw, ch);
@@ -588,7 +605,7 @@ impl PhotoEditor {
                 width: 0.012,
             },
             OverlayElement::Text {
-                text: "whatNext".to_owned(),
+                text: "WhatNext".to_owned(),
                 center: [0.5, 0.24],
                 color: PALETTE[4],
                 size: 0.09,
@@ -782,6 +799,11 @@ impl PhotoEditor {
 /// of the target pixel aspect. Pure geometry, shared by
 /// the aspect presets.
 fn reframed_crop(image_w: u32, image_h: u32, aspect: f32) -> [f32; 4] {
+    // A degenerate image or aspect keeps the whole frame
+    // instead of dividing into NaN geometry.
+    if image_w == 0 || image_h == 0 || !aspect.is_finite() || aspect <= 0.0 {
+        return [0.0, 0.0, 1.0, 1.0];
+    }
     let (w, h) = (image_w as f32, image_h as f32);
     let (mut cw, mut ch) = (w, h);
     if w / h > aspect {
@@ -798,6 +820,13 @@ fn reframed_crop(image_w: u32, image_h: u32, aspect: f32) -> [f32; 4] {
 /// sane minimum size on each axis.
 fn clamped_crop(mut crop: [f32; 4]) -> [f32; 4] {
     const MIN: f32 = 0.05;
+    // A stray non-finite corner rests at its frame edge
+    // instead of poisoning every later crop read.
+    for (index, value) in crop.iter_mut().enumerate() {
+        if !value.is_finite() {
+            *value = if index < 2 { 0.0 } else { 1.0 };
+        }
+    }
     crop[0] = crop[0].clamp(0.0, 1.0 - MIN);
     crop[1] = crop[1].clamp(0.0, 1.0 - MIN);
     crop[2] = crop[2].clamp(crop[0] + MIN, 1.0);
@@ -811,7 +840,15 @@ fn clamped_crop(mut crop: [f32; 4]) -> [f32; 4] {
 /// native full-window editor. A degenerate image or stage
 /// paints nothing.
 fn editor_preview_size(tex: (f32, f32), avail: (f32, f32)) -> (f32, f32) {
-    if tex.0 <= 0.0 || tex.1 <= 0.0 || avail.0 <= 0.0 || avail.1 <= 0.0 {
+    if !tex.0.is_finite()
+        || !tex.1.is_finite()
+        || !avail.0.is_finite()
+        || !avail.1.is_finite()
+        || tex.0 <= 0.0
+        || tex.1 <= 0.0
+        || avail.0 <= 0.0
+        || avail.1 <= 0.0
+    {
         return (0.0, 0.0);
     }
     let scale = (avail.0 / tex.0).min(avail.1 / tex.1);
@@ -822,14 +859,21 @@ fn editor_preview_size(tex: (f32, f32), avail: (f32, f32)) -> (f32, f32) {
 /// the image: a point (x, y) lands at (1 - y, x), so the
 /// rectangle's corners transpose the same way the overlay
 /// elements do.
-fn rotated_crop(crop: [f32; 4]) -> [f32; 4] {
+fn rotated_crop(mut crop: [f32; 4]) -> [f32; 4] {
+    // A stray non-finite corner rests at its
+    // frame edge, the clamped crop rule.
+    for (index, value) in crop.iter_mut().enumerate() {
+        if !value.is_finite() {
+            *value = if index < 2 { 0.0 } else { 1.0 };
+        }
+    }
     [1.0 - crop[3], crop[0], 1.0 - crop[1], crop[2]]
 }
 
 /// Quarter turns clockwise that take an image turned
 /// `from` to one turned `to`, both modulo 4.
 fn quarter_turns(from: u8, to: u8) -> u8 {
-    (to + 4 - from) % 4
+    (to % 4 + 4 - from % 4) % 4
 }
 
 /// The centre of a movable element; strokes are not moved
@@ -850,8 +894,12 @@ fn move_element(element: &mut OverlayElement, delta: [f32; 2]) {
         OverlayElement::Stroke { .. } => return,
         OverlayElement::Text { center, .. } | OverlayElement::Sticker { center, .. } => center,
     };
-    center[0] = (center[0] + delta[0]).clamp(0.0, 1.0);
-    center[1] = (center[1] + delta[1]).clamp(0.0, 1.0);
+    // A stray non-finite delta or centre rests centred
+    // instead of losing the element off the frame.
+    for axis in 0..2 {
+        let moved = center[axis] + delta[axis];
+        center[axis] = if moved.is_finite() { moved.clamp(0.0, 1.0) } else { 0.5 };
+    }
 }
 
 /// A movable element's half extent in normalized space,
@@ -862,18 +910,25 @@ fn move_element(element: &mut OverlayElement, delta: [f32; 2]) {
 /// that long text overflowed and small stickers rattled
 /// in.
 fn element_half_extent(element: &OverlayElement, image_aspect: f32) -> Option<[f32; 2]> {
+    // A half extent never passes the frame:
+    // a stray infinite measure would make
+    // every point hit the element.
+    let bound = |value: f32, floor: f32| {
+        if value.is_finite() { value.max(floor).min(1.0) } else { floor }
+    };
     match element {
         OverlayElement::Stroke { .. } => None,
-        OverlayElement::Text { text, size, .. } => {
-            Some([0.04 + 0.014 * text.chars().count() as f32, size.max(0.04)])
-        }
+        OverlayElement::Text { text, size, .. } => Some([
+            bound(0.04 + 0.014 * text.chars().count() as f32, 0.04),
+            bound(*size, 0.04),
+        ]),
         OverlayElement::Sticker { width, aspect, .. } => Some([
-            (width / 2.0).max(0.05),
+            bound(width / 2.0, 0.05),
             // The sticker's height as a fraction of the
             // image height: its width fraction times its
             // own aspect times the image aspect, the same
             // rectangle the composite stamps.
-            (width / 2.0 * aspect * image_aspect).max(0.05),
+            bound(width / 2.0 * aspect * image_aspect, 0.05),
         ]),
     }
 }
@@ -1050,6 +1105,9 @@ fn blend_pixel(image: &mut image::RgbaImage, x: i64, y: i64, color: [u8; 3], alp
     if x < 0 || y < 0 || x >= i64::from(image.width()) || y >= i64::from(image.height()) {
         return;
     }
+    // A stray alpha rests at no coverage instead
+    // of blackening the blended pixel.
+    let alpha = if alpha.is_finite() { alpha.clamp(0.0, 1.0) } else { 0.0 };
     let pixel = image.get_pixel_mut(x as u32, y as u32);
     for channel in 0..3 {
         let base = f32::from(pixel[channel]);
@@ -1060,11 +1118,16 @@ fn blend_pixel(image: &mut image::RgbaImage, x: i64, y: i64, color: [u8; 3], alp
 
 /// Stamps a filled disc of `radius` px at a pixel point.
 fn stamp_disc(image: &mut image::RgbaImage, center: [f32; 2], radius: f32, color: [u8; 3]) {
-    let r = radius.max(0.5);
-    let x0 = (center[0] - r).floor() as i64;
-    let x1 = (center[0] + r).ceil() as i64;
-    let y0 = (center[1] - r).floor() as i64;
-    let y1 = (center[1] + r).ceil() as i64;
+    if !center[0].is_finite() || !center[1].is_finite() || !radius.is_finite() {
+        return;
+    }
+    let r = radius.clamp(0.5, 16_384.0);
+    // The scan stays inside the image however wide
+    // the brush or far the centre stands.
+    let x0 = ((center[0] - r).floor() as i64).max(0);
+    let x1 = ((center[0] + r).ceil() as i64).min(i64::from(image.width()) - 1);
+    let y0 = ((center[1] - r).floor() as i64).max(0);
+    let y1 = ((center[1] + r).ceil() as i64).min(i64::from(image.height()) - 1);
     for y in y0..=y1 {
         for x in x0..=x1 {
             let dx = x as f32 + 0.5 - center[0];
@@ -1096,7 +1159,13 @@ fn composite_stroke(
     for pair in points.windows(2) {
         let (a, b) = (to_px(pair[0]), to_px(pair[1]));
         let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
-        let steps = (length / (radius / 2.0).max(1.0)).ceil() as u32;
+        // A stray non-finite point or an extreme span
+        // stamps a bounded run, never an endless one.
+        let steps = if length.is_finite() {
+            ((length / (radius / 2.0).max(1.0)).ceil() as u32).min(8192)
+        } else {
+            0
+        };
         for step in 0..=steps {
             let f = if steps == 0 { 0.0 } else { step as f32 / steps as f32 };
             stamp_disc(image, [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], radius, color);
@@ -1115,6 +1184,12 @@ fn composite_text(
     height_px: f32,
     color: [u8; 3],
 ) {
+    // A stray non-finite centre or height paints
+    // nothing instead of walking glyph bounds at
+    // NaN or an unbounded scale.
+    if !center[0].is_finite() || !center[1].is_finite() || !height_px.is_finite() {
+        return;
+    }
     use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
     let bytes: &[u8] = include_bytes!("../../ui-kit/assets/fonts/roboto-Bold.ttf");
     let Ok(font) = FontRef::try_from_slice(bytes) else { return };
@@ -1166,15 +1241,12 @@ fn composite(
                 composite_text(&mut image, text, center_px, size * full[1], *color);
             }
             OverlayElement::Sticker { path, center, width, .. } => {
-                let decoded = image::ImageReader::open(path)
-                    .ok()
-                    .and_then(|r| r.with_guessed_format().ok())
-                    .and_then(|r| r.decode().ok());
-                if let Some(sticker) = decoded {
-                    let w = (width * full[0]).round().max(1.0) as u32;
-                    let h = (w as f32 * sticker.height() as f32 / sticker.width().max(1) as f32)
-                        .round()
-                        .max(1.0) as u32;
+                if let Some(sticker) = decode_sticker(path) {
+                    let Some((w, h)) =
+                        sticker_stamp_size(*width, full[0], sticker.width(), sticker.height())
+                    else {
+                        continue;
+                    };
                     let resized = sticker.resize_exact(w, h, image::imageops::FilterType::Triangle);
                     let x = (center[0] * full[0] - origin[0] - w as f32 / 2.0).round() as i64;
                     let y = (center[1] * full[1] - origin[1] - h as f32 / 2.0).round() as i64;
@@ -1184,6 +1256,73 @@ fn composite(
         }
     }
     image::DynamicImage::ImageRgba8(image)
+}
+
+/// Decodes one sticker file under the same allocation
+/// bound as a pasted image: a sticker pack file is
+/// untrusted bytes on disk, so its header must not ask
+/// the decoder for an unbounded bitmap. `None` skips the
+/// stamp, the composite's standing rule for a sticker
+/// that no longer decodes.
+fn decode_sticker(path: &Path) -> Option<image::DynamicImage> {
+    decode_image_file_limited(path).ok()
+}
+
+/// Decodes one image file under the same allocation
+/// bound as a pasted image, keeping the decoder error
+/// for the caller: a staged photo is untrusted bytes on
+/// disk, so its header must not ask the decoder for an
+/// unbounded bitmap when the editor opens on it.
+pub(crate) fn decode_image_file_limited(path: &Path) -> Result<image::DynamicImage, String> {
+    let mut reader = image::ImageReader::open(path)
+        .map_err(|error| error.to_string())?
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?;
+    reader.limits(image_limits());
+    reader.decode().map_err(|error| error.to_string())
+}
+
+/// The pixel size a sticker stamps at: its placed width
+/// fraction of the working image, its own aspect for the
+/// height, capped before any resize allocates. The
+/// decode bound alone does not bound the stamp: a
+/// 1x8192 sticker passes it, yet stamping it 480 px wide
+/// would resize to 480x3932160. Each side rests at the
+/// decode side bound and the whole stamp at the decode
+/// allocation bound in RGBA pixels, scaled down
+/// proportionally so the aspect survives the cap. A
+/// stray non-finite or empty measure stamps nothing.
+fn sticker_stamp_size(
+    width: f32,
+    full_width: f32,
+    sticker_width: u32,
+    sticker_height: u32,
+) -> Option<(u32, u32)> {
+    if !width.is_finite()
+        || width <= 0.0
+        || !full_width.is_finite()
+        || full_width <= 0.0
+        || sticker_width == 0
+        || sticker_height == 0
+    {
+        return None;
+    }
+    let desired_w = (f64::from(width) * f64::from(full_width)).round().max(1.0);
+    let desired_h =
+        (desired_w * f64::from(sticker_height) / f64::from(sticker_width)).round().max(1.0);
+    if !desired_w.is_finite() || !desired_h.is_finite() {
+        return None;
+    }
+    let side = f64::from(MAX_DECODE_SIDE);
+    let pixels = (MAX_DECODE_ALLOC / 4) as f64;
+    if desired_w <= side && desired_h <= side && desired_w * desired_h <= pixels {
+        return Some((desired_w as u32, desired_h as u32));
+    }
+    let scale = (side / desired_w)
+        .min(side / desired_h)
+        .min((pixels / (desired_w * desired_h)).sqrt());
+    let capped = |desired: f64| ((desired * scale).floor() as u32).clamp(1, MAX_DECODE_SIDE);
+    Some((capped(desired_w), capped(desired_h)))
 }
 
 /// Transforms photo bytes to native standard quality:
@@ -1224,12 +1363,42 @@ fn decode_image_limited(bytes: &[u8]) -> Option<image::DynamicImage> {
 pub fn decode_pasted_image(bytes: &[u8]) -> Result<image::DynamicImage, String> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes));
     reader = reader.with_guessed_format().map_err(|error| error.to_string())?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(8192);
-    limits.max_image_height = Some(8192);
-    limits.max_alloc = Some(64 * 1024 * 1024);
-    reader.limits(limits);
+    reader.limits(image_limits());
     reader.decode().map_err(|error| error.to_string())
+}
+
+/// The longest side an untrusted image may decode at,
+/// the egui shell's bound.
+pub(crate) const MAX_DECODE_SIDE: u32 = 8192;
+
+/// The most a decoder may allocate for one untrusted
+/// image, the egui shell's bound.
+pub(crate) const MAX_DECODE_ALLOC: u64 = 64 * 1024 * 1024;
+
+/// Whether a header's dimensions stand inside the
+/// decode bound, for the seams that hand encoded bytes
+/// to a decoder they cannot set limits on (GPUI's asset
+/// loader): each side at the side bound and the whole
+/// frame at the allocation bound in RGBA pixels, the
+/// sticker stamp's arithmetic. An empty side stands
+/// outside: no decoder claims it.
+pub(crate) fn dimensions_within_decode_bound(width: u32, height: u32) -> bool {
+    width > 0
+        && height > 0
+        && width <= MAX_DECODE_SIDE
+        && height <= MAX_DECODE_SIDE
+        && u64::from(width) * u64::from(height) <= MAX_DECODE_ALLOC / 4
+}
+
+/// The allocation bound every untrusted decode in the
+/// editor shares: pasted bytes, staged photo bytes and
+/// sticker files alike.
+fn image_limits() -> image::Limits {
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_SIDE);
+    limits.max_image_height = Some(MAX_DECODE_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC);
+    limits
 }
 
 /// The directory holding pasted-image temp files under
@@ -1256,7 +1425,13 @@ pub fn pasted_dir_in(data_dir: &Path) -> PathBuf {
 #[must_use]
 pub fn pasted_image_path_in(dir: &Path, now_unix: i64) -> PathBuf {
     static PASTE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let counter = PASTE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let counter = PASTE_COUNTER
+        .fetch_update(
+            std::sync::atomic::Ordering::Relaxed,
+            std::sync::atomic::Ordering::Relaxed,
+            |value| Some(value.saturating_add(1)),
+        )
+        .unwrap_or(u64::MAX);
     dir.join(format!("pasted-{now_unix}-{}-{counter}.png", std::process::id()))
 }
 
@@ -1374,10 +1549,14 @@ pub enum EditorAction {
 /// registry's shape, batch 28.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EditorFocusStop {
-    /// Stable stop id, the element's own id key.
-    pub id: String,
-    /// Accessible name for the registry.
-    pub label: String,
+    /// Stable stop id, the element's own id key,
+    /// interned so the shell registry registers the
+    /// stop by sharing its allocation instead of
+    /// cloning the string each frame.
+    pub id: std::rc::Rc<str>,
+    /// Accessible name for the registry, interned
+    /// the same way.
+    pub label: std::rc::Rc<str>,
     /// What Enter and Space dispatch.
     pub action: EditorAction,
 }
@@ -1421,8 +1600,8 @@ fn sticker_label(path: &Path, locale: Locale) -> String {
 fn register_focus_stop(id: &str, label: &str, action: EditorAction) {
     FOCUS_STOPS.with(|cell| {
         if let Some(stops) = cell.borrow_mut().as_mut() {
-            if !stops.iter().any(|standing| standing.id == id) {
-                stops.push(EditorFocusStop { id: id.to_owned(), label: label.to_owned(), action });
+            if !stops.iter().any(|standing| &*standing.id == id) {
+                stops.push(EditorFocusStop { id: id.into(), label: label.into(), action });
             }
         }
     });
@@ -1548,7 +1727,9 @@ const STICKER_ROW_H: f32 = 48.0;
 /// stage rectangle reads the same allocated heights
 /// the render paints, so paint and pointer agree.
 fn label_w(label: &str) -> f32 {
-    label.chars().count() as f32 * 8.0
+    // A stray huge label rests capped instead of
+    // widening the chrome without bound.
+    label.chars().count().min(2_048) as f32 * 8.0
 }
 
 /// One toolbar button's painted width: its label plus
@@ -1571,13 +1752,19 @@ fn chip_w(label: &str) -> f32 {
 /// allocated chrome height matches the painted wrap at
 /// every window width, the 320 pt minimum included.
 fn wrap_rows(widths: &[f32], avail: f32, gap: f32) -> usize {
+    // Stray measures rest finite instead of
+    // miscounting the wrapped rows the chrome
+    // height allocates for.
+    let avail = if avail.is_finite() { avail.clamp(0.0, 16_384.0) } else { 0.0 };
+    let gap = if gap.is_finite() { gap.clamp(0.0, 16_384.0) } else { 0.0 };
     let mut rows = 1_usize;
     let mut used = 0.0_f32;
     for width in widths {
-        let needed = if used > 0.0 { used + gap + width } else { *width };
+        let width = if width.is_finite() { width.clamp(0.0, 16_384.0) } else { 0.0 };
+        let needed = if used > 0.0 { used + gap + width } else { width };
         if used > 0.0 && needed > avail {
-            rows += 1;
-            used = *width;
+            rows = rows.saturating_add(1);
+            used = width;
         } else {
             used = needed;
         }
@@ -1603,7 +1790,7 @@ fn toolbar_action_widths(locale: Locale) -> [f32; 6] {
 /// Below that the actions wrap onto their own rows
 /// under the title, the egui narrow rule.
 fn toolbar_one_row(window_w: f32, locale: Locale) -> bool {
-    let avail = (window_w - PAD_X * 2.0).max(0.0);
+    let avail = (window_w - PAD_X * 2.0).max(0.0).min(16_384.0);
     let title = 26.0 + 8.0 + label_w(i18n::t("editor.title", locale)) * 1.5;
     let actions: f32 = toolbar_action_widths(locale).iter().sum::<f32>() + 8.0 * 5.0;
     title + 8.0 + actions <= avail
@@ -1622,7 +1809,7 @@ fn chrome_heights(
     locale: Locale,
     selected: bool,
 ) -> (f32, f32, f32) {
-    let avail = (window_w - PAD_X * 2.0).max(0.0);
+    let avail = (window_w - PAD_X * 2.0).max(0.0).min(16_384.0);
     let gap = 8.0;
     let toolbar = if toolbar_one_row(window_w, locale) {
         TOOLBAR_ROW_H
@@ -1689,6 +1876,11 @@ fn stage_rect(
     selected: bool,
     gap: f32,
 ) -> [f32; 4] {
+    // A stray window or gap rests finite instead of
+    // stretching the stage without bound.
+    let clean = |value: f32| if value.is_finite() { value.clamp(0.0, 16_384.0) } else { 0.0 };
+    let window = (clean(window.0), clean(window.1));
+    let gap = clean(gap);
     let (toolbar, tool_row, controls) = chrome_heights(window.0, tool, locale, selected);
     // The egui stage puts SP_2_5 before the preview as
     // well as between the chrome rows: toolbar, gap,
@@ -1709,10 +1901,17 @@ fn preview_rect(window: (f32, f32), editor: &PhotoEditor, locale: Locale, gap: f
 /// A window point as a normalized point over the preview
 /// rectangle, clamped to the frame.
 fn normalized_at(rect: [f32; 4], x: f32, y: f32) -> [f32; 2] {
-    [
-        if rect[2] > 0.0 { ((x - rect[0]) / rect[2]).clamp(0.0, 1.0) } else { 0.0 },
-        if rect[3] > 0.0 { ((y - rect[1]) / rect[3]).clamp(0.0, 1.0) } else { 0.0 },
-    ]
+    // A stray non-finite point or rect edge rests
+    // at the frame start instead of carrying a
+    // NaN into the crop and brush geometry.
+    let axis = |point: f32, origin: f32, span: f32| {
+        if point.is_finite() && origin.is_finite() && span.is_finite() && span > 0.0 {
+            ((point - origin) / span).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    };
+    [axis(x, rect[0], rect[2]), axis(y, rect[1], rect[3])]
 }
 
 /// Whether the registry's standing stop names `id`:
@@ -2226,7 +2425,11 @@ fn outside_stroke(rect: [f32; 4], radius: f32, color: Color) -> AnyElement {
             let y = f32::from(bounds.origin.y) + 0.75;
             let w = rect[2] + 1.5;
             let h = rect[3] + 1.5;
-            let r = (radius + 0.75).min(w / 2.0).min(h / 2.0).max(0.0);
+            let r = if radius.is_finite() && w.is_finite() && h.is_finite() {
+                (radius + 0.75).min(w / 2.0).min(h / 2.0).clamp(0.0, 16_384.0)
+            } else {
+                0.0
+            };
             let corners = [
                 (x + w - r, y + r, -std::f32::consts::FRAC_PI_2),
                 (x + w - r, y + h - r, 0.0),
@@ -2269,10 +2472,27 @@ fn outside_stroke(rect: [f32; 4], radius: f32, color: Color) -> AnyElement {
 /// are stage-local points.
 fn crop_overlay(theme: Theme, rect: [f32; 4], crop: [f32; 4]) -> Vec<AnyElement> {
     let colors = theme.colors;
-    let cx0 = rect[0] + crop[0] * rect[2];
-    let cy0 = rect[1] + crop[1] * rect[3];
-    let cx1 = rect[0] + crop[2] * rect[2];
-    let cy1 = rect[1] + crop[3] * rect[3];
+    // A stray rect or crop rests finite instead of
+    // painting an unbounded crop frame.
+    let rest = |value: f32, low: f32, high: f32| {
+        if value.is_finite() { value.clamp(low, high) } else { 0.0 }
+    };
+    let rect = [
+        rest(rect[0], -16_384.0, 16_384.0),
+        rest(rect[1], -16_384.0, 16_384.0),
+        rest(rect[2], 0.0, 16_384.0),
+        rest(rect[3], 0.0, 16_384.0),
+    ];
+    let crop = [
+        rest(crop[0], -16.0, 16.0),
+        rest(crop[1], -16.0, 16.0),
+        rest(crop[2], -16.0, 16.0),
+        rest(crop[3], -16.0, 16.0),
+    ];
+    let cx0 = rest(rect[0] + crop[0] * rect[2], -16_384.0, 16_384.0);
+    let cy0 = rest(rect[1] + crop[1] * rect[3], -16_384.0, 16_384.0);
+    let cx1 = rest(rect[0] + crop[2] * rect[2], -16_384.0, 16_384.0);
+    let cy1 = rest(rect[1] + crop[3] * rect[3], -16_384.0, 16_384.0);
     let mut parts: Vec<AnyElement> = Vec::new();
     for area in [
         [rect[0], rect[1], rect[2], cy0 - rect[1]],
@@ -2358,7 +2578,11 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> AnyElement {
                     for (points, color, width) in &strokes {
                         let paint = rgb_color(*color).gpui();
                         if let [only] = points.as_slice() {
-                            let radius = (width * rect[2] / 2.0).max(1.0);
+                            let radius = if width.is_finite() && rect[2].is_finite() {
+                                (width * rect[2] / 2.0).clamp(1.0, 16_384.0)
+                            } else {
+                                1.0
+                            };
                             let mut builder = PathBuilder::fill();
                             let center = at(*only);
                             let steps = 16;
@@ -2379,7 +2603,12 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> AnyElement {
                             }
                             continue;
                         }
-                        let mut builder = PathBuilder::stroke(px((width * rect[2]).max(1.0)));
+                        let stroke_w = if width.is_finite() && rect[2].is_finite() {
+                            (width * rect[2]).clamp(1.0, 16_384.0)
+                        } else {
+                            1.0
+                        };
+                        let mut builder = PathBuilder::stroke(px(stroke_w));
                         for (index, p) in points.iter().enumerate() {
                             if index == 0 {
                                 builder.move_to(at(*p));
@@ -2413,7 +2642,17 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> AnyElement {
                 // Roboto Bold: same centre and cap height,
                 // but the line width is the preview face's,
                 // not the composite's (named in PARITY).
-                let font = size * rect[3] / 0.71;
+                // A stray size or rect rests at an empty
+                // font instead of painting non-finite text.
+                let font = if size.is_finite() && rect[3].is_finite() {
+                    (size * rect[3] / 0.71).clamp(0.0, 16_384.0)
+                } else {
+                    0.0
+                };
+                let rect_w = if rect[2].is_finite() { rect[2].clamp(0.0, 16_384.0) } else { 0.0 };
+                let rect_h = if rect[3].is_finite() { rect[3].clamp(0.0, 16_384.0) } else { 0.0 };
+                let center_x = if center[0].is_finite() { center[0].clamp(-16_384.0, 16_384.0) } else { 0.0 };
+                let center_y = if center[1].is_finite() { center[1].clamp(-16_384.0, 16_384.0) } else { 0.0 };
                 // The composite stamps the whole line
                 // centred on the point, however long: the
                 // preview paints the same single line at
@@ -2425,9 +2664,9 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> AnyElement {
                 parts.push(
                     div()
                         .absolute()
-                        .left(px(center[0] * rect[2] - rect[2] / 2.0))
-                        .top(px(center[1] * rect[3] - font / 2.0))
-                        .w(px(rect[2]))
+                        .left(px((center_x * rect_w - rect_w / 2.0).clamp(-16_384.0, 16_384.0)))
+                        .top(px((center_y * rect_h - font / 2.0).clamp(-16_384.0, 16_384.0)))
+                        .w(px(rect_w))
                         .h(px(font))
                         .flex()
                         .items_center()
@@ -2449,13 +2688,27 @@ fn element_overlay(props: &EditorProps<'_>, rect: [f32; 4]) -> AnyElement {
                     // width-times-aspect; the preview
                     // paints that rectangle, not a square
                     // the sticker is contained in.
-                    let w = width * rect[2];
-                    let h = w * aspect;
+                    // A stray width, aspect or rect rests
+                    // empty instead of painting non-finite.
+                    let w = if width.is_finite() && rect[2].is_finite() {
+                        (width * rect[2]).clamp(0.0, 16_384.0)
+                    } else {
+                        0.0
+                    };
+                    let h = if aspect.is_finite() {
+                        (w * aspect).clamp(0.0, 16_384.0)
+                    } else {
+                        0.0
+                    };
+                    let rect_w = if rect[2].is_finite() { rect[2].clamp(0.0, 16_384.0) } else { 0.0 };
+                    let rect_h = if rect[3].is_finite() { rect[3].clamp(0.0, 16_384.0) } else { 0.0 };
+                    let center_x = if center[0].is_finite() { center[0].clamp(-16_384.0, 16_384.0) } else { 0.0 };
+                    let center_y = if center[1].is_finite() { center[1].clamp(-16_384.0, 16_384.0) } else { 0.0 };
                     parts.push(
                         div()
                             .absolute()
-                            .left(px(center[0] * rect[2] - w / 2.0))
-                            .top(px(center[1] * rect[3] - h / 2.0))
+                            .left(px((center_x * rect_w - w / 2.0).clamp(-16_384.0, 16_384.0)))
+                            .top(px((center_y * rect_h - h / 2.0).clamp(-16_384.0, 16_384.0)))
                             .w(px(w))
                             .h(px(h))
                             .child(
@@ -2887,6 +3140,51 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// An extreme-aspect sticker stamps inside the side
+    /// and pixel caps instead of resizing to millions of
+    /// rows, and a sticker past the decode side bound
+    /// does not decode at all: the stamp cap and the
+    /// decode limit together bound the composite's
+    /// allocations.
+    #[test]
+    fn extreme_sticker_stamp_and_decode_stay_bounded() {
+        // The placed size stands when it fits.
+        assert_eq!(sticker_stamp_size(0.3, 100.0, 10, 10), Some((30, 30)));
+        // 1x8192 at 480 px wide would resize to
+        // 480x3932160 uncapped; the cap keeps the aspect
+        // inside both bounds.
+        assert_eq!(sticker_stamp_size(0.3, 1600.0, 1, 8192), Some((1, 8192)));
+        // A huge placed width rests at the pixel budget.
+        assert_eq!(sticker_stamp_size(100.0, 8192.0, 8192, 8192), Some((4096, 4096)));
+        // Stray measures stamp nothing.
+        assert_eq!(sticker_stamp_size(f32::NAN, 100.0, 10, 10), None);
+        assert_eq!(sticker_stamp_size(0.3, 100.0, 0, 10), None);
+        // The header bound the byte-source seams share:
+        // each side and the RGBA pixel budget both cap.
+        assert!(dimensions_within_decode_bound(8192, 2048));
+        assert!(!dimensions_within_decode_bound(8193, 1));
+        assert!(!dimensions_within_decode_bound(4096, 4097));
+        assert!(!dimensions_within_decode_bound(0, 10));
+
+        let dir =
+            std::env::temp_dir().join(format!("whatnext-sticker-limit-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let wide = dir.join("wide.png");
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            MAX_DECODE_SIDE + 1,
+            1,
+            image::Rgba([255, 0, 0, 255]),
+        ))
+        .save(&wide)
+        .expect("save wide sticker");
+        assert!(decode_sticker(&wide).is_none(), "past the side bound never decodes");
+        assert!(
+            decode_image_file_limited(&wide).is_err(),
+            "the staged photo seam shares the side bound"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The chrome anatomy is the egui family's: 40 pt
     /// toolbar buttons, 28 pt tool and controls chips,
     /// the Add button's 40 pt text row, and the stage
@@ -2953,6 +3251,8 @@ mod tests {
         assert_eq!(quarter_turns(0, 1), 1);
         assert_eq!(quarter_turns(1, 0), 3);
         assert_eq!(quarter_turns(3, 1), 2);
+        assert_eq!(quarter_turns(0, u8::MAX), 3);
+        assert_eq!(quarter_turns(u8::MAX, 0), 1);
     }
 
     /// A crop turns with the image: four quarter turns
@@ -3017,6 +3317,15 @@ mod tests {
         editor.redo();
         assert_eq!(editor.aspect, CropAspect::FourThree);
         assert_eq!(editor.image_size(), (400, 300));
+    }
+
+    #[test]
+    fn stray_rotation_count_turns_without_overflow() {
+        let mut editor =
+            PhotoEditor::new(1, ChatId(1), image::DynamicImage::new_rgb8(40, 30), Vec::new());
+        editor.rotations = u8::MAX;
+        editor.rotate();
+        assert_eq!(editor.rotations, 0);
     }
 
     #[test]
@@ -3468,5 +3777,18 @@ mod tests {
         assert!(!legacy.exists(), "the legacy root pattern is swept");
         assert!(picked.exists(), "the sweep touches nothing else");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod batch11_crop_tests {
+    use super::*;
+
+    #[test]
+    fn stray_crop_rests_on_the_frame() {
+        assert_eq!(reframed_crop(0, 100, 1.0), [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(reframed_crop(100, 100, f32::NAN), [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(clamped_crop([f32::NAN, 0.1, f32::INFINITY, 0.9]), [0.0, 0.1, 1.0, 0.9]);
+        assert_eq!(editor_preview_size((f32::INFINITY, 100.0), (400.0, 400.0)), (0.0, 0.0));
     }
 }

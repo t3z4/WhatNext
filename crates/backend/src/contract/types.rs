@@ -441,6 +441,37 @@ pub enum LiveMessageKind {
         /// `ACCEPTED`, `DECLINED`; empty when unstated).
         status: String,
     },
+    /// A standalone product message: one catalog item
+    /// a business sent into the chat, its snapshot
+    /// carried whole. The message body carries the
+    /// product's own words (its body, title or
+    /// description) as usual, for previews and search.
+    Product {
+        /// Product title from the snapshot (may be empty).
+        title: String,
+        /// Product description (may be empty).
+        description: String,
+        /// Price in thousandths of the currency unit,
+        /// when the snapshot states one.
+        price_amount_1000: Option<i64>,
+        /// ISO 4217 currency code of the price.
+        currency: String,
+        /// Retailer id from the snapshot (may be empty).
+        retailer_id: String,
+        /// Product URL from the snapshot (may be empty).
+        url: String,
+        /// Catalog title the product stands in (may be empty).
+        catalog_title: String,
+        /// Footer line under the product (may be empty).
+        footer: String,
+        /// The product image's own thumbnail bytes, when
+        /// the wire carried any, bounded to a thumbnail's
+        /// size by the adapter. Defaulted so rows
+        /// archived before the field existed still read
+        /// back, standing on the labelled tile.
+        #[serde(default)]
+        thumbnail: Option<Vec<u8>>,
+    },
     /// A shared contact card.
     Contact {
         /// Contact display name.
@@ -522,6 +553,30 @@ pub enum LiveMessageKind {
     /// not a participant message: no sender, no quoting, no
     /// reactions, and it never counts as unread.
     Notice(LiveNoticeKind),
+}
+
+/// The display body of a labelled typed summary: its
+/// fixed kind label beside the words the payload itself
+/// stated (an invite's group or channel name, then the
+/// sender's caption; a live location share's caption).
+/// The own words alone read as a system notice naming a
+/// group, or as a bare sentence with no share behind it,
+/// so the label stands beside them on every surface that
+/// paints the body; the archive keeps the label on the
+/// kind and the own words on the body, and this is the
+/// one composition both shells read. `None` for every
+/// other summary and for a payload stating no words,
+/// whose body already is the label.
+#[must_use]
+pub fn labelled_summary_body(label: &str, body: &str) -> Option<String> {
+    if !matches!(label, "Group invite" | "Channel invite" | "Live location") {
+        return None;
+    }
+    let words = body.trim();
+    if words.is_empty() || words == label {
+        return None;
+    }
+    Some(format!("{label}: {words}"))
 }
 
 /// Which official notice a [`LiveMessageKind::Notice`]
@@ -786,6 +841,20 @@ pub enum CallPhase {
     Ended,
 }
 
+/// The persistable CDN reference of one carousel
+/// card's header picture: an image or product header
+/// names its photo, a video header names its hosted
+/// poster frame, never the video file itself. It
+/// carries a media key, so it belongs in the
+/// encrypted archive only, the [`PhotoRef`] rule.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum LiveCardImageRef {
+    /// The header image itself.
+    Photo(PhotoRef),
+    /// The header video's hosted poster frame.
+    Poster(PosterRef),
+}
+
 /// One card of a live carousel message.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LiveCard {
@@ -795,6 +864,24 @@ pub struct LiveCard {
     pub body: String,
     /// Image description, when present.
     pub image: Option<String>,
+    /// The header media's own thumbnail bytes, when
+    /// the wire carried any: the picture the sender's
+    /// client embedded in the card header, bounded to
+    /// a thumbnail's size by the adapter. A card whose
+    /// header carried no thumbnail fetches its picture
+    /// through [`LiveCard::image_ref`] instead, and
+    /// stands on its image label alone only when no
+    /// complete reference stands either.
+    #[serde(default)]
+    pub thumbnail: Option<Vec<u8>>,
+    /// The header picture's re-download reference,
+    /// when the wire header carried a complete one:
+    /// what a card without embedded thumbnail bytes
+    /// fetches its picture by. Defaulted so rows
+    /// archived before the field existed still read
+    /// back, standing label-only as they did.
+    #[serde(default)]
+    pub image_ref: Option<LiveCardImageRef>,
     /// Button labels (static).
     pub buttons: Vec<String>,
 }

@@ -234,7 +234,7 @@ def main(argv):
     total_started = time.monotonic()
     failed = False
 
-    print("whatNext change preflight (scripts/check-change.sh)")
+    print("WhatNext change preflight (scripts/check-change.sh)")
     print(f"  tree: {head}")
     if change_mode:
         print(f"  base: {base} (change mode: only violations this "

@@ -2,7 +2,7 @@
 name = "app"
 version.workspace = true
 publish = false
-description = "whatNext application: a thin egui shell over core. Ships the whatNext binary."
+description = "Retired WhatNext egui shell over core. Kept for reference; not a default member and not shipped."
 edition.workspace = true
 # The app floor is 1.89, above the workspace 1.85:
 # File::try_lock, which the single-instance guard
@@ -12,15 +12,16 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 
-# The product binary keeps the brand name; the crate is just `app`.
+# Retired shell: its binary keeps a distinct name so exactly
+# one crate, gpui-app, builds the product name `whatnext`.
 [[bin]]
-name = "whatNext"
+name = "whatnext-egui"
 path = "src/main.rs"
 
 [lints]
 workspace = true
 
-# build.rs embeds packaging/windows/whatNext.ico into the
+# build.rs embeds packaging/windows/whatnext.ico into the
 # executable's icon resource on Windows targets. Not target-gated:
 # a build script is compiled for the host, so a target-gated
 # build-dependency is absent whenever the target is not Windows

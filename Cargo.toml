@@ -1,4 +1,4 @@
-# whatNext, workspace root
+# WhatNext, workspace root
 # An unofficial WhatsApp client for desktop. Every feature is native.
 # An original project by t3z4.
 
@@ -18,10 +18,10 @@ members = [
     "crates/features/stickers",
     "crates/gpui",
 ]
-# The GPUI rewrite crate is a workspace member but not a default
-# member: plain `cargo build` and `cargo test` keep building the
-# shipping egui app only, and the GPUI app builds explicitly with
-# `-p gpui-app` until parity is proven and it takes over.
+# The GPUI crate is a default member and ships the `whatnext`
+# binary. The retired egui crate stays a workspace member for
+# reference and fallback work, but it is not a default member
+# and no release build compiles it.
 default-members = [
     "crates/core",
     "crates/backend",
@@ -32,17 +32,17 @@ default-members = [
     "crates/macos-url",
     "crates/store",
     "crates/ui-kit",
-    "crates/app",
     "crates/features/stickers",
+    "crates/gpui",
 ]
 
 [workspace.package]
 edition = "2021"
-version = "0.2.0"
+version = "0.3.0"
 rust-version = "1.85"
 license = "MIT"
 authors = ["t3z4"]
-repository = "https://github.com/t3z4/whatNext"
+repository = "https://github.com/t3z4/WhatNext"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -100,10 +100,8 @@ strip = true
 
 # Per-crate opt-level 3 for the measured hot paths (see the profile
 # comment above for the A/B numbers). Everything else stays at "z".
-# The app override repeats strip = true because a package override
-# otherwise falls back to strip = "debuginfo" for the binary
-# (measured on the December 2026 A/B build: the unstripped variant
-# binary was 50,509,296 bytes against 33,983,880 stripped).
+# gpui-app carries no override: no measurement on the GPUI binary
+# justifies one yet, and adding one is a measured change.
 [profile.release.package.store]
 opt-level = 3
 
@@ -112,10 +110,6 @@ opt-level = 3
 
 [profile.release.package.core]
 opt-level = 3
-
-[profile.release.package.app]
-opt-level = 3
-strip = true
 
 [profile.release.package.serde_json]
 opt-level = 3

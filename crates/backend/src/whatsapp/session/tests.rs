@@ -19,7 +19,7 @@ fn run_test(future: impl std::future::Future<Output = ()>) {
 #[test]
 fn logout_wipe_removes_the_session_dir_and_keeps_the_archive() {
     let root =
-        std::env::temp_dir().join(format!("whatNext-logout-wipe-test-{}", std::process::id()));
+        std::env::temp_dir().join(format!("whatnext-logout-wipe-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let account = root.join("accounts").join("default");
     std::fs::create_dir_all(&account).expect("account dir");

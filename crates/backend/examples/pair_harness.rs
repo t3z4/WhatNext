@@ -245,7 +245,7 @@ fn report_and_exit_code(cases: &[(&str, bool)]) -> i32 {
 
 fn request_test_send(channels: &backend::BackendChannels, target: &str) -> bool {
     let text = format!(
-        "whatNext live test {}",
+        "WhatNext live test {}",
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())

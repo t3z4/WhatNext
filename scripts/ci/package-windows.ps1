@@ -17,7 +17,7 @@
 #   pwsh -File scripts/ci/package-windows.ps1 -Stage Sign
 #
 # Usage: pwsh -File scripts/ci/package-windows.ps1 -Stage Package|Sign
-# Expects the release binary at target/release/whatNext.exe and
+# Expects the release binary at target/release/whatnext.exe and
 # the Authenticode secrets in the environment (both or neither).
 
 param(
@@ -31,16 +31,16 @@ $ErrorActionPreference = "Stop"
 if ($Stage -eq "Package") {
     $version = (Select-String -Path Cargo.toml -Pattern '^version = ' | Select-Object -First 1).Line -replace '.*"(.*)".*', '$1'
     New-Item -ItemType Directory -Force dist, setup | Out-Null
-    Copy-Item target/release/whatNext.exe setup/whatNext.exe
+    Copy-Item target/release/whatnext.exe setup/whatnext.exe
     # Stage the dictionary notice and license texts for the
     # installer (see the .iss [Files] entries): they ship
     # inside the installer, not as loose files in dist.
     New-Item -ItemType Directory -Force setup/dict-licenses | Out-Null
     foreach ($f in "NOTICE.md", "README-en_US.txt", "LICENSE-id_ID") {
-        Copy-Item "crates/app/assets/dicts/$f" "setup/dict-licenses/$f"
+        Copy-Item "crates/spell/assets/dicts/$f" "setup/dict-licenses/$f"
     }
-    Copy-Item packaging/windows/whatNext.ico setup/whatNext.ico
-    Copy-Item packaging/windows/whatNext.iss setup/whatNext.iss
+    Copy-Item packaging/windows/whatnext.ico setup/whatnext.ico
+    Copy-Item packaging/windows/whatnext.iss setup/whatnext.iss
     # The installer embeds this exe, so it must be signed before
     # Inno Setup runs. With no Authenticode secrets configured
     # this logs one line and the build continues unsigned; with
@@ -58,11 +58,11 @@ if ($Stage -eq "Package") {
             [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
             $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
             if (-not $signtool) { throw "signtool.exe not found on the runner" }
-            & $signtool sign /f $cert /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 setup/whatNext.exe
+            & $signtool sign /f $cert /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 setup/whatnext.exe
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            & $signtool verify /pa setup/whatNext.exe
+            & $signtool verify /pa setup/whatnext.exe
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            Write-Host "signed: setup/whatNext.exe"
+            Write-Host "signed: setup/whatnext.exe"
         } finally {
             Remove-Item $cert -Force -ErrorAction SilentlyContinue
         }
@@ -71,7 +71,7 @@ if ($Stage -eq "Package") {
     if (-not (Test-Path $iscc)) {
         choco install innosetup -y --no-progress
     }
-    & $iscc "/DAppVersion=$version" "/O$PWD\dist" setup/whatNext.iss
+    & $iscc "/DAppVersion=$version" "/O$PWD\dist" setup/whatnext.iss
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     Get-ChildItem dist
     exit 0
@@ -93,13 +93,13 @@ try {
     [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
     $signtool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
     if (-not $signtool) { throw "signtool.exe not found on the runner" }
-    foreach ($file in @("dist/whatNext-Setup.exe")) {
+    foreach ($file in @("dist/whatnext-Setup.exe")) {
         & $signtool sign /f $cert /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         & $signtool verify /pa $file
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
-    Write-Host "signed: dist/whatNext-Setup.exe"
+    Write-Host "signed: dist/whatnext-Setup.exe"
 } finally {
     Remove-Item $cert -Force -ErrorAction SilentlyContinue
 }

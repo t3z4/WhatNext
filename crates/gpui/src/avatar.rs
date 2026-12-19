@@ -1,27 +1,32 @@
 //! The one avatar facade every GPUI surface paints through:
 //! a profile photo when the model carries one, otherwise the
 //! native WhatsApp default form for the identity kind. No
-//! surface draws its own initial disc any more: chat list,
-//! channels, the conversation header and group sender
-//! column, and the connect account switcher adopted the
-//! facade in batch 11, the surfaces batch 10 left behind.
+//! surface draws its own default disc any more: the chat
+//! list, channels, the conversation header and group
+//! sender column, the connect account switcher, and the
+//! media contact and forward pickers all paint through
+//! this facade, so a photo-less identity wears the same
+//! silhouette form on every seat.
 //!
 //! The default forms are the settled egui construction
 //! (`crates/ui-kit/src/widgets/avatars.rs`), which records the
 //! owner's native evidence, not an invention:
 //!
-//! * a named person paints the name's first letter (one
-//!   letter, never two) in the identity's tint pair;
-//! * a bare number or a name with no leading letter paints
-//!   the person silhouette in the same pair;
-//! * a group paints the group glyph in its tint pair, a
-//!   channel the channel glyph in the neutral pair, and a
-//!   community the communities glyph on a rounded square;
+//! * a person known to have no picture paints the person
+//!   silhouette in the identity's tint pair, named or a
+//!   bare number alike: the frozen native chat list shows
+//!   the silhouette, never an initial letter;
+//! * a group paints the group silhouette glyph on its
+//!   circle in its tint pair, a channel the channel glyph
+//!   in the neutral pair, and a community the communities
+//!   glyph on a rounded square, the one special shape;
 //! * the signed-in account paints the silhouette in the
 //!   neutral gray pair, with no hue;
-//! * Meta AI paints the WDS flower in its measured gradient
-//!   ([`crate::icons::element_meta_ai`]) on the neutral disc,
-//!   driven by the model's `meta_ai` flag the way the egui
+//! * Meta AI paints its official avatar form, the WDS
+//!   flower in its measured gradient
+//!   ([`crate::icons::element_meta_ai`]) filling the white
+//!   disc its profile picture carries, never the neutral
+//!   gray disc, driven by the model's `meta_ai` flag the way the egui
 //!   row and header read `chat.meta_ai`: the live adapter
 //!   sets it from the bot address alone and the demo
 //!   dataset carries one labelled fixture, so the kind is
@@ -34,9 +39,14 @@
 //! table says the same): the model now carries
 //! `avatar_seed` (derived from the JID by the live adapter,
 //! the egui derivation, since the wire carries no seed), and
-//! callers whose row has it pass it to [`seeded`].
+//! callers whose row has it pass it to [`seeded`]. A row
+//! that carries the wire identity instead of a chat record
+//! (a status author, a community member, a call participant)
+//! derives the same seed through [`seed_for_identity`], so
+//! one identity wears one tint on every seat instead of the
+//! chat list tint beside a name-derived tint elsewhere.
 //! [`seed_for`] stays only for surfaces whose row type has
-//! no seed yet.
+//! neither a seed nor a wire identity yet.
 //!
 //! Photo states follow the egui three-state rule
 //! (`AvatarPhoto` in ui-kit): a photo source paints the
@@ -54,12 +64,13 @@
 //! group sender seat is a bytes seat as well, stamped
 //! from the sender record's fetch facts, so a sender
 //! whose picture is still loading paints the plain disc
-//! instead of their initial standing in.
+//! instead of their silhouette standing in.
 
 use std::sync::Arc;
 
 use gpui::{
-    div, img, prelude::*, px, AnyElement, FontWeight, Image, ImageFormat, ImageSource, ObjectFit,
+    canvas, div, img, point, prelude::*, px, AnyElement, Image, ImageFormat, ImageSource,
+    ObjectFit, PathBuilder,
 };
 
 use crate::icons::{self, Icon};
@@ -71,10 +82,11 @@ use crate::theme::{AvatarPair, Color, Theme};
 /// account, channel), never guessed from the name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AvatarKind {
-    /// A one-to-one contact: initial letter, or the person
-    /// silhouette when the name yields no letter.
+    /// A one-to-one contact: the person silhouette in
+    /// the tint pair, whatever the display name.
     Person,
-    /// A group chat: the group glyph in the tint pair.
+    /// A group chat: the group silhouette glyph on the
+    /// circle, in the tint pair.
     Group,
     /// A channel: the channel glyph in the neutral pair.
     Channel,
@@ -83,7 +95,8 @@ pub enum AvatarKind {
     Community,
     /// The signed-in account: silhouette, neutral pair.
     Own,
-    /// Meta AI: the gradient flower on the neutral disc.
+    /// Meta AI: the official avatar form, the gradient
+    /// flower filling its white disc.
     MetaAi,
 }
 
@@ -114,6 +127,9 @@ impl AvatarKind {
     /// except the community rounded square (egui corner is
     /// 22 percent of the tile width).
     fn radius(self, size: f32) -> f32 {
+        // A stray size rests empty instead of a
+        // negative or non-finite corner radius.
+        let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
         match self {
             Self::Community => (size * 0.22).round(),
             _ => size / 2.0,
@@ -121,21 +137,8 @@ impl AvatarKind {
     }
 }
 
-/// The initial a photo-less person paints: the first letter
-/// of the display name, uppercased. `None` when the name
-/// carries no leading letter (a bare phone number above
-/// all): those identities paint the silhouette. Ported from
-/// ui-kit `avatar_initial`, push-name marker included.
-#[must_use]
-pub fn initial(name: &str) -> Option<char> {
-    let name = name.trim_start();
-    let name = name.strip_prefix('~').map_or(name, str::trim_start);
-    let first = name.chars().next()?;
-    first.is_alphabetic().then(|| first.to_uppercase().next().unwrap_or(first))
-}
-
 /// A stable tint slot seed for an identity name: FNV-1a over
-/// the name normalized the way [`initial`] reads it, trimmed,
+/// the name normalized, trimmed,
 /// the push-name marker stripped and lowercased, so the same
 /// identity keeps its hue on every surface whether a seat
 /// carries the marker or the plain name, and whatever case
@@ -155,6 +158,22 @@ pub fn seed_for(name: &str) -> u8 {
                 hash = hash.wrapping_mul(0x0100_0193);
             }
         }
+    }
+    (hash % 251) as u8
+}
+
+/// The tint seed for one wire identity: FNV-1a 64 over the
+/// JID, modulo 251, the egui `jid_id(jid) % 251` derivation
+/// the live adapter stamps on every chat row. Seats that
+/// know the identity but no chat record derive through here
+/// so their tint is the chat list tint for that identity,
+/// never a second name-derived hue. Whether native assigns
+/// the same slot stays UNVERIFIED (see the module note).
+#[must_use]
+pub fn seed_for_identity(identity: &str) -> u8 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in identity.bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
     }
     (hash % 251) as u8
 }
@@ -179,7 +198,7 @@ pub fn element(
 /// [`element`] with the picture state whole, for the
 /// name-only seats (the drawer's member, request and
 /// add rows): a fetch in flight paints the plain tile
-/// disc, never the initial or silhouette standing in,
+/// disc, never the silhouette standing in,
 /// the egui `paint_person_avatar_state` member rule.
 #[must_use]
 pub fn element_state(
@@ -197,7 +216,7 @@ pub fn element_state(
 /// surface must tell apart. `Photo` paints the picture.
 /// `Loading` paints the plain tile disc: the fetch is in
 /// flight and whether a picture exists is not known yet,
-/// so no initial, silhouette or glyph may stand in for
+/// so no silhouette or glyph may stand in for
 /// it. `Absent` paints the native default form: the
 /// identity is known to have no picture, and only then
 /// is the default honest.
@@ -249,7 +268,19 @@ pub fn seeded_state(
     size: f32,
     seed: u8,
 ) -> AnyElement {
-    let size = if size.is_finite() && size > 0.0 { size } else { theme.layout.avatar_list };
+    seeded_state_mark(theme, name, kind, photo, size, seed, None)
+}
+
+fn seeded_state_mark(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    photo: AvatarPhoto<'_>,
+    size: f32,
+    seed: u8,
+    mark: Option<()>,
+) -> AnyElement {
+    let size = if size.is_finite() && size > 0.0 { size.min(16_384.0) } else { theme.layout.avatar_list };
     match paint_of(photo) {
         Paint::Photo(source) => {
             crate::asset_cache::touch(source, crate::asset_cache::ImageClass::Avatar);
@@ -263,12 +294,13 @@ pub fn seeded_state(
                 .object_fit(ObjectFit::Cover)
                 .with_loading(move || loading_disc(theme, kind, size).into_any_element())
                 .with_fallback(move || {
-                    default_mark(theme, &fallback_name, kind, size, seed).into_any_element()
+                    default_mark_at(theme, &fallback_name, kind, size, seed, mark)
+                        .into_any_element()
                 })
                 .into_any_element()
         }
         Paint::Loading => loading_disc(theme, kind, size).into_any_element(),
-        Paint::Default => default_mark(theme, name, kind, size, seed).into_any_element(),
+        Paint::Default => default_mark_at(theme, name, kind, size, seed, mark).into_any_element(),
     }
 }
 
@@ -296,16 +328,27 @@ fn paint_of(photo: AvatarPhoto<'_>) -> Paint<'_> {
 /// `paint_loading_disc` (its fill is the same tile tone).
 /// Native shows no skeleton here and neither does this.
 fn loading_disc(theme: Theme, kind: AvatarKind, size: f32) -> gpui::Div {
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     div().size(px(size)).flex_none().rounded(px(kind.radius(size))).bg(theme.colors.bg_tile.gpui())
 }
 
 /// An [`ImageSource`] for encoded profile photo bytes, the
 /// shape the backend delivers (`AvatarBytes`, JPEG as
-/// served; the demo photo is PNG). The format is sniffed
-/// from the magic bytes, never assumed from the caller;
+/// served; the generated test fixture is PNG). The format
+/// is sniffed from the magic bytes, never assumed from
+/// the caller;
 /// bytes no known format claims return `None` and the
 /// caller paints the default form, the same honesty a
-/// failed decode gets from the facade's fallback.
+/// failed decode gets from the facade's fallback. Bytes
+/// past the encoded-size cap, whose header stands past
+/// the egui decode bound, or whose GIF or animated
+/// WebP frames together stand past the animated frame
+/// cap, return `None` too: GPUI's loader takes no
+/// limits, so the bound the egui `decode_photo` set on
+/// its decoder lands here, before the bytes are copied
+/// and handed on, and a hostile profile picture,
+/// however small its canvas, cannot ask it for an
+/// unbounded bitmap or an unbounded copy.
 #[must_use]
 pub fn photo_source(bytes: &[u8]) -> Option<ImageSource> {
     source_with_class(bytes, crate::asset_cache::ImageClass::Avatar)
@@ -321,6 +364,15 @@ pub fn photo_source(bytes: &[u8]) -> Option<ImageSource> {
 #[must_use]
 pub fn media_source(bytes: &[u8]) -> Option<ImageSource> {
     let format = sniff_format(bytes)?;
+    // The decode bound stands before the display cap:
+    // a GIF or an animated WebP inside the frame bound
+    // keeps its animation under that cap and a photo
+    // past the bound fails the capped re-encode, and
+    // neither may fall back to handing GPUI the
+    // original bytes unbounded.
+    if !crate::asset_cache::image_bytes_within_decode_bound(bytes) {
+        return None;
+    }
     let source = match crate::asset_cache::capped_media_bytes(bytes, format) {
         Some((capped_format, capped)) => {
             ImageSource::Image(Arc::new(Image::from_bytes(capped_format, capped)))
@@ -349,6 +401,9 @@ fn sniff_format(bytes: &[u8]) -> Option<ImageFormat> {
 
 fn source_with_class(bytes: &[u8], class: crate::asset_cache::ImageClass) -> Option<ImageSource> {
     let format = sniff_format(bytes)?;
+    if !crate::asset_cache::image_bytes_within_decode_bound(bytes) {
+        return None;
+    }
     let source = ImageSource::Image(Arc::new(Image::from_bytes(format, bytes.to_vec())));
     crate::asset_cache::touch(&source, class);
     Some(source)
@@ -457,13 +512,147 @@ fn seeded_bytes_paint(
     size: f32,
     seed: u8,
 ) -> AnyElement {
+    seeded_bytes_paint_mark(theme, name, kind, paint, size, seed, None)
+}
+
+/// [`seeded_bytes`] for the large own-account hero disc
+/// on the mobile settings root. The frozen landing
+/// frame stands a different default form there than
+/// the small seats: a head disc near 42.5 pt over a
+/// shoulder dome near 83 pt wide and 58 pt tall whose
+/// centre stands near 48 pt below the disc centre, the
+/// dome clipped by the disc edge, where the small
+/// seats span half the disc centred and the person
+/// glyph rests its flat shoulder line inside the disc.
+/// A photo paints whole as everywhere; only the
+/// photo-less form takes the hero measure, so no small
+/// seat moves.
+#[must_use]
+pub fn seeded_bytes_hero(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    photo: Option<&[u8]>,
+    size: f32,
+    seed: u8,
+) -> AnyElement {
+    let paint = photo.map_or(BytesPaint::Default, BytesPaint::Photo);
+    seeded_bytes_paint_mark(
+        theme,
+        name,
+        kind,
+        paint,
+        size,
+        seed,
+        Some(()),
+    )
+}
+
+/// Hero silhouette geometry at disc `size`, read off
+/// the frozen landing frame at the 128 pt disc: head
+/// diameter, head left and head top, then shoulder
+/// width, height, left and top, all as shares of the
+/// disc. The dome centre stands 48 pt under the disc
+/// centre at that measure, so the disc clips its
+/// lower arc the way the frame stands it.
+fn hero_silhouette_geometry(size: f32) -> (f32, f32, f32, f32, f32, f32, f32) {
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
+    (
+        size * 42.5 / 128.0,
+        size * 42.75 / 128.0,
+        size * 31.5 / 128.0,
+        size * 83.0 / 128.0,
+        size * 58.0 / 128.0,
+        size * 22.5 / 128.0,
+        size * 82.5 / 128.0,
+    )
+}
+
+/// The hero default form whole: the head disc and the
+/// shoulder dome in the pair's glyph tone, painted as
+/// sampled ellipse paths with the dome points projected
+/// onto the disc edge, so the disc clips the dome the
+/// way the frame stands it. A rounded div cannot stand
+/// this form: its pill arc rests flatter than the dome
+/// and the rectangular overflow clip leaves the dome
+/// corners square at the disc foot.
+fn hero_silhouette(size: f32, pair: AvatarPair) -> AnyElement {
+    let (head_d, head_left, head_top, sh_w, sh_h, sh_left, sh_top) =
+        hero_silhouette_geometry(size);
+    let color = pair.glyph;
+    canvas(
+        |_bounds, _window, _cx| {},
+        move |bounds, _state, window, _cx| {
+            let origin = bounds.origin;
+            let disc_c = size / 2.0;
+            let ellipse = |cx: f32, cy: f32, rx: f32, ry: f32, clip: bool| {
+                let mut builder = PathBuilder::fill();
+                for step in 0..=64 {
+                    let angle = std::f32::consts::TAU * step as f32 / 64.0;
+                    let (mut x, mut y) = (cx + rx * angle.cos(), cy + ry * angle.sin());
+                    if clip {
+                        let (dx, dy) = (x - disc_c, y - disc_c);
+                        let dist = dx.hypot(dy);
+                        if dist > disc_c {
+                            x = disc_c + dx * disc_c / dist;
+                            y = disc_c + dy * disc_c / dist;
+                        }
+                    }
+                    let at = point(origin.x + px(x), origin.y + px(y));
+                    if step == 0 {
+                        builder.move_to(at);
+                    } else {
+                        builder.line_to(at);
+                    }
+                }
+                builder.close();
+                builder.build().ok()
+            };
+            if let Some(path) = ellipse(
+                sh_left + sh_w / 2.0,
+                sh_top + sh_h / 2.0,
+                sh_w / 2.0,
+                sh_h / 2.0,
+                true,
+            ) {
+                window.paint_path(path, color.gpui());
+            }
+            if let Some(path) = ellipse(
+                head_left + head_d / 2.0,
+                head_top + head_d / 2.0,
+                head_d / 2.0,
+                head_d / 2.0,
+                false,
+            ) {
+                window.paint_path(path, color.gpui());
+            }
+        },
+    )
+    .size(px(size))
+    .flex_none()
+    .into_any_element()
+}
+
+fn seeded_bytes_paint_mark(
+    theme: Theme,
+    name: &str,
+    kind: AvatarKind,
+    paint: BytesPaint<'_>,
+    size: f32,
+    seed: u8,
+    mark: Option<()>,
+) -> AnyElement {
     match paint {
         BytesPaint::Photo(bytes) => {
             let source = photo_source(bytes);
-            seeded(theme, name, kind, source.as_ref(), size, seed)
+            seeded_state_mark(theme, name, kind, source.as_ref().into(), size, seed, mark)
         }
-        BytesPaint::Loading => seeded_state(theme, name, kind, AvatarPhoto::Loading, size, seed),
-        BytesPaint::Default => seeded_state(theme, name, kind, AvatarPhoto::Absent, size, seed),
+        BytesPaint::Loading => {
+            seeded_state_mark(theme, name, kind, AvatarPhoto::Loading, size, seed, mark)
+        }
+        BytesPaint::Default => {
+            seeded_state_mark(theme, name, kind, AvatarPhoto::Absent, size, seed, mark)
+        }
     }
 }
 
@@ -484,31 +673,51 @@ fn bytes_paint_of(photo: &AvatarPhotoBytes) -> BytesPaint<'_> {
     }
 }
 
-/// The community composite geometry at seat `size`, the
-/// egui `paint_community_composite` measures: the community
-/// square's side (the standalone tile's 1.9 radii), the
-/// group circle's diameter (0.68 of the side, inscribed at
-/// the square's bottom right) and the circle's left and top
-/// offset inside the seat, ring excluded.
+/// The community composite geometry at seat `size`: the
+/// community square's side (the standalone tile's 1.9
+/// radii), the group circle's diameter (0.54 of the side,
+/// inscribed at the square's bottom right) and the
+/// circle's left and top offset inside the seat, ring
+/// excluded. The egui composite measures the circle at
+/// 0.68 of the side, but that measure pairs with its
+/// glyph offset up and left; under the owner's 12 Dec
+/// 2026 rule the communities glyph stands exactly in
+/// the square's center, and a 0.68 circle inscribed at
+/// the bottom right swallows that center whole (the
+/// 2a1bdbdf capture shows the square reading as an
+/// empty dark tile, a glyph sliver left of the ring).
+/// At 0.54 the square, the bottom-right circle and its
+/// surface ring keep the native anatomy while the
+/// centered glyph's center and heads clear the ring.
 #[must_use]
 pub fn composite_geometry(size: f32) -> (f32, f32, f32) {
+    // A stray size rests empty instead of painting a
+    // negative or non-finite composite.
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let side = size * 0.95;
-    let circle = side * 0.68;
+    let circle = side * 0.54;
     let offset = (size - side) / 2.0 + side - circle;
     (side, circle, offset)
 }
 
 /// The composite square's photo-less glyph seat: its size
-/// (0.46 of the side) and its left and top origin inside
+/// (0.64 of the side) and its left and top origin inside
 /// the square. The glyph stands centered in the square
 /// exactly, origin `(side - glyph) / 2` on both axes,
 /// whatever the group circle overlaps: the egui
 /// composite offsets it up and left to clear the circle,
 /// and the owner overrode that offset on 12 Dec 2026
-/// (the glyph stays in the middle, overlap or not).
+/// (the glyph stays in the middle, overlap or not). The
+/// 0.64 share is what makes that centered glyph read:
+/// at the old 0.46 the ink sat inside the circle's
+/// footprint and the square painted near-empty, while
+/// at 0.64 the trio's heads and left figure stand clear
+/// of the 0.54 circle's ring in the pair's glyph tone,
+/// the same contrast the standalone tile paints.
 #[must_use]
 pub fn composite_glyph_geometry(side: f32) -> (f32, f32) {
-    let glyph = side * 0.46;
+    let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
+    let glyph = side * 0.64;
     ((side - glyph) / 2.0, glyph)
 }
 
@@ -517,13 +726,14 @@ pub fn composite_glyph_geometry(side: f32) -> (f32, f32) {
 /// avatar as a smaller circle overlapping it at the bottom
 /// right with a ring in the row's surface, the native
 /// construction the egui composite paints. The square's
-/// photo-less glyph stands centered in the square at
-/// 0.46 of the side, the group circle overlapping it as
-/// it falls (the owner override recorded on
-/// [`composite_glyph_geometry`]); the circle's glyph
-/// spans 0.58 of its diameter. A delivered photo paints
-/// as itself in either element. `None` reads as
-/// known-absent for either element; a caller whose fetch
+/// photo-less communities glyph stands centered in the
+/// square at 0.64 of the side, the group circle
+/// overlapping only its bottom right (the owner
+/// override recorded on [`composite_glyph_geometry`]);
+/// the circle's glyph spans the group proportion of its
+/// diameter. A delivered photo paints as itself in
+/// either element. `None` reads as known-absent for
+/// either element; a caller whose fetch
 /// may still be in flight owes
 /// [`community_composite_state`] instead.
 #[allow(clippy::too_many_arguments)]
@@ -573,6 +783,9 @@ pub fn community_composite_state(
     size: f32,
     surface: Color,
 ) -> gpui::Div {
+    // A stray seat size rests empty instead of painting
+    // a negative or non-finite composite seat.
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let (side, circle, offset) = composite_geometry(size);
     let square = match bytes_paint_of(community_photo) {
         BytesPaint::Photo(bytes) => match photo_source(bytes) {
@@ -625,11 +838,13 @@ pub fn community_composite_state(
         )
 }
 
-/// The composite square's photo-less form: the group
-/// glyph centered in the square in the community seed's
-/// tint pair, the construction [`community_composite`]
-/// records.
+/// The composite square's photo-less form: the
+/// communities glyph (the standalone tile's mark, not
+/// the group glyph the circle carries) centered in the
+/// square in the community seed's tint pair, the
+/// construction [`community_composite`] records.
 fn composite_square_default(theme: Theme, side: f32, seed: u8) -> AnyElement {
+    let side = if side.is_finite() { side.clamp(0.0, 16_384.0) } else { 0.0 };
     let pair = pair_for(theme, AvatarKind::Community, seed);
     let (glyph_origin, glyph_size) = composite_glyph_geometry(side);
     div()
@@ -639,7 +854,7 @@ fn composite_square_default(theme: Theme, side: f32, seed: u8) -> AnyElement {
         .bg(pair.disc.gpui())
         .relative()
         .child(div().absolute().left(px(glyph_origin)).top(px(glyph_origin)).child(glyph(
-            Icon::Group,
+            Icon::Communities,
             glyph_size,
             pair,
         )))
@@ -647,9 +862,12 @@ fn composite_square_default(theme: Theme, side: f32, seed: u8) -> AnyElement {
 }
 
 /// The composite circle's photo-less form: the group
-/// glyph at 0.58 of the diameter in the group seed's
-/// tint pair.
+/// glyph at the group proportion of the diameter in the
+/// group seed's tint pair.
 fn composite_circle_default(theme: Theme, circle: f32, seed: u8) -> AnyElement {
+    // A stray circle measure rests finite instead of
+    // painting an unbounded disc and glyph.
+    let circle = if circle.is_finite() { circle.clamp(0.0, 16_384.0) } else { 0.0 };
     let pair = pair_for(theme, AvatarKind::Group, seed);
     div()
         .size(px(circle))
@@ -659,18 +877,53 @@ fn composite_circle_default(theme: Theme, circle: f32, seed: u8) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .child(glyph(Icon::Group, circle * 0.58, pair))
+        .child(glyph(Icon::Group, circle * default_glyph_ratio(AvatarKind::Group), pair))
         .into_any_element()
 }
 
-/// The photo-less form: the kind's mark on its disc (or the
-/// community rounded square). Glyph proportions are the egui
-/// painter's: silhouette and channel span 0.67 of the disc,
-/// group 0.72, community 0.72 of the tile, the Meta AI
-/// flower 0.625, and the initial's font size 0.425 of the
-/// disc (cap height about 0.59 of the radius).
-fn default_mark(theme: Theme, name: &str, kind: AvatarKind, size: f32, seed: u8) -> gpui::Div {
+/// The default glyph's box as a share of the disc (or
+/// the community tile), measured on the frozen native
+/// chat list and communities frames: the person
+/// silhouette and the channel mark span half the disc,
+/// the group and communities silhouettes a little over
+/// half, and the Meta AI flower fills its white disc
+/// the way the official avatar picture does. The glyph
+/// ink inside its box is narrower than the box (the
+/// group ink spans the box whole, the person ink about
+/// two thirds of it), so these shares land the ink at
+/// the native register instead of the oversized marks
+/// the earlier 0.67 and 0.72 shares painted.
+fn default_glyph_ratio(kind: AvatarKind) -> f32 {
+    match kind {
+        AvatarKind::Person | AvatarKind::Channel | AvatarKind::Own => 0.50,
+        AvatarKind::Group | AvatarKind::Community => 0.54,
+        AvatarKind::MetaAi => 0.72,
+    }
+}
+
+/// The photo-less form: the kind's mark on its disc (or
+/// the community rounded square), at
+/// [`default_glyph_ratio`]. A person paints the
+/// silhouette whatever the name, a group the group
+/// silhouette on its circle, and Meta AI the official
+/// flower on its white disc. Only an identity known to
+/// have no picture reaches this form; a delivered photo
+/// and a fetch in flight paint through [`seeded_state`]
+/// before it.
+/// The default mark at an explicit glyph measure:
+/// `mark` carries the hero disc form, `None` the
+/// standing small-seat register whole.
+fn default_mark_at(
+    theme: Theme,
+    _name: &str,
+    kind: AvatarKind,
+    size: f32,
+    seed: u8,
+    mark: Option<()>,
+) -> gpui::Div {
+    let size = if size.is_finite() { size.clamp(0.0, 16_384.0) } else { 0.0 };
     let pair = pair_for(theme, kind, seed);
+    let hero = mark.is_some() && matches!(kind, AvatarKind::Person | AvatarKind::Own);
     let disc = div()
         .size(px(size))
         .flex_none()
@@ -679,37 +932,50 @@ fn default_mark(theme: Theme, name: &str, kind: AvatarKind, size: f32, seed: u8)
         .flex()
         .items_center()
         .justify_center()
-        .text_color(pair.glyph.gpui());
-    match kind {
-        AvatarKind::Person => match initial(name) {
-            Some(letter) => disc
-                .text_size(px(size * 0.425))
-                .font_weight(FontWeight::MEDIUM)
-                .child(letter.to_string()),
-            None => disc.child(glyph(Icon::Person, size * 0.67, pair)),
-        },
-        AvatarKind::Group => disc.child(glyph(Icon::Group, size * 0.72, pair)),
-        AvatarKind::Channel => disc.child(glyph(Icon::Channel, size * 0.67, pair)),
-        AvatarKind::Community => disc.child(glyph(Icon::Communities, size * 0.72, pair)),
-        AvatarKind::Own => disc.child(glyph(Icon::Person, size * 0.67, pair)),
-        AvatarKind::MetaAi => disc.child(icons::element_meta_ai(size * 0.625)),
+        .text_color(pair.glyph.gpui())
+        .when(hero, |disc| disc.relative().overflow_hidden());
+    if hero {
+        return disc.child(hero_silhouette(size, pair));
     }
+    let glyph_size = size * default_glyph_ratio(kind);
+    let mark_el = match kind {
+        AvatarKind::Person | AvatarKind::Own => glyph(Icon::Person, glyph_size, pair),
+        AvatarKind::Group => glyph(Icon::Group, glyph_size, pair),
+        AvatarKind::Channel => glyph(Icon::Channel, glyph_size, pair),
+        AvatarKind::Community => glyph(Icon::Communities, glyph_size, pair),
+        AvatarKind::MetaAi => icons::element_meta_ai(glyph_size),
+    };
+    disc.child(mark_el)
 }
 
 /// One filled vector glyph in the pair's glyph tone: the
 /// silhouette and group marks are filled shapes in native,
-/// never outline icons.
+/// never outline icons. Every seat here centers the mark
+/// in a disc or tile, so it paints through
+/// [`icons::element_centered_ink`]: the ink center lands
+/// on the disc center, the egui `draw_centered_ink`
+/// split, instead of the design grid alone reading the
+/// Communities, person and group marks high. Layout
+/// icons elsewhere keep grid placement.
 fn glyph(icon: Icon, size: f32, pair: AvatarPair) -> AnyElement {
-    icons::element(icon, size, pair.glyph, true)
+    icons::element_centered_ink(icon, size, pair.glyph, true)
 }
 
-/// The tint pair a kind paints in: identity hues for person,
-/// group and community; the neutral own-account pair for
-/// channel, own account and Meta AI.
+/// The tint pair a kind paints in: identity hues for
+/// person, group and community; the neutral own-account
+/// pair for channel and the own account; and for Meta
+/// AI the white disc its official avatar picture
+/// carries, identical in both schemes, the gradient
+/// flower laid over it. The glyph tone stands unused
+/// for Meta AI, whose flower paints its own ramp.
 fn pair_for(theme: Theme, kind: AvatarKind, seed: u8) -> AvatarPair {
     match kind {
         AvatarKind::Person | AvatarKind::Group | AvatarKind::Community => theme.avatar_pair(seed),
-        AvatarKind::Channel | AvatarKind::Own | AvatarKind::MetaAi => theme.own_avatar_pair(),
+        AvatarKind::Channel | AvatarKind::Own => theme.own_avatar_pair(),
+        AvatarKind::MetaAi => AvatarPair {
+            disc: Color::opaque(0xff_ffff),
+            glyph: Color::opaque(0xff_ffff),
+        },
     }
 }
 
@@ -720,13 +986,15 @@ mod tests {
 
     #[test]
     fn composite_geometry_inscribes_the_group_circle() {
-        // The 49 pt list seat: square 46.55, circle 31.654
+        // The 49 pt list seat: square 46.55, circle 25.137
         // ending flush with the square's bottom right edge.
         let (side, circle, offset) = composite_geometry(49.0);
         assert!((side - 46.55).abs() < 0.001);
-        assert!((circle - side * 0.68).abs() < 0.001);
+        assert!((circle - side * 0.54).abs() < 0.001);
         assert!((offset + circle - ((49.0 - side) / 2.0 + side)).abs() < 0.001);
         assert!(offset > 0.0 && offset + circle < 49.0);
+        assert_eq!(composite_geometry(f32::NAN), (0.0, 0.0, 0.0));
+        assert_eq!(composite_glyph_geometry(-1.0), (0.0, 0.0));
     }
 
     #[test]
@@ -739,33 +1007,95 @@ mod tests {
         for size in [49.0_f32, 40.0, 64.0] {
             let (side, _, _) = composite_geometry(size);
             let (origin, glyph) = composite_glyph_geometry(side);
-            assert!((glyph - side * 0.46).abs() < 0.001);
+            assert!((glyph - side * 0.64).abs() < 0.001);
             assert!((origin + glyph / 2.0 - side / 2.0).abs() < 0.001);
             assert!((origin - (side - glyph) / 2.0).abs() < 0.001);
         }
     }
 
     #[test]
-    fn initial_is_one_letter_or_the_silhouette() {
-        assert_eq!(initial("Emma Wilson"), Some('E'));
-        assert_eq!(initial("Family"), Some('F'));
-        assert_eq!(initial("~Ben"), Some('B'));
-        assert_eq!(initial("  sofia"), Some('S'));
-        // A bare number and an empty name paint the
-        // silhouette, never a digit or a question mark.
-        assert_eq!(initial("+62 851-9651-9731"), None);
-        assert_eq!(initial("628123456789"), None);
-        assert_eq!(initial(""), None);
-        assert_eq!(initial("   "), None);
+    fn composite_overlay_leaves_the_centered_glyph_readable() {
+        // The 2a1bdbdf capture: the Weekend Hikers square
+        // read as an empty dark tile because the 0.68
+        // circle and its ring covered the centered glyph
+        // whole. The overlay now leaves the glyph's
+        // center outside the ring and its top clear of
+        // the ring's top edge, at the list seat and off
+        // it, while the glyph stays exactly centered.
+        for size in [49.0_f32, 40.0, 64.0] {
+            let (side, circle, offset) = composite_geometry(size);
+            let (origin, glyph) = composite_glyph_geometry(side);
+            // Square-local centers: the glyph's is the
+            // square's, the circle's sits bottom right.
+            let square_left = (size - side) / 2.0;
+            let glyph_center = square_left + origin + glyph / 2.0;
+            let circle_center = offset + circle / 2.0;
+            let ring_radius = circle / 2.0 + 2.0;
+            let center_gap = (circle_center - glyph_center) * std::f32::consts::SQRT_2;
+            assert!(center_gap > ring_radius, "size {size}: gap {center_gap} ring {ring_radius}");
+            // The glyph box top stands above the ring's
+            // top edge by a readable band, not a sliver.
+            let glyph_top = square_left + origin;
+            let ring_top = offset - 2.0;
+            assert!(ring_top - glyph_top > side * 0.2, "size {size}");
+        }
+    }
+
+    #[test]
+    fn default_glyph_ratios_keep_the_native_register() {
+        // The frozen native frames: silhouette marks at
+        // about half the disc, never the oversized 0.67
+        // and 0.72 shares, and the Meta AI flower
+        // filling its white disc. The group stays a
+        // circle and the community the one rounded
+        // square at every seat.
+        assert_eq!(default_glyph_ratio(AvatarKind::Person), 0.50);
+        assert_eq!(default_glyph_ratio(AvatarKind::Own), 0.50);
+        assert_eq!(default_glyph_ratio(AvatarKind::Channel), 0.50);
+        assert_eq!(default_glyph_ratio(AvatarKind::Group), 0.54);
+        assert_eq!(default_glyph_ratio(AvatarKind::Community), 0.54);
+        assert_eq!(default_glyph_ratio(AvatarKind::MetaAi), 0.72);
+        for kind in [
+            AvatarKind::Person,
+            AvatarKind::Group,
+            AvatarKind::Channel,
+            AvatarKind::Own,
+            AvatarKind::MetaAi,
+        ] {
+            assert_eq!(kind.radius(49.0), 24.5);
+        }
+        assert_eq!(AvatarKind::Community.radius(49.0), 11.0);
+        // The hero disc alone stands the landing
+        // frame's full default form at 128 pt: head
+        // 42.5 pt over the 83 by 58 pt shoulder dome,
+        // the dome centre 47.5 pt under the disc centre
+        // so the disc clips its lower arc.
+        let (head_d, head_left, head_top, sh_w, sh_h, sh_left, sh_top) =
+            hero_silhouette_geometry(128.0);
+        assert!((head_d - 42.5).abs() < 0.01);
+        assert!((head_left + head_d / 2.0 - 64.0).abs() < 0.01);
+        assert!((head_top - 31.5).abs() < 0.01);
+        assert!((sh_w - 83.0).abs() < 0.01);
+        assert!((sh_h - 58.0).abs() < 0.01);
+        assert!((sh_left + sh_w / 2.0 - 64.0).abs() < 0.01);
+        assert!((sh_top + sh_h / 2.0 - 111.5).abs() < 0.01);
+        assert_eq!(hero_silhouette_geometry(f32::NAN).0, 0.0);
     }
 
     #[test]
     fn seed_is_stable_per_identity() {
+        // The wire identity derivation is the egui
+        // `jid_id(jid) % 251` whole, pinned on fixture
+        // addresses so a seat deriving from the JID lands
+        // on the chat row tint for that identity.
+        assert_eq!(seed_for_identity("10000000001@s.whatsapp.net"), 121);
+        assert_eq!(seed_for_identity("10000000002@s.whatsapp.net"), 234);
+        assert_eq!(seed_for_identity("120363000000000000@g.us"), 128);
         assert_eq!(seed_for("Emma Wilson"), seed_for(" emma wilson "));
         assert_ne!(seed_for("Emma"), seed_for("Ben"));
         // The push-name marker is not part of the identity:
         // a seat carrying it and a seat carrying the plain
-        // name paint the same initial, so they keep the
+        // name paint the same silhouette, so they keep the
         // same hue too, for a named sender and a bare
         // number alike.
         assert_eq!(seed_for("~Ben"), seed_for("Ben"));
@@ -779,14 +1109,44 @@ mod tests {
 
     #[test]
     fn photo_source_sniffs_the_encoded_format() {
-        // The demo PNG and a JPEG header both claim a
-        // source; unknown or empty bytes claim none, so
-        // the default form paints instead of a broken img.
+        // The fixture PNG claims a source; unknown,
+        // empty or header-truncated bytes claim none, so
+        // the default form paints instead of a broken img
+        // or an unbounded decode.
         assert!(photo_source(crate::model::DEMO_PHOTO_PNG).is_some());
-        assert!(photo_source(&[0xff, 0xd8, 0xff, 0xe0, 0, 0]).is_some());
-        assert!(photo_source(b"RIFF\x00\x00\x00\x00WEBP").is_some());
+        assert!(photo_source(&[0xff, 0xd8, 0xff, 0xe0, 0, 0]).is_none());
+        assert!(photo_source(b"RIFF\x00\x00\x00\x00WEBP").is_none());
         assert!(photo_source(b"not an image").is_none());
         assert!(photo_source(&[]).is_none());
+        // A header past the decode side bound claims no
+        // source on either seat, avatar or media: the
+        // capped re-encode failing must not fall back
+        // to the original bytes.
+        let mut wide: Vec<u8> = Vec::new();
+        image::DynamicImage::new_rgb8(8193, 1)
+            .write_to(&mut std::io::Cursor::new(&mut wide), image::ImageFormat::Png)
+            .unwrap();
+        assert!(photo_source(&wide).is_none());
+        assert!(media_source(&wide).is_none());
+        assert!(media_source(crate::model::DEMO_PHOTO_PNG).is_some());
+        // The labelled demo media thumbnails claim a
+        // media source whole: the sniffed JPEG format
+        // and the 600x400 canvas stand inside every
+        // decode bound, so the demo tiles paint pixels
+        // instead of falling back to the placeholder.
+        assert!(media_source(crate::model::DEMO_MEDIA_PHOTO_JPEG).is_some());
+        assert!(media_source(crate::model::DEMO_MEDIA_VIDEO_POSTER_JPEG).is_some());
+        // A small canvas padded past the encoded cap
+        // claims no source on either seat either: the
+        // refusal lands before the copy into the
+        // source, so the padding is never duplicated
+        // per paint. The cap value itself is asserted
+        // at the bound in the asset cache tests; here
+        // one byte past the same 32 MiB stands.
+        let mut padded = crate::model::DEMO_PHOTO_PNG.to_vec();
+        padded.resize(32 * 1024 * 1024 + 1, 0);
+        assert!(photo_source(&padded).is_none());
+        assert!(media_source(&padded).is_none());
     }
 
     #[test]
@@ -800,7 +1160,7 @@ mod tests {
         assert_eq!(kind_of(1), AvatarKind::Person);
         // The rest of the egui dispatch: a channel wears
         // the channel glyph and the self chat the neutral
-        // own form, never a person initial in a tint pair.
+        // own form, never a person silhouette in a tint pair.
         let mut channel = model.chat(crate::model::ChatId(1)).unwrap().clone();
         channel.kind = crate::model::ChatKind::Channel;
         assert_eq!(AvatarKind::for_chat(&channel), AvatarKind::Channel);
@@ -813,7 +1173,7 @@ mod tests {
     fn loading_never_paints_the_default_form() {
         // The egui three-state rule: a fetch in flight
         // paints the plain tile disc for every kind, the
-        // default initial, silhouette and glyph forms
+        // default silhouette and glyph forms
         // only for an identity known to have no picture,
         // and a landed photo paints itself. The older
         // Option seat keeps reading None as known-absent.
@@ -830,7 +1190,8 @@ mod tests {
             assert!(matches!(paint_of(AvatarPhoto::Absent), Paint::Default));
             assert!(matches!(paint_of(AvatarPhoto::Photo(&source)), Paint::Photo(_)));
             // The loading disc keeps the kind's shape: the
-            // community rounded square, a disc for the rest.
+            // community rounded square, a disc for the rest,
+            // the group and Meta AI circles included.
             let want = if kind == AvatarKind::Community { 11.0 } else { 24.5 };
             assert_eq!(kind.radius(49.0), want);
         }
@@ -882,12 +1243,18 @@ mod tests {
     fn kinds_pick_their_native_pair_and_shape() {
         let dark = Theme::for_scheme(Scheme::Dark);
         let light = Theme::for_scheme(Scheme::Light);
-        // Own, channel and Meta AI share the neutral pair in
-        // both schemes; a person keeps the hue slot across
+        // Own and channel share the neutral pair in both
+        // schemes; Meta AI paints the white disc of its
+        // official avatar in both, never the neutral
+        // gray; a person keeps the hue slot across
         // schemes while the register changes.
-        for kind in [AvatarKind::Own, AvatarKind::Channel, AvatarKind::MetaAi] {
+        for kind in [AvatarKind::Own, AvatarKind::Channel] {
             assert_eq!(pair_for(dark, kind, 3), dark.own_avatar_pair());
             assert_eq!(pair_for(light, kind, 3), light.own_avatar_pair());
+        }
+        for theme in [dark, light] {
+            assert_eq!(pair_for(theme, AvatarKind::MetaAi, 3).disc, Color::opaque(0xff_ffff));
+            assert_ne!(pair_for(theme, AvatarKind::MetaAi, 3), theme.own_avatar_pair());
         }
         assert_ne!(pair_for(dark, AvatarKind::Person, 3), pair_for(light, AvatarKind::Person, 3));
         assert_eq!(AvatarKind::Person.radius(49.0), 24.5);

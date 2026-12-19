@@ -154,8 +154,8 @@ suspected flake and fails the run (see Classification);
 clearing it takes a base control run, for example:
 
 ```bash
-git worktree add ../whatNext-base <base-ref>
-cd ../whatNext-base
+git worktree add ../whatnext-base <base-ref>
+cd ../whatnext-base
 cargo test -p app -- --exact state::tests::theme_choice_round_trips_through_the_settings_document
 ```
 

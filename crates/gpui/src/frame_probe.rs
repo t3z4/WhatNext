@@ -51,8 +51,11 @@ fn probe() -> Option<&'static Mutex<Probe>> {
             if !secs.is_finite() || secs <= 0.0 {
                 return None;
             }
+            // A finite span past the duration range
+            // refuses to arm instead of panicking.
+            let span = Duration::try_from_secs_f64(secs).ok()?;
             Some(Mutex::new(Probe {
-                span: Duration::from_secs_f64(secs),
+                span,
                 started: None,
                 last: None,
                 frames: 0,
@@ -74,10 +77,23 @@ fn percentile(sorted_ms: &[f64], pct: f64) -> f64 {
 /// Summary lines for one finished probe run. Pure so the math
 /// is unit-tested without a window.
 fn summary(frames: u64, elapsed: Duration, intervals_ms: &[f64], viewport: (f32, f32)) -> String {
-    let mut sorted = intervals_ms.to_vec();
+    // A stray non-finite interval would poison the
+    // mean and every percentile past it; only real
+    // frame gaps enter the summary.
+    let mut sorted: Vec<f64> = intervals_ms
+        .iter()
+        .copied()
+        .filter(|ms| ms.is_finite() && *ms >= 0.0)
+        .collect();
     sorted.sort_by(f64::total_cmp);
-    let mean =
-        if sorted.is_empty() { 0.0 } else { sorted.iter().sum::<f64>() / sorted.len() as f64 };
+    // Scaled sum: huge finite gaps must not overflow
+    // the mean to infinity.
+    let count = sorted.len() as f64;
+    let mean = if sorted.is_empty() {
+        0.0
+    } else {
+        sorted.iter().map(|ms| ms / count).sum::<f64>()
+    };
     let fps = if elapsed.as_secs_f64() > 0.0 { frames as f64 / elapsed.as_secs_f64() } else { 0.0 };
     format!(
         "frame_probe_frames={frames}\n\
@@ -119,7 +135,7 @@ pub fn tick(window: &mut Window) {
             }
         }
         probe.last = Some(now);
-        probe.frames += 1;
+        probe.frames = bump_frames(probe.frames);
         let elapsed = now.duration_since(started);
         (elapsed >= probe.span && probe.frames >= 2)
             .then(|| summary(probe.frames, elapsed, &probe.intervals_ms, viewport))
@@ -130,6 +146,10 @@ pub fn tick(window: &mut Window) {
         let _ = std::io::stdout().flush();
         std::process::exit(0);
     }
+}
+
+fn bump_frames(frames: u64) -> u64 {
+    frames.saturating_add(1)
 }
 
 #[cfg(test)]
@@ -154,5 +174,11 @@ mod tests {
         assert!(report.contains("frame_probe_interval_max_ms=33.000"));
         assert!(report.contains("frame_probe_samples=3"));
         assert!(report.contains("frame_probe_viewport=1280x800"));
+    }
+
+    #[test]
+    fn frame_count_saturates_at_the_ceiling() {
+        assert_eq!(bump_frames(u64::MAX), u64::MAX);
+        assert_eq!(bump_frames(41), 42);
     }
 }

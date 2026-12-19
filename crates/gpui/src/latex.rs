@@ -93,7 +93,7 @@ fn find_inline_close(text: &str, from: usize) -> Option<usize> {
             b'\\' => {
                 // An escaped character inside the formula
                 // (a `\$` is content, never the closer).
-                i += 2;
+                i = i.saturating_add(2);
                 continue;
             }
             b'$' => {
@@ -104,7 +104,7 @@ fn find_inline_close(text: &str, from: usize) -> Option<usize> {
                 }
                 return None;
             }
-            _ => i += 1,
+            _ => i = i.saturating_add(1),
         }
     }
     None
@@ -155,7 +155,7 @@ fn segment_ranged(text: &str) -> Vec<(Segment, Range<usize>)> {
                 cur_start = i;
             }
             cur.push('\\');
-            i += 1;
+            i = i.saturating_add(1);
             continue;
         }
         if bytes[i] == b'\\' && i + 1 < bytes.len() && bytes[i + 1] == b'$' {
@@ -163,7 +163,7 @@ fn segment_ranged(text: &str) -> Vec<(Segment, Range<usize>)> {
                 cur_start = i;
             }
             cur.push('$');
-            i += 2;
+            i = i.saturating_add(2);
             continue;
         }
         if bytes[i] == b'$' {
@@ -184,7 +184,7 @@ fn segment_ranged(text: &str) -> Vec<(Segment, Range<usize>)> {
                     cur_start = i;
                 }
                 cur.push('$');
-                i += 1;
+                i = i.saturating_add(1);
                 continue;
             }
             let rest = &text[i + 1..];
@@ -202,7 +202,7 @@ fn segment_ranged(text: &str) -> Vec<(Segment, Range<usize>)> {
                 cur_start = i;
             }
             cur.push('$');
-            i += 1;
+            i = i.saturating_add(1);
             continue;
         }
         // Ordinary character: copy one full UTF-8 char.
@@ -211,7 +211,7 @@ fn segment_ranged(text: &str) -> Vec<(Segment, Range<usize>)> {
         }
         let ch_len = utf8_len(bytes[i]);
         cur.push_str(&text[i..i + ch_len]);
-        i += ch_len;
+        i = i.saturating_add(ch_len);
     }
     flush!();
     out
@@ -360,10 +360,13 @@ fn body_hash(text: &str) -> u64 {
 }
 
 fn dim_pt(dim: &latex_rust::Dim) -> f32 {
-    match dim.as_ratio() {
+    let value = match dim.as_ratio() {
         Some((num, den)) if den != 0 => num as f32 / den as f32,
         _ => 0.0,
-    }
+    };
+    // A stray ratio rests capped instead of handing
+    // layout an unbounded formula measure.
+    if value.is_finite() { value.clamp(-16_384.0, 16_384.0) } else { 0.0 }
 }
 
 /// Typesets one formula, or returns None when latex-rust
@@ -388,6 +391,11 @@ fn render_math(tex: &str, display: bool, size: f32, color: u32) -> Option<Rc<Ren
 }
 
 fn render_math_uncached(tex: &str, display: bool, size: f32, color: u32) -> Option<Rc<Rendered>> {
+    // A stray size rests as the raw source fallback,
+    // never as a saturated em dimension.
+    if !size.is_finite() || size <= 0.0 || size > 512.0 {
+        return None;
+    }
     MATH_FONT.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
@@ -514,7 +522,10 @@ fn flow_segments(
     for (segment, range) in segment_ranged(line) {
         match segment {
             Segment::Text(text) => {
-                let local = spans_in(spans, offset + range.start..offset + range.end);
+                let local = spans_in(
+                    spans,
+                    offset.saturating_add(range.start)..offset.saturating_add(range.end),
+                );
                 for run in rich_text::parse_inline(&text, &local) {
                     push_words(flow, &run);
                 }
@@ -545,7 +556,9 @@ fn plan(body: &str, spans: &[MentionSpan]) -> Option<Vec<Row>> {
     for raw_line in body.split('\n') {
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
         let line_offset = offset;
-        offset += raw_line.len() + 1;
+        // Saturating: line lengths plus separators
+        // cannot overflow the body offset.
+        offset = offset.saturating_add(raw_line.len()).saturating_add(1);
         let Some(block) = block_line(line, &mut in_fence) else {
             continue;
         };
@@ -559,7 +572,13 @@ fn plan(body: &str, spans: &[MentionSpan]) -> Option<Vec<Row>> {
             }
             BlockLine::Item(marker, item, item_offset) => {
                 let mut flow = vec![Atom::Marker(marker)];
-                flow_segments(&mut rows, &mut flow, item, line_offset + item_offset, spans);
+                flow_segments(
+                    &mut rows,
+                    &mut flow,
+                    item,
+                    line_offset.saturating_add(item_offset),
+                    spans,
+                );
                 if !flow.is_empty() {
                     rows.push(Row::Flow(flow));
                 }
@@ -640,6 +659,9 @@ fn plan_cached(body: &str, spans: &[MentionSpan]) -> Option<Rc<Vec<Row>>> {
 /// bubble room, or the raw source as mono words when the
 /// typeset fails.
 fn formula_element(theme: Theme, tex: &str, display: bool, raw: &str, max_width: f32) -> Vec<Div> {
+    // A stray bubble room rests finite instead of
+    // scaling the formula without bound.
+    let max_width = if max_width.is_finite() { max_width.clamp(0.0, 16_384.0) } else { 0.0 };
     let size = theme.type_scale.body;
     let leading = theme.type_scale.leading_body;
     match render_math(tex, display, size, theme.colors.text_primary.hex) {
@@ -711,8 +733,14 @@ pub(crate) fn element(
     max_width: f32,
 ) -> Option<Div> {
     let rows = plan_cached(body, spans)?;
-    let size = theme.type_scale.body;
-    let leading = theme.type_scale.leading_body;
+    let clean = |value: f32| if value.is_finite() { value.clamp(0.0, 1_024.0) } else { 0.0 };
+    let size = clean(theme.type_scale.body);
+    let leading = clean(theme.type_scale.leading_body);
+    let max_width = if max_width.is_finite() {
+        max_width.clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    };
     // The flow gap between atoms: one prose space at the
     // body size, near enough the egui measured space.
     let gap = size * 0.28;

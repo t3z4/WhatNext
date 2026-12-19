@@ -501,6 +501,35 @@ pub enum BackendEvent {
         /// Why the fetch failed, in user words.
         message: String,
     },
+    /// One channel directory page landed, answering
+    /// [`BackendCommand::FetchChannelDirectory`]. Entries
+    /// carry the Guest role unless the account already
+    /// follows, admins or owns the channel, which the
+    /// directory node itself does not say: the caller
+    /// folds its subscribed list over the page.
+    ChannelDirectoryFetched {
+        /// The search text the page answers, echoed.
+        query: Option<String>,
+        /// The cursor the page was asked with, echoed:
+        /// `None` replaces the standing list, a cursor
+        /// appends behind it.
+        cursor: Option<String>,
+        /// The page's channels, in directory order.
+        entries: Vec<LiveChannel>,
+        /// End cursor for the next page, while the
+        /// directory has one.
+        next_cursor: Option<String>,
+    },
+    /// A [`BackendCommand::FetchChannelDirectory`] failed;
+    /// the standing directory page stays as it was.
+    ChannelDirectoryFetchFailed {
+        /// The search text the fetch was for, echoed.
+        query: Option<String>,
+        /// The cursor the fetch was asked with, echoed.
+        cursor: Option<String>,
+        /// Why the fetch failed, in user words.
+        message: String,
+    },
     /// A [`BackendCommand::SetChannelMuted`] landed.
     ChannelMuteSet {
         /// Channel JID.
@@ -1339,6 +1368,34 @@ pub enum BackendEvent {
         chat_jid: String,
         /// Protocol ID of the video message.
         message_id: String,
+        /// Why the fetch failed, in user words.
+        message: String,
+    },
+    /// A carousel card picture fetch for display
+    /// finished; the decrypted bytes are carried in
+    /// memory and were never written to disk.
+    CarouselCardImageBytes {
+        /// Chat JID the carousel belongs to.
+        chat_jid: String,
+        /// Protocol ID of the carousel message.
+        message_id: String,
+        /// The card's index in wire order.
+        card_index: u32,
+        /// The picture's decrypted bytes (an encoded image).
+        bytes: Vec<u8>,
+    },
+    /// A carousel card picture fetch for display
+    /// failed. Reported per card (not as a global
+    /// `Error`) so a carousel full of unavailable
+    /// pictures cannot flood the notice line; the
+    /// card keeps its labelled placeholder.
+    CarouselCardImageFetchFailed {
+        /// Chat JID the carousel belongs to.
+        chat_jid: String,
+        /// Protocol ID of the carousel message.
+        message_id: String,
+        /// The card's index in wire order.
+        card_index: u32,
         /// Why the fetch failed, in user words.
         message: String,
     },

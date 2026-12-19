@@ -92,9 +92,10 @@
 //! facade paths (the Meta AI flower through its gradient
 //! painter); the panel
 //! and drawer modules paint at their fixed native widths
-//! (440 / 408 pt), so in a narrower single-pane window or a
-//! share-capped push drawer this shell clips them with
-//! `overflow_hidden` rather than reflowing their internals;
+//! (440 / 408 pt) on wide windows; in a narrower single-pane
+//! window the shell hands each panel surface the painted
+//! width, capped at the native measure, so its internals
+//! reflow to the surface instead of clipping;
 //! actions with no backing transition yet say so in a
 //! toast, or settle through the owning module's failure
 //! note where it has one, instead of pretending to work.
@@ -115,9 +116,12 @@
 //! The deep panels read the backend snapshot's real rows
 //! (statuses, channels, communities, calls, chats and
 //! messages) mapped into each module's props; what the
-//! backend does not carry (a channel directory, community
-//! groups and members, broadcast lists, countries) stays
-//! an honest empty list, never invented rows. The live
+//! backend does not carry (community groups and
+//! members, broadcast lists, countries) stays an honest
+//! empty list, never invented rows. The channel
+//! directory reads the port's directory fetch record,
+//! asked on open, retry, load-more and each search
+//! edit. The live
 //! adapter stamps clock labels in the device zone (the
 //! compiled-in IANA database resolves the local offset,
 //! UTC only when no zone resolves); the demo snapshot's
@@ -189,7 +193,7 @@ use crate::model::{
     ChannelId, ChannelPostKind, ChannelRole, ChatFilter, ChatId, ChatKind, CommunityId, DemoModel,
     MessageId, MessageKind, PhotoBytes, PinDuration, ReceiptKind, Sender, StatusAudienceMode,
     StatusId, StatusKind as ModelStatusKind, StatusMediaFetch as ModelStatusFetch, StatusUpdate,
-    StatusVideoSource, QUICK_REACTIONS,
+    same_reaction, StatusVideoSource, QUICK_REACTIONS,
 };
 use crate::msginfo::{self, MessageSelection};
 use crate::msgmenu::{self, MessageMenuContext, MessageMenuRow};
@@ -200,8 +204,8 @@ use crate::platform::{
     ShortcutGate, WindowPlacement, WindowSize, CONTEXT_CALL, CONTEXT_WORKSPACE,
 };
 use crate::primitives::{
-    self, ContextMenuState, DialogAction, DialogState, MenuItem, MenuState, NavKey, ToastKind,
-    ToastState, TooltipState,
+    self, contains_lowercased, ContextMenuState, DialogAction, DialogState, MenuItem, MenuState,
+    NavKey, ToastKind, ToastState, TooltipState,
 };
 use crate::rowmenu::{
     self, BulkAction, ChatSelection, KebabRow, MuteChoice, PendingBusy, RowMenuRow,
@@ -454,9 +458,8 @@ fn lists_roster_rows(chats: &[crate::model::Chat]) -> Vec<business::ListsRosterR
 /// picker uses, the egui `submit_lists_create` core.
 /// `Ok(None)` is the blank-name no-op, `Ok(Some(id))`
 /// the created list, and a refusal answers its words
-/// in `locale` (the name-in-use line through the
-/// catalog, any other refusal as the backend stated
-/// it) so the page can keep them in place.
+/// in `locale` through the catalog, so the page can
+/// keep them in place.
 fn submit_lists_create_to(
     backend: &mut dyn BackendPort,
     draft: &business::ListsCreateDraft,
@@ -473,14 +476,7 @@ fn submit_lists_create_to(
             }
             Ok(Some(id))
         }
-        Err(error) => {
-            let message = error.to_string();
-            Err(if message.contains("in use") {
-                business::label_error_text("labels.name_in_use", locale).to_owned()
-            } else {
-                message
-            })
-        }
+        Err(error) => Err(error.localized(locale)),
     }
 }
 
@@ -522,8 +518,10 @@ fn backend_data_dir() -> PathBuf {
 
 /// A staged file's mime from its extension, the egui
 /// staging classification: photos and audio name their
-/// format, a GIF is `image/gif`, everything else rides
-/// as a generic document stream.
+/// format, a GIF is `image/gif`, a PDF document names
+/// `application/pdf` so the wire carries the document
+/// kind the recipient previews, and every other
+/// document rides as a generic stream.
 fn attach_mime(path: &std::path::Path, kind: media::StagedKind) -> String {
     let ext = path.extension().map(|ext| ext.to_string_lossy().to_lowercase()).unwrap_or_default();
     match kind {
@@ -533,6 +531,7 @@ fn attach_mime(path: &std::path::Path, kind: media::StagedKind) -> String {
         media::StagedKind::Gif => "image/gif".to_owned(),
         media::StagedKind::Video => format!("video/{ext}"),
         media::StagedKind::Audio => format!("audio/{ext}"),
+        media::StagedKind::Document if ext == "pdf" => "application/pdf".to_owned(),
         media::StagedKind::Document => "application/octet-stream".to_owned(),
     }
 }
@@ -674,6 +673,16 @@ fn is_tray_stop(stop: &str) -> bool {
 /// not only on a tray stop.
 fn is_conversation_stop(stop: &str) -> bool {
     is_tray_stop(stop)
+        || matches!(
+            stop,
+            "pinned-banner"
+                | "recording-pause"
+                | "recording-cancel"
+                | "recording-send"
+                | "edit-cancel"
+                | "reply-cancel"
+                | "comment-cancel"
+        )
         || stop == "composer"
         || stop == "conversation"
         || stop == "shell-back"
@@ -717,22 +726,29 @@ fn caption_edit_after_landing(
 /// composer when the tray emptied, never on a dead stop
 /// whose next Tab would resolve out of the tray to the
 /// rail. A ring on a standing stop, or anywhere outside
-/// the tray, does not move.
+/// the tray, does not move and keeps its interned
+/// allocation whole; a re-parked ring shares the
+/// standing tray stop's allocation it lands on, and
+/// an emptied tray shares the standing composer
+/// allocation the caller read from the registry,
+/// the fresh literal standing only where no frame
+/// has registered the composer yet.
 fn tray_ring_after_stop_change(
-    ring: Option<&str>,
-    items: &[media::StagedItem],
-    locale: Locale,
-    sending: bool,
-) -> Option<String> {
+    ring: Option<Rc<str>>,
+    stops: &[media::StagedFocusStop],
+    composer: Option<Rc<str>>,
+) -> Option<Rc<str>> {
     let stop = ring?;
     if !stop.starts_with("staged-") && !stop.starts_with("media-staged-") {
-        return Some(stop.to_owned());
+        return Some(stop);
     }
-    let stops = media::staged_focus_stops(items, locale, sending);
     if stops.iter().any(|standing| standing.id == stop) {
-        return Some(stop.to_owned());
+        return Some(stop);
     }
-    stops.first().map(|standing| standing.id.clone()).or_else(|| Some("composer".to_owned()))
+    stops
+        .first()
+        .map(|standing| standing.id.clone())
+        .or_else(|| Some(composer.unwrap_or_else(|| "composer".into())))
 }
 
 /// How one staged send settled: how many files went
@@ -767,8 +783,10 @@ fn settle_staged_send(
     // the toggle was offered on, the egui send gate: an
     // album that grew after the toggle was armed, and a
     // flag on any other kind, send plain.
-    let items: Vec<media::StagedItem> = entries.iter().map(|entry| entry.item.clone()).collect();
-    let view_once = media::staged_view_once_sent(&items);
+    let view_once = media::view_once_offered_for(
+        entries.len(),
+        entries.first().map(|entry| entry.item.kind),
+    ) && entries[0].item.view_once;
     let mut outcome = StagedSendOutcome {
         sent: 0,
         failed: Vec::new(),
@@ -790,7 +808,7 @@ fn settle_staged_send(
         let (data, mime) = match result {
             Ok((data, mime)) => (data, mime.unwrap_or_else(|| entry.mime.clone())),
             Err(reason) => {
-                outcome.failed.push((entry.item.name.clone(), reason));
+                outcome.failed.push((entry.item.name.to_string(), reason));
                 outcome.remaining.push(entry);
                 continue;
             }
@@ -804,14 +822,14 @@ fn settle_staged_send(
             } else {
                 String::new()
             },
-            file_name: Some(entry.item.name.clone()),
+            file_name: Some(entry.item.name.to_string()),
             seconds: 0,
             view_once,
             waveform: None,
         };
         match send(&media) {
             Ok(()) => {
-                outcome.sent += 1;
+                outcome.sent = outcome.sent.saturating_add(1);
                 if takes_caption {
                     outcome.caption_pending = false;
                 }
@@ -822,7 +840,7 @@ fn settle_staged_send(
                 photo_editor::discard_pasted_temp(&entry.path, data_dir);
             }
             Err(reason) => {
-                outcome.failed.push((entry.item.name.clone(), reason));
+                outcome.failed.push((entry.item.name.to_string(), reason));
                 outcome.remaining.push(entry);
             }
         }
@@ -844,8 +862,8 @@ fn repoint_staged_entry(
     let old_path = std::mem::replace(&mut entry.path, path.clone());
     entry.mime = "image/jpeg".to_owned();
     entry.item.thumb =
-        Some(crate::asset_cache::resource_source(path, crate::asset_cache::ImageClass::Media));
-    entry.item.size_label = format_bytes(size);
+        crate::asset_cache::resource_source(path, crate::asset_cache::ImageClass::Media);
+    entry.item.size_label = format_bytes(size).into();
     photo_editor::discard_pasted_temp(&old_path, data_dir);
 }
 
@@ -888,7 +906,7 @@ fn format_bytes(bytes: u64) -> String {
     let mut unit = 0;
     while size >= 1024.0 && unit < UNITS.len() - 1 {
         size /= 1024.0;
-        unit += 1;
+        unit = unit.saturating_add(1);
     }
     if unit == 0 {
         format!("{bytes} B")
@@ -916,6 +934,106 @@ fn sticker_webp(bytes: &[u8], locale: Locale) -> Result<Vec<u8>, String> {
     Ok(out.into_inner())
 }
 
+/// The EXIF orientation a JPEG carries, 1..=8, read
+/// from its APP1 segment with every offset checked: the
+/// bytes are untrusted, and a torn or hostile segment
+/// answers `None` rather than reading past its end.
+/// Phone photos stand sideways in their pixels and
+/// upright only by this tag, so a picture pick that
+/// ignores it crops and uploads a rotated profile photo.
+fn jpeg_exif_orientation(bytes: &[u8]) -> Option<u16> {
+    if bytes.get(..2) != Some(&[0xff, 0xd8]) {
+        return None;
+    }
+    let mut at = 2usize;
+    loop {
+        // Segment marker, skipping fill bytes.
+        if bytes.get(at) != Some(&0xff) {
+            return None;
+        }
+        let mut marker = *bytes.get(at + 1)?;
+        while marker == 0xff {
+            at = at.saturating_add(1);
+            marker = *bytes.get(at + 1)?;
+        }
+        at = at.saturating_add(2);
+        // Start of scan or end of image: no more segments.
+        if marker == 0xda || marker == 0xd9 {
+            return None;
+        }
+        let len = usize::from(u16::from_be_bytes([*bytes.get(at)?, *bytes.get(at + 1)?]));
+        if len < 2 {
+            return None;
+        }
+        let segment = bytes.get(at + 2..at + len)?;
+        if marker == 0xe1 && segment.starts_with(b"Exif\0\0") {
+            return exif_orientation(&segment[6..]);
+        }
+        at = at.saturating_add(len);
+    }
+}
+
+/// Orientation tag 0x0112 in a TIFF header, either byte
+/// order, IFD0 only: the tag every phone writes.
+fn exif_orientation(tiff: &[u8]) -> Option<u16> {
+    let little = match tiff.get(..2)? {
+        b"II" => true,
+        b"MM" => false,
+        _ => return None,
+    };
+    let u16_at = |at: usize| -> Option<u16> {
+        let raw = [*tiff.get(at)?, *tiff.get(at.checked_add(1)?)?];
+        Some(if little { u16::from_le_bytes(raw) } else { u16::from_be_bytes(raw) })
+    };
+    let u32_at = |at: usize| -> Option<u32> {
+        let raw = [
+            *tiff.get(at)?,
+            *tiff.get(at.checked_add(1)?)?,
+            *tiff.get(at.checked_add(2)?)?,
+            *tiff.get(at.checked_add(3)?)?,
+        ];
+        Some(if little { u32::from_le_bytes(raw) } else { u32::from_be_bytes(raw) })
+    };
+    if u16_at(2)? != 42 {
+        return None;
+    }
+    let ifd = usize::try_from(u32_at(4)?).ok()?;
+    let entries = usize::from(u16_at(ifd)?);
+    for index in 0..entries {
+        // Checked entry offset: a stray directory
+        // offset must refuse, never wrap onto an
+        // unrelated tag.
+        let Some(entry) = ifd
+            .checked_add(2)
+            .and_then(|base| index.checked_mul(12).and_then(|step| base.checked_add(step)))
+        else {
+            return None;
+        };
+        if u16_at(entry)? == 0x0112 && u16_at(entry + 2)? == 3 {
+            // SHORT value stands in the first two bytes
+            // of the four-byte value field, in file order.
+            let value = u16_at(entry + 8)?;
+            return (1..=8).contains(&value).then_some(value);
+        }
+    }
+    None
+}
+
+/// Stand a decoded pick upright by its EXIF
+/// orientation, the transform each value names.
+fn upright(img: image::DynamicImage, orientation: Option<u16>) -> image::DynamicImage {
+    match orientation {
+        Some(2) => img.fliph(),
+        Some(3) => img.rotate180(),
+        Some(4) => img.flipv(),
+        Some(5) => img.rotate90().fliph(),
+        Some(6) => img.rotate90(),
+        Some(7) => img.rotate90().flipv(),
+        Some(8) => img.rotate270(),
+        _ => img,
+    }
+}
+
 /// Prepare a picked profile picture the way every egui
 /// picture picker does (`prepare_profile_jpeg`): limited
 /// decode of the untrusted bytes, centre square crop,
@@ -933,7 +1051,10 @@ fn prepare_picture_jpeg(bytes: &[u8], locale: Locale) -> Result<Vec<u8>, String>
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(64 * 1024 * 1024);
     reader.limits(limits);
-    let img = reader.decode().map_err(|_| unusable())?;
+    let img = upright(
+        reader.decode().map_err(|_| unusable())?,
+        jpeg_exif_orientation(bytes),
+    );
     let (width, height) = (img.width(), img.height());
     let side = width.min(height);
     if side == 0 {
@@ -973,7 +1094,10 @@ fn prepare_wallpaper_jpeg(bytes: &[u8], locale: Locale) -> Result<Vec<u8>, Strin
     limits.max_image_height = Some(8192);
     limits.max_alloc = Some(64 * 1024 * 1024);
     reader.limits(limits);
-    let img = reader.decode().map_err(|_| unusable())?;
+    let img = upright(
+        reader.decode().map_err(|_| unusable())?,
+        jpeg_exif_orientation(bytes),
+    );
     let (width, height) = (img.width(), img.height());
     if width == 0 || height == 0 {
         return Err(unusable());
@@ -1035,7 +1159,7 @@ fn search_places_blocking(query: &str) -> Result<Vec<media::PlaceResult>, ()> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
         .max_redirects(0)
-        .user_agent("whatNext (https://github.com/t3z4/whatNext)")
+        .user_agent("WhatNext (https://github.com/t3z4/WhatNext)")
         .build()
         .into();
     let mut response = agent
@@ -1087,11 +1211,29 @@ fn parse_place_results(body: &str) -> Result<Vec<media::PlaceResult>, ()> {
 
 /// The WhatsApp Help Center the settings Help row
 /// opens, the egui help page's address.
-/// The Portrait bottom bar's painted height: the 64 pt
-/// tab row over its 1 pt top border. The chat list
-/// viewport ends above it, so the Page step measures
-/// to there, not the window foot.
-const BOTTOM_BAR_H: f32 = 65.0;
+/// The Portrait bottom bar's painted height: the 86 pt
+/// tab row over its 1 pt top border, the measured
+/// 86.63 pt divider-to-foot height of the frozen phone
+/// frame at this width. The 65 pt row this replaces
+/// seated the pill 6 pt under the divider against the
+/// frame's 13.19 pt and left the label glyph 3 pt
+/// short. The chat list viewport ends above it, so the
+/// Page step measures to there, not the window foot.
+const BOTTOM_BAR_H: f32 = 87.0;
+/// The Portrait tab pill's measured seat: 67.72 by
+/// 34.3 pt in the frozen frame, its top 13.19 pt under
+/// the divider, so the nominal 68 by 34 pt pill stands
+/// 13 pt down the tab row. The label glyph top then
+/// lands near the frame's 57.72 pt under the divider
+/// over the 6 pt gap and the 16 pt label's 20 pt line.
+const BOTTOM_PILL_W: f32 = 68.0;
+const BOTTOM_PILL_H: f32 = 34.0;
+const BOTTOM_PILL_TOP: f32 = 13.0;
+/// The Portrait tab label's measured glyph height is
+/// 12.64 pt against the 9.62 pt the 12 pt caption
+/// painted, the 16 pt step at the same glyph ratio.
+const BOTTOM_LABEL_SIZE: f32 = 16.0;
+const BOTTOM_LABEL_LEADING: f32 = 20.0;
 
 const HELP_CENTER_URL: &str = "https://faq.whatsapp.com";
 /// The WhatsApp Privacy Policy the settings Help row
@@ -1145,6 +1287,87 @@ fn typing_for_change(user_edit: bool, text: &str) -> Option<bool> {
 /// the edit stands whole until the edit settles.
 fn draft_to_park(editing: bool, text: &str) -> Option<&str> {
     (!editing).then_some(text)
+}
+
+/// A composer quote bar or pinned banner excerpt as
+/// one line: every whitespace run (the body's own line
+/// breaks included) collapses to one space and the
+/// ends trim, the chat-list snippet rule, so a
+/// multi-line body never grows the bar or banner past
+/// its heading and excerpt lines. The surface
+/// truncates the line with an ellipsis at its own
+/// width; a fixed character cut would end mid-word
+/// with no ellipsis at any width.
+fn quote_excerpt_line(text: &str) -> String {
+    // One pass into one buffer sized by the input
+    // already standing: a large quoted or pinned body
+    // must not also allocate a word-pointer vector
+    // before the join allocates the excerpt.
+    let mut flat = String::with_capacity(text.len());
+    for word in text.split_whitespace() {
+        if !flat.is_empty() {
+            flat.push(' ');
+        }
+        flat.push_str(word);
+    }
+    flat
+}
+
+/// The group-info member rows to paint, with the count
+/// standing behind See all: the search filters name,
+/// member label and the self row's localized "You",
+/// and the painted list caps at the egui 200 until See
+/// all lifts it, each row keeping its full-list index
+/// for its actions and the wire identity and roster
+/// chat behind its avatar seat. Only painted rows clone
+/// their names and addresses: a large roster filtered on
+/// every paint must not clone every member's label and
+/// member label only to drop all but the first 200.
+fn capped_group_member_rows(
+    members: &[crate::backend::GroupMember],
+    query: &str,
+    expanded: bool,
+    locale: Locale,
+) -> (Vec<(usize, String, String, bool, bool, String, Option<ChatId>)>, Option<usize>) {
+    let limit = if expanded { usize::MAX } else { 200 };
+    let mut rows = Vec::new();
+    let mut filtered_total = 0usize;
+    for (index, member) in members.iter().enumerate() {
+        let matches = query.is_empty()
+            || contains_lowercased(&member.label, query)
+            || member
+                .member_label
+                .as_deref()
+                .is_some_and(|label| contains_lowercased(label, query))
+            || (member.is_self
+                && (contains_lowercased(i18n::t("profile.you", locale), query)
+                    || "you".contains(query)));
+        if !matches {
+            continue;
+        }
+        filtered_total += 1;
+        if rows.len() >= limit {
+            continue;
+        }
+        let name = if member.is_self {
+            i18n::t("profile.you", locale).to_owned()
+        } else if member.label.is_empty() {
+            i18n::t("call.unknown", locale).to_owned()
+        } else {
+            member.label.clone()
+        };
+        rows.push((
+            index,
+            name,
+            member.member_label.clone().unwrap_or_default(),
+            member.admin,
+            member.is_self,
+            member.address.clone(),
+            member.chat_id,
+        ));
+    }
+    let see_all_more = (filtered_total > rows.len()).then(|| filtered_total - rows.len());
+    (rows, see_all_more)
 }
 
 fn should_respawn(awaiting: bool, session_ended: bool, has_factory: bool) -> bool {
@@ -1626,15 +1849,46 @@ impl CallDecoderPool {
     }
 }
 
+/// The wall clock in unix seconds, the expiry
+/// sweep's clock.
+fn unix_now_seconds() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// How long the demo expiry wake sleeps before
+/// asking again: just past a near deadline, so the
+/// sweep takes it on that wake, and a minute while
+/// no deadline stands near, so a timer filed
+/// meanwhile re-arms within the minute and the idle
+/// window never wakes per second for nothing.
+fn expiry_timer_delay_ms(next_expiry_at: Option<i64>, now: i64) -> u64 {
+    match next_expiry_at {
+        Some(deadline) if deadline > now => {
+            let wait_ms = (deadline - now).saturating_mul(1_000).saturating_add(50);
+            u64::try_from(wait_ms).unwrap_or(60_000).min(60_000)
+        }
+        Some(_) => 50,
+        None => 60_000,
+    }
+}
+
 /// The backend poll cadence: while remote call video
 /// flows the drain stands at video rate, so access units
 /// present as they land instead of bunching behind a
 /// 200 ms timer at an effective five frames a second, the
-/// egui stage's per-event wake; otherwise the idle
-/// cadence stands.
-fn poll_delay_ms(call_video_live: bool) -> u64 {
+/// egui stage's per-event wake; while the chat list's
+/// loading spinner stands it wakes on the shared spinner
+/// cadence; otherwise the idle cadence stands.
+fn poll_delay_ms(call_video_live: bool, spinner_live: bool) -> u64 {
     if call_video_live {
         33
+    } else if spinner_live {
+        // The chat list's loading spinner wakes on the
+        // shared repaint cadence while it stands, the
+        // egui timed wake, never a frame-rate repaint.
+        primitives::SPINNER_REPAINT.as_millis() as u64
     } else {
         200
     }
@@ -1768,6 +2022,7 @@ fn picker_fresh_opening(state: &mut PickerState, tab: PickerTab) {
     state.query.clear();
     state.category = media::EmojiCategory::Recent;
     state.tab = tab;
+    state.scroll.reset_top();
 }
 
 /// Switch the standing picker to `tab`. The egui picker
@@ -1970,11 +2225,87 @@ const RAIL_LOWER: &[NavItem] = &[
 /// The phone bottom bar's tabs in painted order: Chats,
 /// Updates, Communities, Calls (the egui portrait bar).
 /// Exactly four; Settings is not a tab.
+/// One bottom tab's tap target at a panel width:
+/// the tabs share the bar whole (`flex_1` across,
+/// full height down), so each answers on a
+/// quarter of the width by the tab row's height,
+/// 101.25 by 86 pt at the 405 pt phone framing
+/// and still over the 48 pt touch floor at a
+/// 320 pt panel. The painted pill inside stands
+/// at its measured 68 by 34 pt; the tap target
+/// is the tab, never the pill alone.
+fn bottom_tab_tap_target(panel_width: f32) -> (f32, f32) {
+    (panel_width / bottom_items().len() as f32, BOTTOM_BAR_H - 1.0)
+}
+
 fn bottom_items() -> Vec<NavItem> {
     let mut items: Vec<NavItem> =
         NAV_ITEMS.iter().filter(|item| item.bottom.is_some()).copied().collect();
     items.sort_by_key(|item| item.bottom);
     items
+}
+
+/// One Portrait tab glyph's box, sized per mark so its
+/// painted ink lands on the frozen frame's measure: at
+/// the shared 24 pt box the Chats ink stood 21.5 by
+/// 16 pt against the frame's 25.07 by 18.91, Updates
+/// 20 by 19.5 against 21.99 by 21.55, Communities 24
+/// by 15 against 29.46 by 17.15, and Calls 19.5 by 19
+/// against 19.35 by 19.79. Each box scales its mark's
+/// own ink ratio to the frame; no one box seats all
+/// four, and the rail keeps its 20 pt tab step whole.
+fn bottom_icon_size(icon: Icon) -> f32 {
+    match icon {
+        Icon::ChatLines => 28.0,
+        Icon::Status => 26.5,
+        Icon::Communities => 28.5,
+        Icon::Phone => 25.0,
+        _ => 24.0,
+    }
+}
+
+/// One Portrait tab glyph's seat off the pill centre,
+/// measured by ink correlation against both frozen
+/// phone frames: the design grid centres every mark
+/// alike, where the frame seats the chats mark half a
+/// point up, the updates mark half a point down, the
+/// communities mark half a point left and one down,
+/// and the calls mark a point and a half left, its
+/// diagonal mass standing optical left of its cell.
+/// At the centred seat the communities and calls ink
+/// landed a point or more off the frame on both
+/// instances; the seated marks land on it.
+fn bottom_glyph_seat(icon: Icon) -> (f32, f32) {
+    match icon {
+        Icon::ChatLines => (0.0, -0.5),
+        Icon::Status => (0.0, 0.5),
+        Icon::Communities => (-0.5, 1.0),
+        Icon::Phone => (-1.5, 0.0),
+        _ => (0.0, 0.0),
+    }
+}
+
+/// Whether a key press is keyboard navigation that makes
+/// the bottom bar focus indicator visible: Tab (either
+/// direction, the shift rides the modifiers) and the
+/// arrows. Typing and activation keys leave the flag as
+/// it stands, so a click-seeded stop stays unringed.
+fn focus_visible_key(key: &str) -> bool {
+    matches!(key, "tab" | "up" | "down" | "left" | "right")
+}
+
+/// Whether a navigation stop paints its focus ring: only
+/// the stop holding the ring, and only while keyboard
+/// navigation made focus visible. The seeded stop and a
+/// clicked stop paint no ring, so the active bottom pill
+/// and the selected rail disc at rest are the filled
+/// indicator alone; Tab or an arrow onto the active stop
+/// rings it, distinct from the fill. The rail read the
+/// seeded stop alone before, so the resting capture
+/// painted a green ring around Chats and the count badge
+/// cut across its arc, the `c25b18ec` shell frame.
+fn focus_ring_visible(focused: bool, focus_visible: bool) -> bool {
+    focused && focus_visible
 }
 
 /// The hover tooltip a rail stop answers with: the plain
@@ -2027,15 +2358,14 @@ fn nav_marker(
     }
 }
 
-/// The Meta AI bot chat standing in the roster, by the
-/// model's `meta_ai` flag (the live adapter sets it from
-/// the bot address, never the display name). The backend
-/// port carries no offered-but-never-opened bot yet, so a
-/// roster without the bot answers `None` and the rail
-/// flower's click is an honest no-op, the egui rule when
-/// no bot is offered and no chat stands.
-fn meta_ai_chat_id(chats: &[crate::model::Chat]) -> Option<ChatId> {
-    chats.iter().find(|chat| chat.meta_ai).map(|chat| chat.id)
+/// The Meta AI chat the rail entry opens, as the
+/// snapshot stamps it from the port: the bot the
+/// directory offered this account, or a bot chat
+/// already standing in the roster, the egui
+/// `meta_ai_chat_id` whole. Neither standing answers
+/// `None` and the flower's click is an honest no-op.
+fn meta_ai_chat_id(model: &DemoModel) -> Option<ChatId> {
+    model.meta_ai_chat_id()
 }
 
 /// Whether the Meta AI stop reads selected: the chats
@@ -2150,6 +2480,7 @@ enum MediaOverlay {
     Poll,
     Event,
     Forward,
+    StickerPack,
 }
 
 /// One file staged above the composer: the tray item
@@ -2160,6 +2491,12 @@ struct StagedEntry {
     item: media::StagedItem,
     path: PathBuf,
     mime: String,
+}
+
+impl AsRef<media::StagedItem> for StagedEntry {
+    fn as_ref(&self) -> &media::StagedItem {
+        &self.item
+    }
 }
 
 /// One chat's staged album parked while another chat
@@ -2267,11 +2604,15 @@ fn camera_capture_thread(
 /// buffer, an odd width, or a zero dimension.
 fn yuyv_to_rgba(raw: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
     let (w, h) = (width as usize, height as usize);
-    if w == 0 || h == 0 || w % 2 != 0 || raw.len() < w * h * 2 {
+    // Checked sizes: a stray huge frame measure must
+    // refuse, never wrap its byte count under the
+    // buffer check and allocate a torn picture.
+    let pixels = w.checked_mul(h)?;
+    if w == 0 || h == 0 || w % 2 != 0 || raw.len() < pixels.checked_mul(2)? {
         return None;
     }
     let clamp = |v: f32| v.round().clamp(0.0, 255.0) as u8;
-    let mut rgba = vec![0u8; w * h * 4];
+    let mut rgba = vec![0u8; pixels.checked_mul(4)?];
     for y in 0..h {
         for x in (0..w).step_by(2) {
             let at = (y * w + x) * 2;
@@ -2346,9 +2687,11 @@ fn scan_local_gifs(
         items.push(media::GifItem {
             id,
             label,
-            thumb: is_gif.then(|| {
+            thumb: if is_gif {
                 crate::asset_cache::resource_source(path, crate::asset_cache::ImageClass::Media)
-            }),
+            } else {
+                None
+            },
             duration_secs,
             recent: recents.contains(&id),
         });
@@ -2368,6 +2711,14 @@ fn gif_duration_secs(path: &std::path::Path) -> u32 {
         return 0;
     }
     let Ok(bytes) = std::fs::read(path) else { return 0 };
+    // The frame walk decodes each frame it sums, so the
+    // same bound the thumbnail hand-off stands under
+    // gates it first: a canvas past the decode bound, or
+    // frames together past the animated cap, label zero
+    // instead of asking the decoder for the bitmap.
+    if !crate::asset_cache::image_bytes_within_decode_bound(&bytes) {
+        return 0;
+    }
     let Ok(decoder) = image::codecs::gif::GifDecoder::new(std::io::Cursor::new(bytes)) else {
         return 0;
     };
@@ -2376,7 +2727,7 @@ fn gif_duration_secs(path: &std::path::Path) -> u32 {
         let Ok(frame) = frame else { return 0 };
         let (numer, denom) = frame.delay().numer_denom_ms();
         if denom > 0 {
-            millis += u64::from(numer) / u64::from(denom);
+            millis = millis.saturating_add(u64::from(numer) / u64::from(denom));
         }
     }
     u32::try_from(millis / 1000).unwrap_or(u32::MAX)
@@ -2388,7 +2739,7 @@ struct StatusFrameData {
     feed: Vec<status::StatusItem>,
     mine: Vec<status::StatusItem>,
     contacts: Vec<status::StatusContact>,
-    audience: status::AudienceRecord,
+    audience: Option<status::AudienceRecord>,
     emoji: Vec<status::EmojiEntry>,
 }
 
@@ -2497,7 +2848,10 @@ fn status_video_seconds(bytes: &[u8]) -> u32 {
     if timescale == 0 {
         return 0;
     }
-    u32::try_from((duration + timescale / 2) / timescale).unwrap_or(u32::MAX)
+    // The rounding half saturates: a hostile
+    // 64-bit duration near the ceiling would
+    // overflow the plain add before dividing.
+    u32::try_from(duration.saturating_add(timescale / 2) / timescale).unwrap_or(u32::MAX)
 }
 
 // ---------------------------------------------------------------------------
@@ -2705,9 +3059,10 @@ enum BusinessDelete {
 }
 
 /// The message menu's follow-up choice dialog, the egui
-/// `MenuChoice` pair this shell carries: the delete
-/// forms alert and the pin duration sheet, each bound to
-/// the chat the menu opened in so a pick after a chat
+/// `MenuChoice` set this shell carries: the delete
+/// forms alert, the pin and mute duration sheets and
+/// the list message's selection sheet, each bound to
+/// the chat it opened in so a pick after a chat
 /// switch dispatches nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MsgChoice {
@@ -2727,6 +3082,180 @@ enum MsgChoice {
     MuteDuration {
         chat_id: ChatId,
     },
+    /// Pick one row of this list message: the bottom
+    /// selection sheet names the message's sections
+    /// and rows (read back from the message at paint
+    /// time), and picking a row answers the message
+    /// with it, the egui `MenuChoice::ListPick`.
+    /// Opened from the bubble's opener row, not from
+    /// the context menu; the chat binds the same way
+    /// as the other choices.
+    ListPick {
+        chat_id: ChatId,
+        message_id: MessageId,
+    },
+}
+
+/// The list selection sheet's width: the window
+/// less its 16 pt side margins, capped at the egui
+/// sheet's 520, never negative on a stray measure.
+fn list_sheet_width(window_width: f32) -> f32 {
+    if !window_width.is_finite() {
+        return 0.0;
+    }
+    (window_width - 32.0).clamp(0.0, 520.0)
+}
+
+/// An overlay card's painted width: its preferred measure,
+/// yielding so the card keeps a 16 pt margin from each
+/// window edge instead of clipping past it on a narrow
+/// window. The emoji picker, the reaction picker, the
+/// message choice card and the media pickers all stand
+/// on this one rule; a stray window measure rests at the
+/// preference, the dialog card rule.
+fn overlay_card_width(preferred: f32, window_width: f32) -> f32 {
+    if !window_width.is_finite() {
+        return preferred;
+    }
+    preferred.min((window_width - 32.0).max(0.0))
+}
+
+/// The list selection sheet's scroll cap: 60
+/// percent of the window height, at least 160,
+/// never past the window less 96, the egui sheet
+/// scroll area whole.
+fn list_sheet_scroll_max_height(window_height: f32) -> f32 {
+    if !window_height.is_finite() {
+        return 0.0;
+    }
+    (window_height * 0.6).max(160.0).min((window_height - 96.0).max(0.0))
+}
+
+/// The list selection sheet's popup phase, the egui
+/// `popup_phase` run the sheet stands on there: the
+/// entrance travels on the snappy spring (stiffness
+/// 520, damping 0.92, settled near WA Web's 0.2 s
+/// small-surface span) and the exit on the stiffer
+/// exit spring (760, critically damped, WA Web's
+/// 0.15 s exit class), the sheet and its backdrop
+/// fading on the phase alone, no slide or scale the
+/// egui sheet does not paint. The spring evaluates in
+/// closed form from its start state, so closing
+/// mid-entrance or reopening mid-exit retargets from
+/// the standing value and velocity: the direction
+/// flips with its momentum, never a jump or a restart
+/// from rest, the egui interrupt rule whole.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ListSheetPhase {
+    start: f64,
+    from: f64,
+    velocity: f64,
+    target: f64,
+    stiffness: f64,
+    zeta: f64,
+}
+
+impl ListSheetPhase {
+    /// A fresh entrance from fully faded, the egui
+    /// popup phase opening on the snappy spring.
+    fn enter(now: f64) -> Self {
+        Self::spring_to(now, 0.0, 0.0, 1.0)
+    }
+
+    /// One run toward `target` from a standing value
+    /// and velocity: the entrance spring toward open,
+    /// the exit spring toward closed, the egui
+    /// `phase_run` spring choice.
+    fn spring_to(now: f64, from: f64, velocity: f64, target: f64) -> Self {
+        let (stiffness, zeta) = if target >= 1.0 { (520.0, 0.92) } else { (760.0, 1.0) };
+        Self { start: now, from, velocity, target, stiffness, zeta }
+    }
+
+    /// The run retargeted at `now`: a new run toward
+    /// `target` starting from this run's value and
+    /// velocity there, so an interrupted entrance or
+    /// exit keeps its momentum.
+    fn retarget(&self, now: f64, target: f64) -> Self {
+        let (value, velocity) = self.state_at(now);
+        Self::spring_to(now, value, velocity, target)
+    }
+
+    /// The spring's value and velocity at `now`, in
+    /// closed form, the egui motion run whole. Before
+    /// the start the start state holds.
+    fn state_at(&self, now: f64) -> (f64, f64) {
+        let t = (now - self.start).max(0.0);
+        if t >= 30.0 {
+            return (self.target, 0.0);
+        }
+        let omega = self.stiffness.sqrt();
+        let a = self.from - self.target;
+        if (self.zeta - 1.0).abs() < 1e-9 {
+            // Critically damped: x = target + e^-wt (A + B t).
+            let b = self.velocity + omega * a;
+            let e = (-omega * t).exp();
+            (self.target + e * (a + b * t), e * (b - omega * (a + b * t)))
+        } else {
+            // Underdamped: decaying oscillation around
+            // the target, the entrance's whisper of
+            // overshoot.
+            let wd = omega * (1.0 - self.zeta * self.zeta).sqrt();
+            let b = (self.velocity + self.zeta * omega * a) / wd;
+            let e = (-self.zeta * omega * t).exp();
+            let (sin, cos) = (wd * t).sin_cos();
+            let x = self.target + e * (a * cos + b * sin);
+            let v = e
+                * ((b * wd - self.zeta * omega * a) * cos
+                    - (a * wd + self.zeta * omega * b) * sin);
+            (x, v)
+        }
+    }
+
+    /// The phase to paint at `now`: the spring value
+    /// clamped to the opacity span, the egui sheet's
+    /// `set_opacity` clamp.
+    fn progress(&self, now: f64) -> f32 {
+        let value = self.state_at(now).0;
+        if value.is_nan() {
+            0.0
+        } else {
+            value.clamp(0.0, 1.0) as f32
+        }
+    }
+
+    /// Whether the spring has settled at `now`: close
+    /// enough to the target and slow enough that the
+    /// remaining travel is invisible, with the egui
+    /// run's hard cap so no run repaints forever.
+    fn done(&self, now: f64) -> bool {
+        if now - self.start > 2.0 {
+            return true;
+        }
+        let span = (self.from - self.target).abs();
+        let (value, velocity) = self.state_at(now);
+        (value - self.target).abs() < (span * 0.001).max(0.001)
+            && velocity.abs() < (span * 0.02).max(0.02)
+    }
+}
+
+/// The list sheet backdrop's alpha at phase `p`: the
+/// standing scrim alpha scaled by the phase and
+/// truncated, the egui `modal_backdrop` rule, so the
+/// scrim fades with the sheet instead of cutting.
+fn list_sheet_backdrop_alpha(alpha: u8, p: f32) -> u8 {
+    let p = if p.is_nan() { 0.0 } else { p.clamp(0.0, 1.0) };
+    (f32::from(alpha) * p) as u8
+}
+
+/// What the list selection sheet paints, snapshotted
+/// while it stands open: the exit animation outlives
+/// the choice state, so the title and sections stand
+/// here after a pick, a dismissal or a revocation
+/// clears the choice, the egui list snapshot whole.
+#[derive(Debug, Clone, PartialEq)]
+struct ListSheetSnapshot {
+    title: String,
+    sections: Vec<crate::model::InteractiveListSection>,
 }
 
 /// One choice-dialog row: label, danger ink, glyph.
@@ -2946,6 +3475,17 @@ pub struct Shell {
     search_query: String,
     /// Live event poll cadence while the window idles.
     poll_timer: Option<Task<()>>,
+    /// The last unix second the disappearing-messages
+    /// expiry sweep was asked for, so the per-frame
+    /// drain asks at most once a second and the
+    /// backend's deadline gate answers the rest.
+    last_expiry_sweep: i64,
+    /// The demo idle wake for the expiry sweep: demo
+    /// stands no live poll timer, so this wakes the
+    /// drain at the next deadline (a minute cap while
+    /// none stands near) and a due message leaves
+    /// without input or a restart.
+    expiry_timer: Option<Task<()>>,
     /// Last frame start for the Advanced frame rate
     /// cap, the egui throttle's stamp.
     last_frame_at: Option<Instant>,
@@ -3013,6 +3553,14 @@ pub struct Shell {
     /// chat paints nothing.
     unread_divider: Option<(ChatId, conversation::UnreadDivider)>,
     chat_list_state: ChatListState,
+    /// Chats whose older-history trigger stands armed,
+    /// the egui `history_armed` latch: opening a chat
+    /// arms it (a short stream that never scrolls away
+    /// from its top still asks once), scrolling well
+    /// away from the top re-arms it, and a dispatch or
+    /// a landed page disarms it, so resting in the
+    /// trigger zone never loops requests.
+    history_armed: HashSet<ChatId>,
     rows: Rc<Vec<ConversationRow>>,
     list_state: ListState,
     composer: Entity<ComposerView>,
@@ -3069,6 +3617,13 @@ pub struct Shell {
     /// source stands. Dropping it stops the decode
     /// worker, the egui viewer's close rule.
     status_video: Option<VideoStage>,
+    /// The status item a poster disc gesture asked to
+    /// play while no stage stood on it: the fetch or
+    /// retry runs, and the player sync starts the stage
+    /// playing instead of paused when its source lands.
+    /// Stepping away or closing clears it, so no later
+    /// item inherits the gesture.
+    status_video_play_intent: Option<String>,
     /// Frames closed stages retired, evicted from the
     /// atlas on the next render, when the window is in
     /// hand. At most one per close or step between
@@ -3255,6 +3810,25 @@ pub struct Shell {
     sticker_packs: Vec<media::StickerPack>,
     sticker_files: HashMap<u64, PathBuf>,
     sticker_recents: Vec<u64>,
+    /// Sticker messages this session sent from a
+    /// local pack, message id to pack sticker id:
+    /// the session identity a sticker tap resolves
+    /// its pack by, the egui texture-handle match.
+    /// A received sticker carries no pack id on the
+    /// wire or the model, so it never stands here.
+    sent_sticker_items: HashMap<MessageId, u64>,
+    /// The picker's synced sticker tiles as the port
+    /// last resolved them, favorites and recents above
+    /// the local packs; thumbs build once per filehash
+    /// and stand in the cache beside them, never
+    /// rebuilt per frame.
+    synced_sticker_favorites: Vec<media::SyncedStickerItem>,
+    synced_sticker_recents: Vec<media::SyncedStickerItem>,
+    synced_sticker_thumbs: HashMap<String, Option<ImageSource>>,
+    /// The sticker pack dialog snapshot while it
+    /// stands over the conversation, the egui pack
+    /// view whole; `media_overlay` names it.
+    sticker_pack_view: Option<media::StickerPackView>,
     /// GIFs on this device, scanned from
     /// `plugin-state/gifs` when the picker opens or its
     /// GIFs tab is picked, with the file behind each id.
@@ -3329,6 +3903,9 @@ pub struct Shell {
     /// egui classification.
     update_system_package: bool,
     bug_open: bool,
+    /// The bug center entry list scroll, so a Tab
+    /// landing on an off-screen entry reveals it.
+    bug_scroll: crate::r#virtual::StandingScroll,
     /// The catch-up sync state behind a bug report's
     /// session summary, the egui syncing and synced_once
     /// pair fed by the sync events.
@@ -3337,20 +3914,145 @@ pub struct Shell {
     bug_query: String,
     bug_expanded: Option<usize>,
     focus_registry: FocusRegistry,
-    focus_stop: Option<String>,
+    /// The ring: the stop Tab last landed on or a
+    /// click claimed, interned so a landing or a
+    /// click on a harvested stop shares the
+    /// registry allocation instead of cloning the
+    /// id string, and every capture or read of the
+    /// standing ring is a refcount, never a copy.
+    focus_stop: Option<Rc<str>>,
+    /// Focus-visible for the bottom bar: true only after
+    /// Tab or an arrow key, false at the seeded stop and
+    /// after any pointer press, so the resting bar paints
+    /// the filled active pill with no ring stroke while
+    /// keyboard focus still rings its tab, active or not.
+    focus_visible: bool,
     /// Settings rows, segment groups, person rows and
     /// fields the last settings render painted, in
     /// order: the registry's settings stops.
-    settings_focus_stops: Vec<settings_deep::SettingsFocusStop>,
+    settings_focus_stops: settings_deep::SettingsFocusStops,
     /// About dialog controls the last overlay render
     /// painted, in order: the registry's dialog stops
     /// while the modal stands, trapping Tab inside it.
-    about_focus_stops: Vec<settings_deep::SettingsFocusStop>,
+    about_focus_stops: settings_deep::SettingsFocusStops,
     /// Photo editor controls the last stage render
     /// painted, in order: the registry's dialog stops
     /// while the stage stands, trapping Tab inside it.
     editor_focus_stops: Vec<photo_editor::EditorFocusStop>,
-    focus_return: Option<String>,
+    /// Status panel controls the last status render
+    /// painted, in order: the registry's status stops
+    /// while the panel paints, the share placeholder's
+    /// circles appended behind them in two-pane mode.
+    status_focus_stops: Vec<status::FocusStop>,
+    /// Status overlay controls the last viewer or
+    /// composer render painted, in order: the registry's
+    /// dialog stops while the overlay stands on top of
+    /// the deferred stack, trapping Tab inside it.
+    status_overlay_focus_stops: Vec<status::FocusStop>,
+    /// Channels panel controls the last channels render
+    /// painted, in order, the portrait Updates section
+    /// included.
+    channels_focus_stops: Vec<channels::FocusStop>,
+    /// Channels sheet controls the last sheet render
+    /// painted, in order: the registry's dialog stops
+    /// while the sheet stands on top of the deferred
+    /// stack, trapping Tab inside it.
+    channels_sheet_focus_stops: Vec<channels::FocusStop>,
+    /// Communities panel controls the last communities
+    /// render painted, in order, the sheet's own stops
+    /// apart below.
+    communities_focus_stops: Vec<communities::FocusStop>,
+    /// Communities sheet controls the last sheet render
+    /// painted, in order: the registry's dialog stops
+    /// while the sheet stands over its painted panel
+    /// with no deferred layer over it, trapping Tab
+    /// inside it.
+    communities_sheet_focus_stops: Vec<communities::FocusStop>,
+    /// Calls sheet controls the last sheet render
+    /// painted, in order: the registry's dialog stops
+    /// while the sheet stands over its painted panel,
+    /// or the invite sheet over the call stage,
+    /// trapping Tab inside it.
+    calls_sheet_focus_stops: Vec<calls::FocusStop>,
+    /// Calls panel controls the last calls render
+    /// painted, in order, the sheet's own stops apart
+    /// above: the registry's calls stops while the
+    /// panel paints, virtual Recent and favorite rows
+    /// and their discs included.
+    calls_focus_stops: Vec<calls::FocusStop>,
+    /// Call stage controls the last stage render
+    /// painted, in order: the registry's dialog stops
+    /// while the stage stands on top of the deferred
+    /// stack, trapping Tab inside it. The invite
+    /// sheet's own stops stand apart above and take
+    /// the trap while that sheet stands over the
+    /// stage.
+    calls_stage_focus_stops: Vec<calls::FocusStop>,
+    /// Gallery panel controls the last gallery render
+    /// painted, in order: the registry's gallery
+    /// stops while the panel paints, virtual grid
+    /// cells and document or link rows included.
+    gallery_focus_stops: Vec<media::FocusStop>,
+    /// Gallery item menu rows the last gallery render
+    /// painted, in order: the registry's menu stops
+    /// while the menu stands over its painted panel,
+    /// trapping Tab inside it.
+    gallery_menu_focus_stops: Vec<media::FocusStop>,
+    /// Gallery viewer controls the last gallery render
+    /// painted, in order: the registry's dialog stops
+    /// while the viewer stands over its painted panel,
+    /// trapping Tab inside it.
+    gallery_viewer_focus_stops: Vec<media::FocusStop>,
+    /// Viewer overflow sheet rows the last gallery
+    /// render painted, in order: the registry's dialog
+    /// stops while the sheet stands over the viewer,
+    /// trapping Tab inside it instead of the viewer
+    /// controls around it.
+    gallery_viewer_overflow_focus_stops: Vec<media::FocusStop>,
+    /// Drawer controls the last drawer render
+    /// painted, in order: the registry's drawer stops
+    /// behind the whole drawer stop, the header, the
+    /// identity and business circles, entry and
+    /// common-group rows, the member search toggle
+    /// and field, virtual member rows with their tag
+    /// chip and trailing controls, the See all tail,
+    /// the member label editor and the sub-page
+    /// controls included.
+    drawer_focus_stops: Vec<info_dock::FocusStop>,
+    /// Business panel controls the last business render
+    /// painted, in order.
+    business_focus_stops: Vec<business::FocusStop>,
+    /// Bug center controls the last bug render painted,
+    /// in order: the registry's dialog stops while the
+    /// center stands on top of the deferred stack,
+    /// trapping Tab inside it.
+    bug_focus_stops: Vec<connect::ConnectFocusStop>,
+    /// Update dialog controls the last update render
+    /// painted, in order: the registry's dialog stops
+    /// while the dialog stands on top of the deferred
+    /// stack, trapping Tab inside it. A hidden
+    /// presentation paints none and traps nothing.
+    update_focus_stops: Vec<connect::ConnectFocusStop>,
+    /// Media picker controls the last picker render
+    /// painted, in order: the registry's dialog stops
+    /// while a location, contact, forward, poll or
+    /// event picker stands on top of the deferred
+    /// stack, trapping Tab inside it.
+    media_overlay_focus_stops: Vec<media::FocusStop>,
+    /// Camera dialog controls the last camera render
+    /// painted, in order: the registry's dialog stops
+    /// while the dialog stands on top of the deferred
+    /// stack, trapping Tab inside it.
+    camera_focus_stops: Vec<media::FocusStop>,
+    /// Emoji picker controls the last picker render
+    /// painted, in order: the registry's menu stops
+    /// while the picker stands on top of the deferred
+    /// stack, trapping Tab inside the popover.
+    picker_focus_stops: Vec<media::FocusStop>,
+    /// The stop a closing layer hands the ring
+    /// back to, interned with the ring it was
+    /// captured from.
+    focus_return: Option<Rc<str>>,
     drawer_subpage: InfoSubpage,
     /// Persistent scroll for the virtualized drawer root
     /// member window.
@@ -3424,6 +4126,10 @@ pub struct Shell {
     /// highlight reveals its row inside the capped
     /// surface.
     checklist_scroll: ScrollHandle,
+    /// The open menu's scroll, tracked so Tab and arrow
+    /// highlight reveals its row inside the capped
+    /// surface, the checklist rule for every menu.
+    menu_scroll: crate::r#virtual::StandingScroll,
     /// The standing Select chats mode, entered from the
     /// list kebab and left by its close, Escape, or a
     /// bulk action.
@@ -3526,8 +4232,20 @@ pub struct Shell {
     reaction_picker: Option<MessageId>,
     /// Keyboard highlight over the picker grid cells.
     picker_highlight: Option<usize>,
-    /// The delete-forms / pin-duration choice dialog.
+    /// The choice dialog: delete forms, pin or mute
+    /// duration, or a list message's selection sheet.
     msg_choice: Option<MsgChoice>,
+    /// The list selection sheet's painted content,
+    /// refreshed while it stands open and kept through
+    /// its exit fade after the choice clears.
+    list_sheet_snapshot: Option<ListSheetSnapshot>,
+    /// The list selection sheet's popup phase: the
+    /// entrance run while it opens, the resting run
+    /// while it stands, the exit run while it fades.
+    list_sheet_phase: Option<ListSheetPhase>,
+    /// The frame-cadence wake driving the sheet phase
+    /// while it runs; settled, it stands down whole.
+    list_sheet_timer: Option<Task<()>>,
     /// The Message info panel standing over one of my
     /// own messages, bound to its chat so a chat switch
     /// closes it instead of describing another chat's
@@ -3551,7 +4269,8 @@ pub struct Shell {
     locate_timer: Option<Task<()>>,
     locate_timer_for: Option<(ChatId, MessageId, Instant, bool)>,
     /// Keyboard highlight over the choice dialog rows,
-    /// cancel last.
+    /// cancel last where a cancel row stands; the list
+    /// sheet walks its pickable rows alone.
     choice_highlight: Option<usize>,
     /// Per-message playback rates chosen on the speed
     /// pill, the egui rate map.
@@ -3691,8 +4410,7 @@ impl Shell {
         Self::with_backend(window, cx, Box::new(DemoBackend::demo()), ShellMode::Demo, None)
     }
 
-    /// The live shell over a real backend session (or the
-    /// fake, which speaks the same contract). Starts on the
+    /// The live shell over a real backend session. Starts on the
     /// connect screen with no chat open; the linked event
     /// moves it to the chat list.
     pub fn live(
@@ -3716,7 +4434,7 @@ impl Shell {
     ) -> Self {
         let connect_error = backend.connect().err();
         if let Some(error) = &connect_error {
-            eprintln!("whatNext-gpui: backend connect failed: {error}");
+            eprintln!("whatnext: backend connect failed: {error}");
         }
         let view = backend.snapshot();
         let scheme = resolved_scheme(&view.settings);
@@ -3827,6 +4545,8 @@ impl Shell {
             label_filter: None,
             search_query: String::new(),
             poll_timer: None,
+            last_expiry_sweep: 0,
+            expiry_timer: None,
             last_frame_at: None,
             scheme,
             locale,
@@ -3848,6 +4568,7 @@ impl Shell {
             open_chat,
             unread_divider,
             chat_list_state: ChatListState::new(),
+            history_armed: HashSet::new(),
             rows: Rc::new(Vec::new()),
             list_state: conversation::new_list_state(0),
             composer,
@@ -3868,6 +4589,7 @@ impl Shell {
             status_staged: None,
             status_timer: None,
             status_video: None,
+            status_video_play_intent: None,
             conv_video: None,
             conv_video_retired: Vec::new(),
             conv_video_timer: None,
@@ -3927,6 +4649,11 @@ impl Shell {
             sticker_packs: Vec::new(),
             sticker_files: HashMap::new(),
             sticker_recents: Vec::new(),
+            sent_sticker_items: HashMap::new(),
+            synced_sticker_favorites: Vec::new(),
+            synced_sticker_recents: Vec::new(),
+            synced_sticker_thumbs: HashMap::new(),
+            sticker_pack_view: None,
             gif_items: Vec::new(),
             gif_files: HashMap::new(),
             gif_recents: Vec::new(),
@@ -3935,7 +4662,7 @@ impl Shell {
             forward_state: media::ForwardState::default(),
             connection: match (mode, &connect_error) {
                 (ShellMode::Demo, _) => ConnectionState::Online,
-                (ShellMode::Live, Some(error)) => ConnectionState::Lost(error.to_string()),
+                (ShellMode::Live, Some(error)) => ConnectionState::Lost(error.localized(locale)),
                 (ShellMode::Live, None) => ConnectionState::Offline,
             },
             sync_paused: false,
@@ -3947,7 +4674,7 @@ impl Shell {
             demo_return_slot: None,
             return_account: None,
             start_error: match mode {
-                ShellMode::Live => connect_error.as_ref().map(ToString::to_string),
+                ShellMode::Live => connect_error.as_ref().map(|error| error.localized(locale)),
                 ShellMode::Demo => None,
             },
             account_open: false,
@@ -3961,15 +4688,37 @@ impl Shell {
                 core::update::InstallKind::SystemPackage
             ),
             bug_open: false,
+            bug_scroll: crate::r#virtual::StandingScroll::new(),
             bug_sync: platform::BugSyncTracker::default(),
             bug_filter: IssueFilter::default(),
             bug_query: String::new(),
             bug_expanded: None,
             focus_registry: FocusRegistry::new(),
-            focus_stop: Some("nav-chats".to_owned()),
-            settings_focus_stops: Vec::new(),
-            about_focus_stops: Vec::new(),
+            focus_stop: Some("nav-chats".into()),
+            focus_visible: false,
+            settings_focus_stops: settings_deep::SettingsFocusStops::default(),
+            about_focus_stops: settings_deep::SettingsFocusStops::default(),
             editor_focus_stops: Vec::new(),
+            status_focus_stops: Vec::new(),
+            status_overlay_focus_stops: Vec::new(),
+            channels_focus_stops: Vec::new(),
+            channels_sheet_focus_stops: Vec::new(),
+            communities_focus_stops: Vec::new(),
+            communities_sheet_focus_stops: Vec::new(),
+            calls_sheet_focus_stops: Vec::new(),
+            calls_focus_stops: Vec::new(),
+            calls_stage_focus_stops: Vec::new(),
+            gallery_focus_stops: Vec::new(),
+            gallery_menu_focus_stops: Vec::new(),
+            gallery_viewer_focus_stops: Vec::new(),
+            gallery_viewer_overflow_focus_stops: Vec::new(),
+            drawer_focus_stops: Vec::new(),
+            business_focus_stops: Vec::new(),
+            bug_focus_stops: Vec::new(),
+            update_focus_stops: Vec::new(),
+            media_overlay_focus_stops: Vec::new(),
+            camera_focus_stops: Vec::new(),
+            picker_focus_stops: Vec::new(),
             focus_return: None,
             drawer_subpage: InfoSubpage::Root,
             drawer_root_scroll: crate::r#virtual::VariableScroll::new(),
@@ -4003,6 +4752,7 @@ impl Shell {
             flyout_focused: false,
             kebab_rows: Vec::new(),
             checklist_scroll: ScrollHandle::new(),
+            menu_scroll: crate::r#virtual::StandingScroll::new(),
             chat_selection: None,
             clear_keep_starred: false,
             pending_busy: PendingBusy::new(),
@@ -4037,6 +4787,9 @@ impl Shell {
             reaction_picker: None,
             picker_highlight: None,
             msg_choice: None,
+            list_sheet_snapshot: None,
+            list_sheet_phase: None,
+            list_sheet_timer: None,
             message_info: None,
             message_selection: None,
             locate_highlight: None,
@@ -4099,14 +4852,56 @@ impl Shell {
             // here. Tests never write a real entry.
             if !cfg!(test) {
                 if let Err(error) = desktop::sync_autostart(shell.backend.settings().autostart) {
-                    eprintln!("whatNext-gpui: autostart reconcile failed: {error}");
+                    eprintln!("whatnext: autostart reconcile failed: {error}");
                 }
             }
             shell.tray_step(cx, false);
             shell.start_poll_timer(cx);
             shell.maybe_silent_update_check(cx);
+        } else {
+            // Demo stands no live poll, so the expiry
+            // sweep gets its own idle wake: a due
+            // disappearing message leaves while the
+            // window idles, never only on the next
+            // input or a restart.
+            shell.start_expiry_timer(cx);
         }
         shell
+    }
+
+    /// Wake the drain at the next disappearing
+    /// deadline in demo, where no live poll stands:
+    /// the sleep reads the backend's deadline each
+    /// round, capped at a minute so a timer filed
+    /// meanwhile is never slept past by more than
+    /// that, and landing just past a near deadline
+    /// so the sweep takes it on that wake. The drain
+    /// itself gates the sweep to once a second and
+    /// the backend gates the scan behind its
+    /// deadline, so the wake is the only cost.
+    fn start_expiry_timer(&mut self, cx: &mut Context<Self>) {
+        self.expiry_timer = Some(cx.spawn(async move |this, cx| loop {
+            let delay = this
+                .update(cx, |shell, _| {
+                    expiry_timer_delay_ms(shell.backend.next_expiry_at(), unix_now_seconds())
+                })
+                .unwrap_or(60_000);
+            cx.background_executor().timer(Duration::from_millis(delay)).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    if shell.app_locked() {
+                        return true;
+                    }
+                    if shell.drain_backend_events() {
+                        cx.notify();
+                    }
+                    true
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
     }
 
     /// Poll the live backend while the window idles, so
@@ -4118,15 +4913,18 @@ impl Shell {
         self.poll_timer = Some(cx.spawn(async move |this, cx| loop {
             let delay = this
                 .update(cx, |shell, _| {
-                    poll_delay_ms(shell.calls_state.active.as_ref().is_some_and(|call| {
-                        call.remote_video_on
-                            && matches!(
-                                call.phase,
-                                calls::CallPhase::Ringing
-                                    | calls::CallPhase::Connecting
-                                    | calls::CallPhase::Active
-                            )
-                    }))
+                    poll_delay_ms(
+                        shell.calls_state.active.as_ref().is_some_and(|call| {
+                            call.remote_video_on
+                                && matches!(
+                                    call.phase,
+                                    calls::CallPhase::Ringing
+                                        | calls::CallPhase::Connecting
+                                        | calls::CallPhase::Active
+                                )
+                        }),
+                        shell.chat_list_loading().is_some_and(|loading| loading.animated),
+                    )
                 })
                 .unwrap_or(200);
             cx.background_executor().timer(Duration::from_millis(delay)).await;
@@ -4146,9 +4944,17 @@ impl Shell {
                         return true;
                     }
                     let drained = shell.drain_backend_events();
+                    let history_moved = shell.older_history_step();
                     shell.sync_presence();
                     shell.apply_pending_fullscreen_exit(cx);
-                    if drained {
+                    // The loading spinner's arc turns on
+                    // this wake while it stands and
+                    // animation is on, even when the
+                    // drain moved nothing.
+                    if drained
+                        || history_moved
+                        || shell.chat_list_loading().is_some_and(|loading| loading.animated)
+                    {
                         cx.notify();
                     }
                     // A video source that landed in the
@@ -4165,6 +4971,11 @@ impl Shell {
                     // context (in-chat search typing)
                     // starts its fade wake here.
                     shell.ensure_locate_timer(cx);
+                    // A list sheet exit armed without a
+                    // context (a revocation clearing the
+                    // choice in the drain) starts its
+                    // frame wake here.
+                    shell.ensure_list_sheet_timer(cx);
                     true
                 })
                 .unwrap_or(false);
@@ -4188,6 +4999,167 @@ impl Shell {
     pub fn set_scheme(&mut self, scheme: Scheme, cx: &mut Context<Self>) {
         self.scheme = scheme;
         self.composer.update(cx, |composer, cx| composer.set_scheme(scheme, cx));
+        cx.notify();
+    }
+
+    /// Stand one locale from outside the shell: the
+    /// parity shot of the Indonesian mobile surface,
+    /// painted through the real shell at the phone
+    /// framing the frozen reference carries. The
+    /// composer follows; the stored language choice is
+    /// left alone, because this is a paint choice for
+    /// the shot, not a settings edit.
+    pub fn set_locale_for_shot(&mut self, locale: Locale, cx: &mut Context<Self>) {
+        self.locale = locale;
+        self.composer.update(cx, |composer, cx| composer.set_locale(locale, cx));
+        cx.notify();
+    }
+
+    /// Stand the Communities destination from outside
+    /// the shell: the parity shot of the mobile
+    /// communities overview, painted through the real
+    /// shell so the portrait bottom navigation bar
+    /// stands under the panel with the Communities tab
+    /// active, the same construction the home shot
+    /// paints, never a bare panel over plain ground.
+    pub fn show_communities_for_shot(&mut self, cx: &mut Context<Self>) {
+        self.go(Destination::Surface(Surface::Communities), cx);
+    }
+
+    /// Stand one status surface from outside the shell
+    /// for the batch 151 capture set: the feed, the
+    /// viewer on the first feed author, the text
+    /// composer with a draft standing, or the privacy
+    /// page, painted through the real shell so the
+    /// portrait Updates anatomy and the overlays read
+    /// as the account paints them.
+    pub fn show_status_for_shot(&mut self, surface: &str, cx: &mut Context<Self>) {
+        self.go(Destination::Surface(Surface::Status), cx);
+        match surface {
+            "viewer" => {
+                if let Some(first) = self.backend.statuses().first() {
+                    let author = first.author_address.clone();
+                    self.status_state.viewer = Some(status::ViewerState {
+                        mine: false,
+                        author_id: Some(author),
+                        index: 0,
+                        elapsed_secs: 2.0,
+                        ..status::ViewerState::default()
+                    });
+                }
+            }
+            "composer" => {
+                self.status_state.open_text_composer();
+                if let Some(composer) = &mut self.status_state.composer {
+                    composer.draft = "Weekend plans".to_owned();
+                }
+            }
+            "privacy" => {
+                self.status_state.page = status::Page::Privacy;
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// Stand one channels page from outside the shell
+    /// for the batch 151 capture set: the followed
+    /// list, the directory, one followed channel, the
+    /// create page, the admin page of a channel this
+    /// account creates through the backend port, or
+    /// the report page with its honest notice, all
+    /// painted through the real shell.
+    pub fn show_channels_for_shot(&mut self, surface: &str, cx: &mut Context<Self>) {
+        self.go(Destination::Surface(Surface::Channels), cx);
+        match surface {
+            "directory" => {
+                self.channels_state.page = channels::ChannelsPage::Directory;
+                self.request_directory(false, cx);
+            }
+            "view" | "report" => {
+                if let Some(first) = self.backend.channels().first() {
+                    self.channels_state.open_id = Some(first.id.0.to_string());
+                    self.channels_state.page = if surface == "report" {
+                        channels::ChannelsPage::Report
+                    } else {
+                        channels::ChannelsPage::Channel
+                    };
+                }
+            }
+            "create" => {
+                self.channels_state.page = channels::ChannelsPage::Create;
+            }
+            "admin" => {
+                let _ = self
+                    .backend
+                    .create_channel("Trail Notes", "Weekend trail reports.");
+                self.drain_backend_events();
+                if let Some(owned) = self
+                    .backend
+                    .channels()
+                    .iter()
+                    .find(|channel| channel.role == ChannelRole::Owner)
+                {
+                    self.channels_state.open_id = Some(owned.id.0.to_string());
+                    self.channels_state.page = channels::ChannelsPage::AdminSettings;
+                    let entries = self.channel_entries();
+                    if let Some(entry) =
+                        entries.iter().find(|entry| entry.id == owned.id.0.to_string())
+                    {
+                        self.channels_state.seed_edit(entry);
+                    }
+                }
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// Stand one search family page from outside the
+    /// shell: the parity shot of the wired page painted
+    /// through the real shell, its rows read from the
+    /// backend the panel paints from, with the page
+    /// query standing as typed.
+    pub fn show_search_page_for_shot(
+        &mut self,
+        page: search::SearchPage,
+        query: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_search_page(page, cx);
+        self.search_state.set_page_query(query.to_owned());
+        cx.notify();
+    }
+
+    /// Stand one new-chat family page from outside the
+    /// shell, the search page rule above.
+    pub fn show_new_chat_page_for_shot(
+        &mut self,
+        page: new_chat::NewChatPage,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_new_chat(page, cx);
+    }
+
+    /// Stand the in-chat search bar over the first
+    /// conversation with a query standing, so the
+    /// counter and both steppers paint the match list
+    /// the archive read answered.
+    pub fn open_in_chat_search_for_shot(&mut self, query: &str, cx: &mut Context<Self>) {
+        self.activate_chat(ChatId(1), cx);
+        self.open_in_chat_search(cx);
+        self.search_state.in_chat.set_query(query.to_owned());
+        self.refresh_in_chat_matches();
+        cx.notify();
+    }
+
+    /// Block one demo contact through the backend port,
+    /// so the blocked page paints a standing row the
+    /// way a live blocked set paints it.
+    pub fn seed_blocked_for_shot(&mut self, cx: &mut Context<Self>) {
+        let _ = self.backend.set_blocked(ChatId(6), true);
+        self.drain_backend_events();
+        self.refresh_view();
         cx.notify();
     }
 
@@ -4235,6 +5207,76 @@ impl Shell {
         self.open_row_menu(id, 84.0, 236.0, cx);
     }
 
+    /// Open the chat-list kebab from outside the shell:
+    /// the parity shot of the native menu standing over
+    /// the list, its business rows gated on the known
+    /// business account the demo backend carries.
+    pub fn open_kebab_for_shot(&mut self, cx: &mut Context<Self>) {
+        self.open_menu(MenuKind::ListKebab, cx);
+    }
+
+    /// Stand one business page from outside the shell:
+    /// the parity shot of the wired page painted
+    /// through the real shell, its rows read from the
+    /// backend the panel paints from. The product
+    /// detail and the cart stand on the first catalog
+    /// product the port answers, the way a tap on its
+    /// row and its add control land there, and the order
+    /// detail stands on the first order the port answers,
+    /// the way a tap on its orders row lands there.
+    pub fn show_business_page_for_shot(
+        &mut self,
+        page: business::BusinessPage,
+        cx: &mut Context<Self>,
+    ) {
+        self.business_browse_chat = None;
+        self.business_state.page = business::BusinessPage::Tools;
+        self.go(Destination::Business, cx);
+        match page {
+            business::BusinessPage::Tools => {}
+            business::BusinessPage::ProductDetail | business::BusinessPage::Cart => {
+                self.on_business_action(
+                    BusinessAction::OpenPage(business::BusinessPage::Catalog),
+                    cx,
+                );
+                if let Some(product) =
+                    self.backend.business_catalog(None).products.into_iter().next()
+                {
+                    let action = if page == business::BusinessPage::Cart {
+                        BusinessAction::AddToCart(product.id)
+                    } else {
+                        BusinessAction::OpenProduct(product.id)
+                    };
+                    self.on_business_action(action, cx);
+                }
+            }
+            business::BusinessPage::OrderDetail => {
+                self.on_business_action(
+                    BusinessAction::OpenPage(business::BusinessPage::Orders),
+                    cx,
+                );
+                if let Some(order) = self.backend.business_orders().into_iter().next() {
+                    self.on_business_action(BusinessAction::OpenOrder(order.order_id), cx);
+                }
+            }
+            page => {
+                self.on_business_action(BusinessAction::OpenPage(page), cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Stand a search that matches nothing from
+    /// outside the shell: the parity shot of the empty
+    /// state naming its query, painted through the
+    /// real shell over the demo roster.
+    pub fn show_empty_search_for_shot(&mut self, query: &str, cx: &mut Context<Self>) {
+        self.search_query = query.to_owned();
+        self.search_text = query.to_owned();
+        self.view.set_search_query(query);
+        cx.notify();
+    }
+
     /// Stand Select chats with two chats picked from
     /// outside the shell: the parity shot of the
     /// selection bar and check discs.
@@ -4252,6 +5294,180 @@ impl Shell {
         }
         self.chat_selection = Some(selection);
         cx.notify();
+    }
+
+    /// Park one draft on one chat from outside the
+    /// shell: the parity shot of the draft row state
+    /// standing in the chat list.
+    pub fn seed_draft_for_shot(&mut self, id: ChatId, text: &str, cx: &mut Context<Self>) {
+        self.set_draft(id, text);
+        cx.notify();
+    }
+
+    /// Open one chat with its info drawer standing on
+    /// `subpage` from outside the shell: the parity shot
+    /// of the wired drawer painted through the real
+    /// shell, its rows read from the backend the drawer
+    /// paints from.
+    pub fn show_info_drawer_for_shot(
+        &mut self,
+        id: ChatId,
+        subpage: InfoSubpage,
+        cx: &mut Context<Self>,
+    ) {
+        self.activate_chat(id, cx);
+        if !self.platform.drawer_open {
+            self.toggle_drawer(cx);
+        }
+        self.drawer_subpage = subpage;
+        cx.notify();
+    }
+
+    /// Stand one mobile root door page from outside
+    /// the shell: the parity shot of the wired door
+    /// painted through the real shell, its rows read
+    /// from the backend the panel paints from.
+    pub fn show_settings_door_for_shot(
+        &mut self,
+        kind: settings_deep::RootDoorKind,
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_state.page = SettingsPage::RootDoor(kind);
+        self.go(Destination::Surface(Surface::Settings), cx);
+    }
+
+    /// Stand a reacted last message on one chat from
+    /// outside the shell: the parity shot of the chat
+    /// row whose preview message carries a reaction
+    /// tally, painted through the real shell so the
+    /// snippet line stands exactly as the roster
+    /// paints it.
+    pub fn seed_reacted_row_for_shot(&mut self, id: ChatId, cx: &mut Context<Self>) {
+        if let Some(message_id) = self.view.send_message_to(id, "See you at seven") {
+            if let Some(message) = self.view.message_mut(message_id) {
+                message.reactions = vec![
+                    ("\u{2764}\u{fe0f}".to_owned(), 2),
+                    ("\u{1f44d}".to_owned(), 1),
+                ];
+                message.my_reaction = Some("\u{2764}\u{fe0f}".to_owned());
+            }
+        }
+        cx.notify();
+    }
+
+    /// Stand one message carrying emoji in its text and
+    /// a reaction tally under it from outside the shell:
+    /// the parity shot of color emoji in message text
+    /// beside the reaction pill, painted through the
+    /// real shell so the bubble stands exactly as the
+    /// conversation paints it. The heart stands bare,
+    /// without its emoji selector: the codepoint the
+    /// text face already carries, and the one the root
+    /// fallback list alone painted monochrome.
+    pub fn seed_emoji_text_for_shot(&mut self, cx: &mut Context<Self>) {
+        // The demo reply bubble stands whole in the
+        // first conversation frame, under the reacted
+        // message whose pill paints at its top; its body
+        // takes the emoji text so the bubble and the
+        // pill paint in the one frame, where an appended
+        // message would stand below the fold the capture
+        // paints and the reacted bubble itself stands
+        // cut by the pinned bar.
+        let reply = self
+            .view
+            .messages_for(ChatId(1))
+            .iter()
+            .find(|message| message.body.contains("dessert"))
+            .map(|message| message.id);
+        if let Some(id) = reply {
+            // The body edit rides the backend port, the
+            // way the composer writes it, and the snapshot
+            // rebuild it queues settles here, so the tally
+            // seeded on the view afterwards stands in the
+            // frame instead of being rebuilt away under it.
+            let _ = self.backend.edit_message(
+                id,
+                "Love it \u{2764} \u{1f44d} \u{1f602} see you at seven",
+            );
+            self.drain_backend_events();
+            self.refresh_view();
+            if let Some(message) = self.view.message_mut(id) {
+                message.reactions = vec![
+                    ("\u{2764}\u{fe0f}".to_owned(), 2),
+                    ("\u{1f44d}".to_owned(), 1),
+                ];
+                message.my_reaction = Some("\u{2764}\u{fe0f}".to_owned());
+            }
+        }
+        cx.notify();
+    }
+
+    /// Stand every chat row state in one home frame
+    /// from outside the shell: the pinned rows and the
+    /// unread and mention badges the demo roster
+    /// already carries, a draft parked on the pinned
+    /// group, muted over its unread count so the bell,
+    /// the grey badge and the faint stamp paint beside
+    /// the draft prefix, the pin and the mention
+    /// circle on the one row, and a
+    /// reacted last message on the row between them,
+    /// whose snippet keeps its preview whole with no
+    /// reaction form on the row.
+    pub fn seed_row_states_for_shot(&mut self, cx: &mut Context<Self>) {
+        // The mute and the draft ride the backend port,
+        // the way the row menu and the composer write
+        // them, and the snapshot rebuild they queue
+        // settles here, so the reacted row seeded on
+        // the view afterwards stands in the frame
+        // instead of being rebuilt away under it.
+        let _ = self.backend.set_muted(ChatId(2), true);
+        self.set_draft(ChatId(2), "Half typed weekend plans");
+        self.drain_backend_events();
+        self.refresh_view();
+        self.seed_reacted_row_for_shot(ChatId(3), cx);
+        cx.notify();
+    }
+
+    /// Stand one outgoing row per delivery rung in one
+    /// home frame from outside the shell, in painted
+    /// order: the sending clock, the single sent tick,
+    /// the faint delivered pair, the read blue pair
+    /// and the failed cancel mark, each preview naming
+    /// its rung in the demo wording so the frame reads
+    /// as the labelled fixture it is.
+    pub fn seed_row_ticks_for_shot(&mut self, cx: &mut Context<Self>) {
+        use crate::model::MessageStatus;
+        // Sent oldest first, so the unpinned rows paint
+        // delivered, read and failed in that order under
+        // the two pinned rows.
+        for (id, body, status) in [
+            (ChatId(4), "Failed to send the route file", MessageStatus::Failed),
+            (ChatId(3), "Read the route file", MessageStatus::Read),
+            (ChatId(8), "Delivered the route file", MessageStatus::Delivered),
+            (ChatId(2), "Sent the route file", MessageStatus::Sent),
+            (ChatId(1), "Sending the route file", MessageStatus::Sending),
+        ] {
+            if let Some(message_id) = self.view.send_message_to(id, body) {
+                if let Some(message) = self.view.message_mut(message_id) {
+                    message.status = status;
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Stand the emoji picker over the open
+    /// conversation from outside the shell: the parity
+    /// shot of the picker panel at a narrow window.
+    pub fn show_emoji_picker_for_shot(&mut self, cx: &mut Context<Self>) {
+        self.open_emoji_panel(PickerTab::Emoji, cx);
+    }
+
+    /// Raise one info toast from outside the shell:
+    /// the parity shot of the toast card at a narrow
+    /// window.
+    pub fn show_toast_for_shot(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.toast(ToastKind::Info, text.to_owned(), None, cx);
     }
 
     /// Stand Message info over one message from
@@ -4273,7 +5489,7 @@ impl Shell {
             self.focus_return = self.focus_stop.clone();
         }
         self.message_info = Some((chat_id, id));
-        self.focus_stop = Some(FOCUS_MESSAGE_INFO_CLOSE.to_owned());
+        self.focus_stop = Some(FOCUS_MESSAGE_INFO_CLOSE.into());
         self.text_target = TextTarget::None;
         self.pending_focus = PendingFocus::Shell;
     }
@@ -4316,7 +5532,7 @@ impl Shell {
         // theme overlay below composes over it.
         let mut theme =
             Theme::for_scheme(self.scheme).scaled(self.settings_state.render_scale as f32 / 100.0);
-        // The whatNext custom theme overlays the native
+        // The WhatNext custom theme overlays the native
         // tokens while it stands enabled, the egui
         // `CustomTheme::apply` rule narrowed to what this
         // shell paints from tokens: the accent (the
@@ -4349,6 +5565,13 @@ impl Shell {
                 radius.micro *= scale;
                 radius.bubble *= scale;
             }
+        }
+        // The Accessibility increase contrast choice
+        // strengthens ink and structure over whatever
+        // stands below it, custom accent included; off
+        // leaves the composed theme byte for byte.
+        if state.high_contrast {
+            theme = crate::a11y::high_contrast_theme(theme);
         }
         theme
     }
@@ -4498,7 +5721,11 @@ impl Shell {
             return;
         }
         let current = message.my_reaction.clone();
-        let next = if current.as_deref() == Some(emoji) { None } else { Some(emoji) };
+        let next = if current.as_deref().is_some_and(|mine| same_reaction(mine, emoji)) {
+            None
+        } else {
+            Some(emoji)
+        };
         // One route out of the shell: the adapter
         // delegates a newsletter post to the channel
         // settlement verb keyed by (channel JID, server
@@ -4510,7 +5737,7 @@ impl Shell {
                 self.drain_backend_events();
                 self.refresh_rows(RowsRefresh::Remeasure);
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
         cx.notify();
     }
@@ -4537,8 +5764,10 @@ impl Shell {
     /// drops before the factory runs (its archive handle
     /// and settings document must be released before the
     /// host prepares the slot and the new spawn reads
-    /// them back; the demo backend stands in for the
-    /// swap only and never paints), account mirrors
+    /// them back; the empty default backend stands
+    /// in for the swap only, so no demo dataset can
+    /// paint as the account even if the factory
+    /// fails), account mirrors
     /// reset whole, and pairing or restore starts on
     /// its own. A connect that fails parks on the
     /// failed phase with the inline start error instead
@@ -4548,7 +5777,7 @@ impl Shell {
         if self.respawn.is_none() {
             return false;
         }
-        let old = std::mem::replace(&mut self.backend, Box::new(DemoBackend::demo()));
+        let old = std::mem::replace(&mut self.backend, Box::new(DemoBackend::default()));
         drop(old);
         let Some(factory) = &mut self.respawn else {
             return false;
@@ -4566,10 +5795,11 @@ impl Shell {
                 self.connection = ConnectionState::Offline;
             }
             Err(error) => {
-                eprintln!("whatNext-gpui: respawn connect failed: {error}");
-                self.connection = ConnectionState::Lost(error.to_string());
-                self.start_error = Some(error.to_string());
-                self.platform.connect.phase = platform::ConnectPhase::Failed(error.to_string());
+                eprintln!("whatnext: respawn connect failed: {error}");
+                self.connection = ConnectionState::Lost(error.localized(self.locale));
+                self.start_error = Some(error.localized(self.locale));
+                self.platform.connect.phase =
+                    platform::ConnectPhase::Failed(error.localized(self.locale));
             }
         }
         self.refresh_view();
@@ -4663,6 +5893,7 @@ impl Shell {
         self.status_staged = None;
         self.status_timer = None;
         self.drop_status_video();
+        self.status_video_play_intent = None;
         self.status_video_timer = None;
         self.channels_state = ChannelsState::default();
         self.typing_sent_for = None;
@@ -4700,7 +5931,7 @@ impl Shell {
         // A place search still in flight for the ended
         // account answers under its old sequence and is
         // dropped as stale.
-        self.place_search_seq += 1;
+        self.place_search_seq = self.place_search_seq.saturating_add(1);
         self.contact_state = media::ContactState::default();
         self.poll_draft = media::PollDraft::default();
         self.event_draft = media::EventDraft::default();
@@ -4719,12 +5950,17 @@ impl Shell {
         self.staged_chat = None;
         self.next_staged_id = 1;
         self.staged_sending = false;
-        self.staged_send_seq += 1;
+        self.staged_send_seq = self.staged_send_seq.saturating_add(1);
         self.photo_editor = None;
         self.editor_focus_stops.clear();
         self.sticker_packs.clear();
         self.sticker_files.clear();
         self.sticker_recents.clear();
+        self.sent_sticker_items.clear();
+        self.synced_sticker_favorites.clear();
+        self.synced_sticker_recents.clear();
+        self.synced_sticker_thumbs.clear();
+        self.sticker_pack_view = None;
         self.gif_items.clear();
         self.gif_files.clear();
         self.gif_recents.clear();
@@ -4742,7 +5978,7 @@ impl Shell {
         self.start_error = None;
         self.account_open = false;
         self.focus_registry = FocusRegistry::new();
-        self.focus_stop = Some("nav-chats".to_owned());
+        self.focus_stop = Some("nav-chats".into());
         self.focus_return = None;
         self.drawer_subpage = InfoSubpage::Root;
         self.group_subject_draft.clear();
@@ -4790,6 +6026,7 @@ impl Shell {
         self.emoji_open = false;
         self.channels_emoji_open = false;
         self.lists_emoji_open = false;
+        self.picker_focus_stops.clear();
         self.channel_create_picture = None;
         self.pending_channel_create_picture = None;
         self.community_create_picture = None;
@@ -4807,6 +6044,9 @@ impl Shell {
         self.reaction_picker = None;
         self.picker_highlight = None;
         self.msg_choice = None;
+        self.list_sheet_snapshot = None;
+        self.list_sheet_phase = None;
+        self.list_sheet_timer = None;
         self.choice_highlight = None;
         self.voice_speeds.clear();
         self.voice_player = None;
@@ -4841,6 +6081,21 @@ impl Shell {
     /// mutations so the next read is never stale. Returns
     /// whether events arrived.
     fn drain_backend_events(&mut self) -> bool {
+        // Disappearing messages whose timer ran out
+        // leave in-session on this cadence, kept ones
+        // standing: asked at most once a second from
+        // here, and the backend answers ahead of its
+        // next deadline from the deadline alone, so a
+        // frame never pays a scan. The removals queue
+        // as ordinary deletions and route below with
+        // everything else this drain carries. Behind
+        // the app gate the drain itself halts, the
+        // egui lock rule, and the sweep waits with it.
+        let now = unix_now_seconds();
+        if now != self.last_expiry_sweep {
+            self.last_expiry_sweep = now;
+            self.backend.sweep_expired_messages(now);
+        }
         // The ceremony thread and the pairing-code clock
         // move on this cadence too: progress, a PIN
         // prompt, a finished assertion and an expired
@@ -4921,7 +6176,7 @@ impl Shell {
                     self.return_account = None;
                     self.platform.connect.linked();
                     if let Err(error) = self.backend.request_lists() {
-                        eprintln!("whatNext-gpui: list fetch failed: {error}");
+                        eprintln!("whatnext: list fetch failed: {error}");
                     }
                     // The kebab's business rows key off the
                     // own profile; ask at link time (the
@@ -5066,7 +6321,7 @@ impl Shell {
                         // would strand the ceremony on a
                         // confirmation that can never land.
                         if let Err(error) = self.backend.confirm_passkey_link() {
-                            self.settle_passkey_confirm_failure(&error.to_string());
+                            self.settle_passkey_confirm_failure(&error.localized(self.locale));
                         }
                     } else {
                         self.ceremony_slot.retire();
@@ -5215,7 +6470,7 @@ impl Shell {
                         // closes it, focus returning to
                         // where it stood.
                         self.focus_return = self.focus_stop.clone();
-                        self.focus_stop = Some("crash-close".to_owned());
+                        self.focus_stop = Some("crash-close".into());
                     }
                     self.crash = Some((summary, restarted, fingerprint));
                     if self.mode == ShellMode::Live && !self.platform.connect.phase.is_linked() {
@@ -5290,15 +6545,32 @@ impl Shell {
                     }
                     if self.reaction_picker == Some(message_id) {
                         self.reaction_picker = None;
+                        self.picker_highlight = None;
                     }
-                    if matches!(self.msg_choice, Some(MsgChoice::DeleteForms { message_id: id, .. } | MsgChoice::PinDuration { message_id: id, .. }) if id == message_id)
+                    if matches!(self.msg_choice, Some(MsgChoice::DeleteForms { message_id: id, .. } | MsgChoice::PinDuration { message_id: id, .. } | MsgChoice::ListPick { message_id: id, .. }) if id == message_id)
                     {
                         self.msg_choice = None;
+                        self.choice_highlight = None;
+                    }
+                    // A menu naming the message closes
+                    // with it: an expiry sweep deletes
+                    // without a gesture, so no menu may
+                    // stand over content that is gone,
+                    // the revoked rule.
+                    if matches!(
+                        self.menu,
+                        Some(MenuKind::Message(id) | MenuKind::FailedMessage(id))
+                            if id == message_id
+                    ) {
+                        self.close_menu();
                     }
                 }
                 BackendEvent::MessagePinChanged { chat_id, .. } => {
                     refresh_rows |= Some(chat_id) == self.open_chat;
                     roster_moved = true;
+                }
+                BackendEvent::MessageKeepChanged { chat_id, .. } => {
+                    refresh_rows |= Some(chat_id) == self.open_chat;
                 }
                 BackendEvent::MessageRevoked { chat_id, message_id } => {
                     refresh_rows |= Some(chat_id) == self.open_chat;
@@ -5314,7 +6586,7 @@ impl Shell {
                         self.reaction_picker = None;
                         self.picker_highlight = None;
                     }
-                    if matches!(self.msg_choice, Some(MsgChoice::DeleteForms { message_id: id, .. } | MsgChoice::PinDuration { message_id: id, .. }) if id == message_id)
+                    if matches!(self.msg_choice, Some(MsgChoice::DeleteForms { message_id: id, .. } | MsgChoice::PinDuration { message_id: id, .. } | MsgChoice::ListPick { message_id: id, .. }) if id == message_id)
                     {
                         self.msg_choice = None;
                         self.choice_highlight = None;
@@ -5330,7 +6602,31 @@ impl Shell {
                 BackendEvent::ChatUpserted(_) => {
                     roster_moved = true;
                 }
-                BackendEvent::SenderAvatarChanged { .. } => {
+                BackendEvent::MetaAiOffered { .. } => {
+                    // The rail entry's standing moved:
+                    // the snapshot restamps the offered
+                    // chat the flower opens and reads
+                    // selected against.
+                    roster_moved = true;
+                }
+                BackendEvent::SenderAvatarChanged { jid } => {
+                    // A standing invite preview for this
+                    // target restamps its picture state
+                    // from the same funnel, so a landing
+                    // photo replaces the loading disc in
+                    // the join dialog instead of waiting
+                    // for the next preview.
+                    if self
+                        .communities_state
+                        .join_preview
+                        .as_ref()
+                        .is_some_and(|preview| preview.target_jid == jid)
+                    {
+                        let photo = self.backend.ensure_sender_avatar(&jid);
+                        if let Some(preview) = &mut self.communities_state.join_preview {
+                            preview.photo = photo;
+                        }
+                    }
                     // The seat stamp is the paint the
                     // roster snapshot cannot move, whether
                     // the facts stand behind the address
@@ -5417,6 +6713,34 @@ impl Shell {
                     }
                     self.queue_error_notice(message);
                 }
+                BackendEvent::OlderHistoryChanged { chat_id } => {
+                    // A landed page disarms the trigger
+                    // until the stream scrolls away from
+                    // the top again, the egui settlement:
+                    // resting in the trigger zone over
+                    // the new rows never asks the next
+                    // page in a loop, and the prepend
+                    // splice standing the top below the
+                    // arm row is what re-arms a reader
+                    // still scrolling up. The boundary
+                    // pill and the loading row repaint
+                    // from the port standing.
+                    self.history_armed.remove(&chat_id);
+                    refresh_rows |= Some(chat_id) == self.open_chat;
+                }
+                BackendEvent::OlderHistoryFailed { chat_id, message } => {
+                    // Back to idle, never latched: the
+                    // arm latch stands as the scroll left
+                    // it, so a scroll away and back
+                    // retries. The failure speaks only
+                    // for the chat on screen; another
+                    // chat's failed page is not worth a
+                    // global notice, the egui rule.
+                    if Some(chat_id) == self.open_chat {
+                        self.queue_error_notice(message);
+                        refresh_rows = true;
+                    }
+                }
                 BackendEvent::ChatClearFailed { chat_id, message } => {
                     if self.pending_busy.settle_clear(chat_id) {
                         self.toasts.clear_busy();
@@ -5428,6 +6752,10 @@ impl Shell {
                         self.toasts.clear_busy();
                     }
                     self.queue_error_notice(message);
+                }
+                BackendEvent::ChannelDirectoryChanged => {
+                    // The directory surface repaints from
+                    // the port read; no shell state settles.
                 }
                 BackendEvent::BusinessChanged => {
                     // The own-business answer landing under
@@ -5463,13 +6791,23 @@ impl Shell {
                     ));
                 }
                 BackendEvent::InvitePreviewReady(preview) => {
+                    // The preview target's picture rides
+                    // the sender-avatar funnel by its wire
+                    // address, fetch-once in the adapter:
+                    // landed bytes paint, a fetch in flight
+                    // paints the loading disc, and only a
+                    // target known to have no picture keeps
+                    // the default form in its identity tint.
+                    let photo = self.backend.ensure_sender_avatar(&preview.target_jid);
                     self.communities_state.note_join_preview(communities::InvitePreview {
                         link: preview.link,
                         title: preview.title,
                         member_count: u64::from(preview.member_count),
                         description: preview.description,
                         creator_label: preview.creator_label,
-                        photo: None,
+                        photo,
+                        avatar_seed: preview.avatar_seed,
+                        target_jid: preview.target_jid,
                         community: preview.community,
                     });
                 }
@@ -5509,6 +6847,42 @@ impl Shell {
                         self.new_chat_state.settle_lookup_failed(message);
                     }
                 }
+                BackendEvent::ContactSaved { phone } => {
+                    // The landed save continues into the
+                    // number lookup that opens the chat, so
+                    // saving and starting the chat read as
+                    // one action, the egui flow. A backend
+                    // with no directory to look the number
+                    // up in (demo) refuses the lookup at
+                    // dispatch; the save still stands, so
+                    // it is named and the form closes
+                    // instead of failing over a save that
+                    // landed.
+                    if self.new_chat_state.contact.saving {
+                        self.new_chat_state.settle_save_done();
+                        let query = new_chat::LookupQuery::Phone(phone.clone());
+                        self.new_chat_state.begin_lookup(&query);
+                        if self
+                            .backend
+                            .lookup_contact(&ContactLookup::Phone(phone))
+                            .is_err()
+                        {
+                            self.new_chat_state.settle_lookup_resolved();
+                            self.queue_notice(
+                                i18n::t("shell.contact_saved", self.locale).to_owned(),
+                            );
+                            self.new_chat_state.apply(
+                                &NewChatAction::OpenPage(new_chat::NewChatPage::Picker),
+                                &new_chat::Strings::for_locale(self.locale),
+                            );
+                        }
+                    }
+                }
+                BackendEvent::ContactSaveFailed { message } => {
+                    if self.new_chat_state.contact.saving {
+                        self.new_chat_state.settle_save_failed(message);
+                    }
+                }
                 BackendEvent::IncomingCall { call_id, chat_id, video, group } => {
                     let title = self
                         .model()
@@ -5516,10 +6890,15 @@ impl Shell {
                         .map(|chat| chat.name.clone())
                         .filter(|name| !name.trim().is_empty() && !name.contains('@'))
                         .unwrap_or_else(|| calls::s("call.unknown_caller", self.locale).to_owned());
+                    let peer_avatar_seed = self
+                        .model()
+                        .chat(chat_id)
+                        .map_or_else(|| crate::avatar::seed_for(&title), |chat| chat.avatar_seed);
                     let adopted = self.calls_state.note_incoming(calls::PendingIncoming {
                         call_id: call_id.clone(),
                         peer_id: chat_id.0.to_string(),
                         title: title.clone(),
+                        peer_avatar_seed,
                         kind: calls::CallKind::from_video(video),
                         group,
                         started_at: self.snapshot_now_unix(),
@@ -5546,7 +6925,7 @@ impl Shell {
                             let locked = chat.is_some_and(|chat| chat.locked);
                             let (summary, body) = if locked || !settings.preview {
                                 (
-                                    "whatNext".to_owned(),
+                                    "WhatNext".to_owned(),
                                     calls::s("call.incoming", self.locale).to_owned(),
                                 )
                             } else {
@@ -5570,7 +6949,7 @@ impl Shell {
                                 // A locked chat's popup stays
                                 // generic, click included.
                                 (!locked).then(|| u64::from(chat_id.0)),
-                                self.label("shell.tray_open", "Open whatNext").to_owned(),
+                                self.label("shell.tray_open", "Open WhatNext").to_owned(),
                             );
                         }
                     }
@@ -5996,6 +7375,15 @@ impl Shell {
                 | BackendEvent::CommunityUpdated(_) => {}
                 BackendEvent::StickerFavoritesChanged => {
                     self.refresh_sticker_marks();
+                    self.refresh_synced_stickers(false);
+                }
+                BackendEvent::SyncedStickersChanged => {
+                    // A landed or settled fetch refills
+                    // the in-flight budget while the
+                    // stickers tab stands; a closed
+                    // picker asks for nothing, the egui
+                    // draw rule.
+                    self.refresh_synced_stickers(false);
                 }
                 BackendEvent::LabelsChanged => {
                     // A label rollback landing under the
@@ -6089,7 +7477,7 @@ impl Shell {
                             Some(chat_id) => {
                                 if let Err(error) = self.backend.set_group_picture(chat_id, picture)
                                 {
-                                    self.queue_error_notice(error.to_string());
+                                    self.queue_error_notice(error.localized(self.locale));
                                 }
                             }
                             None => self.queue_error_notice(
@@ -6193,7 +7581,7 @@ impl Shell {
                     if let Some(id) = chat_id {
                         if let Some(picture) = picture {
                             if let Err(error) = self.backend.set_group_picture(id, picture) {
-                                self.queue_error_notice(error.to_string());
+                                self.queue_error_notice(error.localized(self.locale));
                             }
                         }
                         self.pending_open_chat = Some(id);
@@ -6250,7 +7638,7 @@ impl Shell {
                         self.channels_state.note_created(id.0.to_string());
                         if let Some(picture) = picture {
                             if let Err(error) = self.backend.set_channel_picture(id, picture) {
-                                self.queue_error_notice(error.to_string());
+                                self.queue_error_notice(error.localized(self.locale));
                             }
                         }
                     }
@@ -6328,14 +7716,109 @@ impl Shell {
         self.started.elapsed().as_millis() as u64
     }
 
+    /// The chat list's loading paint while the live
+    /// roster is still syncing and no chat has landed,
+    /// the egui syncing gate: the panel paints the
+    /// spinner instead of the empty state, and the focus
+    /// registry and the keyboard name no empty link
+    /// behind it, all from this one reading. Demo never
+    /// loads; its roster stands settled from the seed.
+    fn chat_list_loading(&self) -> Option<chat_list::ChatListLoading> {
+        (self.mode == ShellMode::Live
+            && self.model().chats().is_empty()
+            && self.bug_sync.is_syncing(Instant::now()))
+        .then(|| chat_list::ChatListLoading {
+            now_ms: self.now_ms(),
+            animated: self.settings_state.animations,
+        })
+    }
+
     // -- conversation snapshot -------------------------------------------
+
+    /// The older-history trigger, on the poll cadence
+    /// because scrolling itself raises no shell render:
+    /// the stream top standing inside the threshold
+    /// zone with the trigger armed asks the phone for
+    /// the page before the oldest message on hand, the
+    /// egui section 22 rule read as a band near the top
+    /// rather than the first row alone, so the page can
+    /// land before the scroll hits the hard top. The
+    /// trigger re-arms only after the stream has
+    /// scrolled well away from the top (opening the
+    /// chat arms it once, so a stream too short to
+    /// scroll away still asks), a dispatch disarms it
+    /// whole, and the adapter's own fetching and
+    /// exhausted latches refuse a second ask behind
+    /// this one. Channels page on server ids through
+    /// their own command and never enter here. Answers
+    /// whether the standing moved, the poll repaint
+    /// signal: a dispatch stands the loading row, and
+    /// its spinner turns on this cadence while
+    /// animation stands.
+    fn older_history_step(&mut self) -> bool {
+        if self.mode != ShellMode::Live || self.gate.is_some() {
+            return false;
+        }
+        let Some(chat_id) = self.open_chat else {
+            return false;
+        };
+        if !conversation_column_painted(
+            self.destination,
+            self.platform.mode,
+            self.mobile_page,
+            true,
+            self.platform.drawer_open,
+        ) {
+            return false;
+        }
+        let Some(chat) = self.model().chat(chat_id) else {
+            return false;
+        };
+        if chat.kind == ChatKind::Channel || !self.rows.iter().any(|row| row.message_count() > 0) {
+            return false;
+        }
+        let top = self.list_state.logical_scroll_top();
+        match conversation::older_history_scroll(top.item_ix, f32::from(top.offset_in_item)) {
+            conversation::OlderHistoryScroll::Arm => {
+                self.history_armed.insert(chat_id);
+                false
+            }
+            conversation::OlderHistoryScroll::Hold => {
+                self.backend.older_history(chat_id).fetching && self.settings_state.animations
+            }
+            conversation::OlderHistoryScroll::Trigger => {
+                if !self.history_armed.remove(&chat_id) {
+                    return self.backend.older_history(chat_id).fetching
+                        && self.settings_state.animations;
+                }
+                match self.backend.request_older_history(chat_id) {
+                    Ok(true) => {
+                        self.refresh_rows(RowsRefresh::Reset);
+                        true
+                    }
+                    Ok(false) => false,
+                    Err(error) => {
+                        self.queue_error_notice(error.to_string());
+                        true
+                    }
+                }
+            }
+        }
+    }
 
     fn refresh_rows(&mut self, refresh: RowsRefresh) {
         let old_len = self.rows.len();
+        // The standing stream's first message and where
+        // its row sits, for the prepend reckoning at the
+        // end: an older page landing above it must not
+        // move the reading position.
+        let old_first = self.rows.iter().enumerate().find_map(|(at, row)| {
+            row.message_rows().first().map(|item| (at, item.message.id))
+        });
         let mut rows = match self.open_chat.and_then(|id| self.model().chat(id)) {
             Some(chat) => {
                 let messages = self.model().messages_for(chat.id);
-                conversation::build_rows_localized(
+                let mut rows = conversation::build_rows_localized(
                     chat,
                     &messages,
                     self.model().now_minutes(),
@@ -6344,7 +7827,38 @@ impl Shell {
                     self.unread_divider
                         .filter(|(chat_id, _)| *chat_id == chat.id)
                         .map(|(_, divider)| divider),
-                )
+                );
+                // The stream-top history standings, the
+                // egui top paint whole: the boundary
+                // pill while the phone holds older
+                // messages than the loaded window (its
+                // label names the oldest loaded day),
+                // then the loading row while a page
+                // request stands outstanding. Both read
+                // the adapter latch, never shell state,
+                // so neither paints without the fact
+                // behind it; an empty stream paints
+                // neither, there is no window to stand
+                // over.
+                let history = self.backend.older_history(chat.id);
+                if let Some(oldest) = messages.first() {
+                    if history.fetching {
+                        rows.insert(0, ConversationRow::HistoryLoading);
+                    }
+                    if history.boundary {
+                        rows.insert(
+                            0,
+                            ConversationRow::HistoryBoundary(
+                                conversation::history_boundary_label(
+                                    oldest.sent_at,
+                                    self.model().now_minutes(),
+                                    self.locale,
+                                ),
+                            ),
+                        );
+                    }
+                }
+                rows
             }
             None => Vec::new(),
         };
@@ -6401,7 +7915,21 @@ impl Shell {
         // says never: then bubbles keep their thumbnails
         // and no fetch leaves on its own.
         if self.settings_state.download_photos != settings_deep::AutoDownload::Never {
-            let _ = self.backend.request_photo_bytes(&conversation::shown_photo_ids(&rows));
+            let shown = conversation::shown_photo_ids(&rows);
+            let _ = self.backend.request_photo_bytes(&shown);
+            // Sticker rows share the shown set with
+            // photo rows; the adapter fetches only the
+            // sticker rows among them, once each, the
+            // egui ensure rule beside the photo fetch.
+            let _ = self.backend.request_sticker_bytes(&shown);
+            // Carousel cards without an embedded
+            // thumbnail fetch their header picture
+            // under the same photo choice: the tile
+            // is a picture, so Never keeps its
+            // labelled placeholder and no fetch leaves.
+            let _ = self
+                .backend
+                .request_carousel_card_images(&conversation::shown_carousel_ids(&rows));
         }
         if self.settings_state.download_videos != settings_deep::AutoDownload::Never {
             let _ = self.backend.request_video_posters(&conversation::shown_video_ids(&rows));
@@ -6516,9 +8044,72 @@ impl Shell {
                 }
             }
         }
+        // Open View votes expansions stamp their voter
+        // seats from the sender-avatar funnel by wire
+        // address, the group sender seat's rule: a voter
+        // this account never messaged still loads, and a
+        // landing answer restamps through the same
+        // SenderAvatarChanged remeasure. Closed
+        // expansions ask nothing.
+        {
+            let mut addresses: Vec<String> = Vec::new();
+            for row in rows.iter().flat_map(|row| row.message_rows()) {
+                if !row.poll_votes_open {
+                    continue;
+                }
+                if let Some(poll) = &row.message.poll {
+                    for voter in &poll.voters {
+                        if let Some(address) =
+                            voter.address.as_deref().filter(|a| crate::backend::valid_user_jid(a))
+                        {
+                            if !addresses.iter().any(|seen| seen == address) {
+                                addresses.push(address.to_owned());
+                            }
+                        }
+                    }
+                }
+            }
+            if !addresses.is_empty() {
+                let states: HashMap<String, crate::avatar::AvatarPhotoBytes> = addresses
+                    .iter()
+                    .map(|address| (address.clone(), self.backend.ensure_sender_avatar(address)))
+                    .collect();
+                conversation::attach_poll_voter_photos(&mut rows, |address| {
+                    states
+                        .get(address)
+                        .cloned()
+                        .unwrap_or(crate::avatar::AvatarPhotoBytes::Absent)
+                });
+            }
+        }
         let new_len = rows.len();
+        // A prepend reckoning: the standing first
+        // message's row moved down by exactly the rows
+        // an older page (and its top standings) filed
+        // above it, and nothing left the stream. The
+        // list hears a splice at the top instead of a
+        // reset, so the scroll standing keeps its row
+        // and the reading position does not jump to
+        // the tail or the new top, the egui offset
+        // restore in list units. Any other shape (a
+        // chat switch, a deletion, a divider moving)
+        // resets whole as before.
+        let prepended = match (refresh, old_first) {
+            (RowsRefresh::Reset, Some((old_at, first_id))) => rows
+                .iter()
+                .position(|row| row.contains_message(first_id))
+                .and_then(|new_at| {
+                    conversation::prepended_row_delta(old_len, new_len, old_at, new_at)
+                }),
+            _ => None,
+        };
         self.rows = Rc::new(rows);
         match refresh {
+            RowsRefresh::Reset if prepended.is_some() => {
+                let delta = prepended.unwrap_or(0);
+                self.list_state.splice(0..0, delta);
+                self.list_state.remeasure_items(0..new_len);
+            }
             RowsRefresh::Reset => self.list_state.reset(new_len),
             RowsRefresh::Append if new_len >= old_len => {
                 self.list_state.splice(old_len..old_len, new_len - old_len);
@@ -7372,6 +8963,7 @@ impl Shell {
             self.status_timer = None;
             self.status_staged = None;
             self.drop_status_video();
+            self.status_video_play_intent = None;
             self.status_video_timer = None;
         }
         if destination != Destination::Surface(Surface::Media) {
@@ -7403,8 +8995,9 @@ impl Shell {
         // takes the landing on the root page, the header
         // back stop (a real registered stop) on a drilled
         // page or a door page.
-        self.focus_stop = nav_id(destination).map(str::to_owned).or_else(|| {
-            settings_landing_stop(destination, self.settings_state.page).map(str::to_owned)
+        self.focus_stop = nav_id(destination).map(|stop| stop.into()).or_else(|| {
+            settings_landing_stop(destination, self.settings_state.page)
+                .map(|stop| self.settings_ring_id(stop))
         });
         self.pending_focus = PendingFocus::Shell;
         // The theme door stands on the Chats page its
@@ -7787,6 +9380,18 @@ impl Shell {
         // tap transition; the drain rebuilds the snapshot
         // with the selection stamped in.
         let _ = self.backend.mark_read(id);
+        // Opening warms the send caches, the egui open
+        // rule, so the first send from this chat does
+        // not pay the preparatory queries inline.
+        let _ = self.backend.warm_chat_cache(id);
+        // Opening arms the older-history trigger once:
+        // a stream too short to scroll away from its
+        // top still asks for the page before its oldest
+        // message when it rests in the trigger zone,
+        // and a long one asks when the scroll first
+        // enters that zone. The dispatch and the landed
+        // page disarm it, so resting there never loops.
+        self.history_armed.insert(id);
         // The conversation header and info dock paint this
         // identity's About and photo.
         let _ = self.backend.request_contact_details(&[id]);
@@ -8008,39 +9613,86 @@ impl Shell {
     /// The localized planner lines for the shell locale,
     /// the egui notice wording whole.
     fn notification_strings(&self) -> platform::NotificationStrings<'static> {
+        // The planner takes plain function pointers, so each
+        // locale arm names its own locale in the catalog
+        // lookups its closures make.
         match self.locale {
             Locale::Id => platform::NotificationStrings {
-                new_message: "Pesan baru",
-                group_sender: |sender, title| format!("{sender} di {title}"),
+                new_message: i18n::t("notice.new_message", Locale::Id),
+                group_sender: |sender, title| {
+                    i18n::tf(
+                        "notice.group_sender",
+                        Locale::Id,
+                        &[("sender", sender), ("title", title)],
+                    )
+                },
                 count_summary: |count| {
-                    if count == 1 {
-                        "1 pesan baru".to_owned()
-                    } else {
-                        format!("{count} pesan baru")
-                    }
+                    i18n::plural(
+                        "notice.new_messages_one",
+                        "notice.new_messages",
+                        count as u64,
+                        Locale::Id,
+                    )
                 },
                 overflow_summary: |messages, chats| match (messages, chats) {
-                    (1, 1) => "1 pesan baru di 1 chat".to_owned(),
-                    (1, _) => format!("1 pesan baru di {chats} chat"),
-                    (_, 1) => format!("{messages} pesan baru di 1 chat"),
-                    _ => format!("{messages} pesan baru di {chats} chat"),
+                    (1, 1) => i18n::t("notice.new_message_in_one_chat", Locale::Id).to_owned(),
+                    (1, _) => i18n::tf(
+                        "notice.new_message_in_chats",
+                        Locale::Id,
+                        &[("chats", &chats.to_string())],
+                    ),
+                    (_, 1) => i18n::tf(
+                        "notice.new_messages_in_one_chat",
+                        Locale::Id,
+                        &[("messages", &messages.to_string())],
+                    ),
+                    _ => i18n::tf(
+                        "notice.new_messages_in_chats",
+                        Locale::Id,
+                        &[
+                            ("messages", &messages.to_string()),
+                            ("chats", &chats.to_string()),
+                        ],
+                    ),
                 },
             },
             Locale::En => platform::NotificationStrings {
-                new_message: "New message",
-                group_sender: |sender, title| format!("{sender} in {title}"),
+                new_message: i18n::t("notice.new_message", Locale::En),
+                group_sender: |sender, title| {
+                    i18n::tf(
+                        "notice.group_sender",
+                        Locale::En,
+                        &[("sender", sender), ("title", title)],
+                    )
+                },
                 count_summary: |count| {
-                    if count == 1 {
-                        "1 new message".to_owned()
-                    } else {
-                        format!("{count} new messages")
-                    }
+                    i18n::plural(
+                        "notice.new_messages_one",
+                        "notice.new_messages",
+                        count as u64,
+                        Locale::En,
+                    )
                 },
                 overflow_summary: |messages, chats| match (messages, chats) {
-                    (1, 1) => "1 new message in 1 chat".to_owned(),
-                    (1, _) => format!("1 new message in {chats} chats"),
-                    (_, 1) => format!("{messages} new messages in 1 chat"),
-                    _ => format!("{messages} new messages in {chats} chats"),
+                    (1, 1) => i18n::t("notice.new_message_in_one_chat", Locale::En).to_owned(),
+                    (1, _) => i18n::tf(
+                        "notice.new_message_in_chats",
+                        Locale::En,
+                        &[("chats", &chats.to_string())],
+                    ),
+                    (_, 1) => i18n::tf(
+                        "notice.new_messages_in_one_chat",
+                        Locale::En,
+                        &[("messages", &messages.to_string())],
+                    ),
+                    _ => i18n::tf(
+                        "notice.new_messages_in_chats",
+                        Locale::En,
+                        &[
+                            ("messages", &messages.to_string()),
+                            ("chats", &chats.to_string()),
+                        ],
+                    ),
                 },
             },
         }
@@ -8052,7 +9704,7 @@ impl Shell {
     /// language, the egui catalog wording.
     fn tray_labels(&self) -> (String, String) {
         (
-            self.label("shell.tray_open", "Open whatNext").to_owned(),
+            self.label("shell.tray_open", "Open WhatNext").to_owned(),
             self.label("shell.tray_quit", "Quit").to_owned(),
         )
     }
@@ -8152,7 +9804,7 @@ impl Shell {
             return;
         }
         let settings = self.backend.settings();
-        let unread = self.backend.unread_badge_count();
+        let unread = self.model().unread_badge_count();
         let (open_label, quit_label) = self.tray_labels();
         if settings.tray_residence && self.tray.is_none() && !cfg!(test) {
             self.tray = Some(TrayRuntime::start(open_label.clone(), quit_label.clone(), unread));
@@ -8229,7 +9881,7 @@ impl Shell {
                     let text = i18n::tf(
                         "notifications.autostart_save_failed",
                         self.locale,
-                        &[("error", &error.to_string())],
+                        &[("error", &error.localized(self.locale))],
                     );
                     self.toast(ToastKind::Info, text, None, cx);
                 }
@@ -8241,7 +9893,7 @@ impl Shell {
                         "notifications.autostart_save_failed_unrestored",
                         self.locale,
                         &[
-                            ("error", &error.to_string()),
+                            ("error", &error.localized(self.locale)),
                             ("rollback_error", &rollback_error.to_string()),
                         ],
                     );
@@ -8325,7 +9977,7 @@ impl Shell {
                 let text = self
                     .label(
                         "shell.link_not_openable",
-                        "That link is not a whatNext link this build can open.",
+                        "That link is not a WhatNext link this build can open.",
                     )
                     .to_owned();
                 self.toast(ToastKind::Info, text, None, cx);
@@ -8491,7 +10143,7 @@ impl Shell {
         let looking_at = on_screen.then(|| self.open_chat.map(|id| u64::from(id.0))).flatten();
         let settings = self.notify_settings();
         let strings = self.notification_strings();
-        let open_label = self.label("shell.tray_open", "Open whatNext").to_owned();
+        let open_label = self.label("shell.tray_open", "Open WhatNext").to_owned();
         for popup in self.platform.notifications.drain(settings, looking_at, strings) {
             platform::fire_os_notification_for_chat(
                 popup.title,
@@ -8532,7 +10184,7 @@ impl Shell {
             let generic_body =
                 self.label("notifications.status_body", "New status update").to_owned();
             let (title, body) = if locked {
-                ("whatNext".to_owned(), generic_body)
+                ("WhatNext".to_owned(), generic_body)
             } else {
                 let author = post.author.trim();
                 let title = if author.is_empty() || author.contains('@') {
@@ -8552,7 +10204,7 @@ impl Shell {
             // carries; a locked popup names nobody and
             // opens nothing, and the click drain holds the
             // app gate either way.
-            let open_label = self.label("shell.tray_open", "Open whatNext").to_owned();
+            let open_label = self.label("shell.tray_open", "Open WhatNext").to_owned();
             platform::fire_os_notification_for_chat(
                 title,
                 body,
@@ -8719,18 +10371,12 @@ impl Shell {
         self.toast(ToastKind::Info, text, Some(Undo::Archived(flipped)), cx);
     }
 
-    /// A row-menu refusal in the shell's words: the pin
-    /// limit reads through the catalog, the shortcut's
-    /// wording, never the backend's English.
+    /// A row-menu refusal in the shell's words: the
+    /// localized refusal, the pin limit's counted
+    /// catalog line included, never the backend's
+    /// English.
     fn row_refusal(&self, error: &BackendError) -> String {
-        match error {
-            BackendError::PinLimitReached => i18n::tf(
-                "shell.pin_limit",
-                self.locale,
-                &[("count", &crate::model::MAX_PINNED_CHATS.to_string())],
-            ),
-            other => other.to_string(),
-        }
+        error.localized(self.locale)
     }
 
     fn on_toast_action(&mut self, cx: &mut Context<Self>) {
@@ -9024,6 +10670,7 @@ impl Shell {
                 crate::model::MessageKind::Notice
                     | crate::model::MessageKind::Unsupported
                     | crate::model::MessageKind::Unavailable
+                    | crate::model::MessageKind::System
             )
         {
             return;
@@ -9222,7 +10869,7 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -9321,7 +10968,7 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -9337,7 +10984,7 @@ impl Shell {
             // Focus lands on the bar's close, the first
             // painted stop, so Tab walks the bar and the
             // bubble picks in painted order from there.
-            self.focus_stop = Some(conversation::FOCUS_SELECTION_CLOSE.to_owned());
+            self.focus_stop = Some(conversation::FOCUS_SELECTION_CLOSE.into());
             self.text_target = TextTarget::None;
             self.pending_focus = PendingFocus::Shell;
             // The checkboxes stand on the bubbles: the
@@ -9377,12 +11024,12 @@ impl Shell {
         match action {
             ConversationAction::SelectClose => {
                 self.message_selection = None;
-                self.focus_stop = Some("conversation".to_owned());
+                self.focus_stop = Some("conversation".into());
                 self.refresh_rows(RowsRefresh::Remeasure);
             }
             ConversationAction::SelectCopy => {
                 let text = msginfo::selected_copy_text(&messages, &selection);
-                self.focus_stop = Some(conversation::FOCUS_SELECTION_COPY.to_owned());
+                self.focus_stop = Some(conversation::FOCUS_SELECTION_COPY.into());
                 if !text.is_empty() {
                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
                     self.toast(
@@ -9396,12 +11043,12 @@ impl Shell {
             ConversationAction::SelectStar => {
                 for id in msginfo::selected_star_ids(&messages, &selection) {
                     if let Err(error) = self.backend.set_message_starred(id, true) {
-                        self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                     }
                 }
                 self.drain_backend_events();
                 self.message_selection = None;
-                self.focus_stop = Some("conversation".to_owned());
+                self.focus_stop = Some("conversation".into());
                 self.refresh_rows(RowsRefresh::Remeasure);
             }
             ConversationAction::SelectDelete => {
@@ -9409,19 +11056,19 @@ impl Shell {
                     // The ring stays on Delete, whose label
                     // now names the confirmation the next
                     // Enter or tap fires.
-                    self.focus_stop = Some(conversation::FOCUS_SELECTION_DELETE.to_owned());
+                    self.focus_stop = Some(conversation::FOCUS_SELECTION_DELETE.into());
                     if let Some(standing) = &mut self.message_selection {
                         standing.delete_armed = true;
                     }
                 } else {
                     for id in msginfo::selected_delete_ids(&messages, &selection) {
                         if let Err(error) = self.backend.delete_message(id) {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                     self.drain_backend_events();
                     self.message_selection = None;
-                    self.focus_stop = Some("conversation".to_owned());
+                    self.focus_stop = Some("conversation".into());
                     self.refresh_rows(RowsRefresh::Reset);
                 }
             }
@@ -9476,7 +11123,32 @@ impl Shell {
                         self.refresh_rows(RowsRefresh::Remeasure);
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
+                }
+            }
+            MessageMenuRow::Keep | MessageMenuRow::Unkeep => {
+                // The optimistic flip paints at once;
+                // a refusal toasts its words, and a
+                // wire KeepFailed rolls the standing
+                // back with its own notice.
+                let kept = row == MessageMenuRow::Keep;
+                match self.backend.set_message_kept(id, kept) {
+                    Ok(()) => {
+                        self.drain_backend_events();
+                        self.refresh_rows(RowsRefresh::Remeasure);
+                        cx.notify();
+                    }
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             MessageMenuRow::MessageInfo => {
@@ -9598,7 +11270,7 @@ impl Shell {
                 self.refresh_rows(RowsRefresh::Remeasure);
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -9638,6 +11310,11 @@ impl Shell {
         self.leave_caption_edit("conversation");
         self.event_edit = Some((chat_id, id));
         self.media_overlay = Some(MediaOverlay::Event);
+        if !self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("media-event-")) {
+            self.focus_return = self.focus_stop.clone();
+        }
+        self.focus_stop = Some("media-panel-close".into());
+        self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
 
@@ -9759,15 +11436,17 @@ impl Shell {
                 | MenuKind::RowChat(_)
                 | MenuKind::RowLabels(_)
         );
-        let height = if matches!(kind, MenuKind::RowLabels(_)) {
+        let row_count = items.len().min(400) as f32;
+        let height = (if matches!(kind, MenuKind::RowLabels(_)) {
             rowmenu::checklist_height(items.len(), viewport.1)
         } else if context {
-            items.len() as f32 * primitives::CONTEXT_ROW_H
+            row_count * primitives::CONTEXT_ROW_H
                 + primitives::CONTEXT_PAD_Y * 2.0
                 + if strip { 44.0 } else { 0.0 }
         } else {
-            items.len() as f32 * primitives::MENU_ROW_H + 16.0
-        };
+            row_count * primitives::MENU_ROW_H + 16.0
+        })
+        .min(16_384.0);
         // The row menu and the kebab hug their longest
         // label inside the measured native boxes, the
         // egui popup rule; the label checklist stands at
@@ -9848,8 +11527,9 @@ impl Shell {
         if matches!(kind, MenuKind::RowLabels(_)) {
             self.checklist_scroll.set_offset(gpui::Point::default());
         }
-        self.focus_return = self.focus_stop.clone();
-        self.focus_stop = Some("shell-menu".to_owned());
+        self.menu_scroll.reset_top();
+        self.capture_popover_return();
+        self.focus_stop = Some("shell-menu".into());
         self.menu = Some(kind);
         self.menu_snapshot = Some((kind, items, rows, row_rows, label_ids));
         self.mute_flyout = None;
@@ -10041,7 +11721,7 @@ impl Shell {
                     self.menu_state.highlighted = highlighted;
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             }
             return;
         }
@@ -10088,7 +11768,7 @@ impl Shell {
                         // Focus lands on the row list, so
                         // the keyboard walk toggles rows
                         // with Enter at once.
-                        self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+                        self.focus_stop = Some(chat_list::FOCUS_LIST.into());
                         cx.notify();
                     }
                     Some(KebabRow::LogOut) => self.confirm_log_out(cx),
@@ -10108,7 +11788,10 @@ impl Shell {
                     Some(KebabRow::Settings) => {
                         self.go(Destination::Surface(Surface::Settings), cx)
                     }
-                    Some(KebabRow::LinkedDevices) => self.go(Destination::Connect, cx),
+                    Some(KebabRow::LinkedDevices) => {
+                        self.settings_state.page = SettingsPage::LinkedDevices;
+                        self.go(Destination::Surface(Surface::Settings), cx);
+                    }
                     Some(KebabRow::About) => self.go(Destination::Surface(Surface::About), cx),
                     Some(KebabRow::Separator) | None => {}
                 }
@@ -10297,7 +11980,7 @@ impl Shell {
                     let text = self.row_refusal(&error);
                     self.toast(ToastKind::Info, text, None, cx);
                 } else {
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             }
         }
@@ -10320,7 +12003,7 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -10378,7 +12061,7 @@ impl Shell {
                 cx.notify();
             }
             Err(error) => {
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
             }
         }
     }
@@ -10419,7 +12102,7 @@ impl Shell {
                 2
             };
         self.focus_return = self.focus_stop.clone();
-        self.focus_stop = Some("shell-dialog".to_owned());
+        self.focus_stop = Some("shell-dialog".into());
         self.dialog = Some(kind);
         self.dialog_state.open();
         self.pending_focus = PendingFocus::Shell;
@@ -10620,7 +12303,12 @@ impl Shell {
                         if pick != self.settings_state.theme_choice {
                             self.settings_state.apply(SettingsAction::SetThemeChoice(pick));
                             if let Err(error) = self.sync_settings(cx) {
-                                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                                self.toast(
+                                    ToastKind::Error,
+                                    error.localized(self.locale),
+                                    None,
+                                    cx,
+                                );
                             }
                         }
                     }
@@ -10641,7 +12329,7 @@ impl Shell {
                     self.drain_backend_events();
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             },
             ConfirmAction::BlockChat(id) => {
                 // The flip is the feedback, the egui rule:
@@ -10654,7 +12342,12 @@ impl Shell {
                         self.drain_backend_events();
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             ConfirmAction::ClearChat(id) => {
@@ -10681,7 +12374,7 @@ impl Shell {
                         }
                     }
                     Err(error) => {
-                        self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                     }
                 }
             }
@@ -10693,7 +12386,7 @@ impl Shell {
                     self.drain_backend_events();
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             },
             ConfirmAction::ReportToAdmins(message_id) => {
                 if let Some(chat_id) = self.open_chat {
@@ -10702,7 +12395,12 @@ impl Shell {
                             self.drain_backend_events();
                             cx.notify();
                         }
-                        Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                        Err(error) => self.toast(
+                            ToastKind::Error,
+                            error.localized(self.locale),
+                            None,
+                            cx,
+                        ),
                     }
                 }
             }
@@ -10719,7 +12417,7 @@ impl Shell {
                     self.refresh_rows(RowsRefresh::Reset);
                 }
                 Err(error) => {
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             },
             ConfirmAction::RemoveContact(id) => match self.backend.remove_contact(id) {
@@ -10731,7 +12429,7 @@ impl Shell {
                     self.drain_backend_events();
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             },
             ConfirmAction::UnfollowChannel(id) => {
                 match self.backend.set_channel_following(id, false) {
@@ -10739,7 +12437,12 @@ impl Shell {
                         self.drain_backend_events();
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             ConfirmAction::ClearVideoCache => self.run_clear_storage(StorageClear::VideoCache, cx),
@@ -10760,7 +12463,12 @@ impl Shell {
                                 cx,
                             );
                         }
-                        Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                        Err(error) => self.toast(
+                            ToastKind::Error,
+                            error.localized(self.locale),
+                            None,
+                            cx,
+                        ),
                     }
                 }
             }
@@ -10780,7 +12488,12 @@ impl Shell {
                                 self.refresh_rows(RowsRefresh::Remeasure);
                                 cx.notify();
                             }
-                            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                            Err(error) => self.toast(
+                                ToastKind::Error,
+                                error.localized(self.locale),
+                                None,
+                                cx,
+                            ),
                         }
                     }
                 }
@@ -10796,7 +12509,12 @@ impl Shell {
                             self.drain_backend_events();
                             cx.notify();
                         }
-                        Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                        Err(error) => self.toast(
+                            ToastKind::Error,
+                            error.localized(self.locale),
+                            None,
+                            cx,
+                        ),
                     }
                 }
             }
@@ -10805,7 +12523,7 @@ impl Shell {
                     self.drain_backend_events();
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             },
             ConfirmAction::LogOut => match self.backend.log_out() {
                 Ok(()) => {
@@ -10831,7 +12549,7 @@ impl Shell {
                     cx.notify();
                 }
                 Err(error) => {
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             },
             ConfirmAction::StartFresh => {
@@ -10856,7 +12574,7 @@ impl Shell {
                     );
                 }
                 Err(error) => {
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             },
         }
@@ -10974,7 +12692,7 @@ impl Shell {
                 };
                 self.toast(ToastKind::Info, text, None, cx);
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
         cx.notify();
     }
@@ -11037,12 +12755,12 @@ impl Shell {
             };
             match result {
                 Ok(()) => {
-                    accepted += 1;
+                    accepted = accepted.saturating_add(1);
                     accepted_ids.push(id);
                 }
                 Err(error) => {
                     if first_error.is_none() {
-                        first_error = Some(error.to_string());
+                        first_error = Some(error.localized(self.locale));
                     }
                 }
             }
@@ -11152,21 +12870,21 @@ impl Shell {
                 self.focus_stop.as_deref(),
                 Some(chat_list::FOCUS_SEARCH | chat_list::FOCUS_SEARCH_CLEAR)
             ) {
-                self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+                self.focus_stop = Some(chat_list::FOCUS_LIST.into());
             }
         }
         // The empty-state link leaves with its cause, so
         // its pick parks the ring on the list rather
         // than a link that no longer paints.
         if self.focus_stop.as_deref() == Some(chat_list::FOCUS_EMPTY_LINK)
-            && matches!(action, ChatListAction::SelectFilter(_) | ChatListAction::ClearLabelFilter)
+            && matches!(action, ChatListAction::SelectFilter(_) | ChatListAction::ClearLabelFilter | ChatListAction::SelectLabel(_))
         {
-            self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+            self.focus_stop = Some(chat_list::FOCUS_LIST.into());
         }
         match action {
             ChatListAction::OpenChat(id) => {
                 self.chat_list_state.focused = Some(id);
-                self.focus_stop = Some("chat-list".to_owned());
+                self.focus_stop = Some("chat-list".into());
                 self.activate_chat(id, cx);
             }
             ChatListAction::SelectFilter(filter) => {
@@ -11176,6 +12894,23 @@ impl Shell {
                 self.label_filter = None;
                 self.view.set_filter(filter);
                 self.view.set_label_filter(None);
+                self.prune_selection();
+                cx.notify();
+            }
+            ChatListAction::SelectLabel(id) => {
+                // A mobile list chip toggles: the
+                // standing list clears back to All,
+                // another list narrows over the All
+                // base, the labels panel contract.
+                if self.label_filter.as_deref() == Some(&*id) {
+                    self.label_filter = None;
+                    self.view.set_label_filter(None);
+                } else {
+                    self.label_filter = Some(id.to_string());
+                    self.view.set_label_filter(Some(id.to_string()));
+                }
+                self.filter = ChatFilter::All;
+                self.view.set_filter(ChatFilter::All);
                 self.prune_selection();
                 cx.notify();
             }
@@ -11190,16 +12925,23 @@ impl Shell {
             ChatListAction::OpenLabelFilter => self.open_menu(MenuKind::FilterLabels, cx),
             ChatListAction::OpenArchived => self.open_search_page(search::SearchPage::Archived, cx),
             ChatListAction::NewChat => self.open_new_chat(new_chat::NewChatPage::Picker, cx),
+            ChatListAction::OpenCamera => {
+                // Focus records the camera seat itself,
+                // so the capture dialog close hands focus
+                // back to it, the kebab rule.
+                self.focus_stop = Some(chat_list::FOCUS_CAMERA.into());
+                self.open_camera_capture(cx);
+            }
             ChatListAction::OpenMenu => {
                 // Focus records the kebab itself, so the
                 // menu close hands focus back to it.
-                self.focus_stop = Some(chat_list::FOCUS_KEBAB.to_owned());
+                self.focus_stop = Some(chat_list::FOCUS_KEBAB.into());
                 self.open_menu(MenuKind::ListKebab, cx);
             }
             ChatListAction::FocusSearch => {
                 self.search_text = self.search_query.clone();
                 self.text_target = TextTarget::ChatSearch;
-                self.focus_stop = Some(chat_list::FOCUS_SEARCH.to_owned());
+                self.focus_stop = Some(chat_list::FOCUS_SEARCH.into());
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
@@ -11212,7 +12954,7 @@ impl Shell {
                 // both leave with the query, so the ring
                 // and the edit land back on the pill, the
                 // egui clear disc's focus return.
-                self.focus_stop = Some(chat_list::FOCUS_SEARCH.to_owned());
+                self.focus_stop = Some(chat_list::FOCUS_SEARCH.into());
                 self.text_target = TextTarget::ChatSearch;
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
@@ -11232,7 +12974,7 @@ impl Shell {
                     return;
                 }
                 self.chat_list_state.focused = Some(id);
-                self.focus_stop = Some("chat-list".to_owned());
+                self.focus_stop = Some("chat-list".into());
                 if let Some(selection) = &mut self.chat_selection {
                     selection.toggle(id);
                     cx.notify();
@@ -11240,11 +12982,11 @@ impl Shell {
             }
             ChatListAction::SelectionClose => {
                 self.chat_selection = None;
-                self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+                self.focus_stop = Some(chat_list::FOCUS_LIST.into());
                 cx.notify();
             }
             ChatListAction::SelectionBulk(action) => {
-                self.focus_stop = Some(chat_list::bulk_focus_stop(action).to_owned());
+                self.focus_stop = Some(chat_list::bulk_focus_stop(action).into());
                 self.run_bulk(action, cx);
             }
         }
@@ -11267,7 +13009,7 @@ impl Shell {
             // The bulk buttons leave with the last pick;
             // focus stands on the bar's close, never a
             // button that no longer paints.
-            self.focus_stop = Some(chat_list::FOCUS_SELECTION_CLOSE.to_owned());
+            self.focus_stop = Some(chat_list::FOCUS_SELECTION_CLOSE.into());
             cx.notify();
             return;
         }
@@ -11301,7 +13043,7 @@ impl Shell {
                 Ok(()) => accepted_ids.push(id),
                 Err(error) => {
                     if first_error.is_none() {
-                        first_error = Some(error.to_string());
+                        first_error = Some(error.localized(self.locale));
                     }
                 }
             }
@@ -11324,7 +13066,7 @@ impl Shell {
             }
         }
         self.chat_selection = None;
-        self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+        self.focus_stop = Some(chat_list::FOCUS_LIST.into());
         if action == BulkAction::Delete {
             self.pending_busy.arm_deletes(accepted_ids.iter().copied());
             // The busy notice stands until the deleting
@@ -11433,7 +13175,7 @@ impl Shell {
                     .is_some_and(|action| matches!(action, ChatListAction::SelectionBulk(_)))
             })
         {
-            self.focus_stop = Some(chat_list::FOCUS_SELECTION_CLOSE.to_owned());
+            self.focus_stop = Some(chat_list::FOCUS_SELECTION_CLOSE.into());
         }
     }
 
@@ -11490,7 +13232,7 @@ impl Shell {
             let query = new_chat::LookupQuery::Phone(digits.clone());
             self.new_chat_state.begin_lookup(&query);
             if let Err(error) = self.backend.lookup_contact(&ContactLookup::Phone(digits)) {
-                self.new_chat_state.settle_lookup_failed(error.to_string());
+                self.new_chat_state.settle_lookup_failed(error.localized(self.locale));
             }
         } else {
             self.new_chat_state.lookup = new_chat::Lookup::PhoneNotFound(digits);
@@ -11550,7 +13292,7 @@ impl Shell {
                         // Pointer and keyboard picks land
                         // the ring on the same bubble stop.
                         self.text_target = TextTarget::None;
-                        self.focus_stop = Some(conversation::selection_pick_focus_stop(id));
+                        self.focus_stop = Some(selection_pick_ring(&self.focus_registry, id));
                         self.refresh_rows(RowsRefresh::Remeasure);
                         cx.notify();
                     }
@@ -11570,6 +13312,8 @@ impl Shell {
                 | ConversationAction::VoiceSeek(..)
                 | ConversationAction::DownloadMedia(_)
                 | ConversationAction::PollVote(..)
+                | ConversationAction::InteractiveChoice(..)
+                | ConversationAction::OpenListSheet(_)
                 | ConversationAction::TogglePollVotes(_)
                 | ConversationAction::ContactMessage(_)
                 | ConversationAction::ContactAdd(_)
@@ -11579,6 +13323,7 @@ impl Shell {
                 | ConversationAction::OpenOrder(_)
                 | ConversationAction::OpenPreviewLink(_)
                 | ConversationAction::OpenNotice(_)
+                | ConversationAction::OpenStickerPack(_)
                 | ConversationAction::FailedMessage(_)
                 | ConversationAction::QuoteJump(..)
                 | ConversationAction::OpenEncryptionNotice => return,
@@ -11601,6 +13346,7 @@ impl Shell {
             ConversationAction::Search => self.open_in_chat_search(cx),
             ConversationAction::More => self.open_menu(MenuKind::ConversationMore, cx),
             ConversationAction::Message(id) => self.open_menu(MenuKind::Message(id), cx),
+            ConversationAction::OpenStickerPack(id) => self.open_sticker_pack(id, cx),
             ConversationAction::FailedMessage(id) => {
                 self.open_menu(MenuKind::FailedMessage(id), cx)
             }
@@ -11638,9 +13384,68 @@ impl Shell {
                     cx.notify();
                 }
                 Err(error) => {
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             },
+            ConversationAction::OpenListSheet(id) => self.open_list_sheet(id, cx),
+            ConversationAction::InteractiveChoice(id, choice) => {
+                // A list choice never answers from the
+                // bubble: the opener opens the selection
+                // sheet and only a pick inside it
+                // dispatches, the native construction. A
+                // stale choice raised for a list message
+                // lands on the same sheet, never on the
+                // wire.
+                if self.open_message(id).is_some_and(|message| {
+                    matches!(
+                        message.interactive,
+                        Some(crate::model::InteractiveMessage::List { .. })
+                    )
+                }) {
+                    self.open_list_sheet(id, cx);
+                } else {
+                    // An action button does its action, the
+                    // egui click whole: a URL button opens
+                    // web schemes only (a sender's tel: or
+                    // other scheme never reaches a handler
+                    // through this arm), a call button hands
+                    // its number over, a copy button copies
+                    // its code. A plain choice answers
+                    // through the port.
+                    let action = self.open_message(id).and_then(|message| match message.interactive {
+                        Some(crate::model::InteractiveMessage::Buttons { buttons, .. }) => {
+                            buttons.into_iter().nth(choice).and_then(|button| button.action)
+                        }
+                        _ => None,
+                    });
+                    match action {
+                        Some(crate::model::ButtonAction::Url(url)) => {
+                            let web = url.split_once(':').is_some_and(|(scheme, _)| {
+                                matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+                            });
+                            if web {
+                                platform::open_external_target(&url);
+                            }
+                        }
+                        Some(crate::model::ButtonAction::Call(number)) => {
+                            platform::open_external_target(&format!("tel:{number}"));
+                        }
+                        Some(crate::model::ButtonAction::CopyCode(code)) => {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(code));
+                        }
+                        None => match self.backend.answer_interactive(id, choice) {
+                            Ok(_) => {
+                                self.drain_backend_events();
+                                self.refresh_rows(RowsRefresh::Remeasure);
+                                cx.notify();
+                            }
+                            Err(error) => {
+                                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
+                            }
+                        },
+                    }
+                }
+            }
             ConversationAction::ContactMessage(id) => self.contact_card_message(id, cx),
             ConversationAction::ContactAdd(id) => self.contact_card_add(id, cx),
             ConversationAction::TogglePollVotes(id) => {
@@ -11662,7 +13467,7 @@ impl Shell {
                         cx.notify();
                     }
                     Err(error) => {
-                        self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                     }
                 }
             }
@@ -11678,7 +13483,7 @@ impl Shell {
                         cx.notify();
                     }
                     Err(error) => {
-                        self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                     }
                 }
             }
@@ -11767,7 +13572,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 }
@@ -11798,7 +13603,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 }
@@ -11827,6 +13632,9 @@ impl Shell {
         } else {
             "info-drawer"
         });
+        if let Some(stop) = self.drawer_focus_stops.iter().find(|stop| stop.action == action) {
+            self.focus_stop = Some(stop.id.clone());
+        }
         match action {
             InfoAction::Close => {
                 self.platform.drawer_open = false;
@@ -11899,7 +13707,7 @@ impl Shell {
                             self.drawer_subpage = InfoSubpage::Root;
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                     cx.notify();
@@ -12082,7 +13890,12 @@ impl Shell {
                                 self.drain_backend_events();
                                 cx.notify();
                             }
-                            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                            Err(error) => self.toast(
+                                ToastKind::Error,
+                                error.localized(self.locale),
+                                None,
+                                cx,
+                            ),
                         }
                     }
                 }
@@ -12118,7 +13931,12 @@ impl Shell {
                                 self.drawer_subpage = InfoSubpage::Root;
                                 cx.notify();
                             }
-                            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                            Err(error) => self.toast(
+                                ToastKind::Error,
+                                error.localized(self.locale),
+                                None,
+                                cx,
+                            ),
                         }
                     }
                 }
@@ -12139,7 +13957,12 @@ impl Shell {
                                 self.drain_backend_events();
                                 cx.notify();
                             }
-                            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                            Err(error) => self.toast(
+                                ToastKind::Error,
+                                error.localized(self.locale),
+                                None,
+                                cx,
+                            ),
                         }
                     }
                 }
@@ -12257,7 +14080,12 @@ impl Shell {
                                 self.drain_backend_events();
                                 cx.notify();
                             }
-                            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                            Err(error) => self.toast(
+                                ToastKind::Error,
+                                error.localized(self.locale),
+                                None,
+                                cx,
+                            ),
                         }
                     }
                 }
@@ -12285,7 +14113,12 @@ impl Shell {
                                 self.drain_backend_events();
                                 cx.notify();
                             }
-                            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                            Err(error) => self.toast(
+                                ToastKind::Error,
+                                error.localized(self.locale),
+                                None,
+                                cx,
+                            ),
                         }
                     }
                 }
@@ -12341,7 +14174,7 @@ impl Shell {
                     self.drain_backend_events();
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             }
         }
     }
@@ -12386,9 +14219,9 @@ impl Shell {
         let from = editor.from;
         self.gradient_editor = None;
         self.text_target = TextTarget::None;
-        self.focus_stop = Some(gradient_row_stop(from).to_owned());
+        self.focus_stop = Some(self.settings_ring_id(gradient_row_stop(from)));
         if let Err(error) = self.sync_settings(cx) {
-            self.toast(ToastKind::Error, error.to_string(), None, cx);
+            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
         }
         cx.notify();
     }
@@ -12433,7 +14266,7 @@ impl Shell {
         }
         if toast_error {
             if let Err(error) = result {
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
             }
         }
     }
@@ -12509,7 +14342,11 @@ impl Shell {
         };
         settings.advanced_render_scale = state.render_scale;
         settings.advanced_frame_cap = state.frame_cap;
-        settings.advanced_animations = state.animations;
+        // Only the explicit choice persists: an
+        // untouched switch keeps following the system
+        // accessibility settings across saves.
+        settings.advanced_animations = state.animations_choice;
+        settings.advanced_high_contrast = state.high_contrast_choice;
         settings.advanced_debug = state.debug_logging;
         settings.advanced_media_cap = state.media_quality_px;
         settings.advanced_cache_scale = state.cache_scale;
@@ -12681,14 +14518,17 @@ impl Shell {
                 PrivacyCategory::Calls => self.settings_state.calls_audience = Some(audience),
             }
         }
-        if let Some(record) = self.backend.status_audience() {
-            self.settings_state.status_audience = match record.mode {
+        // The status audience folds as an option: no
+        // record observed leaves (or returns) the row
+        // unknown, never the my-contacts default, and a
+        // stale standing value never outlives its record.
+        self.settings_state.status_audience =
+            self.backend.status_audience().map(|record| match record.mode {
                 StatusAudienceMode::Contacts => settings_deep::Audience::MyContacts,
                 StatusAudienceMode::Except => settings_deep::Audience::MyContactsExcept,
                 StatusAudienceMode::ShareWith => settings_deep::Audience::OnlyShareWith,
                 StatusAudienceMode::CloseFriends => settings_deep::Audience::CloseFriends,
-            };
-        }
+            });
     }
 
     /// The privacy category one audience kind writes, or
@@ -12734,6 +14574,23 @@ impl Shell {
         audience: settings_deep::Audience,
         cx: &mut Context<Self>,
     ) {
+        // No status record observed yet: a pick here,
+        // list audiences included, would seed the picker
+        // from the contacts default and a toggle would
+        // write it over the account record, so the door
+        // stands down as unavailable, the Status panel
+        // write rule.
+        if kind == settings_deep::AudienceKind::Status
+            && self.backend.status_audience().is_none()
+        {
+            self.toast(
+                ToastKind::Info,
+                status::s("updates.privacy_unavailable", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
         if audience.needs_list() {
             // The picker caption reads the audience being
             // edited; the standing record still decides
@@ -12761,7 +14618,7 @@ impl Shell {
                 self.fold_privacy_records();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -12774,6 +14631,20 @@ impl Shell {
         index: usize,
         cx: &mut Context<Self>,
     ) {
+        // The same unobserved-record guard as the pick:
+        // toggling against an invented empty list would
+        // write that list over the account record.
+        if kind == settings_deep::AudienceKind::Status
+            && self.backend.status_audience().is_none()
+        {
+            self.toast(
+                ToastKind::Info,
+                status::s("updates.privacy_unavailable", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
         let contacts = self.backend.status_contacts();
         let Some(contact) = contacts.get(index) else {
             return;
@@ -12786,8 +14657,8 @@ impl Shell {
         }
         let result = if kind == settings_deep::AudienceKind::Status {
             let mode = match self.settings_state.status_audience {
-                settings_deep::Audience::OnlyShareWith => StatusAudienceMode::ShareWith,
-                settings_deep::Audience::CloseFriends => StatusAudienceMode::CloseFriends,
+                Some(settings_deep::Audience::OnlyShareWith) => StatusAudienceMode::ShareWith,
+                Some(settings_deep::Audience::CloseFriends) => StatusAudienceMode::CloseFriends,
                 _ => StatusAudienceMode::Except,
             };
             self.backend.set_status_privacy(mode, &list, None, None)
@@ -12803,7 +14674,7 @@ impl Shell {
                 self.fold_privacy_records();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -12850,7 +14721,7 @@ impl Shell {
             }
         }
         if let Err(error) = self.backend.request_own_profile() {
-            self.toast(ToastKind::Error, error.to_string(), None, cx);
+            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
         }
         self.drain_backend_events();
         self.settings_state.page = SettingsPage::Profile;
@@ -12865,10 +14736,10 @@ impl Shell {
         };
         self.focus_stop = match field {
             Some(settings_deep::ProfileField::Name) => {
-                Some("settings-profile-name-field".to_owned())
+                Some(self.settings_ring_id("settings-profile-name-field"))
             }
             Some(settings_deep::ProfileField::About) => {
-                Some("settings-about-dialog-field".to_owned())
+                Some(self.settings_ring_id("settings-about-dialog-field"))
             }
             None => self.focus_stop.clone(),
         };
@@ -12922,7 +14793,7 @@ impl Shell {
                 self.drain_backend_events();
             }
             Err(error) => {
-                self.profile_editor.failed = Some(error.to_string());
+                self.profile_editor.failed = Some(error.localized(self.locale));
             }
         }
         cx.notify();
@@ -12944,7 +14815,7 @@ impl Shell {
             self.profile_editor.editing.map(profile_row_stop)
         };
         if let Some(stop) = return_stop {
-            self.focus_stop = Some(stop.to_owned());
+            self.focus_stop = Some(self.settings_ring_id(stop));
         }
         let settings = self.backend.settings();
         self.profile_editor.seed(&settings.profile_name, &settings.about);
@@ -12977,7 +14848,7 @@ impl Shell {
         // discard the typed draft whole.
         if self.profile_editor.about_dialog.is_some() {
             self.text_target = TextTarget::Profile(settings_deep::ProfileField::About);
-            self.focus_stop = Some("settings-about-dialog-field".to_owned());
+            self.focus_stop = Some(self.settings_ring_id("settings-about-dialog-field"));
             self.pending_focus = PendingFocus::Shell;
             cx.notify();
             return;
@@ -12990,7 +14861,7 @@ impl Shell {
         self.profile_editor.editing = None;
         self.profile_editor.open_about_dialog();
         self.text_target = TextTarget::Profile(settings_deep::ProfileField::About);
-        self.focus_stop = Some("settings-about-dialog-field".to_owned());
+        self.focus_stop = Some(self.settings_ring_id("settings-about-dialog-field"));
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -13006,7 +14877,8 @@ impl Shell {
         };
         self.profile_editor.about_emoji = dialog.emoji.trim().to_owned();
         self.profile_editor.about_expiry_secs = dialog.expiry_secs;
-        self.focus_stop = Some(profile_row_stop(settings_deep::ProfileField::About).to_owned());
+        self.focus_stop =
+            Some(self.settings_ring_id(profile_row_stop(settings_deep::ProfileField::About)));
         self.save_profile_field(settings_deep::ProfileField::About, cx);
     }
 
@@ -13063,9 +14935,19 @@ impl Shell {
         props.about_emoji_catalog = &catalog;
         props.focused_stop = self.focus_stop.as_deref();
         let width = 460.0_f32.min((self.platform.window.width - 32.0).max(280.0));
-        let (element, stops) = settings_deep::collect_focus_stops(|| {
-            settings_deep::render_about_dialog(&props, width, cx, Self::on_settings_action)
-        });
+        // The standing About stops hand over whole, so
+        // a replayed dialog shares each admitted stop's
+        // interned id and label pair instead of copying
+        // the pair into fresh allocations each frame,
+        // and the ring rides in beside them so a literal
+        // landing ahead of its first paint shares its
+        // allocation with the stop it names.
+        let standing = std::mem::take(&mut self.about_focus_stops);
+        let (element, stops) = settings_deep::collect_focus_stops(
+            standing,
+            self.focus_stop.as_ref(),
+            || settings_deep::render_about_dialog(&props, width, cx, Self::on_settings_action),
+        );
         self.about_focus_stops = stops;
         element.map(|element| deferred(element).with_priority(3).into_any_element())
     }
@@ -13207,7 +15089,7 @@ impl Shell {
         // The setup prompt traps Tab on its own stops;
         // land on its header back stop, never on a rail
         // or composer stop the trap then has to rescue.
-        self.focus_stop = Some("settings-deep-back".to_owned());
+        self.focus_stop = Some(self.settings_ring_id("settings-deep-back"));
         self.pending_focus = PendingFocus::Shell;
         if self.destination != Destination::Surface(Surface::Settings) {
             self.go(Destination::Surface(Surface::Settings), cx);
@@ -13397,7 +15279,7 @@ impl Shell {
                 true
             }
             SettingsAction::FocusPinPassword => {
-                self.focus_stop = Some("settings-app-lock-password".to_owned());
+                self.focus_stop = Some(self.settings_ring_id("settings-app-lock-password"));
                 cx.notify();
                 true
             }
@@ -13424,8 +15306,14 @@ impl Shell {
                 self.refresh_view();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
+    }
+
+    /// [`settings_literal_ring`] over the standing
+    /// settings and About stops this shell holds.
+    fn settings_ring_id(&self, literal: &'static str) -> Rc<str> {
+        settings_literal_ring(&self.settings_focus_stops, &self.about_focus_stops, literal)
     }
 
     /// End the standing settings field edit, when
@@ -13501,7 +15389,7 @@ impl Shell {
         if let Some(stop) =
             settings_stop_for_action(action, &self.settings_focus_stops, &self.about_focus_stops)
         {
-            self.focus_stop = Some(stop.to_owned());
+            self.focus_stop = Some(stop);
         }
         if self.on_lock_settings_action(action, cx) {
             return;
@@ -13564,7 +15452,7 @@ impl Shell {
                     profile_back(&mut self.settings_state, self.destination)
                 {
                     self.text_target = target;
-                    self.focus_stop = Some(stop.to_owned());
+                    self.focus_stop = Some(self.settings_ring_id(stop));
                 }
                 cx.notify();
                 return;
@@ -13574,7 +15462,7 @@ impl Shell {
                 // The clear control leaves with the query,
                 // so focus returns to the search field.
                 self.text_target = TextTarget::SettingsSearch;
-                self.focus_stop = Some("settings-deep-search".to_owned());
+                self.focus_stop = Some(self.settings_ring_id("settings-deep-search"));
                 cx.notify();
                 return;
             }
@@ -13585,7 +15473,7 @@ impl Shell {
                             self.drain_backend_events();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 }
@@ -13598,12 +15486,66 @@ impl Shell {
                 }
                 return;
             }
+            SettingsAction::LogOutLinkedDevice(index) => {
+                // Only this device's row stands, and only
+                // its log out can run here; any other index
+                // names no row this shell painted, so it
+                // answers unavailable instead of unlinking
+                // a device from the wrong seat. The confirm
+                // is the standing log out dialog whole.
+                if index == 0 && self.backend.can_log_out() {
+                    self.confirm_log_out(cx);
+                } else {
+                    self.unavailable("account.log_out", cx);
+                }
+                return;
+            }
             SettingsAction::ReportBug => {
                 self.open_bug_center(cx);
                 return;
             }
             SettingsAction::BlockContact => {
                 self.open_new_chat(new_chat::NewChatPage::BlockPicker, cx);
+                return;
+            }
+            SettingsAction::CreateList => {
+                // The Lists door create row: the same
+                // lists create page the filter strip
+                // opens, settling through the backend
+                // label save path.
+                self.open_lists_create(cx);
+                return;
+            }
+            SettingsAction::OpenList(index) => {
+                // The Lists door row: the chats carrying
+                // that custom list, resolved against the
+                // backend labels the door painted from.
+                let id = self
+                    .backend
+                    .labels()
+                    .into_iter()
+                    .filter(|label| label.is_custom_list())
+                    .nth(index)
+                    .map(|label| label.id);
+                match id {
+                    Some(id) => self.open_new_chat(new_chat::NewChatPage::LabelChats(id), cx),
+                    None => self.unavailable("shell.action_new_chat", cx),
+                }
+                return;
+            }
+            SettingsAction::OpenBroadcasts => {
+                // The Broadcasts door: the broadcast
+                // lists page whole, where each list
+                // opens, edits and deletes through the
+                // backend contract.
+                self.open_new_chat(new_chat::NewChatPage::BroadcastLists, cx);
+                return;
+            }
+            SettingsAction::DoorNotice(key) => {
+                // One phone-managed Account row: its
+                // own specific reason, never the
+                // generic door line.
+                self.toast(ToastKind::Info, i18n::t(key, self.locale).to_owned(), None, cx);
                 return;
             }
             SettingsAction::CheckForUpdates => {
@@ -13617,10 +15559,10 @@ impl Shell {
             SettingsAction::SendTestNotification => {
                 // The explicit test posts even with the
                 // category switches off, the egui rule: its
-                // job is proving the OS lets whatNext post at
+                // job is proving the OS lets WhatNext post at
                 // all. The sound switch still rides.
                 platform::fire_os_notification(
-                    "whatNext".to_owned(),
+                    "WhatNext".to_owned(),
                     self.label(
                         "notifications.test_body",
                         i18n::t("shell.test_notification", self.locale),
@@ -13694,13 +15636,10 @@ impl Shell {
                     self.profile_editor.editing = Some(field);
                     self.profile_editor.failed = None;
                     self.text_target = TextTarget::Profile(field);
-                    self.focus_stop = Some(
-                        match field {
-                            settings_deep::ProfileField::Name => "settings-profile-name-field",
-                            settings_deep::ProfileField::About => "settings-profile-about-field",
-                        }
-                        .to_owned(),
-                    );
+                    self.focus_stop = Some(self.settings_ring_id(match field {
+                        settings_deep::ProfileField::Name => "settings-profile-name-field",
+                        settings_deep::ProfileField::About => "settings-profile-about-field",
+                    }));
                     self.pending_focus = PendingFocus::Shell;
                 }
                 cx.notify();
@@ -13742,7 +15681,7 @@ impl Shell {
                 // back instead of the ring resolving onto
                 // the dialog close stop.
                 let (stop, target) = about_pick_landing();
-                self.focus_stop = Some(stop.to_owned());
+                self.focus_stop = Some(self.settings_ring_id(stop));
                 self.text_target = target;
                 cx.notify();
                 return;
@@ -13761,7 +15700,7 @@ impl Shell {
                     dialog.duration_open = false;
                 }
                 let (stop, target) = about_pick_landing();
-                self.focus_stop = Some(stop.to_owned());
+                self.focus_stop = Some(self.settings_ring_id(stop));
                 self.text_target = target;
                 cx.notify();
                 return;
@@ -13805,7 +15744,7 @@ impl Shell {
                         Some(settings_deep::GradientEditorState::open(from, hex));
                 }
                 self.text_target = TextTarget::GradientStop;
-                self.focus_stop = Some("settings-gradient-hex-field".to_owned());
+                self.focus_stop = Some(self.settings_ring_id("settings-gradient-hex-field"));
                 self.pending_focus = PendingFocus::Shell;
                 cx.notify();
                 return;
@@ -13816,7 +15755,7 @@ impl Shell {
             }
             SettingsAction::CancelGradientStop => {
                 if let Some(editor) = self.gradient_editor.take() {
-                    self.focus_stop = Some(gradient_row_stop(editor.from).to_owned());
+                    self.focus_stop = Some(self.settings_ring_id(gradient_row_stop(editor.from)));
                 }
                 if self.text_target == TextTarget::GradientStop {
                     self.text_target = TextTarget::None;
@@ -13866,7 +15805,7 @@ impl Shell {
                         cx.notify();
                     }
                     Err(error) => {
-                        self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                     }
                 }
                 return;
@@ -13956,14 +15895,14 @@ impl Shell {
         }
         if action == SettingsAction::EditSpellPersonal {
             self.text_target = TextTarget::SpellPersonal;
-            self.focus_stop = Some("settings-chats-spell-personal".to_owned());
+            self.focus_stop = Some(self.settings_ring_id("settings-chats-spell-personal"));
             self.pending_focus = PendingFocus::Shell;
             cx.notify();
             return;
         }
         if action == SettingsAction::EditSettingsSearch {
             self.text_target = TextTarget::SettingsSearch;
-            self.focus_stop = Some("settings-deep-search".to_owned());
+            self.focus_stop = Some(self.settings_ring_id("settings-deep-search"));
             self.pending_focus = PendingFocus::Shell;
             cx.notify();
             return;
@@ -13976,13 +15915,13 @@ impl Shell {
                     settings_back_landing(self.destination, self.settings_state.page)
                 {
                     self.text_target = target;
-                    self.focus_stop = Some(stop.to_owned());
+                    self.focus_stop = Some(self.settings_ring_id(stop));
                 }
             }
             if matches!(action, SettingsAction::SetLanguage(_)) {
                 // The pick closed the menu under its
                 // row: the field takes the ring back.
-                self.focus_stop = Some("settings-advanced-language".to_owned());
+                self.focus_stop = Some(self.settings_ring_id("settings-advanced-language"));
             }
             if let Err(error) = self.sync_settings(cx) {
                 // sync_settings already reseeded the
@@ -13990,7 +15929,7 @@ impl Shell {
                 // settings; the failure says so instead
                 // of a switch that looks settled over a
                 // dead channel.
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
             }
             cx.notify();
             return;
@@ -14373,7 +16312,7 @@ impl Shell {
                 self.business_state.saving = true;
                 self.drain_backend_events();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
         cx.notify();
     }
@@ -14512,7 +16451,7 @@ impl Shell {
                 self.drain_backend_events();
             }
             Err(error) => {
-                self.business_state.save_failed = Some(error.to_string());
+                self.business_state.save_failed = Some(error.localized(self.locale));
             }
         }
         cx.notify();
@@ -14566,6 +16505,11 @@ impl Shell {
             self.release_unpainted_standing_state();
             cx.notify();
             return;
+        }
+        if let Some(stop) =
+            self.business_focus_stops.iter().find(|stop| stop.action == action)
+        {
+            self.focus_stop = Some(stop.id.clone());
         }
         match &action {
             BusinessAction::Back
@@ -14873,7 +16817,12 @@ impl Shell {
                         }
                         self.activate_chat(chat_id, cx);
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             BusinessAction::OpenLink(target) => {
@@ -14914,7 +16863,7 @@ impl Shell {
                     let mut settings = self.backend.settings();
                     settings.profile_name = name;
                     if let Err(error) = self.backend.update_settings(settings) {
-                        self.business_state.save_failed = Some(error.to_string());
+                        self.business_state.save_failed = Some(error.localized(self.locale));
                         cx.notify();
                         return;
                     }
@@ -14977,7 +16926,7 @@ impl Shell {
                         self.drain_backend_events();
                     }
                     Err(error) => {
-                        self.business_state.save_failed = Some(error.to_string());
+                        self.business_state.save_failed = Some(error.localized(self.locale));
                     }
                 }
                 cx.notify();
@@ -14997,14 +16946,22 @@ impl Shell {
             }
             BusinessAction::CreateList => self.submit_lists_create(cx),
             BusinessAction::PickListsEmoji => {
-                self.lists_emoji_open = !self.lists_emoji_open;
                 if self.lists_emoji_open {
+                    self.close_channels_emoji_panel();
+                } else {
+                    self.lists_emoji_open = true;
                     // The create-name picker shares the
                     // composer picker's state: a fresh
                     // opening lands unfiltered on Emoji,
                     // never on a standing Stickers or
                     // GIFs tab over an empty pack list.
+                    // The trap captures the opener and
+                    // lands on the first painted stop,
+                    // the composer picker rule.
                     picker_fresh_opening(&mut self.picker_state, PickerTab::Emoji);
+                    self.capture_popover_return();
+                    self.focus_stop = Some("media-picker-tab-0".into());
+                    self.pending_focus = PendingFocus::Shell;
                 }
                 cx.notify();
             }
@@ -15025,7 +16982,7 @@ impl Shell {
                         self.drain_backend_events();
                     }
                     Err(error) => {
-                        self.business_state.save_failed = Some(error.to_string());
+                        self.business_state.save_failed = Some(error.localized(self.locale));
                     }
                 }
                 cx.notify();
@@ -15183,6 +17140,10 @@ impl Shell {
             .blocked_contacts()
             .into_iter()
             .map(|contact| search::BlockedItem {
+                avatar_seed: self
+                    .model()
+                    .chat(contact.chat_id)
+                    .map_or_else(|| crate::avatar::seed_for(&contact.name), |chat| chat.avatar_seed),
                 id: contact.chat_id.0.to_string(),
                 name: contact.name,
                 detail: (!contact.detail.is_empty()).then_some(contact.detail),
@@ -15197,7 +17158,7 @@ impl Shell {
                     self.drain_backend_events();
                 }
                 Err(error) => {
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             }
         }
@@ -15364,24 +17325,28 @@ impl Shell {
                     .chat_id
                     .and_then(|id| self.model().chat(id))
                     .and_then(chat_photo_source),
+                avatar_seed: contact
+                    .chat_id
+                    .and_then(|id| self.model().chat(id))
+                    .map_or_else(
+                        || crate::avatar::seed_for_identity(&contact.id),
+                        |chat| chat.avatar_seed,
+                    ),
                 id: contact.id,
                 name: contact.name,
             })
             .collect();
-        let audience =
-            self.backend.status_audience().map_or_else(status::AudienceRecord::default, |record| {
-                status::AudienceRecord {
-                    mode: match record.mode {
-                        StatusAudienceMode::Contacts => status::AudienceMode::Contacts,
-                        StatusAudienceMode::Except => status::AudienceMode::Except,
-                        StatusAudienceMode::ShareWith => status::AudienceMode::ShareWith,
-                        StatusAudienceMode::CloseFriends => status::AudienceMode::CloseFriends,
-                    },
-                    list: record.list,
-                    share_facebook: record.share_facebook,
-                    share_instagram: record.share_instagram,
-                }
-            });
+        let audience = self.backend.status_audience().map(|record| status::AudienceRecord {
+            mode: match record.mode {
+                StatusAudienceMode::Contacts => status::AudienceMode::Contacts,
+                StatusAudienceMode::Except => status::AudienceMode::Except,
+                StatusAudienceMode::ShareWith => status::AudienceMode::ShareWith,
+                StatusAudienceMode::CloseFriends => status::AudienceMode::CloseFriends,
+            },
+            list: record.list,
+            share_facebook: record.share_facebook,
+            share_instagram: record.share_instagram,
+        });
         // Recents first, then the catalog, one cell per
         // glyph: the flat status grid has no sections to
         // repeat a recent under.
@@ -15415,7 +17380,7 @@ impl Shell {
             mine: &data.mine,
             feed: &data.feed,
             contacts: &data.contacts,
-            audience: &data.audience,
+            audience: data.audience.as_ref(),
             my_name: &self.model().settings.profile_name,
             my_photo: self.own_photo.as_ref().map(|(_, source)| source),
             load,
@@ -15438,8 +17403,15 @@ impl Shell {
             // Portrait Updates: the status cards over the
             // channels panel, the phone anatomy. The privacy
             // page and picker keep the panel form.
-            let section = status::render_portrait(&props, "", cx, Self::on_status_action);
-            let channels = self.channels_element(theme, None, cx);
+            let (section, stops) = status::collect_focus_stops(self.focus_stop.as_deref(), || {
+                status::render_portrait(&props, "", cx, Self::on_status_action)
+            });
+            self.status_focus_stops = stops;
+            let channels = self.channels_element(
+                theme,
+                Some(self.platform.window.width.min(channels::WIDTH)),
+                cx,
+            );
             return div()
                 .w_full()
                 .h_full()
@@ -15450,7 +17422,11 @@ impl Shell {
                 .child(div().flex_1().overflow_hidden().child(channels))
                 .into_any_element();
         }
-        status::render(&props, cx, Self::on_status_action).into_any_element()
+        let (element, stops) = status::collect_focus_stops(self.focus_stop.as_deref(), || {
+            status::render(&props, cx, Self::on_status_action).into_any_element()
+        });
+        self.status_focus_stops = stops;
+        element
     }
 
     /// The Share status placeholder for the right pane
@@ -15463,27 +17439,48 @@ impl Shell {
         let data = self.status_data();
         let load = status::FeedLoad::Ready;
         let props = self.status_props(theme, &data, &load);
-        status::render_placeholder(&props, cx, Self::on_status_action).into_any_element()
+        let (element, stops) = status::collect_focus_stops(self.focus_stop.as_deref(), || {
+            status::render_placeholder(&props, cx, Self::on_status_action).into_any_element()
+        });
+        // The placeholder paints right of the panel the
+        // same frame collected, so its circles tab
+        // behind the panel controls; a circle already
+        // collected this frame never stands twice.
+        for stop in stops {
+            if !self.status_focus_stops.iter().any(|standing| standing.id == stop.id) {
+                self.status_focus_stops.push(stop);
+            }
+        }
+        element
     }
 
     fn status_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         if !self.status_state.overlay_open() {
+            self.status_overlay_focus_stops.clear();
+            // The overlay closed whole, so the viewers
+            // sheet scroll resets with it: reopening the
+            // same item opens at the top with no landing
+            // latched from the sheet before.
+            self.status_state.viewers_scroll.reset_top();
             return None;
         }
         let data = self.status_data();
         let load = status::FeedLoad::Ready;
         let props = self.status_props(theme, &data, &load);
+        // The viewer and composer controls register
+        // their stops while they paint, the panel
+        // collection's shape: without it the modal
+        // standing over the panel was pointer-only,
+        // its ring never painting and Tab held at the
+        // backdrop with nowhere to land.
+        let (element, stops) = status::collect_focus_stops(self.focus_stop.as_deref(), || {
+            status::render_overlay(&props, cx, Self::on_status_action)
+        });
+        self.status_overlay_focus_stops = stops;
         Some(
-            deferred(
-                div()
-                    .absolute()
-                    .top(px(0.0))
-                    .left(px(0.0))
-                    .size_full()
-                    .child(status::render_overlay(&props, cx, Self::on_status_action)),
-            )
-            .with_priority(3)
-            .into_any_element(),
+            deferred(div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(element))
+                .with_priority(3)
+                .into_any_element(),
         )
     }
 
@@ -15547,38 +17544,59 @@ impl Shell {
         );
     }
 
+    /// The status viewer's shown item and, for a video,
+    /// its length: the one seat the player sync and the
+    /// poster disc gesture both answer for, so the disc
+    /// never fetches or arms play for an item the sync
+    /// would not stage.
+    fn status_shown_item(&self) -> Option<(String, Option<u32>)> {
+        let viewer = self.status_state.viewer.as_ref()?;
+        let data = self.status_data();
+        let run = if viewer.mine {
+            status::status_run(&data.mine, None, self.snapshot_now_unix())
+        } else {
+            status::status_run(
+                &data.feed,
+                viewer.author_id.as_deref(),
+                self.snapshot_now_unix(),
+            )
+        };
+        run.get(viewer.index.min(run.len().saturating_sub(1))).map(|item| {
+            let seconds = match &item.kind {
+                status::StatusKind::Video { seconds, .. } => Some(*seconds),
+                _ => None,
+            };
+            (item.id.clone(), seconds)
+        })
+    }
+
     /// The shown item's video stage, kept in step with
     /// the viewer: a video item whose fetched source has
     /// landed starts its player (paused on the first
     /// frame, the egui rule), stepping away or closing
     /// drops it and stops the worker. Runs on the status
     /// cadence, so a source landing mid-view starts
-    /// within a tick.
+    /// within a tick. A poster disc gesture that stood
+    /// with no stage arms its play intent on the item:
+    /// the sync that lands the stage starts it playing
+    /// and spends the intent, and stepping away or
+    /// closing clears it whole.
     fn sync_status_video_player(&mut self) {
-        let shown = self.status_state.viewer.as_ref().map(|viewer| {
-            let data = self.status_data();
-            let run = if viewer.mine {
-                status::status_run(&data.mine, None, self.snapshot_now_unix())
-            } else {
-                status::status_run(
-                    &data.feed,
-                    viewer.author_id.as_deref(),
-                    self.snapshot_now_unix(),
-                )
-            };
-            run.get(viewer.index.min(run.len().saturating_sub(1))).map(|item| {
-                let seconds = match &item.kind {
-                    status::StatusKind::Video { seconds, .. } => Some(*seconds),
-                    _ => None,
-                };
-                (item.id.clone(), seconds)
-            })
-        });
-        let Some(Some((id, Some(seconds)))) = shown else {
+        let shown = self.status_shown_item();
+        let Some((id, Some(seconds))) = shown else {
+            self.status_video_play_intent = None;
             self.drop_status_video();
             return;
         };
+        let wants_play =
+            status_play_intent_stands(&mut self.status_video_play_intent, Some(&id));
         if self.status_video.as_ref().is_some_and(|stage| stage.key() == id) {
+            if wants_play {
+                if let Some(stage) = &mut self.status_video {
+                    stage.play();
+                }
+                self.status_video_play_intent = None;
+            }
             return;
         }
         let feed = self.backend.statuses();
@@ -15597,8 +17615,15 @@ impl Shell {
                 StatusVideoSource::File(path) => video::VideoSource::File(path),
                 StatusVideoSource::Bytes(bytes) => video::VideoSource::Bytes(bytes.to_vec()),
             };
-            VideoStage::start(id, source, seconds)
+            let mut stage = VideoStage::start(id, source, seconds);
+            if wants_play {
+                stage.play();
+            }
+            stage
         });
+        if wants_play && self.status_video.is_some() {
+            self.status_video_play_intent = None;
+        }
     }
 
     /// Drive the video stage on the frame cadence while
@@ -15794,12 +17819,14 @@ impl Shell {
         let thumbnail = if video { Vec::new() } else { status_jpeg_thumbnail(&data) };
         let seconds = if video { status_video_seconds(&data) } else { 0 };
         let size_label = file.size_bytes.map_or_else(String::new, format_bytes);
-        let image = (!video).then(|| {
+        let image = if video {
+            None
+        } else {
             crate::asset_cache::resource_source(
                 file.path.clone(),
                 crate::asset_cache::ImageClass::Media,
             )
-        });
+        };
         self.status_staged =
             Some(StagedStatusFile { name: name.clone(), video, mime, data, thumbnail, seconds });
         self.status_state.open_media_composer(status::StagedMedia {
@@ -15825,6 +17852,19 @@ impl Shell {
         share_instagram: Option<bool>,
         cx: &mut Context<Self>,
     ) {
+        // No record observed yet: a write here would
+        // carry the contacts default and an empty list
+        // over the account record the phone holds, so
+        // the change stands down as unavailable instead.
+        if self.backend.status_audience().is_none() {
+            self.toast(
+                ToastKind::Info,
+                status::s("updates.privacy_unavailable", self.locale).to_owned(),
+                None,
+                cx,
+            );
+            return;
+        }
         let mode = match mode {
             status::AudienceMode::Contacts => StatusAudienceMode::Contacts,
             status::AudienceMode::Except => StatusAudienceMode::Except,
@@ -15836,7 +17876,7 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -15856,6 +17896,14 @@ impl Shell {
             self.release_unpainted_standing_state();
             cx.notify();
             return;
+        }
+        if let Some(stop) = self
+            .status_overlay_focus_stops
+            .iter()
+            .chain(self.status_focus_stops.iter())
+            .find(|stop| status_stop_claims(&stop.action, &action))
+        {
+            self.focus_stop = Some(stop.id.clone());
         }
         if let StatusAction::FocusField(field) = action {
             self.text_target = TextTarget::Status(field);
@@ -15920,8 +17968,40 @@ impl Shell {
         }
         match action {
             StatusAction::VideoTogglePlay => {
-                if let Some(stage) = &mut self.status_video {
-                    stage.apply(VideoTransportAction::TogglePlay);
+                // With a stage standing on the shown
+                // video the transport toggle answers it.
+                // With none, the poster disc is the
+                // gesture: it arms play for the shown
+                // item and asks for its bytes, the fetch
+                // or the retry of a failed one, and the
+                // sync starts the stage playing when the
+                // source lands instead of leaving the
+                // disc a dead press, the gallery disc's
+                // rule. A stage standing on another item
+                // answers nothing here; the sync drops
+                // it for the shown one.
+                let shown = self.status_shown_item();
+                let stage_stands = shown.as_ref().is_some_and(|(id, seconds)| {
+                    seconds.is_some()
+                        && self
+                            .status_video
+                            .as_ref()
+                            .is_some_and(|stage| stage.key() == id)
+                });
+                if stage_stands {
+                    self.status_video_play_intent = None;
+                    if let Some(stage) = &mut self.status_video {
+                        stage.apply(VideoTransportAction::TogglePlay);
+                    }
+                } else if let Some((id, Some(_seconds))) = shown {
+                    self.status_video_play_intent = Some(id.clone());
+                    if let Ok(raw) = id.parse::<u32>() {
+                        let _ = self.backend.fetch_status_media(StatusId(raw), true);
+                        self.drain_backend_events();
+                    }
+                    self.sync_status_video_player();
+                    self.ensure_status_timer(cx);
+                    self.ensure_status_video_timer(cx);
                 }
                 cx.notify();
             }
@@ -15939,19 +18019,18 @@ impl Shell {
             }
             StatusAction::VideoToggleFullscreen => self.toggle_window_fullscreen(cx),
             StatusAction::CreateMedia => self.prompt_status_media(cx),
-            StatusAction::ToggleMuteAuthor { author_id } => {
-                let muted = self
-                    .backend
-                    .statuses()
-                    .iter()
-                    .find(|update| update.author_address == author_id)
-                    .is_some_and(|update| update.author_muted);
-                match self.backend.set_status_author_muted(&author_id, !muted) {
+            StatusAction::ToggleMuteAuthor { author_id, muted } => {
+                match self.backend.set_status_author_muted(&author_id, muted) {
                     Ok(()) => {
                         self.drain_backend_events();
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             StatusAction::SelectAudience { mode } => {
@@ -15980,7 +18059,9 @@ impl Shell {
                     .parse::<u32>()
                     .map_err(|_| i18n::t("shell.status_unavailable", self.locale).to_owned())
                     .and_then(|raw| {
-                        self.backend.delete_status(StatusId(raw)).map_err(|e| e.to_string())
+                        self.backend
+                            .delete_status(StatusId(raw))
+                            .map_err(|e| e.localized(self.locale))
                     });
                 match result {
                     // Demo settles in the drain; live
@@ -16013,7 +18094,7 @@ impl Shell {
                     .and_then(|raw| {
                         self.backend
                             .reply_to_status(StatusId(raw), &text)
-                            .map_err(|error| error.to_string())
+                            .map_err(|error| error.localized(self.locale))
                     });
                 match result {
                     Ok(_) => {
@@ -16042,10 +18123,9 @@ impl Shell {
                                 };
                                 self.backend.post_media_status(&media)
                             }
-                            _ => Err(crate::backend::BackendError::Invalid(i18n::t(
+                            _ => Err(crate::backend::BackendError::Invalid(
                                 "shell.file_unreadable",
-                                self.locale,
-                            ))),
+                            )),
                         }
                     }
                 };
@@ -16057,7 +18137,7 @@ impl Shell {
                         cx.notify();
                     }
                     Err(error) => {
-                        self.status_state.note_post_failed(error.to_string());
+                        self.status_state.note_post_failed(error.localized(self.locale));
                         cx.notify();
                     }
                 }
@@ -16083,7 +18163,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 }
@@ -16097,7 +18177,7 @@ impl Shell {
                     self.forward_state = media::ForwardState::new_status(StatusId(raw));
                     self.media_overlay = Some(MediaOverlay::Forward);
                     self.focus_return = self.focus_stop.clone();
-                    self.focus_stop = Some("media-forward".to_owned());
+                    self.focus_stop = Some("media-panel-close".into());
                     self.pending_focus = PendingFocus::Shell;
                     cx.notify();
                 }
@@ -16141,7 +18221,12 @@ impl Shell {
                                 // only the unavailable status
                                 // below speaks as info.
                                 Err(error) => {
-                                    self.toast(ToastKind::Error, error.to_string(), None, cx)
+                                    self.toast(
+                                        ToastKind::Error,
+                                        error.localized(self.locale),
+                                        None,
+                                        cx,
+                                    )
                                 }
                             }
                         }
@@ -16154,6 +18239,17 @@ impl Shell {
                     }
                 }
             }
+            // Opening a run settles in the module and
+            // the shown item synced above (seen mark and
+            // media fetch); there is no backend half left
+            // to run and no toast to speak.
+            StatusAction::OpenAuthor { .. } | StatusAction::MyStatusRow { .. } => {
+                cx.notify();
+            }
+            // Escape with nothing standing open settles
+            // nothing; the module already closed what
+            // stood, so no unavailable line speaks.
+            StatusAction::Escape => cx.notify(),
             _ => self.unavailable("shell.action_status", cx),
         }
         self.sync_status_video_player();
@@ -16163,42 +18259,78 @@ impl Shell {
 
     // -- channels -----------------------------------------------------------
 
+    fn channel_entry(&self, channel: &crate::model::Channel) -> channels::ChannelEntry {
+        channels::ChannelEntry {
+            role: match channel.role {
+                ChannelRole::Guest => channels::Role::Guest,
+                ChannelRole::Follower => channels::Role::Follower,
+                ChannelRole::Admin => channels::Role::Admin,
+                ChannelRole::Owner => channels::Role::Owner,
+            },
+            muted: channel.muted,
+            follower_muted: channel.follower_muted,
+            favorite: channel.favorite,
+            blocked: channel.blocked,
+            // The record carries the roster
+            // archive standing, merged by the
+            // backend snapshot, the favorite rule.
+            archived: channel.archived,
+            id: channel.id.0.to_string(),
+            name: channel.name.clone(),
+            description: channel.description.clone(),
+            followers: channel.followers,
+            verified: channel.verified,
+            invite_code: channel.invite_code.clone(),
+            created_label: self.channel_created_label(channel.created_at),
+            unread: channel.unread_count,
+            last_post: channel.last_post.clone(),
+            last_time_label: self.time_label(channel.last_activity),
+            photo: linked_chat_photo(self.model().chats(), channel.chat_id),
+            category: None,
+        }
+    }
+
     fn channel_entries(&self) -> Vec<channels::ChannelEntry> {
-        self.backend
-            .channels()
-            .iter()
-            .map(|channel| {
-                let id = channel.id.0.to_string();
-                channels::ChannelEntry {
-                    role: match channel.role {
-                        ChannelRole::Guest => channels::Role::Guest,
-                        ChannelRole::Follower => channels::Role::Follower,
-                        ChannelRole::Admin => channels::Role::Admin,
-                        ChannelRole::Owner => channels::Role::Owner,
-                    },
-                    muted: channel.muted,
-                    follower_muted: channel.follower_muted,
-                    favorite: channel.favorite,
-                    blocked: channel.blocked,
-                    // The record carries the roster
-                    // archive standing, merged by the
-                    // backend snapshot, the favorite rule.
-                    archived: channel.archived,
-                    id,
-                    name: channel.name.clone(),
-                    description: channel.description.clone(),
-                    followers: channel.followers,
-                    verified: channel.verified,
-                    invite_code: channel.invite_code.clone(),
-                    created_label: self.channel_created_label(channel.created_at),
-                    unread: channel.unread_count,
-                    last_post: channel.last_post.clone(),
-                    last_time_label: self.time_label(channel.last_activity),
-                    photo: linked_chat_photo(self.model().chats(), channel.chat_id),
-                    category: None,
-                }
-            })
-            .collect()
+        self.backend.channels().iter().map(|channel| self.channel_entry(channel)).collect()
+    }
+
+    /// The directory rows, load state and load-more
+    /// standing from the port's directory record. The
+    /// category chips paint only while the caller groups
+    /// by category, and no category source stands behind
+    /// the directory fetch yet, so none are offered.
+    fn directory_view(
+        &self,
+    ) -> (Vec<channels::ChannelEntry>, channels::LoadState, bool) {
+        let directory = self.backend.channel_directory();
+        let load = channels::directory_load_state(
+            directory.loading,
+            directory.landed,
+            directory.failed.clone(),
+            directory.entries.len(),
+        );
+        let entries =
+            directory.entries.iter().map(|channel| self.channel_entry(channel)).collect();
+        (entries, load, directory.has_more)
+    }
+
+    /// Asks the backend for one directory page behind
+    /// the standing search text: the first page on open,
+    /// retry and search, the cursor page on load-more.
+    /// A refusal speaks its own words; the page keeps
+    /// whatever rows stand.
+    fn request_directory(&mut self, more: bool, cx: &mut Context<Self>) {
+        let query = self.channels_state.directory_query.clone();
+        match self.backend.request_channel_directory(Some(&query), more) {
+            Ok(()) => {
+                self.drain_backend_events();
+                cx.notify();
+            }
+            Err(error) => {
+                let message = error.localized(self.locale);
+                self.toast(ToastKind::Error, message, None, cx);
+            }
+        }
     }
 
     /// The open channel's stream from the port: the
@@ -16232,6 +18364,7 @@ impl Shell {
                         ChannelPostKind::Video => channels::PostKind::Video,
                         ChannelPostKind::Voice => channels::PostKind::Voice,
                         ChannelPostKind::Document => channels::PostKind::Document,
+                        ChannelPostKind::Sticker => channels::PostKind::Sticker,
                         ChannelPostKind::Poll => channels::PostKind::Poll,
                         ChannelPostKind::Unsupported => channels::PostKind::Unsupported,
                     },
@@ -16346,31 +18479,31 @@ impl Shell {
         theme: Theme,
         width: f32,
         entries: &'a [channels::ChannelEntry],
+        directory: &'a [channels::ChannelEntry],
+        directory_load: &'a channels::LoadState,
+        directory_has_more: bool,
         posts: &'a [channels::Post],
         info: Option<&'a crate::model::ChannelInfo>,
         followers: &'a [channels::Person],
     ) -> channels::ChannelsProps<'a> {
         // The followed list and the open stream stand on
         // the backend snapshot, so their load reads
-        // Ready; the directory has no fetch in the
-        // contract and stands Unavailable on its own
-        // state, never borrowed from the followed load:
+        // Ready; the directory stands on its own fetch
+        // record, never borrowed from the followed load:
         // an empty list under Ready would read as a fetch
         // that answered with nothing.
         static LOAD: channels::LoadState = channels::LoadState::Ready;
-        static DIRECTORY_LOAD: channels::LoadState = channels::LoadState::Unavailable;
         let load = &LOAD;
-        let directory_load = &DIRECTORY_LOAD;
         channels::ChannelsProps {
             theme,
             locale: self.locale,
             state: &self.channels_state,
             followed: entries,
             followed_load: load,
-            directory: &[],
+            directory,
             directory_load,
             directory_categories: &[],
-            directory_has_more: false,
+            directory_has_more,
             open_channel: self
                 .channels_state
                 .open_id
@@ -16418,15 +18551,23 @@ impl Shell {
             .map(|entry| self.channel_posts(entry))
             .unwrap_or_default();
         let (info, followers) = self.channel_info_people();
+        let (directory, directory_load, directory_has_more) = self.directory_view();
         let props = self.channels_props(
             theme,
             width.unwrap_or(channels::WIDTH),
             &entries,
+            &directory,
+            &directory_load,
+            directory_has_more,
             &posts,
             info.as_ref(),
             &followers,
         );
-        channels::render(&props, cx, Self::on_channels_action).into_any_element()
+        let (element, stops) = channels::collect_focus_stops(self.focus_stop.as_deref(), || {
+            channels::render(&props, cx, Self::on_channels_action).into_any_element()
+        });
+        self.channels_focus_stops = stops;
+        element
     }
 
     fn channels_sheet_overlay(
@@ -16435,6 +18576,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         if self.channels_state.sheet == channels::Sheet::None {
+            self.channels_sheet_focus_stops.clear();
             return None;
         }
         let entries = self.channel_entries();
@@ -16446,15 +18588,28 @@ impl Shell {
             .map(|entry| self.channel_posts(entry))
             .unwrap_or_default();
         let (info, followers) = self.channel_info_people();
+        let (directory, directory_load, directory_has_more) = self.directory_view();
         let props = self.channels_props(
             theme,
             channels::WIDTH,
             &entries,
+            &directory,
+            &directory_load,
+            directory_has_more,
             &posts,
             info.as_ref(),
             &followers,
         );
-        channels::render_sheet(&props, cx, Self::on_channels_action).map(|sheet| {
+        // The sheet rows and its close control register
+        // their stops while they paint, the status
+        // overlay's shape: a sheet whose subject left
+        // paints nothing and collects nothing, so no
+        // stale stop stands for a menu already gone.
+        let (sheet, stops) = channels::collect_focus_stops(self.focus_stop.as_deref(), || {
+            channels::render_sheet(&props, cx, Self::on_channels_action)
+        });
+        self.channels_sheet_focus_stops = if sheet.is_some() { stops } else { Vec::new() };
+        sheet.map(|sheet| {
             deferred(div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(sheet))
                 .with_priority(3)
                 .into_any_element()
@@ -16476,39 +18631,31 @@ impl Shell {
                 cx.notify();
             }
             Err(error) => {
-                let message = self.channel_error_words(&error.to_string());
+                let message = error.localized(self.locale);
                 self.toast(ToastKind::Info, message, None, cx);
             }
-        }
-    }
-
-    /// The channel writes' refusal strings in the
-    /// standing locale: the port speaks English, the
-    /// shell owns the wording the user reads.
-    fn channel_error_words(&self, message: &str) -> String {
-        match message {
-            "Loading this channel's updates. Try the reaction again in a moment." => self
-                .label(
-                    "channels.reaction_loading",
-                    "Loading this channel's updates. Try the reaction again in a moment.",
-                )
-                .to_owned(),
-            "That channel is still loading. Try again in a moment." => self
-                .label(
-                    "channels.still_loading",
-                    "That channel is still loading. Try again in a moment.",
-                )
-                .to_owned(),
-            "That post is no longer available." => self
-                .label("channels.post_unavailable", "That post is no longer available.")
-                .to_owned(),
-            _ => message.to_owned(),
         }
     }
 
     /// The open channel's port id, when one stands open.
     fn open_channel_id(&self) -> Option<ChannelId> {
         self.channels_state.open_id.as_deref()?.parse::<u32>().ok().map(ChannelId)
+    }
+
+    /// The roster chat behind the open channel, when the
+    /// backend has filed one: the conversation column
+    /// standing on that chat is where an admin posts, so
+    /// the channel foot's composer door opens it. The
+    /// channel and chat id spaces are separate, so the
+    /// link is the record's own `chat_id`, never an id
+    /// equality guess.
+    fn open_channel_chat(&self) -> Option<ChatId> {
+        let id = self.open_channel_id()?;
+        self.backend
+            .channels()
+            .iter()
+            .find(|channel| channel.id == id)
+            .and_then(|channel| channel.chat_id)
     }
 
     fn on_channels_action(&mut self, action: ChannelsAction, cx: &mut Context<Self>) {
@@ -16523,7 +18670,44 @@ impl Shell {
             cx.notify();
             return;
         }
+        if let Some(stop) = self
+            .channels_sheet_focus_stops
+            .iter()
+            .chain(self.channels_focus_stops.iter())
+            .find(|stop| stop.action == action)
+        {
+            self.focus_stop = Some(stop.id.clone());
+        }
         if let ChannelsAction::FocusField(field) = action {
+            // The foot's composer door is not a painted
+            // field: an admin posts from the conversation
+            // column on the channel's roster chat, so the
+            // door opens that chat and lands on its
+            // composer. No roster chat filed yet (a live
+            // channel whose row has not landed) answers
+            // the unavailable line
+            // instead of parking a typing target that
+            // edits nothing.
+            if field == channels::Field::Composer {
+                match self.open_channel_chat() {
+                    Some(chat_id) => self.activate_chat(chat_id, cx),
+                    None => self.unavailable("shell.action_channel", cx),
+                }
+                return;
+            }
+            // The create draft rests while its create is
+            // in flight, the communities create rule: no
+            // typing target stands over the dispatched
+            // values until the settlement lands.
+            if self.channels_state.create.pending
+                && matches!(
+                    field,
+                    channels::Field::CreateName | channels::Field::CreateDescription
+                )
+            {
+                cx.notify();
+                return;
+            }
             self.channels_state.apply(ChannelsAction::FocusField(field));
             self.text_target = TextTarget::Channels(field);
             self.pending_focus = PendingFocus::Shell;
@@ -16577,6 +18761,16 @@ impl Shell {
                 self.channels_state.seed_edit(&entry);
             }
         }
+        // Opening Find channels asks for its first page
+        // behind the standing search text, and clearing
+        // that text asks again unfiltered; the fetch
+        // record settles the page from there.
+        if action == ChannelsAction::OpenPage(channels::ChannelsPage::Directory)
+            || action == ChannelsAction::ClearSearch(channels::SearchTarget::Directory)
+        {
+            self.request_directory(false, cx);
+            return;
+        }
         if settled {
             cx.notify();
             return;
@@ -16596,15 +18790,32 @@ impl Shell {
                 }
             }
             ChannelsAction::Follow(id) => {
-                let followed = id.parse::<u32>().ok().is_some_and(|raw| {
-                    self.backend.set_channel_following(ChannelId(raw), true).is_ok()
-                });
-                if followed {
-                    self.drain_backend_events();
-                    cx.notify();
-                } else {
-                    self.channels_state.note_follow_failed(&id);
-                    self.unavailable("shell.action_follow_channel", cx);
+                // The follow's own refusal speaks in the
+                // backend's words; only an id naming no
+                // channel record at all answers the
+                // unavailable line.
+                let outcome = id
+                    .parse::<u32>()
+                    .ok()
+                    .map(|raw| self.backend.set_channel_following(ChannelId(raw), true));
+                match outcome {
+                    Some(Ok(())) => {
+                        self.drain_backend_events();
+                        cx.notify();
+                    }
+                    Some(Err(error)) => {
+                        self.channels_state.note_follow_failed(&id);
+                        self.toast(
+                            ToastKind::Error,
+                            error.localized(self.locale),
+                            None,
+                            cx,
+                        );
+                    }
+                    None => {
+                        self.channels_state.note_follow_failed(&id);
+                        self.unavailable("shell.action_follow_channel", cx);
+                    }
                 }
             }
             ChannelsAction::SetMuted { id, muted, .. } => {
@@ -16707,7 +18918,7 @@ impl Shell {
                         // mark nor the pending picture may
                         // wait for one.
                         self.pending_channel_create_picture = None;
-                        self.channels_state.note_create_failed(error.to_string());
+                        self.channels_state.note_create_failed(error.localized(self.locale));
                         cx.notify();
                     }
                 }
@@ -16727,7 +18938,7 @@ impl Shell {
                         Err(error) => {
                             self.channels_state
                                 .edit
-                                .note_save_not_dispatched(Some(error.to_string()));
+                                .note_save_not_dispatched(Some(error.localized(self.locale)));
                             cx.notify();
                         }
                     },
@@ -16754,7 +18965,10 @@ impl Shell {
                         .into_iter()
                         .find(|post| post.id == post_id)
                         .and_then(|post| post.my_reaction);
-                    let next = if standing.as_deref() == Some(emoji.as_str()) {
+                    let next = if standing
+                        .as_deref()
+                        .is_some_and(|mine| same_reaction(mine, &emoji))
+                    {
                         ""
                     } else {
                         emoji.as_str()
@@ -16814,15 +19028,7 @@ impl Shell {
                 self.go(Destination::Surface(Surface::Media), cx);
             }
             ChannelsAction::RetryFollowed => self.refresh_lists(cx),
-            // No directory fetch stands behind a retry: the
-            // contract carries no directory call, so a stray
-            // retry answers honestly instead of refreshing
-            // the followed list and reading as a directory
-            // fetch. The unavailable body paints no retry
-            // row, so this only settles a stray action.
-            ChannelsAction::RetryDirectory => {
-                self.unavailable("shell.action_channel_directory", cx)
-            }
+            ChannelsAction::RetryDirectory => self.request_directory(false, cx),
             ChannelsAction::RetryPosts | ChannelsAction::LoadOlderPosts => {
                 match self.channels_state.open_id.clone().and_then(|id| id.parse::<u32>().ok()) {
                     Some(raw) => match self.backend.request_channel_history(ChannelId(raw)) {
@@ -16831,7 +19037,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     },
                     None => self.refresh_lists(cx),
@@ -16845,22 +19051,13 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     },
                     None => self.refresh_lists(cx),
                 }
             }
-            // No directory paging stands behind the
-            // backend contract: it carries no directory
-            // fetch at all (the egui panel paints no Find
-            // channels surface), so the directory stays
-            // unavailable and this row, which only paints
-            // with a next page, cannot be reached with
-            // data behind it.
-            ChannelsAction::LoadMoreDirectory => {
-                self.unavailable("shell.action_channel_directory", cx)
-            }
+            ChannelsAction::LoadMoreDirectory => self.request_directory(true, cx),
             ChannelsAction::ShareChannel(id) => {
                 // The desktop share the egui dock performs:
                 // the invite link goes to the clipboard.
@@ -16896,14 +19093,22 @@ impl Shell {
                 None => cx.notify(),
             },
             ChannelsAction::PickCreateEmoji => {
-                self.channels_emoji_open = !self.channels_emoji_open;
                 if self.channels_emoji_open {
+                    self.close_channels_emoji_panel();
+                } else {
+                    self.channels_emoji_open = true;
                     // The create-name picker shares the
                     // composer picker's state: a fresh
                     // opening lands unfiltered on Emoji,
                     // never on a standing Stickers or
                     // GIFs tab over an empty pack list.
+                    // The trap captures the opener and
+                    // lands on the first painted stop,
+                    // the composer picker rule.
                     picker_fresh_opening(&mut self.picker_state, PickerTab::Emoji);
+                    self.capture_popover_return();
+                    self.focus_stop = Some("media-picker-tab-0".into());
+                    self.pending_focus = PendingFocus::Shell;
                 }
                 cx.notify();
             }
@@ -16966,6 +19171,7 @@ impl Shell {
             pinned: chat.pinned,
             archived: chat.archived,
             member_count: None,
+            avatar_seed: chat.avatar_seed,
             photo: chat_photo_source(chat),
         })
     }
@@ -16979,7 +19185,17 @@ impl Shell {
                 // when the roster carries it; the seeded demo
                 // announcement has no chat behind it and keeps
                 // its synthetic id, which the open action
-                // refuses honestly.
+                // refuses honestly. The row's preview is the
+                // parent chat's own, so its time, unread and
+                // row marks read that same chat when it
+                // stands: the community aggregate would paint
+                // subgroup unread on the announcement row
+                // beside the subgroup rows' own badges. Only
+                // the chat-less demo row reads the community
+                // fixture values.
+                let announcement_chat = community
+                    .announcement_chat
+                    .and_then(|chat_id| self.model().chat(chat_id));
                 let announcement = (!community.announcement.is_empty()
                     || community.announcement_chat.is_some())
                 .then(|| communities::GroupRow {
@@ -16990,25 +19206,31 @@ impl Shell {
                     title: community.name.clone(),
                     preview: (!community.announcement.is_empty())
                         .then(|| community.announcement.clone()),
-                    time: self.time_label(community.last_activity),
-                    unread: community.unread_count,
-                    mentions: community
-                        .announcement_chat
-                        .and_then(|chat_id| self.model().chat(chat_id))
-                        .map_or(0, |chat| chat.mention_count),
-                    muted: false,
-                    pinned: false,
-                    archived: false,
+                    time: self.time_label(
+                        announcement_chat
+                            .map_or(community.last_activity, |chat| chat.last_activity),
+                    ),
+                    unread: announcement_chat
+                        .map_or(community.unread_count, |chat| chat.unread_count),
+                    mentions: announcement_chat.map_or(0, |chat| chat.mention_count),
+                    muted: announcement_chat.is_some_and(|chat| chat.muted),
+                    pinned: announcement_chat.is_some_and(|chat| chat.pinned),
+                    archived: announcement_chat.is_some_and(|chat| chat.archived),
                     member_count: Some(u64::from(community.member_count)),
-                    photo: community
-                        .announcement_chat
-                        .and_then(|chat_id| self.model().chat(chat_id))
-                        .and_then(chat_photo_source),
+                    avatar_seed: announcement_chat.map_or_else(
+                        || crate::avatar::seed_for(&community.name),
+                        |chat| chat.avatar_seed,
+                    ),
+                    photo: announcement_chat.and_then(chat_photo_source),
                 });
                 communities::Community {
                     id: community.id.0.to_string(),
                     name: community.name.clone(),
                     description: community.description.clone(),
+                    avatar_seed: announcement_chat.map_or_else(
+                        || crate::avatar::seed_for(&community.name),
+                        |chat| chat.avatar_seed,
+                    ),
                     photo: linked_chat_photo(self.model().chats(), community.announcement_chat),
                     announcement,
                     groups: community
@@ -17030,6 +19252,7 @@ impl Shell {
                             pinned: false,
                             archived: false,
                             member_count: group.member_count.map(u64::from),
+                            avatar_seed: group.avatar_seed,
                             photo: None,
                         })
                         .collect(),
@@ -17060,6 +19283,22 @@ impl Shell {
                         })
                         .collect(),
                     own_admin: community.own_admin,
+                    // The parent group's observed
+                    // permission record, read off the
+                    // announcement chat's group record;
+                    // no announcement chat or no record
+                    // observed yet keeps the settings
+                    // section on its unavailable line.
+                    permissions: community
+                        .announcement_chat
+                        .and_then(|chat_id| self.backend.group_info(chat_id))
+                        .map(|info| communities::CommunityPermissions {
+                            approval: info.permissions.approval,
+                            announce: info.permissions.announce,
+                            locked: info.permissions.locked,
+                            member_add_admins_only: info.permissions.member_add_admins_only,
+                            member_link_admins_only: info.permissions.member_link_admins_only,
+                        }),
                     invite_link: community.invite_link.clone(),
                     link_candidates: community
                         .link_candidates
@@ -17085,7 +19324,13 @@ impl Shell {
             live_mode: self.mode == ShellMode::Live,
             create_photo: self.community_create_picture.as_ref().map(|(_, source)| source),
         };
-        communities::render(&props, cx, Self::on_communities_action).into_any_element()
+        let (element, stops) =
+            communities::collect_focus_stops(self.focus_stop.as_deref(), || {
+                communities::render(&props, cx, Self::on_communities_action).into_any_element()
+            });
+        self.communities_focus_stops = stops;
+        self.communities_sheet_focus_stops = communities::take_sheet_focus_stops();
+        element
     }
 
     /// The open community's port id, when the home page
@@ -17114,7 +19359,7 @@ impl Shell {
                 true
             }
             Err(error) => {
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 false
             }
         }
@@ -17132,7 +19377,29 @@ impl Shell {
             cx.notify();
             return;
         }
+        if let Some(stop) = self
+            .communities_sheet_focus_stops
+            .iter()
+            .chain(self.communities_focus_stops.iter())
+            .find(|stop| stop.action == action)
+        {
+            self.focus_stop = Some(stop.id.clone());
+        }
         if let CommunitiesAction::FocusField(field) = action {
+            // A field whose submit is in flight rests
+            // whole, the create rule: no painted focus
+            // and no typing target until it settles.
+            let pending = match field {
+                communities::Field::CreateName | communities::Field::CreateDescription => {
+                    self.communities_state.create_pending
+                }
+                communities::Field::JoinLink => self.communities_state.join_pending,
+                communities::Field::SubgroupName => self.communities_state.subgroup_pending,
+            };
+            if pending {
+                cx.notify();
+                return;
+            }
             self.communities_state.apply(CommunitiesAction::FocusField(field));
             self.text_target = TextTarget::Communities(field);
             self.pending_focus = PendingFocus::Shell;
@@ -17156,6 +19423,18 @@ impl Shell {
                 // The home's structure fetch, once per
                 // community per session behind the port.
                 let _ = self.backend.request_community_details(community_id);
+                // The settings section reads the parent
+                // group's permission record; ask for it
+                // beside the structure fetch.
+                if let Some(chat_id) = self
+                    .backend
+                    .communities()
+                    .iter()
+                    .find(|community| community.id == community_id)
+                    .and_then(|community| community.announcement_chat)
+                {
+                    let _ = self.backend.request_group_info(chat_id);
+                }
                 self.drain_backend_events();
             }
         }
@@ -17313,6 +19592,51 @@ impl Shell {
                     cx.notify();
                 }
             }
+            CommunitiesAction::SetPermission(permission, value) => {
+                // The write lands on the parent group,
+                // the announcement chat, with exactly the
+                // value the row promised; no parent chat
+                // standing refuses honestly instead of
+                // writing blind.
+                let parent = self.open_community_id().and_then(|id| {
+                    self.backend
+                        .communities()
+                        .iter()
+                        .find(|community| community.id == id)
+                        .and_then(|community| community.announcement_chat)
+                });
+                match parent {
+                    Some(chat_id) => {
+                        let result = match permission {
+                            communities::Permission::Approval => {
+                                self.backend.set_group_approval(chat_id, value)
+                            }
+                            communities::Permission::Announce => {
+                                self.backend.set_group_announce(chat_id, value)
+                            }
+                            communities::Permission::Locked => {
+                                self.backend.set_group_locked(chat_id, value)
+                            }
+                            communities::Permission::MemberAddAdminsOnly => {
+                                self.backend.set_group_permission(
+                                    chat_id,
+                                    crate::backend::GroupPermission::MemberAddAdminsOnly,
+                                    value,
+                                )
+                            }
+                            communities::Permission::MemberLinkAdminsOnly => {
+                                self.backend.set_group_permission(
+                                    chat_id,
+                                    crate::backend::GroupPermission::MemberLinkAdminsOnly,
+                                    value,
+                                )
+                            }
+                        };
+                        self.dispatch_community(result, cx);
+                    }
+                    None => self.unavailable("shell.action_community", cx),
+                }
+            }
             CommunitiesAction::CopyInvite(link) => {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(link));
                 self.toast(
@@ -17384,6 +19708,10 @@ impl Shell {
                 muted: chat.muted,
                 pinned: chat.pinned,
                 group: chat.is_group(),
+                avatar_seed: chat.avatar_seed,
+                photo: chat.photo.clone(),
+                photo_loading: chat.photo_loading,
+                avatar_kind: crate::avatar::AvatarKind::for_chat(chat),
             })
             .collect()
     }
@@ -17416,7 +19744,7 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -17426,7 +19754,7 @@ impl Shell {
                 self.drain_backend_events();
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -17447,7 +19775,7 @@ impl Shell {
             BackendError::Unsupported(_) => {
                 i18n::t("shell.broadcast_unavailable", locale).to_owned()
             }
-            other => other.to_string(),
+            other => other.localized(locale),
         }
     }
 
@@ -17458,11 +19786,7 @@ impl Shell {
                 .chats()
                 .iter()
                 .filter(|chat| chat.kind == ChatKind::Direct)
-                .map(|chat| {
-                    let mut contact = new_chat::Contact::from_chat(chat);
-                    contact.blocked = chat.blocked;
-                    contact
-                })
+                .map(new_chat::Contact::from_chat)
                 .collect(),
             // The own identity when the backend knows it;
             // no Message yourself row is invented without
@@ -17535,6 +19859,18 @@ impl Shell {
             cx.notify();
             return;
         }
+        // A broadcast write has no linked-device wire
+        // behind it: live states that at the door
+        // instead of walking the recipient picker to a
+        // refusal at Save, the upfront rule the other
+        // unwired doors (payments, catalog edit,
+        // automatic messages, channel report, backup)
+        // already stand on. The demo applies writes
+        // locally, so its flow opens whole.
+        if action == NewChatAction::NewBroadcast && !self.backend.broadcast_write_available() {
+            self.broadcast_unavailable(cx);
+            return;
+        }
         // The standing confirmation is read before `apply`
         // closes it; confirming is the caller's step.
         let confirm = if action == NewChatAction::Confirm {
@@ -17572,7 +19908,12 @@ impl Shell {
                                 self.drain_backend_events();
                             }
                             Err(error) => {
-                                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                                self.toast(
+                                    ToastKind::Error,
+                                    error.localized(self.locale),
+                                    None,
+                                    cx,
+                                );
                             }
                         }
                     }
@@ -17600,9 +19941,50 @@ impl Shell {
                 _ => cx.notify(),
             },
             NewChatAction::SaveContact => {
-                self.new_chat_state.begin_save_contact();
-                self.new_chat_state
-                    .settle_save_failed(i18n::t("shell.contact_save_unavailable", self.locale));
+                // The form's Save runs the contract's
+                // contact save whole: the composed number,
+                // the names as collected, and the sync
+                // switch as `save_on_primary`. A draft the
+                // form itself refuses settles inline in
+                // the form's words and dispatches nothing;
+                // a dispatched save settles only on its
+                // outcome event, the egui rule.
+                if self.new_chat_state.contact.saving {
+                    cx.notify();
+                    return;
+                }
+                let draft = self.new_chat_state.contact.clone();
+                let dial = core::countries::by_iso(&draft.country_iso).map(|c| c.dial);
+                match draft.validation_error(dial) {
+                    Some(new_chat::ContactError::NameRequired) => {
+                        self.new_chat_state.settle_save_failed(
+                            i18n::t("chats.save_name_required", self.locale),
+                        );
+                    }
+                    Some(new_chat::ContactError::PhoneInvalid) => {
+                        self.new_chat_state
+                            .settle_save_failed(i18n::t("chats.phone_invalid", self.locale));
+                    }
+                    None => {
+                        let phone = dial
+                            .and_then(|dial| new_chat::composed_phone(dial, &draft.phone_national))
+                            .unwrap_or_default();
+                        self.new_chat_state.begin_save_contact();
+                        match self.backend.save_contact(
+                            &phone,
+                            &draft.display_name(),
+                            draft.first_name.trim(),
+                            draft.sync_to_phone,
+                        ) {
+                            Ok(()) => {
+                                self.drain_backend_events();
+                            }
+                            Err(error) => self
+                                .new_chat_state
+                                .settle_save_failed(error.localized(self.locale)),
+                        }
+                    }
+                }
                 cx.notify();
             }
             NewChatAction::CreateGroup => {
@@ -17633,7 +20015,8 @@ impl Shell {
                             }
                             Err(error) => {
                                 self.pending_group_create_picture = None;
-                                self.new_chat_state.settle_group_failed(error.to_string());
+                                self.new_chat_state
+                                    .settle_group_failed(error.localized(self.locale));
                             }
                         }
                     }
@@ -17689,7 +20072,7 @@ impl Shell {
                     }
                 };
                 if let Err(error) = self.backend.lookup_contact(&lookup) {
-                    self.new_chat_state.settle_lookup_failed(error.to_string());
+                    self.new_chat_state.settle_lookup_failed(error.localized(self.locale));
                 }
                 cx.notify();
             }
@@ -17724,10 +20107,10 @@ impl Shell {
                     }
                     Err(error) => {
                         if self.new_chat_state.lookup.is_checking() {
-                            self.new_chat_state.settle_lookup_failed(error.to_string());
+                            self.new_chat_state.settle_lookup_failed(error.localized(self.locale));
                             cx.notify();
                         } else {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 }
@@ -17738,7 +20121,7 @@ impl Shell {
                     self.activate_chat(id, cx);
                 }
                 Err(error) => {
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
             },
             NewChatAction::NewCommunity => {
@@ -17799,7 +20182,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 }
@@ -17835,6 +20218,10 @@ impl Shell {
             archived: chat.archived,
             favorite: chat.favorite,
             group: chat.is_group(),
+            avatar_seed: chat.avatar_seed,
+            photo: chat.photo.clone(),
+            photo_loading: chat.photo_loading,
+            avatar_kind: crate::avatar::AvatarKind::for_chat(chat),
         }
     }
 
@@ -17902,6 +20289,15 @@ impl Shell {
                     chat_unread_count: chat.map_or(0, |chat| chat.unread_count),
                     chat_favorite: chat.is_some_and(|chat| chat.favorite),
                     chat_group: chat.is_some_and(|chat| chat.is_group()),
+                    avatar_seed: chat.map_or_else(
+                        || crate::avatar::seed_for(&hit.chat_name),
+                        |chat| chat.avatar_seed,
+                    ),
+                    photo: chat.and_then(|chat| chat.photo.clone()),
+                    photo_loading: chat.is_some_and(|chat| chat.photo_loading),
+                    avatar_kind: chat.map_or(crate::avatar::AvatarKind::Person, |chat| {
+                        crate::avatar::AvatarKind::for_chat(chat)
+                    }),
                 }
             })
             .collect();
@@ -17928,11 +20324,15 @@ impl Shell {
                 _ => None,
             }),
             blocked: self.blocked_items(),
+            // The destination's own list, not every
+            // archived flag: a chat both archived and
+            // locked belongs to the locked folder, so
+            // this page is no door around its gate and
+            // its rows stand the entry count whole.
             archived: self
                 .model()
-                .chats()
-                .iter()
-                .filter(|chat| chat.archived)
+                .archived_chats()
+                .into_iter()
                 .map(|chat| search::ArchivedItem {
                     chat_id: chat.id,
                     name: chat.name.clone(),
@@ -17943,6 +20343,10 @@ impl Shell {
                     muted: chat.muted,
                     pinned: chat.pinned,
                     group: chat.is_group(),
+                    avatar_seed: chat.avatar_seed,
+                    photo: chat.photo.clone(),
+                    photo_loading: chat.photo_loading,
+                    avatar_kind: crate::avatar::AvatarKind::for_chat(chat),
                 })
                 .collect(),
             // An archive read failure paints the failed
@@ -17960,6 +20364,7 @@ impl Shell {
                 }
                 _ => search::LoadState::Ready,
             },
+            keep_chats_archived: self.model().settings.keep_chats_archived,
             session_only: !self.backend.search_covers_archive(),
         }
     }
@@ -18175,6 +20580,13 @@ impl Shell {
                 }
                 cx.notify();
             }
+            SearchAction::OpenArchivedSettings => {
+                // The mobile Archived banner's tap: the
+                // chats settings door, which stands the
+                // settings state on the Chats page and
+                // remembers this panel for Back.
+                self.go(Destination::Surface(Surface::Theme), cx);
+            }
             // The calendar settles inside the module;
             // this arm only keeps the match whole.
             SearchAction::OpenDateFilter => cx.notify(),
@@ -18186,9 +20598,8 @@ impl Shell {
     // -- calls --------------------------------------------------------------
 
     fn calls_data(&self) -> (Vec<calls::Contact>, Vec<calls::HistoryEntry>) {
-        let contacts = self
-            .model()
-            .chats()
+        let chats = self.model().chats();
+        let contacts = chats
             .iter()
             .map(|chat| calls::Contact {
                 id: chat.id.0.to_string(),
@@ -18203,15 +20614,35 @@ impl Shell {
                 // exclude them by this flag, the egui
                 // picker target rule.
                 channel: matches!(chat.kind, ChatKind::Channel | ChatKind::Broadcast),
+                avatar_seed: chat.avatar_seed,
                 avatar: chat_photo_source(chat),
             })
             .collect();
-        let history = self
-            .backend
-            .calls()
+        // Each call's peer chat resolves through one
+        // name index past a short log over a short
+        // roster: the per-call roster scan stood
+        // calls-times-chats in front of the Recent
+        // harvest, before its cache could replay
+        // anything. The first chat under a repeated
+        // name stands, the scan's first match whole.
+        let calls = self.backend.calls();
+        let peer_index: Option<HashMap<&str, _>> =
+            if calls.len() > 8 && chats.len() > 32 {
+                let mut index = HashMap::with_capacity(chats.len());
+                for chat in chats {
+                    index.entry(chat.name.as_str()).or_insert(chat);
+                }
+                Some(index)
+            } else {
+                None
+            };
+        let history = calls
             .iter()
             .filter_map(|call| {
-                let peer_chat = self.model().chats().iter().find(|chat| chat.name == call.peer);
+                let peer_chat = match &peer_index {
+                    Some(index) => index.get(call.peer.as_str()).copied(),
+                    None => chats.iter().find(|chat| chat.name == call.peer),
+                };
                 let peer_id = peer_chat
                     .map(|chat| chat.id.0.to_string())
                     .unwrap_or_else(|| call.peer.clone());
@@ -18223,6 +20654,10 @@ impl Shell {
                     group: peer_chat.is_some_and(|chat| chat.is_group()),
                     peer_id,
                     peer_name: Some(call.peer.clone()),
+                    peer_avatar_seed: peer_chat.map_or_else(
+                        || crate::avatar::seed_for(&call.peer),
+                        |chat| chat.avatar_seed,
+                    ),
                     address: None,
                     kind: match call.kind {
                         crate::model::CallKind::Audio => calls::CallKind::Voice,
@@ -18283,15 +20718,43 @@ impl Shell {
         let load = calls::LoadState::Ready;
         let props =
             self.calls_props(theme, width.unwrap_or(calls::WIDTH), &contacts, &history, &load);
-        calls::render(&props, cx, Self::on_calls_action).into_any_element()
+        // The outer collection carries the standing ring
+        // into the sheet nested in the panel render and
+        // collects the panel controls as registry stops
+        // in painted order, virtual rows included; the
+        // parked sheet stops stand apart as the dialog
+        // trap while a sheet covers the panel.
+        let (element, panel_stops) =
+            calls::collect_focus_stops(self.focus_stop.as_deref(), || {
+                calls::render(&props, cx, Self::on_calls_action).into_any_element()
+            });
+        self.calls_focus_stops = panel_stops;
+        self.calls_sheet_focus_stops = calls::take_sheet_focus_stops();
+        element
     }
 
     fn calls_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        self.calls_state.active.as_ref()?;
+        if self.calls_state.active.is_none() {
+            self.calls_stage_focus_stops.clear();
+            return None;
+        }
         let (contacts, history) = self.calls_data();
         let load = calls::LoadState::Ready;
         let props = self.calls_props(theme, self.platform.window.width, &contacts, &history, &load);
-        calls::render_overlay(&props, cx, Self::on_calls_action).map(|stage| {
+        // The outer collection carries the standing ring
+        // into the invite sheet nested in the stage and
+        // collects the stage controls as the dialog trap
+        // while the stage stands top; the parked invite
+        // stops replace the panel sheet's, which the
+        // stage covers whole, and take the trap while
+        // the invite sheet stands over the stage.
+        let (stage, stage_stops) =
+            calls::collect_focus_stops(self.focus_stop.as_deref(), || {
+                calls::render_overlay(&props, cx, Self::on_calls_action)
+            });
+        self.calls_stage_focus_stops = if stage.is_some() { stage_stops } else { Vec::new() };
+        self.calls_sheet_focus_stops = calls::take_sheet_focus_stops();
+        stage.map(|stage| {
             deferred(div().absolute().top(px(0.0)).left(px(0.0)).size_full().child(stage))
                 .with_priority(3)
                 .into_any_element()
@@ -18372,7 +20835,7 @@ impl Shell {
                 });
                 self.drain_backend_events();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
         cx.notify();
     }
@@ -18431,7 +20894,7 @@ impl Shell {
                 self.calls_state.sheet = calls::Sheet::None;
                 self.drain_backend_events();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
         cx.notify();
     }
@@ -18547,14 +21010,18 @@ impl Shell {
                         .unwrap_or_else(|| calls::s("call.unknown", self.locale).to_owned())
                 };
                 let peer_id = pending.chat_id.map(|id| id.0.to_string()).unwrap_or_default();
-                self.calls_state.note_outgoing(calls::ActiveCall::fresh(
+                let mut call = calls::ActiveCall::fresh(
                     call_id,
                     peer_id,
                     title,
                     calls::CallKind::from_video(pending.video),
                     calls::CallShape { outgoing: true, group: pending.group, link: pending.link },
                     self.snapshot_now_unix(),
-                ));
+                );
+                if let Some(chat) = pending.chat_id.and_then(|id| self.model().chat(id)) {
+                    call.peer_avatar_seed = chat.avatar_seed;
+                }
+                self.calls_state.note_outgoing(call);
                 // The approval choice armed for this
                 // link applies once the call is live;
                 // park it back until Active.
@@ -18711,7 +21178,7 @@ impl Shell {
             return;
         }
         if let Err(error) = self.backend.preview_call_link(&link) {
-            self.calls_state.note_link_failed(error.to_string());
+            self.calls_state.note_link_failed(error.localized(self.locale));
         }
     }
 
@@ -18731,6 +21198,15 @@ impl Shell {
             self.release_unpainted_standing_state();
             cx.notify();
             return;
+        }
+        if let Some(stop) = self
+            .calls_sheet_focus_stops
+            .iter()
+            .chain(self.calls_stage_focus_stops.iter())
+            .chain(self.calls_focus_stops.iter())
+            .find(|stop| stop.action == action)
+        {
+            self.focus_stop = Some(stop.id.clone());
         }
         if let CallsAction::FocusField(field) = action {
             self.calls_state.apply(CallsAction::FocusField(field));
@@ -18791,7 +21267,7 @@ impl Shell {
                 }
                 let phone = self.calls_state.dial.number.trim().to_owned();
                 if let Err(error) = self.backend.lookup_contact(&ContactLookup::Phone(phone)) {
-                    self.calls_state.note_dial_failed(error.to_string());
+                    self.calls_state.note_dial_failed(error.localized(self.locale));
                 }
                 cx.notify();
             }
@@ -18804,7 +21280,7 @@ impl Shell {
                 }
                 let video = self.calls_state.link_create_kind.is_video();
                 if let Err(error) = self.backend.create_call_link(video) {
-                    self.calls_state.note_link_failed(error.to_string());
+                    self.calls_state.note_link_failed(error.localized(self.locale));
                 }
                 cx.notify();
             }
@@ -18837,7 +21313,12 @@ impl Shell {
                                 self.drain_backend_events();
                                 self.activate_chat(chat_id, cx);
                             }
-                            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                            Err(error) => self.toast(
+                                ToastKind::Error,
+                                error.localized(self.locale),
+                                None,
+                                cx,
+                            ),
                         }
                     }
                     _ => self.toast(
@@ -18861,7 +21342,7 @@ impl Shell {
                     self.drain_backend_events();
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             },
             CallsAction::JoinLink => self.join_call_link(cx),
             CallsAction::AcceptCall => {
@@ -18898,7 +21379,7 @@ impl Shell {
                     if let Some(call) = self.calls_state.active.as_mut() {
                         call.fail_control(kind);
                     }
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
                 cx.notify();
             }
@@ -18909,7 +21390,7 @@ impl Shell {
                     if let Some(call) = self.calls_state.active.as_mut() {
                         call.fail_control(calls::ControlKind::Reaction);
                     }
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
                 cx.notify();
             }
@@ -18919,7 +21400,7 @@ impl Shell {
                     .and_then(|chat_id| {
                         self.backend
                             .invite_call_participant(chat_id)
-                            .map_err(|error| error.to_string())
+                            .map_err(|error| error.localized(self.locale))
                     });
                 match dispatched {
                     Ok(address) => {
@@ -18949,7 +21430,7 @@ impl Shell {
                             waiting.approval_required = !enabled;
                         }
                     }
-                    self.toast(ToastKind::Error, error.to_string(), None, cx);
+                    self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                 }
                 cx.notify();
             }
@@ -18976,7 +21457,7 @@ impl Shell {
                     call.action_pending = false;
                     call.declined = false;
                 }
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
             }
         }
         cx.notify();
@@ -18995,7 +21476,7 @@ impl Shell {
             if let Some(call) = self.calls_state.active.as_mut() {
                 call.fail_control(calls::ControlKind::WaitingAdmit);
             }
-            self.toast(ToastKind::Error, error.to_string(), None, cx);
+            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
         }
         cx.notify();
     }
@@ -19049,9 +21530,12 @@ impl Shell {
                 item.chat = Some(chat.id);
                 item.chat_name = chat.name.clone();
                 item.caption = match message.kind {
-                    MessageKind::Image | MessageKind::Video | MessageKind::Document => {
-                        message.body.clone()
-                    }
+                    MessageKind::Image
+                    | MessageKind::Video
+                    | MessageKind::Document
+                    | MessageKind::Carousel => message
+                        .typed_summary_label(self.locale)
+                        .unwrap_or_else(|| message.body.clone()),
                     _ => String::new(),
                 };
                 item.kind = kind;
@@ -19100,6 +21584,7 @@ impl Shell {
             | MediaAction::CloseContacts
             | MediaAction::ClosePoll
             | MediaAction::CloseEvent
+            | MediaAction::CloseStickerPack
             | MediaAction::CloseForward
             | MediaAction::ClearSelection => true,
             MediaAction::CloseGallery
@@ -19116,6 +21601,9 @@ impl Shell {
             | MediaAction::ViewerNext
             | MediaAction::ViewerTogglePlay
             | MediaAction::ViewerTransport(_)
+            | MediaAction::ViewerAudioNote
+            | MediaAction::ViewerCaption
+            | MediaAction::ViewerGifBadge
             | MediaAction::ViewerZoomIn
             | MediaAction::ViewerZoomOut
             | MediaAction::ViewerZoomReset
@@ -19126,21 +21614,33 @@ impl Shell {
             | MediaAction::ViewerOverflow { .. } => {
                 self.gallery_painted() && self.gallery_state.viewer.is_some()
             }
+            // A send in flight stands as dispatched: the
+            // tray no longer removes, edits or re-arms
+            // the files it is sending, the move rule
+            // already standing in its own arm.
             MediaAction::RemoveStaged(_)
             | MediaAction::EditStaged(_)
             | MediaAction::ToggleStagedHd(_)
             | MediaAction::MoveStaged(_, _)
-            | MediaAction::ToggleStagedViewOnce
-            | MediaAction::SendStaged => self.conversation_painted(),
+            | MediaAction::ToggleStagedViewOnce => {
+                self.conversation_painted() && !self.staged_sending
+            }
+            MediaAction::SendStaged => self.conversation_painted(),
             MediaAction::Attach(_) => self.attach_state.open && self.conversation_painted(),
             MediaAction::SelectPickerTab(_)
             | MediaAction::SelectEmojiCategory(_)
             | MediaAction::SetSkinTone(_)
             | MediaAction::SelectStickerPack(_)
             | MediaAction::PickEmoji(_)
-            | MediaAction::PickSticker(_)
+            | MediaAction::PickSyncedSticker(_)
             | MediaAction::ToggleStickerFavorite(_)
             | MediaAction::PickGif(_) => self.picker_painted(),
+            // A grid tile in the pack dialog sends
+            // through the same pick, beside whichever
+            // of the two surfaces paints it.
+            MediaAction::PickSticker(_) => {
+                self.picker_painted() || self.media_overlay_painted(MediaOverlay::StickerPack)
+            }
             MediaAction::CameraTakePhoto => self.gate.is_none() && self.camera_capture.is_some(),
             MediaAction::LocationSearch
             | MediaAction::PickPlace(_)
@@ -19211,9 +21711,93 @@ impl Shell {
                 "composer"
             });
         }
+        // A click on a picker or camera control moves
+        // the ring to it, the surface panel rule, so
+        // Tab walks on from the control just used.
+        let modal_standing = self.media_overlay.is_some() || self.camera_capture.is_some();
+        if modal_standing {
+            if let Some(stop) = self
+                .media_overlay_focus_stops
+                .iter()
+                .chain(self.camera_focus_stops.iter())
+                .find(|stop| stop.action == action)
+            {
+                self.focus_stop = Some(stop.id.clone());
+            }
+        }
+        // A click on a gallery control moves the ring
+        // to it while the gallery paints uncovered, the
+        // surface panel rule, a virtual cell or row
+        // included. The standing layer's stops answer
+        // first, so a menu row pick rings the row over
+        // the header control sharing its action, and a
+        // viewer control rings itself over the panel
+        // behind the viewer, whose stops answer nothing
+        // while the viewer covers them.
+        if self.gallery_painted() && !modal_standing {
+            let overflow_open = self
+                .gallery_state
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| viewer.overflow_open);
+            let layers: [&[media::FocusStop]; 2] = if overflow_open {
+                [
+                    &self.gallery_viewer_overflow_focus_stops,
+                    &self.gallery_viewer_focus_stops,
+                ]
+            } else if self.gallery_state.viewer.is_some() {
+                [&self.gallery_viewer_focus_stops, &[]]
+            } else if self.gallery_state.menu_for.is_some() {
+                [&self.gallery_menu_focus_stops, &self.gallery_focus_stops]
+            } else {
+                [&self.gallery_focus_stops, &[]]
+            };
+            if let Some(stop) = layers
+                .iter()
+                .flat_map(|stops| stops.iter())
+                .find(|stop| media_stop_claims(&stop.action, &action))
+            {
+                self.focus_stop = Some(stop.id.clone());
+            }
+        }
+        // A click on an emoji picker navigation control
+        // moves the ring to it while the popover paints,
+        // and a navigation pick (tab, category, tone,
+        // pack, favorite, search clear) takes real
+        // focus for the trap; the search field takes
+        // the ring and its own arm takes shell focus
+        // for the edit. A glyph, sticker or GIF pick
+        // moves no ring here: its arm hands typing to
+        // the composer, closes back to a create-page
+        // opener, or closes an unpainted picker, so the
+        // ring never paints a cell the typing left.
+        if self.picker_painted()
+            && !matches!(
+                action,
+                MediaAction::PickEmoji(_)
+                    | MediaAction::PickSticker(_)
+                    | MediaAction::PickSyncedSticker(_)
+                    | MediaAction::PickGif(_)
+            )
+        {
+            if let Some(stop) =
+                self.picker_focus_stops.iter().find(|stop| stop.action == action)
+            {
+                self.focus_stop = Some(stop.id.clone());
+                if !matches!(action, MediaAction::FocusField(_)) {
+                    self.pending_focus = PendingFocus::Shell;
+                }
+            }
+        }
         match action {
             MediaAction::CloseGallery => self.go(Destination::Chats, cx),
             MediaAction::SelectTab(tab) => {
+                // The tab switch closes the item menu
+                // with it, so its captured return clears
+                // instead of standing stale.
+                if self.gallery_state.menu_for.is_some() {
+                    self.restore_gallery_menu_focus();
+                }
                 self.gallery_state.set_tab(tab);
                 cx.notify();
             }
@@ -19295,8 +21879,8 @@ impl Shell {
                     let mut failure: Option<String> = None;
                     for id in selected {
                         match self.backend.delete_message(id) {
-                            Ok(()) => deleted += 1,
-                            Err(error) => failure = Some(error.to_string()),
+                            Ok(()) => deleted = deleted.saturating_add(1),
+                            Err(error) => failure = Some(error.localized(self.locale)),
                         }
                     }
                     self.gallery_state.clear_selection();
@@ -19326,11 +21910,31 @@ impl Shell {
                 }
             }
             MediaAction::OpenItemMenu(id) => {
+                // The trap captures the opener and ends
+                // the search edit behind it; the ring
+                // stands where it is, so Tab enters the
+                // menu at its first row and Shift+Tab at
+                // its last, the pointer-open menu rule.
+                // Reopening over another item from a
+                // standing menu row keeps the first
+                // opener as the return.
+                if !self.focus_stop.as_deref().is_some_and(|stop| {
+                    self.gallery_menu_focus_stops
+                        .iter()
+                        .any(|candidate| &*candidate.id == stop)
+                }) {
+                    self.focus_return =
+                        self.gallery_item_opener_stop(id).or_else(|| self.focus_stop.clone());
+                }
                 self.gallery_state.menu_for = Some(id);
+                self.end_gallery_search_edit();
+                self.pending_focus = PendingFocus::Shell;
                 cx.notify();
             }
             MediaAction::CloseItemMenu => {
-                self.gallery_state.menu_for = None;
+                if self.gallery_state.menu_for.take().is_some() {
+                    self.restore_gallery_menu_focus();
+                }
                 cx.notify();
             }
             MediaAction::Item { id, action } => self.on_media_item(id, action, cx),
@@ -19405,6 +22009,16 @@ impl Shell {
                 }
                 cx.notify();
             }
+            MediaAction::ViewerAudioNote
+            | MediaAction::ViewerCaption
+            | MediaAction::ViewerGifBadge => {
+                // The note line, the caption line and
+                // the GIF badge claim their ring and
+                // change nothing: no chrome flip, no
+                // strip step, no player gesture, the
+                // click claim above already rang it.
+                cx.notify();
+            }
             MediaAction::ViewerZoomIn => {
                 if let Some(viewer) = &mut self.gallery_state.viewer {
                     viewer.zoom_in();
@@ -19431,6 +22045,27 @@ impl Shell {
                     // instead of resurrecting it with
                     // the header's return.
                     viewer.overflow_open = false;
+                    // Hiding the chrome unpaints the
+                    // header, zoom, strip and overflow
+                    // stops, so a ring on one parks on
+                    // the whole-viewer stop the trap then
+                    // names; a ring on the stage, an
+                    // arrow or the transport stands,
+                    // those doors painting either way,
+                    // the stage toggle's own ring first
+                    // among them.
+                    if !viewer.chrome
+                        && self.focus_stop.as_deref().is_some_and(|stop| {
+                            !viewer_stage_stop_stands(stop)
+                                && self
+                                    .gallery_viewer_focus_stops
+                                    .iter()
+                                    .chain(self.gallery_viewer_overflow_focus_stops.iter())
+                                    .any(|candidate| &*candidate.id == stop)
+                        })
+                    {
+                        self.focus_stop = Some("media-viewer".into());
+                    }
                 }
                 cx.notify();
             }
@@ -19447,6 +22082,21 @@ impl Shell {
             MediaAction::ViewerToggleOverflow => {
                 if let Some(viewer) = &mut self.gallery_state.viewer {
                     viewer.overflow_open = !viewer.overflow_open;
+                    // Closing the sheet unpaints its
+                    // rows, so a ring on one hands back
+                    // to the overflow button that opened
+                    // it; opening leaves the ring on that
+                    // button, so Tab enters the sheet at
+                    // its first row.
+                    if !viewer.overflow_open
+                        && self.focus_stop.as_deref().is_some_and(|stop| {
+                            self.gallery_viewer_overflow_focus_stops
+                                .iter()
+                                .any(|candidate| &*candidate.id == stop)
+                        })
+                    {
+                        self.focus_stop = Some("media-viewer-overflow".into());
+                    }
                 }
                 cx.notify();
             }
@@ -19482,12 +22132,16 @@ impl Shell {
                 self.end_caption_edit();
                 // The pressed tile takes the ring, so the
                 // editor's focus return lands back on it.
-                self.focus_stop = Some(format!("staged-edit-{id}"));
+                self.focus_stop = Some(
+                    self.staged_stop_id(MediaAction::EditStaged(id), "staged-edit-", id),
+                );
                 self.open_photo_editor(id, cx);
             }
             MediaAction::ToggleStagedHd(id) => {
                 self.end_caption_edit();
-                self.focus_stop = Some(format!("staged-hd-{id}"));
+                self.focus_stop = Some(
+                    self.staged_stop_id(MediaAction::ToggleStagedHd(id), "staged-hd-", id),
+                );
                 if let Some(entry) = self.staged.iter_mut().find(|entry| entry.item.id == id) {
                     if media::staged_photo_editable(&entry.item) {
                         entry.item.hd = !entry.item.hd;
@@ -19498,9 +22152,9 @@ impl Shell {
             MediaAction::MoveStaged(id, delta) => {
                 self.end_caption_edit();
                 if !self.staged_sending {
-                    let items: Vec<media::StagedItem> =
-                        self.staged.iter().map(|entry| entry.item.clone()).collect();
-                    if let Some(at) = items.iter().position(|item| item.id == id) {
+                    if let Some(at) =
+                        self.staged.iter().position(|entry| entry.item.id == id)
+                    {
                         if let Some(to) =
                             at.checked_add_signed(delta).filter(|to| *to < self.staged.len())
                         {
@@ -19512,12 +22166,13 @@ impl Shell {
             }
             MediaAction::ToggleStagedViewOnce => {
                 self.end_caption_edit();
-                let items: Vec<media::StagedItem> =
-                    self.staged.iter().map(|entry| entry.item.clone()).collect();
-                if media::view_once_offered(&items) {
+                if media::view_once_offered_for(
+                    self.staged.len(),
+                    self.staged.first().map(|entry| entry.item.kind),
+                ) {
                     // The pressed toggle takes the ring,
                     // so the next Tab walks from it.
-                    self.focus_stop = Some("media-staged-view-once".to_owned());
+                    self.focus_stop = Some("media-staged-view-once".into());
                     self.staged[0].item.view_once = !self.staged[0].item.view_once;
                 }
                 cx.notify();
@@ -19534,13 +22189,15 @@ impl Shell {
                     if self.focus_stop.as_deref().is_some_and(|stop| {
                         stop.starts_with("staged-") || stop.starts_with("media-staged-")
                     }) {
+                        let home = if self.open_chat.is_some() {
+                            "composer"
+                        } else {
+                            chat_list::FOCUS_LIST
+                        };
                         self.focus_stop = Some(
-                            if self.open_chat.is_some() {
-                                "composer"
-                            } else {
-                                chat_list::FOCUS_LIST
-                            }
-                            .to_owned(),
+                            self.focus_registry
+                                .standing_id(home)
+                                .unwrap_or_else(|| home.into()),
                         );
                     }
                     self.end_caption_edit();
@@ -19549,19 +22206,20 @@ impl Shell {
                     // rests disabled and is no stop: the
                     // ring lands on the caption instead
                     // of a dead Send stop.
-                    self.focus_stop = Some("media-staged-caption".to_owned());
+                    self.focus_stop = Some("media-staged-caption".into());
                 } else {
                     // A refused send leaves the tray
                     // standing with the ring on Send;
                     // the caption edit ends so Enter
                     // answers that ring.
                     self.end_caption_edit();
-                    self.focus_stop = Some("media-staged-send".to_owned());
+                    self.focus_stop = Some("media-staged-send".into());
                 }
             }
             MediaAction::SelectPickerTab(tab) => {
                 if tab == PickerTab::Stickers && self.picker_state.tab != PickerTab::Stickers {
                     self.refresh_sticker_packs();
+                    self.refresh_synced_stickers(true);
                 }
                 if tab == PickerTab::Gifs && self.picker_state.tab != PickerTab::Gifs {
                     self.refresh_local_gifs();
@@ -19594,30 +22252,73 @@ impl Shell {
                 }
                 if self.lists_emoji_open {
                     // The egui create page rule: a pick
-                    // appends to the list name.
+                    // appends to the list name, then the
+                    // picker closes back to its opener.
                     self.business_state.lists_create.name.push_str(&glyph);
                     business::cap_label_name(&mut self.business_state.lists_create.name);
-                    self.lists_emoji_open = false;
+                    self.close_channels_emoji_panel();
                 } else if self.channels_emoji_open {
                     // The egui create page rule: a pick
-                    // appends to the channel name.
-                    self.channels_state.create.name.push_str(&glyph);
-                    self.channels_emoji_open = false;
+                    // appends to the channel name, unless
+                    // the create already stands in flight
+                    // and the draft rests, then the picker
+                    // closes back to its opener.
+                    if !self.channels_state.create.pending {
+                        self.channels_state.create.name.push_str(&glyph);
+                    }
+                    self.close_channels_emoji_panel();
                 } else if self.conversation_painted() {
                     self.pending_emoji = Some(glyph);
+                    // The picker stands and the glyph
+                    // lands in the composer, so typing
+                    // and the ring both return there;
+                    // Tab re-enters the trap from the
+                    // composer branch.
+                    self.picker_pick_to_composer();
                 } else {
                     // A picker standing where its
                     // composer stopped painting closes
                     // instead of writing into it.
-                    self.emoji_open = false;
+                    self.close_emoji_panel();
                 }
                 cx.notify();
             }
             MediaAction::PickSticker(id) => {
-                if self.conversation_painted() {
+                if self.media_overlay == Some(MediaOverlay::StickerPack) {
+                    // The dialog grid pick: the dialog
+                    // drops and the sticker sends, the
+                    // egui pack view whole.
+                    self.sticker_pack_view = None;
+                    self.media_overlay = None;
+                    if self.conversation_painted() {
+                        self.send_sticker(id, cx);
+                    } else {
+                        cx.notify();
+                    }
+                } else if self.conversation_painted() {
+                    if !self.lists_emoji_open && !self.channels_emoji_open {
+                        // Sent or refused, the pick hands
+                        // typing to the composer: a send
+                        // closes the picker onto it and a
+                        // refusal leaves the picker
+                        // standing beside it for another
+                        // click.
+                        self.picker_pick_to_composer();
+                    }
                     self.send_sticker(id, cx);
                 } else {
-                    self.emoji_open = false;
+                    self.close_emoji_panel();
+                    cx.notify();
+                }
+            }
+            MediaAction::PickSyncedSticker(filehash) => {
+                if self.conversation_painted() {
+                    if !self.lists_emoji_open && !self.channels_emoji_open {
+                        self.picker_pick_to_composer();
+                    }
+                    self.send_synced_sticker(&filehash, cx);
+                } else {
+                    self.close_emoji_panel();
                     cx.notify();
                 }
             }
@@ -19629,16 +22330,23 @@ impl Shell {
                         self.refresh_sticker_marks();
                     }
                     Err(error) => {
-                        self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                     }
                 }
                 cx.notify();
             }
             MediaAction::PickGif(id) => {
                 if self.conversation_painted() {
+                    if !self.lists_emoji_open && !self.channels_emoji_open {
+                        // The sticker rule: sent or
+                        // refused, typing and the ring
+                        // land on the composer, never on
+                        // the GIF cell.
+                        self.picker_pick_to_composer();
+                    }
                     self.send_local_gif(id, cx);
                 } else {
-                    self.emoji_open = false;
+                    self.close_emoji_panel();
                     cx.notify();
                 }
             }
@@ -19663,7 +22371,7 @@ impl Shell {
                 // next open either.
                 self.location_state = media::LocationState::default();
                 self.place_results.clear();
-                self.place_search_seq += 1;
+                self.place_search_seq = self.place_search_seq.saturating_add(1);
                 self.media_overlay = None;
                 self.text_target = TextTarget::None;
                 cx.notify();
@@ -19674,6 +22382,7 @@ impl Shell {
                 self.text_target = TextTarget::None;
                 cx.notify();
             }
+            MediaAction::CloseStickerPack => self.close_sticker_pack(cx),
             MediaAction::CloseContacts | MediaAction::CloseForward => {
                 self.media_overlay = None;
                 self.text_target = TextTarget::None;
@@ -19734,7 +22443,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 } else {
@@ -19781,10 +22490,9 @@ impl Shell {
                         Some((bound_chat, id)) if bound_chat == chat_id => {
                             self.backend.edit_event(id, &fields, false)
                         }
-                        Some(_) => Err(crate::backend::BackendError::Invalid(i18n::t(
+                        Some(_) => Err(crate::backend::BackendError::Invalid(
                             "shell.event_unavailable",
-                            self.locale,
-                        ))),
+                        )),
                         None => self.backend.create_event(chat_id, &fields),
                     };
                     match outcome {
@@ -19803,7 +22511,7 @@ impl Shell {
                             cx.notify();
                         }
                         Err(error) => {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 } else {
@@ -19812,7 +22520,7 @@ impl Shell {
             }
             MediaAction::FocusField(field) => {
                 if field == media::FieldId::Caption {
-                    self.focus_stop = Some("media-staged-caption".to_owned());
+                    self.focus_stop = Some("media-staged-caption".into());
                 }
                 self.media_focused = Some(field);
                 self.text_target = match field {
@@ -19838,6 +22546,75 @@ impl Shell {
                 cx.notify();
             }
         }
+        // A picker or camera close or send hands focus
+        // back to the stop that opened the modal, never
+        // strands it on a dead modal stop, the dialog
+        // rule. Escape and the camera backdrop restore
+        // on their own paths and clear the return, so
+        // this only answers the action closes.
+        if modal_standing
+            && self.media_overlay.is_none()
+            && self.camera_capture.is_none()
+            && self.focus_stop.as_deref().is_some_and(|stop| {
+                self.media_overlay_focus_stops
+                    .iter()
+                    .chain(self.camera_focus_stops.iter())
+                    .any(|candidate| &*candidate.id == stop)
+            })
+        {
+            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+            self.media_overlay_focus_stops.clear();
+            self.camera_focus_stops.clear();
+        }
+    }
+
+    /// End the gallery search edit, so typing never
+    /// answers the search pill behind the item menu or
+    /// viewer trap standing over it.
+    fn end_gallery_search_edit(&mut self) {
+        if self.text_target == TextTarget::GallerySearch {
+            self.text_target = TextTarget::None;
+        }
+        if self.media_focused == Some(media::FieldId::GallerySearch) {
+            self.media_focused = None;
+        }
+    }
+
+    /// The gallery cell or row stop that opens one
+    /// item, the item menu's focus return: the stop
+    /// whose tap action names the item, however the
+    /// menu was opened.
+    fn gallery_item_opener_stop(&self, id: media::MediaId) -> Option<Rc<str>> {
+        self.gallery_focus_stops
+            .iter()
+            .find(|stop| {
+                matches!(
+                    stop.action,
+                    MediaAction::OpenItem(open) | MediaAction::ToggleSelect(open)
+                        if open == id
+                )
+            })
+            .map(|stop| stop.id.clone())
+    }
+
+    /// Hand the ring back to the stop that opened the
+    /// gallery item menu when the ring stands on a menu
+    /// row, the popover close rule. A ring elsewhere
+    /// stands, and the captured return clears with the
+    /// menu either way so no later close restores a
+    /// stale opener. Callers answer only while the menu
+    /// stands: the shared return slot holds the viewer
+    /// opener while the viewer stands, and a viewer
+    /// header pick must never clear it here.
+    fn restore_gallery_menu_focus(&mut self) {
+        if self.focus_stop.as_deref().is_some_and(|stop| {
+            self.gallery_menu_focus_stops.iter().any(|candidate| &*candidate.id == stop)
+        }) {
+            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+            self.pending_focus = PendingFocus::Shell;
+        } else {
+            self.focus_return = None;
+        }
     }
 
     /// Close the gallery viewer whole: the player
@@ -19852,6 +22629,7 @@ impl Shell {
         self.conv_video_timer = None;
         self.exit_window_fullscreen(cx);
         self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+        self.pending_focus = PendingFocus::Shell;
     }
 
     /// One viewer overflow row, revalidated against
@@ -19933,7 +22711,7 @@ impl Shell {
                 self.toast(ToastKind::Info, i18n::t("menu.downloading", self.locale), None, cx);
             }
             Err(error) => {
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
             }
         }
     }
@@ -19946,9 +22724,14 @@ impl Shell {
     }
 
     /// The delete forms one gallery item offers, the
-    /// egui gallery delete: everyone for mine or a group
-    /// admin on another member's message, for-me outside
-    /// channels. The pick dialog is the confirmation
+    /// egui gallery delete. The forms read the same
+    /// settled and deleted gate the message menu
+    /// stacks, against the item's own chat, before
+    /// the dialog stands: an unsettled own echo and
+    /// a tombstone stack for-me alone outside a
+    /// channel, never everyone, and a group admin
+    /// reaches everyone on another member's settled
+    /// message. The pick dialog is the confirmation
     /// step; nothing deletes on the menu tap itself.
     fn open_gallery_delete_forms(&mut self, id: media::MediaId, cx: &mut Context<Self>) {
         let item = self.media_items().into_iter().find(|item| item.id == id);
@@ -19960,16 +22743,34 @@ impl Shell {
             self.toast_media_unavailable(cx);
             return;
         };
-        let in_channel = item.in_channel;
         if !media::delete_eligible(&item) {
             self.toast_media_unavailable(cx);
             return;
         }
-        let admin_can_delete = !item.mine
-            && self.model().chat(chat_id).is_some_and(|chat| chat.is_group())
+        let Some(message) = self
+            .model()
+            .messages_for(chat_id)
+            .into_iter()
+            .find(|message| message.id == MessageId(id.0))
+            .cloned()
+        else {
+            self.toast_media_unavailable(cx);
+            return;
+        };
+        let chat = self.model().chat(chat_id);
+        let admin_can_delete = chat.is_some_and(|chat| chat.is_group())
             && self.backend.group_info(chat_id).is_some_and(|info| info.own_admin);
-        let everyone = item.mine || admin_can_delete;
-        let for_me = !in_channel;
+        let (everyone, for_me) = msgmenu::delete_forms(
+            &message,
+            MessageMenuContext {
+                in_channel: item.in_channel,
+                live: self.mode == ShellMode::Live,
+                admin_can_delete,
+                admin_reports_allowed: false,
+                editable: false,
+                in_announcement: false,
+            },
+        );
         if everyone || for_me {
             self.msg_choice = Some(MsgChoice::DeleteForms {
                 chat_id,
@@ -19994,7 +22795,7 @@ impl Shell {
                 self.refresh_rows(RowsRefresh::Reset);
                 self.toast(ToastKind::Info, i18n::t("menu.deleted_toast", self.locale), None, cx);
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -20004,7 +22805,15 @@ impl Shell {
         action: media::ItemAction,
         cx: &mut Context<Self>,
     ) {
-        self.gallery_state.menu_for = None;
+        // A menu pick hands the ring back to the opener
+        // before the outcome runs, so a viewer or picker
+        // the pick opens captures the opener as its
+        // return, never the dead menu row. A viewer
+        // header pick stands with no menu open and keeps
+        // the viewer return whole.
+        if self.gallery_state.menu_for.take().is_some() {
+            self.restore_gallery_menu_focus();
+        }
         // The gated rows revalidate against the item
         // as it stands now, read against its own chat:
         // a pick after the item left, turned view-once
@@ -20114,7 +22923,7 @@ impl Shell {
                 // the old draft answers stale.
                 self.location_state = media::LocationState::default();
                 self.place_results.clear();
-                self.place_search_seq += 1;
+                self.place_search_seq = self.place_search_seq.saturating_add(1);
                 self.media_overlay = Some(MediaOverlay::Location);
             }
             AttachKind::Contact => {
@@ -20158,8 +22967,8 @@ impl Shell {
                 return;
             }
         }
-        self.focus_return = self.focus_stop.clone();
-        self.focus_stop = Some("media-picker".to_owned());
+        self.capture_popover_return();
+        self.focus_stop = Some("media-panel-close".into());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -20272,7 +23081,7 @@ impl Shell {
                     self.drain_backend_events();
                     cx.notify();
                 }
-                Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
             },
             PictureTarget::OwnProfile => {
                 let mut settings = self.backend.settings();
@@ -20285,7 +23094,7 @@ impl Shell {
                         cx.notify();
                     }
                     Err(error) => {
-                        self.profile_editor.failed = Some(error.to_string());
+                        self.profile_editor.failed = Some(error.localized(self.locale));
                         cx.notify();
                     }
                 }
@@ -20304,7 +23113,12 @@ impl Shell {
                         self.refresh_view();
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             PictureTarget::CommunityCreate => {
@@ -20348,7 +23162,7 @@ impl Shell {
     fn leave_caption_edit(&mut self, ring_home: &str) {
         self.end_caption_edit();
         if self.focus_stop.as_deref().is_some_and(is_tray_stop) {
-            self.focus_stop = Some(ring_home.to_owned());
+            self.focus_stop = Some(ring_home.into());
         }
     }
 
@@ -20363,7 +23177,7 @@ impl Shell {
     fn leave_conversation_stops(&mut self, ring_home: &str) {
         self.end_caption_edit();
         if self.focus_stop.as_deref().is_some_and(is_conversation_stop) {
-            self.focus_stop = Some(ring_home.to_owned());
+            self.focus_stop = Some(ring_home.into());
         }
     }
 
@@ -20374,7 +23188,7 @@ impl Shell {
     /// layer closes, the dead-ring jump one layer up.
     fn repark_tray_focus_return(&mut self, ring_home: &str) {
         if self.focus_return.as_deref().is_some_and(is_tray_stop) {
-            self.focus_return = Some(ring_home.to_owned());
+            self.focus_return = Some(ring_home.into());
         }
     }
 
@@ -20385,7 +23199,7 @@ impl Shell {
     /// layer up.
     fn repark_conversation_focus_return(&mut self, ring_home: &str) {
         if self.focus_return.as_deref().is_some_and(is_conversation_stop) {
-            self.focus_return = Some(ring_home.to_owned());
+            self.focus_return = Some(ring_home.into());
         }
     }
 
@@ -20465,7 +23279,7 @@ impl Shell {
         if self.focus_stop.as_deref().is_some_and(|stop| {
             is_tray_stop(stop) || (next.is_none() && (stop == "composer" || stop == "conversation"))
         }) {
-            self.focus_stop = Some(ring_home.to_owned());
+            self.focus_stop = Some(ring_home.into());
         }
         if next.is_none() {
             self.repark_conversation_focus_return(ring_home);
@@ -20473,14 +23287,39 @@ impl Shell {
     }
 
     fn repark_dead_tray_ring(&mut self) {
-        let items: Vec<media::StagedItem> =
-            self.staged.iter().map(|entry| entry.item.clone()).collect();
-        self.focus_stop = tray_ring_after_stop_change(
-            self.focus_stop.as_deref(),
-            &items,
+        // The stops read the entries' keys in place and
+        // the emptied tray parks on the standing
+        // composer allocation, so the re-park clones no
+        // staged item and allocates no literal home a
+        // frame already registered.
+        let stops = media::staged_focus_stops_by(
+            || self.staged.iter().map(|entry| (entry.item.id, entry.item.kind)),
+            self.staged.len(),
             self.locale,
             self.staged_sending,
         );
+        let composer = self.focus_registry.standing_id("composer");
+        self.focus_stop = tray_ring_after_stop_change(self.focus_stop.clone(), &stops, composer);
+    }
+
+    /// The standing tray stop id for `action`, shared
+    /// from the interned stop list: an edit or HD
+    /// click parks its ring on that allocation instead
+    /// of formatting a fresh copy of the tile id. The
+    /// formatted form stands only where the stop does
+    /// not (a click naming a tile that just left), so
+    /// the ring still names the tile it pressed.
+    fn staged_stop_id(&self, action: MediaAction, prefix: &str, id: u64) -> Rc<str> {
+        media::staged_focus_stops_by(
+            || self.staged.iter().map(|entry| (entry.item.id, entry.item.kind)),
+            self.staged.len(),
+            self.locale,
+            self.staged_sending,
+        )
+        .iter()
+        .find(|stop| stop.action == action)
+        .map(|stop| stop.id.clone())
+        .unwrap_or_else(|| format!("{prefix}{id}").into())
     }
 
     /// Stage picked, dropped or pasted files above the
@@ -20501,22 +23340,24 @@ impl Shell {
             };
             let thumb = match kind {
                 media::StagedKind::Photo | media::StagedKind::Gif => {
-                    Some(crate::asset_cache::resource_source(
+                    crate::asset_cache::resource_source(
                         file.path.clone(),
                         crate::asset_cache::ImageClass::Media,
-                    ))
+                    )
                 }
                 _ => None,
             };
             let id = self.next_staged_id;
-            self.next_staged_id += 1;
+            self.next_staged_id = self.next_staged_id.saturating_add(1);
             self.staged.push(StagedEntry {
                 item: media::StagedItem {
                     id,
-                    name,
+                    name: name.into(),
                     kind,
                     thumb,
-                    size_label: file.size_bytes.map_or_else(String::new, format_bytes),
+                    size_label: file
+                        .size_bytes
+                        .map_or_else(|| "".into(), |bytes| format_bytes(bytes).into()),
                     view_once: false,
                     hd: false,
                 },
@@ -20657,7 +23498,7 @@ impl Shell {
             return;
         }
         let caption = self.staged_caption.trim().to_owned();
-        self.staged_send_seq += 1;
+        self.staged_send_seq = self.staged_send_seq.saturating_add(1);
         let seq = self.staged_send_seq;
         let entries = std::mem::take(&mut self.staged);
         self.staged_caption.clear();
@@ -20728,9 +23569,10 @@ impl Shell {
     ) {
         self.staged_sending = false;
         let data_dir = backend_data_dir();
+        let locale = self.locale;
         let backend = &mut self.backend;
         let outcome = settle_staged_send(entries, results, &caption, &data_dir, |media| {
-            backend.send_media(chat_id, media).map(|_| ()).map_err(|error| error.to_string())
+            backend.send_media(chat_id, media).map(|_| ()).map_err(|error| error.localized(locale))
         });
         let mut remaining = outcome.remaining;
         if !remaining.is_empty() && self.model().chat(chat_id).is_none() {
@@ -20884,23 +23726,22 @@ impl Shell {
             return;
         };
         let path = entry.path.clone();
-        let decoded = image::ImageReader::open(&path)
-            .map_err(|error| error.to_string())
-            .and_then(|reader| reader.with_guessed_format().map_err(|error| error.to_string()))
-            .and_then(|reader| reader.decode().map_err(|error| error.to_string()));
+        let decoded = photo_editor::decode_image_file_limited(&path);
         match decoded {
             Ok(image) => {
                 let sticker_paths = self.editor_sticker_files();
+                // A sticker past the decode bound keeps
+                // its tile and its place in the session
+                // list; only its thumbnail source is
+                // withheld, and the tile paints empty.
                 self.photo_editor_sticker_thumbs = sticker_paths
                     .iter()
-                    .map(|path| {
-                        (
+                    .filter_map(|path| {
+                        crate::asset_cache::resource_source(
                             path.clone(),
-                            crate::asset_cache::resource_source(
-                                path.clone(),
-                                crate::asset_cache::ImageClass::Sticker,
-                            ),
+                            crate::asset_cache::ImageClass::Sticker,
                         )
+                        .map(|source| (path.clone(), source))
                     })
                     .collect();
                 // Each sticker's aspect rides into the
@@ -20931,7 +23772,7 @@ impl Shell {
                 {
                     self.focus_return = self.focus_stop.clone();
                 }
-                self.focus_stop = Some("photo-editor-close".to_owned());
+                self.focus_stop = Some("photo-editor-close".into());
                 cx.notify();
             }
             Err(_) => {
@@ -21046,7 +23887,7 @@ impl Shell {
         // Tab walks from the control the pointer used.
         if !matches!(action, EditorAction::Cancel | EditorAction::Apply) {
             if let Some(stop) = photo_editor::stop_id_for_action(action) {
-                self.focus_stop = Some(stop);
+                self.focus_stop = Some(stop.into());
             }
         }
         match action {
@@ -21199,10 +24040,10 @@ impl Shell {
                     items.push(media::StickerItem {
                         id,
                         label,
-                        thumb: Some(crate::asset_cache::resource_source(
+                        thumb: crate::asset_cache::resource_source(
                             path,
                             crate::asset_cache::ImageClass::Sticker,
-                        )),
+                        ),
                         favorite: self.backend.local_sticker_favorites().contains(&id),
                         recent: self.sticker_recents.contains(&id),
                     });
@@ -21226,6 +24067,100 @@ impl Shell {
                 sticker.favorite = favorites.contains(&sticker.id);
                 sticker.recent = self.sticker_recents.contains(&sticker.id);
             }
+        }
+    }
+
+    /// Re-resolve the synced sticker tiles from the
+    /// port: `refresh` re-reads the by-hash scan (the
+    /// picker opening), and either way the missing
+    /// bytes plan under their in-flight budget while
+    /// the stickers tab stands open, so a settle
+    /// refills the budget and a closed picker fetches
+    /// nothing. Thumbs build once per filehash from
+    /// the landed bytes and stand cached; a tile whose
+    /// bytes never decode keeps the wait tile and
+    /// still sends, the egui row rule.
+    fn refresh_synced_stickers(&mut self, refresh: bool) {
+        if refresh || (self.emoji_open && self.picker_state.tab == PickerTab::Stickers) {
+            let _ = self.backend.request_synced_stickers(refresh);
+        }
+        let tiles = self.backend.synced_stickers();
+        let mut build = |tiles: &[crate::backend::SyncedSticker],
+                         thumbs: &mut HashMap<String, Option<ImageSource>>|
+         -> Vec<media::SyncedStickerItem> {
+            tiles
+                .iter()
+                .map(|tile| {
+                    let thumb = tile.bytes.as_ref().and_then(|bytes| {
+                        thumbs
+                            .entry(tile.filehash.clone())
+                            .or_insert_with(|| crate::avatar::media_source(bytes))
+                            .clone()
+                    });
+                    media::SyncedStickerItem {
+                        filehash: tile.filehash.clone(),
+                        thumb,
+                        sendable: tile.bytes.is_some(),
+                        fetching: tile.fetching,
+                    }
+                })
+                .collect()
+        };
+        self.synced_sticker_favorites = build(&tiles.favorites, &mut self.synced_sticker_thumbs);
+        self.synced_sticker_recents = build(&tiles.recents, &mut self.synced_sticker_thumbs);
+    }
+
+    /// Send one picked synced sticker: its landed
+    /// bytes are already the WebP the wire carries, so
+    /// they ride the port's media send whole, the egui
+    /// `send_sticker_bytes` rule. A tile whose bytes
+    /// left the standing resolution refuses honestly
+    /// instead of sending nothing.
+    fn send_synced_sticker(&mut self, filehash: &str, cx: &mut Context<Self>) {
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
+        let Some(chat_id) = self.open_chat else {
+            self.toast_select_chat_first(cx);
+            return;
+        };
+        let tiles = self.backend.synced_stickers();
+        let bytes = tiles
+            .favorites
+            .iter()
+            .chain(tiles.recents.iter())
+            .find(|tile| tile.filehash == filehash)
+            .and_then(|tile| tile.bytes.clone());
+        let Some(bytes) = bytes else {
+            self.refresh_synced_stickers(false);
+            self.toast(
+                ToastKind::Info,
+                i18n::t("shell.sticker_unavailable", self.locale),
+                None,
+                cx,
+            );
+            return;
+        };
+        let media = OutgoingMedia {
+            kind: OutgoingMediaKind::Sticker,
+            data: bytes.to_vec(),
+            mime: "image/webp".to_owned(),
+            caption: String::new(),
+            file_name: None,
+            seconds: 0,
+            view_once: false,
+            waveform: None,
+        };
+        match self.backend.send_media(chat_id, &media) {
+            Ok(_) => {
+                self.close_emoji_panel_to_composer();
+                self.drain_backend_events();
+                self.refresh_rows(RowsRefresh::Append);
+                conversation::scroll_to_bottom(&self.list_state);
+                cx.notify();
+            }
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -21298,18 +24233,100 @@ impl Shell {
             waveform: None,
         };
         match self.backend.send_media(chat_id, &media) {
-            Ok(_) => {
-                self.sticker_recents.retain(|recent| *recent != id);
-                self.sticker_recents.insert(0, id);
+            Ok(message_id) => {
+                // The session identity behind a later
+                // tap on this sticker: which pack
+                // sticker it was sent from.
+                self.sent_sticker_items.insert(message_id, id);
+                media::push_media_recent(&mut self.sticker_recents, id);
                 self.refresh_sticker_marks();
-                self.emoji_open = false;
+                self.close_emoji_panel_to_composer();
                 self.drain_backend_events();
                 self.refresh_rows(RowsRefresh::Append);
                 conversation::scroll_to_bottom(&self.list_state);
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
+    }
+
+    /// A bare sticker tapped: its pack dialog, the
+    /// native tap, never the message menu (the
+    /// secondary click keeps that door) and never the
+    /// picker tab standing in for it. The pack is the
+    /// one this session sent the sticker from, when
+    /// that identity stands, its tapped sticker
+    /// ringed in the grid; the wire and the model
+    /// carry no pack id for a received sticker, so
+    /// its dialog heads with the sticker itself and
+    /// the plain kind label, and no pack is invented
+    /// for it, the egui pack view whole. The favorite
+    /// row reports the standing state alone: the
+    /// local pack favorite on the tapped sticker, or
+    /// the synced favorite whose landed bytes are
+    /// this sticker's own.
+    fn open_sticker_pack(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        if self.opening_blocked() {
+            cx.notify();
+            return;
+        }
+        let Some(message) = self.open_message(id) else {
+            return;
+        };
+        if !conversation::sticker_tap_opens_pack(&message, false) {
+            return;
+        }
+        // The menu the anchor press may have armed
+        // never stands over the dialog, and the picker
+        // panel closes behind it: the dialog is its
+        // own modal surface.
+        self.menu = None;
+        self.close_emoji_panel();
+        if self.sticker_packs.is_empty() {
+            self.refresh_sticker_packs();
+        }
+        let item = self.sent_sticker_items.get(&id).copied();
+        let pack = item.and_then(|item| {
+            media::sticker_pack_index_for_item(&self.sticker_packs, item)
+                .and_then(|index| self.sticker_packs.get(index))
+        });
+        let preview = message
+            .paintable_media_bytes()
+            .and_then(|bytes| crate::avatar::media_source(bytes));
+        let local_favorite = pack.is_some_and(|pack| {
+            pack.stickers
+                .iter()
+                .any(|sticker| Some(sticker.id) == item && sticker.favorite)
+        });
+        let synced_favorite = message.paintable_media_bytes().is_some_and(|bytes| {
+            self.backend
+                .synced_stickers()
+                .favorites
+                .iter()
+                .any(|tile| tile.bytes.as_deref() == Some(&bytes[..]))
+        });
+        self.sticker_pack_view = Some(media::StickerPackView {
+            pack_name: pack.map(|pack| pack.name.clone()),
+            stickers: pack.map(|pack| pack.stickers.clone()).unwrap_or_default(),
+            highlight: pack.and(item),
+            preview,
+            favorite: local_favorite || synced_favorite,
+            scroll: crate::r#virtual::StandingScroll::default(),
+        });
+        self.media_overlay = Some(MediaOverlay::StickerPack);
+        cx.notify();
+    }
+
+    /// Close the sticker pack dialog whole: the
+    /// snapshot drops with the overlay, so no pack
+    /// stands behind the next open.
+    fn close_sticker_pack(&mut self, cx: &mut Context<Self>) {
+        self.sticker_pack_view = None;
+        if self.media_overlay == Some(MediaOverlay::StickerPack) {
+            self.media_overlay = None;
+        }
+        self.text_target = TextTarget::None;
+        cx.notify();
     }
 
     /// A conversation video tile tapped: the gallery
@@ -21362,7 +24379,7 @@ impl Shell {
                 self.ensure_conv_video_timer(cx);
             }
             Err(error) => {
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
             }
         }
     }
@@ -21763,7 +24780,9 @@ impl Shell {
             media::OpenRoute::Viewer => {
                 if self.gallery_state.open_viewer(&item) {
                     self.focus_return = self.focus_stop.clone();
-                    self.focus_stop = Some("media-viewer".to_owned());
+                    self.focus_stop = Some("media-viewer".into());
+                    self.end_gallery_search_edit();
+                    self.pending_focus = PendingFocus::Shell;
                     self.sync_conv_video(cx);
                     cx.notify();
                 } else {
@@ -21873,18 +24892,17 @@ impl Shell {
         };
         match self.backend.send_media(chat_id, &media) {
             Ok(_) => {
-                self.gif_recents.retain(|recent| *recent != id);
-                self.gif_recents.insert(0, id);
+                media::push_media_recent(&mut self.gif_recents, id);
                 for gif in &mut self.gif_items {
                     gif.recent = self.gif_recents.contains(&gif.id);
                 }
-                self.emoji_open = false;
+                self.close_emoji_panel_to_composer();
                 self.drain_backend_events();
                 self.refresh_rows(RowsRefresh::Append);
                 conversation::scroll_to_bottom(&self.list_state);
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -21923,8 +24941,8 @@ impl Shell {
             preview: None,
             last_frame: None,
         });
-        self.focus_return = self.focus_stop.clone();
-        self.focus_stop = Some("media-camera".to_owned());
+        self.capture_popover_return();
+        self.focus_stop = Some("media-panel-close".into());
         self.start_camera_timer(cx);
         cx.notify();
     }
@@ -22022,7 +25040,13 @@ impl Shell {
         let dir = backend_data_dir().join("pasted");
         let _ = std::fs::create_dir_all(&dir);
         static CAMERA_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let counter = CAMERA_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let counter = CAMERA_COUNTER
+            .fetch_update(
+                std::sync::atomic::Ordering::Relaxed,
+                std::sync::atomic::Ordering::Relaxed,
+                |value| Some(value.saturating_add(1)),
+            )
+            .unwrap_or(u64::MAX);
         let path = dir.join(format!(
             "pasted-{}-{}-{counter}.png",
             self.snapshot_now_unix(),
@@ -22056,7 +25080,7 @@ impl Shell {
             cx.notify();
             return;
         }
-        self.place_search_seq += 1;
+        self.place_search_seq = self.place_search_seq.saturating_add(1);
         let seq = self.place_search_seq;
         self.location_state.searching = true;
         self.location_state.error = None;
@@ -22117,7 +25141,7 @@ impl Shell {
                 conversation::scroll_to_bottom(&self.list_state);
                 cx.notify();
             }
-            Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Error, error.localized(self.locale), None, cx),
         }
     }
 
@@ -22151,10 +25175,10 @@ impl Shell {
             };
             match self.backend.send_contact(chat_id, &contact.name, &contact.phone) {
                 Ok(_) => {
-                    sent += 1;
+                    sent = sent.saturating_add(1);
                     self.contact_state.selected.remove(&id);
                 }
-                Err(error) => failure = Some(error.to_string()),
+                Err(error) => failure = Some(error.localized(self.locale)),
             }
         }
         if sent > 0 && self.contact_state.selected.is_empty() {
@@ -22185,7 +25209,7 @@ impl Shell {
         self.forward_state = media::ForwardState::new(messages);
         self.media_overlay = Some(MediaOverlay::Forward);
         self.focus_return = self.focus_stop.clone();
-        self.focus_stop = Some("media-forward".to_owned());
+        self.focus_stop = Some("media-panel-close".into());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -22209,14 +25233,14 @@ impl Shell {
         for message in &messages {
             for target in &targets {
                 if let Err(error) = self.backend.forward_message(MessageId(message.0), *target) {
-                    failure = Some(error.to_string());
+                    failure = Some(error.localized(self.locale));
                 }
             }
         }
         if let Some(status) = status {
             for target in &targets {
                 if let Err(error) = self.backend.forward_status(status, *target) {
-                    failure = Some(error.to_string());
+                    failure = Some(error.localized(self.locale));
                 }
             }
         }
@@ -22260,10 +25284,11 @@ impl Shell {
         self.end_caption_edit();
         self.end_settings_field_edit();
         self.platform.bugs.mark_opened();
+        self.bug_scroll.reset_top();
         self.bug_open = true;
         self.settle_connect_text_target();
         self.focus_return = self.focus_stop.clone();
-        self.focus_stop = Some("bug-center".to_owned());
+        self.focus_stop = Some("bug-close".into());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -22351,7 +25376,7 @@ impl Shell {
             connect::PasskeyTransport::SecurityKey => passkey::PasskeyTransport::SecurityKey,
             connect::PasskeyTransport::Phone => passkey::PasskeyTransport::Phone,
         };
-        let pin_wait = request.budget() + Duration::from_secs(60);
+        let pin_wait = request.budget().saturating_add(Duration::from_secs(60));
         let (tx, rx) = std::sync::mpsc::channel::<passkey::CeremonyMessage>();
         let done_tx = tx.clone();
         let ui: Arc<dyn passkey::CeremonyUi> =
@@ -22469,7 +25494,8 @@ impl Shell {
                     .submit_passkey_assertion(assertion.assertion_json, assertion.credential_id)
                 {
                     self.ceremony_slot.submitted = false;
-                    self.platform.connect.passkey_failed_stage(&error.to_string(), false);
+                    self.platform.connect
+                        .passkey_failed_stage(&error.localized(self.locale), false);
                 }
             }
         } else if let Some(failure) = failure {
@@ -22507,7 +25533,7 @@ impl Shell {
     /// slot store stands.
     fn park_current_session(&mut self) {
         if let Err(error) = self.backend.park_session() {
-            eprintln!("whatNext-gpui: parking the session failed: {error}");
+            eprintln!("whatnext: parking the session failed: {error}");
         }
     }
 
@@ -22574,28 +25600,19 @@ impl Shell {
         cx.notify();
     }
 
-    /// Enters the demo from a live shell: the live
-    /// session parks untouched and resumes on exit, the
-    /// egui `enter_demo_session`. Demo data is labelled
-    /// by the mode everywhere it paints.
+    /// Re-enters the demo inside a demo session (the
+    /// connect screen's demo entry after exit demo on a
+    /// `--demo` launch). A live shell never crosses into
+    /// demo data: demo is the explicit `--demo` flag
+    /// alone, so no pairing-screen path paints dummy
+    /// chats over a real account slot (batch 122 audit,
+    /// item 108).
     fn enter_demo(&mut self, cx: &mut Context<Self>) {
-        if self.mode == ShellMode::Demo {
-            self.land(Destination::Chats, cx);
+        if self.mode != ShellMode::Demo {
+            cx.notify();
             return;
         }
-        self.demo_return_slot = self.backend.current_account_slot();
-        self.park_current_session();
-        let old = std::mem::replace(&mut self.backend, Box::new(DemoBackend::demo()));
-        drop(old);
-        self.mode = ShellMode::Demo;
-        self.reset_account_state();
-        self.platform.connect.linked();
-        self.connection = ConnectionState::Online;
-        self.destination = Destination::Chats;
-        self.open_chat = self.view.visible_chats().first().map(|chat| chat.id);
-        self.refresh_view();
-        self.refresh_rows(RowsRefresh::Reset);
-        cx.notify();
+        self.land(Destination::Chats, cx);
     }
 
     /// Leaves the demo: back to the parked live slot
@@ -22704,7 +25721,12 @@ impl Shell {
             portrait: self.platform.mode == LayoutMode::Portrait,
             conversation_open: self.open_chat.is_some(),
             live_mode: self.mode == ShellMode::Live,
-            fake_backend: self.mode == ShellMode::Live && !cfg!(feature = "whatsapp"),
+            // No fake backend stands behind a GPUI live
+            // shell: without the whatsapp feature the
+            // launch refuses on the failed-start panel
+            // (batch 122, item 108), so the dump never
+            // claims one.
+            fake_backend: false,
             // The egui dump names its `LinkStatus`
             // variant, so a pairing shell reads
             // `WaitingQr` and a linked one `Linked`
@@ -22726,7 +25748,11 @@ impl Shell {
             debug_mode: self.debug_mode,
             dev_protocol: self.dev_protocol,
             chats: self.view.chats().len(),
-            unread_total: self.view.chats().iter().map(|chat| u64::from(chat.unread_count)).sum(),
+            unread_total: self
+                .view
+                .chats()
+                .iter()
+                .fold(0_u64, |total, chat| total.saturating_add(u64::from(chat.unread_count))),
             selected_chat: self.view.selected_chat().map(|chat| u64::from(chat.0)),
             // The egui dump counts the loaded messages
             // themselves, so the stream rows sum by the
@@ -22734,7 +25760,10 @@ impl Shell {
             // notice or typing row adds nothing and an
             // album adds its whole run, where the row
             // count read an empty chat as two loaded.
-            conversation_messages_loaded: self.rows.iter().map(|row| row.message_count()).sum(),
+            conversation_messages_loaded: self
+                .rows
+                .iter()
+                .fold(0_usize, |total, row| total.saturating_add(row.message_count())),
             notice_present: self.toasts.current().is_some(),
             trace_entries: core::debug::log_ring()
                 .lock()
@@ -22838,16 +25867,18 @@ impl Shell {
 
     /// Mutating dev-protocol actions are a test surface,
     /// not a remote control for a real account: demo mode
-    /// and the fake backend only, the egui gate. A real
-    /// linked session refuses them by name.
+    /// only. The GPUI binary has no fake-backend door: a
+    /// live launch is the real session or the honest
+    /// failed start (batch 122, item 108), so a live shell
+    /// refuses them by name whatever feature the build
+    /// carries.
     #[cfg(any(debug_assertions, test))]
-    fn require_demo_or_fake(&self, action: &str) -> Result<(), String> {
-        let fake = self.mode == ShellMode::Live && !cfg!(feature = "whatsapp");
-        if fake || self.mode == ShellMode::Demo {
+    fn require_demo(&self, action: &str) -> Result<(), String> {
+        if self.mode == ShellMode::Demo {
             Ok(())
         } else {
             Err(format!(
-                "{action} is refused on a real linked account; use --demo or --fake-backend"
+                "{action} is refused on a live shell; use --demo for the demo shell"
             ))
         }
     }
@@ -22921,12 +25952,12 @@ impl Shell {
                     .chats()
                     .iter()
                     .flat_map(|chat| self.view.messages_for(chat.id))
-                    .filter(|message| message.body.to_lowercase().contains(&needle))
+                    .filter(|message| contains_lowercased(&message.body, &needle))
                     .count();
                 Ok(serde_json::json!({"matches": matches}))
             }
             "archive" => {
-                self.require_demo_or_fake("archive")?;
+                self.require_demo("archive")?;
                 let chat_id = request["chat_id"]
                     .as_u64()
                     .ok_or("archive needs a chat_id")?;
@@ -22941,7 +25972,7 @@ impl Shell {
                 }
                 self.backend
                     .set_archived(id, archived)
-                    .map_err(|error| error.to_string())?;
+                    .map_err(|error| error.localized(self.locale))?;
                 if archived && self.open_chat == Some(id) {
                     // Archiving the open chat closes the
                     // pane, the row menu rule.
@@ -22959,37 +25990,13 @@ impl Shell {
                 Ok(serde_json::json!({"chat_id": chat_id, "archived": archived}))
             }
             "send_text" => {
-                self.require_demo_or_fake("send_text")?;
-                let chat_id = request["chat_id"]
-                    .as_u64()
-                    .ok_or("send_text needs a chat_id")?;
-                let text = request["text"].as_str().ok_or("send_text needs text")?;
-                if text.is_empty() || text.len() > 4096 {
-                    return Err("text must be 1 to 4096 bytes".to_owned());
-                }
-                // Fake-backend live mode only: demo mode
-                // has no backend session to answer, and a
-                // real account is refused by the gate
-                // above, the egui rule.
-                if self.mode != ShellMode::Live {
-                    return Err("send_text needs a fake-backend live session".to_owned());
-                }
-                let id = ChatId(u32::try_from(chat_id).map_err(|_| {
-                    format!("no chat with id {chat_id} in the list")
-                })?);
-                if self.view.chat(id).is_none() {
-                    return Err(format!("no chat with id {chat_id} in the list"));
-                }
-                self.backend
-                    .send_message(id, text, None, &[])
-                    .map_err(|error| error.to_string())?;
-                self.drain_backend_events();
-                self.refresh_view();
-                if self.open_chat == Some(id) {
-                    self.refresh_rows(RowsRefresh::Append);
-                }
-                cx.notify();
-                Ok(serde_json::json!({"chat_id": chat_id, "sent": true}))
+                self.require_demo("send_text")?;
+                // No fake-backend live session stands
+                // behind this shell and demo mode has no
+                // backend session to answer, so the action
+                // refuses by name instead of painting a
+                // sent state nothing carried (item 108).
+                Err("send_text is not available in the GPUI shell; no fake-backend live session stands behind it".to_owned())
             }
             "assert_state" => {
                 let field = request["field"]
@@ -23306,6 +26313,28 @@ impl Shell {
             cx.notify();
             return;
         }
+        // A click on a bug center or update dialog
+        // control moves the ring to it, the surface
+        // panel rule, only while that modal stands on
+        // top of the deferred stack: a crash dialog
+        // over the center keeps its own ring.
+        match escape_layer(self.escape_stack()) {
+            Some(EscapeLayer::BugCenter) => {
+                if let Some(stop) =
+                    self.bug_focus_stops.iter().find(|stop| stop.action == action)
+                {
+                    self.focus_stop = Some(stop.entry.id.clone());
+                }
+            }
+            Some(EscapeLayer::UpdateDialog) => {
+                if let Some(stop) =
+                    self.update_focus_stops.iter().find(|stop| stop.action == action)
+                {
+                    self.focus_stop = Some(stop.entry.id.clone());
+                }
+            }
+            _ => {}
+        }
         match action {
             ConnectAction::Back => {
                 // Back from an added account's pairing
@@ -23356,7 +26385,7 @@ impl Shell {
                     // search field, the egui combobox
                     // rule, so typing filters at once.
                     self.text_target = TextTarget::CountrySearch;
-                    self.focus_stop = Some("connect-country-search".to_owned());
+                    self.focus_stop = Some("connect-country-search".into());
                     self.pending_focus = PendingFocus::Shell;
                 } else {
                     // Closing the picker under its search
@@ -23365,7 +26394,7 @@ impl Shell {
                     // never walks from a stop that left.
                     self.settle_connect_text_target();
                     if self.focus_stop.as_deref() == Some("connect-country-search") {
-                        self.focus_stop = Some("connect-phone".to_owned());
+                        self.focus_stop = Some("connect-phone".into());
                     }
                 }
                 cx.notify();
@@ -23396,7 +26425,7 @@ impl Shell {
                 self.phone_form.picker_query.clear();
                 self.phone_form.countries = country_options("");
                 self.text_target = TextTarget::PhoneNumber;
-                self.focus_stop = Some("connect-phone".to_owned());
+                self.focus_stop = Some("connect-phone".into());
                 cx.notify();
             }
             ConnectAction::RequestPairCode => {
@@ -23410,14 +26439,17 @@ impl Shell {
                     cx.notify();
                     return;
                 }
-                let national: String =
-                    self.phone_form.national_number.chars().filter(char::is_ascii_digit).collect();
-                if national.is_empty() {
-                    self.settle_connect_text_target();
-                    let strings = self.connect_strings();
-                    self.toast(ToastKind::Info, strings.enter_number_first, None, cx);
+                if !connect::pair_code_request_enabled(&self.phone_form) {
+                    // Enter in the number field dispatches
+                    // here directly, past the disabled Next
+                    // pill, so the zero-digit rest holds in
+                    // the handler too: no request and no
+                    // toast, and the keyboard stays in the
+                    // field with its focus stop untouched.
                     return;
                 }
+                let national: String =
+                    self.phone_form.national_number.chars().filter(char::is_ascii_digit).collect();
                 let phone = core::countries::compose_number(&self.phone_form.dial_code, &national);
                 match self.backend.request_pair_code(&phone) {
                     Ok(()) => {
@@ -23446,7 +26478,7 @@ impl Shell {
                         // settle only re-homes a search
                         // whose picker no longer stands.
                         self.settle_connect_text_target();
-                        self.toast(ToastKind::Error, error.to_string(), None, cx);
+                        self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                     }
                 }
             }
@@ -23499,7 +26531,7 @@ impl Shell {
             ConnectAction::ConfirmPasskey => {
                 if self.platform.connect.can_confirm_passkey() {
                     if let Err(error) = self.backend.confirm_passkey_link() {
-                        self.settle_passkey_confirm_failure(&error.to_string());
+                        self.settle_passkey_confirm_failure(&error.localized(self.locale));
                     }
                 }
                 cx.notify();
@@ -23564,7 +26596,7 @@ impl Shell {
                 match connect::banner_retry(&self.connection) {
                     connect::BannerRetry::Reconnect => {
                         if let Err(error) = self.backend.reconnect() {
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         } else {
                             cx.notify();
                         }
@@ -23578,7 +26610,7 @@ impl Shell {
                 cx.notify();
             }
             ConnectAction::UpdateLater => {
-                self.update_dialog_open = false;
+                self.close_update_dialog();
                 cx.notify();
             }
             ConnectAction::UpdatePrimary => match self.platform.update.phase {
@@ -23851,6 +26883,122 @@ impl Shell {
         }
     }
 
+    /// Capture the stop a popover opening takes the
+    /// ring from, for the close to hand it back. A
+    /// ring already standing on a popover stop keeps
+    /// the return that popover captured: the generic
+    /// menu and attach stops name no painted control
+    /// once their popover closes, so capturing one
+    /// would strand the return on a dead stop when a
+    /// menu swaps for the picker or a checklist swaps
+    /// for its row menu. A picker stop is painted
+    /// while its picker stands under the new popover,
+    /// so it captures like any body stop and the
+    /// picker trap resumes on the close.
+    fn capture_popover_return(&mut self) {
+        if !matches!(
+            self.focus_stop.as_deref(),
+            Some("shell-menu" | "media-attach" | "media-picker-panel")
+        ) {
+            self.focus_return = self.focus_stop.clone();
+        }
+    }
+
+    /// Hand the ring back to the stop that opened the
+    /// standing popover, the modal close rule: real
+    /// focus follows it to the composer entity when
+    /// the return names the composer, and to the shell
+    /// root for every other stop.
+    fn restore_popover_focus(&mut self) {
+        self.focus_stop = restored_focus(self.focus_return.take(), self.focus_stop.take());
+        self.pending_focus = if self.focus_stop.as_deref() == Some("composer") {
+            PendingFocus::Composer
+        } else {
+            PendingFocus::Shell
+        };
+    }
+
+    /// Close the composer picker and hand focus back
+    /// through the single shared return slot, the
+    /// toggle and Escape exits alike. The slot bounds
+    /// the return: a nested popover or modal chain
+    /// that captured or took the slot since the picker
+    /// opened decides where the ring lands, so the
+    /// opener is the return only while no later
+    /// capture overwrote it.
+    fn close_emoji_panel(&mut self) {
+        if !self.emoji_open {
+            return;
+        }
+        self.emoji_open = false;
+        if self.text_target == TextTarget::PickerSearch {
+            self.text_target = TextTarget::None;
+        }
+        self.restore_popover_focus();
+    }
+
+    /// Close the channel or list create picker the
+    /// same way, its pick and Escape exits alike.
+    fn close_channels_emoji_panel(&mut self) {
+        if !self.channels_emoji_open && !self.lists_emoji_open {
+            return;
+        }
+        self.channels_emoji_open = false;
+        self.lists_emoji_open = false;
+        if self.text_target == TextTarget::PickerSearch {
+            self.text_target = TextTarget::None;
+        }
+        self.restore_popover_focus();
+    }
+
+    /// Hand typing and the ring to the composer after
+    /// a conversation picker pick, the one landing
+    /// every glyph, sticker and GIF pick shares. The
+    /// picker search edit ends with it, so typing
+    /// cannot answer the search behind the ring, and
+    /// real focus follows the ring to the composer
+    /// entity on the next frame, the same focus the
+    /// glyph insert takes. Tab from there re-enters
+    /// the standing picker trap at its first stop and
+    /// Shift+Tab at its last, the registry rule for a
+    /// ring outside the trapping group.
+    fn picker_pick_to_composer(&mut self) {
+        if self.text_target == TextTarget::PickerSearch {
+            self.text_target = TextTarget::None;
+        }
+        if self.media_focused == Some(media::FieldId::PickerSearch) {
+            self.media_focused = None;
+        }
+        self.focus_stop = Some("composer".into());
+        self.pending_focus = PendingFocus::Composer;
+    }
+
+    /// Close the composer picker on a sticker or GIF
+    /// send, landing on the composer instead of the
+    /// opener the toggle and Escape exits restore:
+    /// the send already answered the pick, so typing
+    /// continues where the next message starts. The
+    /// captured return drops with the close instead
+    /// of standing stale for a later popover, and the
+    /// collected picker stops clear with the panel
+    /// they painted.
+    fn close_emoji_panel_to_composer(&mut self) {
+        if !self.emoji_open {
+            return;
+        }
+        self.emoji_open = false;
+        if self.lists_emoji_open || self.channels_emoji_open {
+            // A create-page picker stands over the
+            // conversation one and keeps its own trap
+            // and return; the send closes only the
+            // covered panel behind it.
+            return;
+        }
+        self.picker_focus_stops.clear();
+        self.focus_return = None;
+        self.picker_pick_to_composer();
+    }
+
     fn attach_requested(&mut self, cx: &mut Context<Self>) {
         // The menu hangs off the composer and its
         // picks stage into the tray beside it, so
@@ -23871,9 +27019,21 @@ impl Shell {
             return;
         }
         self.end_caption_edit();
+        // A second press dismisses, the native
+        // toggle: the composer button and Alt+A
+        // answer through this one door, so neither
+        // reopens the standing menu over itself.
+        // The ring returns where the opening press
+        // took it from, the Escape rule.
+        if self.attach_state.open {
+            self.attach_state.close();
+            self.restore_popover_focus();
+            cx.notify();
+            return;
+        }
         self.attach_state.open_first(self.attach_disabled());
-        self.focus_return = self.focus_stop.clone();
-        self.focus_stop = Some("media-attach".to_owned());
+        self.capture_popover_return();
+        self.focus_stop = Some("media-attach".into());
         self.pending_focus = PendingFocus::Shell;
         cx.notify();
     }
@@ -23885,8 +27045,16 @@ impl Shell {
     /// while the column paints; a picker standing
     /// where the column stopped painting closes.
     fn open_emoji_panel(&mut self, tab: PickerTab, cx: &mut Context<Self>) {
+        // The picker and the attach menu never
+        // stack, the native mutual exclusion: the
+        // emoji door dismisses a standing attach
+        // menu instead of painting over it, and a
+        // stale menu beside an unpainted column
+        // closes with the picker it would cover.
+        let attach_stood = self.attach_state.open;
+        self.attach_state.close();
         if !self.conversation_painted() {
-            if self.emoji_open {
+            if self.emoji_open || attach_stood {
                 self.emoji_open = false;
                 cx.notify();
             }
@@ -23897,6 +27065,13 @@ impl Shell {
             self.refresh_sticker_packs();
             self.refresh_local_gifs();
         }
+        if tab == PickerTab::Stickers {
+            // The by-hash scan reads once per picker
+            // opening on the stickers tab, the egui
+            // opening rule, and the missing bytes plan
+            // under their budget from there.
+            self.refresh_synced_stickers(true);
+        }
         // A fresh opening starts unfiltered, the egui
         // rule; a door that only moves the standing
         // picker to another tab clears the query the
@@ -23905,6 +27080,18 @@ impl Shell {
             picker_tab_switch(&mut self.picker_state, tab);
         } else {
             picker_fresh_opening(&mut self.picker_state, tab);
+            // The trap takes the keyboard on a fresh
+            // opening, the modal rule: capture the
+            // opener for the close, land the ring on
+            // the first painted stop, and take real
+            // focus from the composer entity so Tab,
+            // Enter and Escape answer the picker. A
+            // standing attach menu dismissed above
+            // keeps its captured return through the
+            // capture guard.
+            self.capture_popover_return();
+            self.focus_stop = Some("media-picker-tab-0".into());
+            self.pending_focus = PendingFocus::Shell;
         }
         self.emoji_open = true;
         cx.notify();
@@ -23952,7 +27139,12 @@ impl Shell {
                 self.start_recording_timer(cx);
                 cx.notify();
             }
-            Err(message) => self.toast(ToastKind::Error, message, None, cx),
+            Err(message) => self.toast(
+                ToastKind::Error,
+                voice::failure_text(message, self.locale).to_owned(),
+                None,
+                cx,
+            ),
         }
     }
 
@@ -24098,6 +27290,12 @@ impl Shell {
         // The send disc blurs a caption re-armed
         // beside the bar, the funnel rule.
         self.leave_caption_edit("composer");
+        // Both halves must stand before either is taken:
+        // taking the state alone would drop the take and
+        // leave the peer recording state standing.
+        if self.recording.is_none() || self.recorder.is_none() {
+            return;
+        }
         let Some(state) = self.recording.take() else { return };
         let Some(recorder) = self.recorder.take() else { return };
         self.recording_press_at = None;
@@ -24129,10 +27327,20 @@ impl Shell {
                         self.refresh_rows(RowsRefresh::Append);
                         conversation::scroll_to_bottom(&self.list_state);
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
-            Err(message) => self.toast(ToastKind::Error, message, None, cx),
+            Err(message) => self.toast(
+                ToastKind::Error,
+                voice::failure_text(message, self.locale).to_owned(),
+                None,
+                cx,
+            ),
         }
         cx.notify();
     }
@@ -24250,7 +27458,7 @@ impl Shell {
             Err(error) => {
                 self.voice_wanted = None;
                 self.voice_pending_seek = None;
-                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
             }
         }
     }
@@ -24272,7 +27480,12 @@ impl Shell {
             Ok(pcm) => std::sync::Arc::from(pcm),
             Err(message) => {
                 self.voice_wanted = None;
-                self.toast(ToastKind::Info, message, None, cx);
+                self.toast(
+                    ToastKind::Info,
+                    voice::failure_text(message, self.locale).to_owned(),
+                    None,
+                    cx,
+                );
                 return;
             }
         };
@@ -24287,14 +27500,28 @@ impl Shell {
                 }
                 self.voice_player = Some((id, player));
                 self.voice_wanted = Some(id);
-                let _ = self.backend.mark_voice_played(id);
+                // The played receipt is a voice note's
+                // alone: hearing an audio file receipts
+                // nothing, the egui audio card rule.
+                if self
+                    .model()
+                    .message(id)
+                    .is_some_and(|message| message.kind == crate::model::MessageKind::Voice)
+                {
+                    let _ = self.backend.mark_voice_played(id);
+                }
                 self.drain_backend_events();
                 self.start_voice_timer(cx);
                 self.refresh_rows(RowsRefresh::Remeasure);
             }
             Err(message) => {
                 self.voice_wanted = None;
-                self.toast(ToastKind::Info, message, None, cx);
+                self.toast(
+                    ToastKind::Info,
+                    voice::failure_text(message, self.locale).to_owned(),
+                    None,
+                    cx,
+                );
             }
         }
         cx.notify();
@@ -24547,7 +27774,12 @@ impl Shell {
                                     composer.set_text(&text, cx);
                                     composer.restore_mentions(&mentions);
                                 });
-                                self.toast(ToastKind::Error, error.to_string(), None, cx);
+                                self.toast(
+                                    ToastKind::Error,
+                                    error.localized(self.locale),
+                                    None,
+                                    cx,
+                                );
                             }
                         }
                     }
@@ -24583,7 +27815,7 @@ impl Shell {
                                 composer.set_text(&text, cx);
                                 composer.restore_mentions(&mentions);
                             });
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 } else if let Some(id) = self.open_chat {
@@ -24641,7 +27873,7 @@ impl Shell {
                                 composer.set_text(&text, cx);
                                 composer.restore_mentions(&mentions);
                             });
-                            self.toast(ToastKind::Error, error.to_string(), None, cx);
+                            self.toast(ToastKind::Error, error.localized(self.locale), None, cx);
                         }
                     }
                 }
@@ -24678,7 +27910,7 @@ impl Shell {
                     self.open_emoji_panel(PickerTab::Emoji, cx);
                 } else {
                     self.leave_caption_edit("composer");
-                    self.emoji_open = false;
+                    self.close_emoji_panel();
                     cx.notify();
                 }
             }
@@ -24822,7 +28054,7 @@ impl Shell {
             ShortcutAction::AttachOptions => self.attach_requested(cx),
             ShortcutAction::EmojiPanel => {
                 if self.emoji_open {
-                    self.emoji_open = false;
+                    self.close_emoji_panel();
                     cx.notify();
                 } else {
                     self.open_emoji_panel(PickerTab::Emoji, cx);
@@ -24883,10 +28115,34 @@ impl Shell {
     /// way leaves fullscreen with it, like the close
     /// button does. Returns whether a layer consumed it.
     fn gallery_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        let overflow_was_open = self
+            .gallery_state
+            .viewer
+            .as_ref()
+            .is_some_and(|viewer| viewer.overflow_open);
+        let menu_was_open = self.gallery_state.menu_for.is_some();
         let viewer_was_open = self.gallery_state.viewer.is_some();
         let peeled = self.gallery_state.escape();
-        if peeled && viewer_was_open && self.gallery_state.viewer.is_none() {
+        if peeled && overflow_was_open && self.gallery_state.viewer.is_some() {
+            // The sheet peeled: a ring on its rows hands
+            // back to the overflow button that opened it.
+            if self.focus_stop.as_deref().is_some_and(|stop| {
+                self.gallery_viewer_overflow_focus_stops
+                    .iter()
+                    .any(|candidate| &*candidate.id == stop)
+            }) {
+                self.focus_stop = Some("media-viewer-overflow".into());
+                self.pending_focus = PendingFocus::Shell;
+            }
+        } else if peeled && menu_was_open && self.gallery_state.menu_for.is_none() {
+            self.restore_gallery_menu_focus();
+        } else if peeled && viewer_was_open && self.gallery_state.viewer.is_none() {
             self.exit_window_fullscreen(cx);
+            // The viewer peeled: focus returns to the
+            // stop that opened it, the close button's
+            // rule, instead of parking on the gallery.
+            self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+            self.pending_focus = PendingFocus::Shell;
         }
         peeled
     }
@@ -25034,7 +28290,7 @@ impl Shell {
                     // dialog that rode over a standing
                     // selection closes itself, not the
                     // picks.
-                    self.update_dialog_open = false;
+                    self.close_update_dialog();
                 }
                 EscapeLayer::CrashDialog => {
                     let _ = self.close_crash_dialog();
@@ -25051,6 +28307,7 @@ impl Shell {
                 }
                 EscapeLayer::MediaPicker => {
                     self.media_overlay = None;
+                    self.sticker_pack_view = None;
                     self.text_target = TextTarget::None;
                     self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
                 }
@@ -25087,21 +28344,26 @@ impl Shell {
                     self.escape_deep(cx);
                     return;
                 }
-                EscapeLayer::Menu => self.close_menu(),
+                EscapeLayer::Menu => {
+                    self.close_menu();
+                    self.pending_focus = if self.focus_stop.as_deref() == Some("composer") {
+                        PendingFocus::Composer
+                    } else {
+                        PendingFocus::Shell
+                    };
+                }
                 EscapeLayer::AccountMenu => {
                     self.close_account_switcher();
                 }
                 EscapeLayer::AttachMenu => {
                     self.attach_state.close();
-                    self.focus_stop = self.focus_return.take().or_else(|| self.focus_stop.clone());
+                    self.restore_popover_focus();
                 }
                 EscapeLayer::ChannelsEmoji => {
-                    self.channels_emoji_open = false;
-                    self.lists_emoji_open = false;
+                    self.close_channels_emoji_panel();
                 }
                 EscapeLayer::EmojiPanel => {
-                    self.emoji_open = false;
-                    self.text_target = TextTarget::None;
+                    self.close_emoji_panel();
                 }
                 EscapeLayer::DebugInspector => {
                     self.close_debug_inspector();
@@ -25136,7 +28398,7 @@ impl Shell {
         );
         if self.settings_painted() && self.gradient_editor.is_some() {
             let editor = self.gradient_editor.take().expect("checked standing");
-            self.focus_stop = Some(gradient_row_stop(editor.from).to_owned());
+            self.focus_stop = Some(self.settings_ring_id(gradient_row_stop(editor.from)));
             if self.text_target == TextTarget::GradientStop {
                 self.text_target = TextTarget::None;
             }
@@ -25163,7 +28425,7 @@ impl Shell {
             self.phone_form.picker_open = false;
             self.settle_connect_text_target();
             if self.focus_stop.as_deref() == Some("connect-country-search") {
-                self.focus_stop = Some("connect-phone".to_owned());
+                self.focus_stop = Some("connect-phone".into());
             }
         } else if matches!(
             self.destination,
@@ -25183,8 +28445,9 @@ impl Shell {
             // One deep layer peeled; see `escape_deep`.
             return;
         } else if self.gallery_painted() && self.gallery_escape(cx) {
-            // Menu, viewer, then selection unwind inside
-            // the gallery before the destination itself.
+            // Overflow sheet, menu, viewer, then
+            // selection unwind inside the gallery before
+            // the destination itself.
             // A viewer that just closed drops its player
             // and pump with it.
             if self.gallery_state.viewer.is_none() {
@@ -25202,7 +28465,7 @@ impl Shell {
                 conversation::selection_control_action(stop).is_some()
                     || conversation::selection_pick_id(stop).is_some()
             }) {
-                self.focus_stop = Some("conversation".to_owned());
+                self.focus_stop = Some("conversation".into());
             }
             self.refresh_rows(RowsRefresh::Remeasure);
         } else if self.panel_is(Destination::Chats)
@@ -25219,7 +28482,7 @@ impl Shell {
             // holds the picks instead of dropping them
             // behind it.
             self.chat_selection = None;
-            self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+            self.focus_stop = Some(chat_list::FOCUS_LIST.into());
         } else if self.panel_is(Destination::Chats) && search_step.is_some() {
             // The egui two-step way out of search: a live
             // query clears first and the press goes no
@@ -25245,7 +28508,7 @@ impl Shell {
                         self.focus_stop.as_deref(),
                         Some(chat_list::FOCUS_SEARCH_CLEAR | chat_list::FOCUS_EMPTY_LINK)
                     ) {
-                        self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+                        self.focus_stop = Some(chat_list::FOCUS_LIST.into());
                     }
                 }
                 Some(chat_list::SearchEscape::SurrenderEdit) => {
@@ -25254,7 +28517,7 @@ impl Shell {
                         self.focus_stop.as_deref(),
                         Some(chat_list::FOCUS_SEARCH | chat_list::FOCUS_SEARCH_CLEAR)
                     ) {
-                        self.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+                        self.focus_stop = Some(chat_list::FOCUS_LIST.into());
                     }
                 }
                 None => {}
@@ -25402,7 +28665,7 @@ impl Shell {
         }
         match result {
             Ok(()) => self.toast_archived(vec![(id, was_archived)], !was_archived, cx),
-            Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+            Err(error) => self.toast(ToastKind::Info, error.localized(self.locale), None, cx),
         }
     }
 
@@ -25413,6 +28676,14 @@ impl Shell {
     /// composer keystrokes bubbling through the root are never
     /// stolen.
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Keyboard navigation makes focus visible on the
+        // bottom bar; every other press leaves the flag
+        // standing. Set before the layer branches so Tab
+        // and the arrows count wherever they land.
+        if focus_visible_key(event.keystroke.key.as_str()) && !self.focus_visible {
+            self.focus_visible = true;
+            cx.notify();
+        }
         // F9 toggles the performance overlay while debug
         // mode stands, the egui `record_debug_frame`
         // rule: a global press, answered before the gate,
@@ -25513,8 +28784,11 @@ impl Shell {
             // guard, an uncovered one peels the body
             // layers as the egui global rule does, and a
             // Tab under a deferred layer holds instead of
-            // landing focus behind its backdrop. Every
-            // other press stays the composer's.
+            // landing focus behind its backdrop, except
+            // under the status overlay, channels sheet, a
+            // trapping panel sheet or the emoji picker
+            // popover, whose trapped stops the walk lands
+            // on. Every other press stays the composer's.
             match event.keystroke.key.as_str() {
                 "escape" => {
                     // Escape still leaves settings when a
@@ -25533,6 +28807,16 @@ impl Shell {
                         self.pending_focus = PendingFocus::Shell;
                     }
                     self.escape(cx);
+                    cx.stop_propagation();
+                }
+                "tab"
+                    if matches!(
+                        escape_layer(self.escape_stack()),
+                        Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet)
+                    ) || self.sheet_focus_trap(escape_layer(self.escape_stack())).is_some()
+                        || self.modal_focus_trap(escape_layer(self.escape_stack())) =>
+                {
+                    self.walk_focus(event.keystroke.modifiers.shift, cx);
                     cx.stop_propagation();
                 }
                 "tab" if escape_layer(self.escape_stack()).is_some() => {
@@ -25611,7 +28895,7 @@ impl Shell {
                 "enter" | "space" if !text_focused => self
                     .focus_stop
                     .as_deref()
-                    .and_then(|id| self.editor_focus_stops.iter().find(|stop| stop.id == id))
+                    .and_then(|id| self.editor_focus_stops.iter().find(|stop| &*stop.id == id))
                     .map(|stop| stop.action),
                 _ => None,
             };
@@ -25715,7 +28999,7 @@ impl Shell {
                         cx.notify();
                     }
                     MessageInfoKey::FocusClose => {
-                        self.focus_stop = Some(FOCUS_MESSAGE_INFO_CLOSE.to_owned());
+                        self.focus_stop = Some(FOCUS_MESSAGE_INFO_CLOSE.into());
                         self.pending_focus = PendingFocus::Shell;
                         cx.notify();
                     }
@@ -25726,7 +29010,9 @@ impl Shell {
             return;
         }
 
-        // The choice dialog walks its rows (cancel last)
+        // The choice dialog walks its rows (cancel last
+        // where one stands; the list sheet walks its
+        // pickable rows alone, it carries no cancel row)
         // on Up, Down and Tab; Enter picks the washed row.
         let msg_choice =
             if top_layer == Some(EscapeLayer::MsgChoice) { self.msg_choice } else { None };
@@ -25737,6 +29023,20 @@ impl Shell {
                         usize::from(everyone) + usize::from(for_me) + 1
                     }
                     MsgChoice::PinDuration { .. } | MsgChoice::MuteDuration { .. } => 4,
+                    MsgChoice::ListPick { chat_id, message_id } => self
+                        .list_sheet_message(chat_id, message_id)
+                        .and_then(|message| match message.interactive {
+                            Some(crate::model::InteractiveMessage::List { sections, .. }) => {
+                                Some(
+                                    sections
+                                        .iter()
+                                        .map(|section| section.rows.len())
+                                        .sum::<usize>(),
+                                )
+                            }
+                            _ => None,
+                        })
+                        .unwrap_or(0),
                 };
                 match nav {
                     NavKey::Down | NavKey::Tab | NavKey::Right => {
@@ -25811,14 +29111,12 @@ impl Shell {
             return;
         }
 
-        // A pointer-opened menu with no row or strip
-        // highlight leaves Tab, Shift+Tab, Home and End
-        // to the surface behind it, the egui menu rule:
-        // the menu state answers None for those keys
-        // and the press falls through to the chat-list
-        // walk and the focus registry below instead of
-        // being held.
-        let mut menu_fallthrough = false;
+        // The standing menu traps the keyboard, the
+        // modal rule: Tab and Shift+Tab cycle its rows
+        // from a pointer open too, Enter dispatches
+        // the washed row, and Escape closes back to
+        // the opener. No press walks the surface
+        // behind it while it stands on top.
         let menu = if top_layer == Some(EscapeLayer::Menu) { self.menu } else { None };
         if let Some(kind) = menu {
             if let Some(nav) = nav {
@@ -25868,7 +29166,20 @@ impl Shell {
                     }
                     _ => {}
                 }
-                if matches!(nav, NavKey::Up | NavKey::Down) {
+                if matches!(
+                    nav,
+                    NavKey::Up
+                        | NavKey::Down
+                        | NavKey::Tab
+                        | NavKey::BackTab
+                        | NavKey::Home
+                        | NavKey::End
+                ) {
+                    // The trap keys leave the strip for
+                    // the rows, the arrows' rule: Tab
+                    // enters at the first row and
+                    // Shift+Tab at the last instead of
+                    // holding on the washed strip cell.
                     self.strip_highlight = None;
                 }
                 // The row menu's submenu keyboard: Right
@@ -25935,6 +29246,12 @@ impl Shell {
                     primitives::MenuOutcome::Picked(index) => self.on_menu_pick(index, cx),
                     primitives::MenuOutcome::Closed => {
                         self.close_menu();
+                        self.pending_focus =
+                            if self.focus_stop.as_deref() == Some("composer") {
+                                PendingFocus::Composer
+                            } else {
+                                PendingFocus::Shell
+                            };
                         cx.notify();
                     }
                     primitives::MenuOutcome::Highlighted => {
@@ -25948,12 +29265,8 @@ impl Shell {
                     primitives::MenuOutcome::None => {}
                 }
                 self.context_menu_state.menu.highlighted = self.menu_state.highlighted;
-                if menu_none_falls_through(nav, outcome, self.strip_highlight) {
-                    menu_fallthrough = true;
-                } else {
-                    cx.stop_propagation();
-                    return;
-                }
+                cx.stop_propagation();
+                return;
             } else {
                 return;
             }
@@ -25999,13 +29312,24 @@ impl Shell {
             // its cause fires nothing.
             let empty_link_action = (self.focus_stop.as_deref()
                 == Some(chat_list::FOCUS_EMPTY_LINK))
-            .then(|| chat_list::empty_link(self.model(), self.locale).map(|(_, action)| action))
+            .then(|| {
+                chat_list::empty_link(
+                    self.model(),
+                    self.locale,
+                    self.chat_list_loading().is_some(),
+                )
+                .map(|(_, action)| action)
+            })
             .flatten();
             if let Some(action) =
                 self.focus_stop.as_deref().and_then(chat_list::control_action).or(empty_link_action)
             {
                 if self.focus_stop.as_deref().is_some_and(|stop| {
-                    chat_list_control_answers(stop, self.model().filter() == ChatFilter::Archived)
+                    chat_list_control_answers(
+                        stop,
+                        self.model().filter() == ChatFilter::Archived,
+                        chat_list_mobile_panel(self.platform.mode, self.platform.window.width),
+                    )
                 }) {
                     self.on_chat_list_action(action, cx);
                     cx.stop_propagation();
@@ -26114,14 +29438,13 @@ impl Shell {
         // itself paints, so a standing chat-list focus
         // stop never walks, opens, toggles or menus a
         // row behind a picker, menu or dialog, nor off
-        // the single-pane conversation page. The one
-        // exception is Home and End falling through a
-        // pointer-opened menu with no highlight, which
-        // keep their list meaning while the menu stands.
+        // the single-pane conversation page: the
+        // standing menu traps Home and End on its own
+        // rows above, pointer-opened included.
         let modifiers = event.keystroke.modifiers;
         let bare = !modifiers.shift && !modifiers.control && !modifiers.alt && !modifiers.platform;
         if self.destination == Destination::Chats
-            && (top_layer.is_none() || (menu_fallthrough && matches!(key, "home" | "end")))
+            && top_layer.is_none()
             && chat_list_keyboard_answers(panel_painted, self.chat_list_overlay())
             && ((bare
                 && self.focus_stop.as_deref() == Some("chat-list")
@@ -26164,7 +29487,10 @@ impl Shell {
             let page = rowmenu::page_rows(
                 self.chat_list_state.rows_top().unwrap_or(0.0),
                 list_bottom,
-                chat_list::ROW_H,
+                chat_list::row_h(chat_list_mobile_panel(
+                    self.platform.mode,
+                    self.platform.window.width,
+                )),
             );
             let delta = match key {
                 "down" => Some(1),
@@ -26177,7 +29503,7 @@ impl Shell {
                 if let Some(target) = rowmenu::focus_target(current, visible.len(), delta, page) {
                     self.chat_list_state.focused = Some(visible[target]);
                     self.chat_list_state.reveal(target);
-                    self.focus_stop = Some("chat-list".to_owned());
+                    self.focus_stop = Some("chat-list".into());
                     if self.text_target == TextTarget::ChatSearch {
                         self.text_target = TextTarget::None;
                     }
@@ -26190,7 +29516,7 @@ impl Shell {
                 let target = if key == "home" { 0 } else { visible.len() - 1 };
                 self.chat_list_state.focused = Some(visible[target]);
                 self.chat_list_state.reveal(target);
-                self.focus_stop = Some("chat-list".to_owned());
+                self.focus_stop = Some("chat-list".into());
                 cx.notify();
                 cx.stop_propagation();
                 return;
@@ -26250,7 +29576,13 @@ impl Shell {
                     let y = self
                         .chat_list_state
                         .row_bottom(id)
-                        .unwrap_or(top + (index as f32 + 1.0) * chat_list::ROW_H);
+                        .unwrap_or(
+                            top + (index as f32 + 1.0)
+                                * chat_list::row_h(chat_list_mobile_panel(
+                                    self.platform.mode,
+                                    self.platform.window.width,
+                                )),
+                        );
                     self.open_row_menu(id, rail + 16.0 + 52.0, y, cx);
                     cx.stop_propagation();
                     return;
@@ -26270,6 +29602,106 @@ impl Shell {
                 cx.stop_propagation();
             }
             return;
+        }
+
+        // The gallery item menu and the viewer overflow
+        // sheet walk their rows on the trap arrows, the
+        // standing menu rule: Up and Down cycle, Home
+        // and End land on the first and last row, and a
+        // ring on the opener enters at an end. Only
+        // while the gallery paints with no deferred
+        // layer over it, so a covering layer holds the
+        // press instead.
+        if top_layer.is_none()
+            && self.gallery_painted()
+            && matches!(key, "up" | "down" | "home" | "end")
+        {
+            let overflow_open = self
+                .gallery_state
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| viewer.overflow_open);
+            let stops: &[media::FocusStop] = if overflow_open {
+                &self.gallery_viewer_overflow_focus_stops
+            } else if self.gallery_state.menu_for.is_some()
+                && self.gallery_state.viewer.is_none()
+            {
+                &self.gallery_menu_focus_stops
+            } else {
+                &[]
+            };
+            if let Some(next) = gallery_menu_step(self.focus_stop.as_deref(), stops, key) {
+                self.focus_stop = Some(next);
+                self.pending_focus = PendingFocus::Shell;
+                self.end_gallery_search_edit();
+                cx.notify();
+                cx.stop_propagation();
+                return;
+            }
+        }
+
+        // The seek ring owns the slider keys on either
+        // viewer stage: Left and Right step the
+        // position and Home and End reach the ends
+        // instead of stepping the viewer or the run,
+        // the egui slider rule. A stream with no
+        // duration asks for nothing and the viewer's
+        // own keys keep the press, as does a sheet
+        // standing over the stage, whose trap names
+        // its own rows instead.
+        if matches!(key, "left" | "right" | "home" | "end")
+            && self.focus_stop.as_deref() == Some("video-transport-seek")
+        {
+            let overflow_open = self
+                .gallery_state
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| viewer.overflow_open);
+            if top_layer.is_none()
+                && self.gallery_state.viewer.is_some()
+                && !overflow_open
+                && !self.viewer_gif_loop()
+            {
+                let target = self.conv_video.as_ref().and_then(|stage| {
+                    let transport = stage.transport();
+                    video_stage::seek_key_target(
+                        key,
+                        transport.position_secs,
+                        transport.duration_secs,
+                    )
+                });
+                if let Some(target) = target {
+                    self.on_media_action(
+                        MediaAction::ViewerTransport(video_stage::TransportAction::Seek(target)),
+                        cx,
+                    );
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+            if top_layer == Some(EscapeLayer::StatusOverlay)
+                && self.status_state.viewer.is_some()
+                && status_sublayer(&self.status_state).is_none()
+                && self.text_target != TextTarget::Status(status::Field::Reply)
+            {
+                let target = self
+                    .status_video
+                    .as_ref()
+                    .filter(|stage| stage.has_frame())
+                    .and_then(|stage| {
+                        let transport = stage.transport();
+                        video_stage::seek_key_target(
+                            key,
+                            transport.position_secs,
+                            transport.duration_secs,
+                        )
+                    });
+                if let Some(target) = target {
+                    self.on_status_action(StatusAction::VideoSeek(target), cx);
+                    cx.stop_propagation();
+                    return;
+                }
+            }
         }
 
         // The gallery viewer is a body layer: it takes
@@ -26294,16 +29726,29 @@ impl Shell {
                         cx.stop_propagation();
                         return;
                     }
-                    ViewerKeyAction::TogglePlay => {
+                    ViewerKeyAction::TogglePlay
+                        if !self.focus_stop.as_deref().is_some_and(|stop| {
+                            self.gallery_viewer_focus_stops
+                                .iter()
+                                .chain(self.gallery_viewer_overflow_focus_stops.iter())
+                                .any(|candidate| &*candidate.id == stop)
+                        }) =>
+                    {
                         // Space and Enter toggle the real
                         // player, or fetch the shown video
                         // standing on its poster, and are
                         // consumed here so they never submit
-                        // a text field behind the viewer.
+                        // a text field behind the viewer. A
+                        // ring on a viewer control or an
+                        // overflow row falls through to the
+                        // surface activation below, so the
+                        // stop under the ring dispatches its
+                        // own action instead.
                         self.on_media_action(MediaAction::ViewerTogglePlay, cx);
                         cx.stop_propagation();
                         return;
                     }
+                    ViewerKeyAction::TogglePlay => {}
                     ViewerKeyAction::Escape => {
                         self.escape(cx);
                         cx.stop_propagation();
@@ -26379,7 +29824,7 @@ impl Shell {
             if let Some(action) = self
                 .focus_stop
                 .as_deref()
-                .and_then(|id| self.about_focus_stops.iter().find(|stop| stop.id == id))
+                .and_then(|id| self.about_focus_stops.iter().find(|stop| &*stop.id == id))
                 .map(|stop| stop.action)
             {
                 self.on_settings_action(action, cx);
@@ -26412,6 +29857,103 @@ impl Shell {
             }
         }
 
+        // The status author menu answers the Menu key
+        // and Shift+F10 on an author row or card focus
+        // stop, the chat list row menu's keyboard door:
+        // the mute menu is never right-click only. A
+        // deferred layer over the panel holds the press,
+        // and a stop that menus nothing keeps it.
+        if top_layer.is_none()
+            && self.destination == Destination::Surface(Surface::Status)
+            && media::is_item_menu_key(
+                key,
+                event.keystroke.modifiers.shift,
+                event.keystroke.modifiers.control,
+                event.keystroke.modifiers.alt,
+                event.keystroke.modifiers.platform,
+            )
+            && self.open_status_author_menu_from_focus(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
+        // The gallery item menu answers the Menu key
+        // and Shift+F10 on a cell or row focus stop,
+        // the status author menu's keyboard door. A
+        // deferred layer over the panel holds the
+        // press, and a stop that menus nothing keeps
+        // it.
+        if top_layer.is_none()
+            && self.destination == Destination::Surface(Surface::Media)
+            && media::is_item_menu_key(
+                key,
+                event.keystroke.modifiers.shift,
+                event.keystroke.modifiers.control,
+                event.keystroke.modifiers.alt,
+                event.keystroke.modifiers.platform,
+            )
+            && self.open_gallery_item_menu_from_focus(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
+        // A surface panel button stop dispatches Enter
+        // and Space ahead of any standing field edit,
+        // the settings rule: the stop under the ring
+        // always answers, never the field behind it.
+        // Field stops keep their text routing below
+        // while that field edits, and a deferred layer
+        // over the panel holds the press instead.
+        if top_layer.is_none()
+            && matches!(key, "enter" | "space")
+            && matches!(
+                self.destination,
+                Destination::Business
+                    | Destination::Surface(
+                        Surface::Status
+                        | Surface::Channels
+                        | Surface::Communities
+                        | Surface::Media
+                        | Surface::Calls
+                    )
+            )
+            && self.activate_surface_focus_stop(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
+        // A drawer button stop dispatches Enter
+        // and Space the same way while the drawer
+        // paints beside the panel, ahead of any
+        // standing field edit, whose own field stop
+        // keeps the press. A deferred layer over
+        // the drawer holds the press instead.
+        if top_layer.is_none()
+            && matches!(key, "enter" | "space")
+            && self.activate_drawer_focus_stop(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
+        // A modal surface stop over the panel dispatches
+        // the same way while its layer stands top: the
+        // status viewer and composer controls, the
+        // channels sheet rows and the trapping
+        // communities and calls sheet controls answer
+        // Enter and Space on the ring Tab trapped inside
+        // them, ahead of any standing field edit, whose
+        // own field stop keeps the press for its submit
+        // and typing.
+        if matches!(key, "enter" | "space") && self.activate_modal_surface_focus_stop(top_layer, cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
         // A painted field answers typing only while the
         // layer that owns it stands on top of the deferred
         // stack: a body field (the chat search, a panel
@@ -26429,11 +29971,12 @@ impl Shell {
         // the chat search never prunes the selection
         // behind a call. Escape still reaches `escape`,
         // which peels or holds at the covering layer, and
-        // Tab walks the registry only with no layer
-        // standing, the registry's stops naming the body
-        // behind every layer but the dialog, menu, choice,
-        // reaction and attach handlers above, which walk
-        // their own rows and already returned. The
+        // Tab walks the registry only where
+        // `tab_registry_answers` lets it, the stops naming
+        // the body behind every other layer but the
+        // dialog, menu, choice, reaction and attach
+        // handlers above, which trap their own rows and
+        // already returned. The
         // dictionary editor syncs per keystroke inside
         // the same gate.
         if self.text_target != TextTarget::None {
@@ -26442,6 +29985,10 @@ impl Shell {
                 top_layer,
                 self.profile_editor.about_dialog.is_some(),
                 self.channels_emoji_open || self.lists_emoji_open,
+                self.calls_state.sheet == calls::Sheet::InvitePicker
+                    && self.calls_state.active.is_some()
+                    && self.gate.is_none()
+                    && self.destination != Destination::Surface(Surface::Lock),
             );
             match key {
                 "escape" => self.escape(cx),
@@ -26457,9 +30004,21 @@ impl Shell {
                     cx.notify();
                     cx.stop_propagation();
                 }
+                // Tab walks out of a field the standing
+                // modal covers into that modal's trap: the
+                // edit behind the backdrop stays held, but
+                // the press itself belongs to the surface
+                // Escape would peel, not to the field.
                 "tab"
-                    if answers
-                        && (tab_registry_answers(top_layer, menu_fallthrough)
+                    if (answers
+                        || matches!(
+                            top_layer,
+                            Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet)
+                        )
+                        || self.sheet_focus_trap(top_layer).is_some()
+                        || self.modal_focus_trap(top_layer))
+                        && (tab_registry_answers(top_layer, self.modal_focus_trap(top_layer))
+                            || self.sheet_focus_trap(top_layer).is_some()
                             || top_layer == Some(EscapeLayer::PhotoEditor)) =>
                 {
                     self.walk_focus(event.keystroke.modifiers.shift, cx);
@@ -26497,7 +30056,7 @@ impl Shell {
             if let Some(stop) = self
                 .focus_stop
                 .as_deref()
-                .and_then(|id| self.settings_focus_stops.iter().find(|stop| stop.id == id))
+                .and_then(|id| self.settings_focus_stops.iter().find(|stop| &*stop.id == id))
                 .cloned()
             {
                 let action = if matches!(key, "enter" | "space") {
@@ -26526,13 +30085,15 @@ impl Shell {
             && self.text_target == TextTarget::None
             && !self.staged_sending
         {
-            let items: Vec<media::StagedItem> =
-                self.staged.iter().map(|entry| entry.item.clone()).collect();
             let delta = if key == "left" { -1 } else { 1 };
-            if let Some((id, _)) = self
-                .focus_stop
-                .as_deref()
-                .and_then(|stop| media::staged_reorder_target(&items, stop, delta))
+            if let Some((id, _)) = self.focus_stop.as_deref().and_then(|stop| {
+                media::staged_reorder_target_by(
+                    self.staged.iter().map(|entry| entry.item.id),
+                    self.staged.len(),
+                    stop,
+                    delta,
+                )
+            })
             {
                 self.on_media_action(MediaAction::MoveStaged(id, delta), cx);
                 cx.stop_propagation();
@@ -26574,6 +30135,22 @@ impl Shell {
             return;
         }
 
+        // Enter and Space activate the standing
+        // conversation accessory stop, the pinned
+        // banner and the recording, edit, reply and
+        // comment bar controls, the same picks their
+        // clicks fire. Only with no layer over them
+        // and no field edit standing, the nav rule
+        // above.
+        if matches!(key, "enter" | "space")
+            && top_layer.is_none()
+            && self.text_target == TextTarget::None
+            && self.activate_accessory_focus_stop(cx)
+        {
+            cx.stop_propagation();
+            return;
+        }
+
         // Enter and Space activate the standing toast
         // stop, its action or its close, the same picks
         // their clicks fire: the card floats over the
@@ -26608,8 +30185,13 @@ impl Shell {
 
         // Enter and Space activate the standing focus
         // stop on the connect, account and crash
-        // surfaces, the same action its click fires.
-        if matches!(key, "enter" | "space") && self.activate_focus_stop(cx) {
+        // surfaces, the same action its click fires,
+        // never behind the status overlay or channels
+        // sheet standing over them.
+        if matches!(key, "enter" | "space")
+            && !matches!(top_layer, Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet))
+            && self.activate_focus_stop(cx)
+        {
             cx.stop_propagation();
             return;
         }
@@ -26618,14 +30200,16 @@ impl Shell {
         // the composer stop hands real focus to the composer
         // entity, every other stop to the shell root. The
         // walk answers only with no deferred layer
-        // standing, for the reason above: a layer whose
+        // standing or inside a trapping surface's own
+        // stops, for the reason above: a layer whose
         // handler did not already take the press holds it
-        // instead of landing focus behind its backdrop.
-        // Tab falling through a pointer-opened menu with
-        // no highlight is the exception: the menu never
-        // took the press, so the surface order stands.
+        // instead of landing focus behind its backdrop,
+        // and a standing menu or attach menu traps Tab
+        // on its rows above, pointer-opened included.
         if key == "tab" {
-            if tab_registry_answers(top_layer, menu_fallthrough) {
+            if tab_registry_answers(top_layer, self.modal_focus_trap(top_layer))
+                || self.sheet_focus_trap(top_layer).is_some()
+            {
                 self.walk_focus(event.keystroke.modifiers.shift, cx);
             }
             cx.stop_propagation();
@@ -26701,7 +30285,7 @@ impl Shell {
         if let Some(entry) = next {
             let id = entry.id.clone();
             self.pending_focus =
-                if id == "composer" { PendingFocus::Composer } else { PendingFocus::Shell };
+                if &*id == "composer" { PendingFocus::Composer } else { PendingFocus::Shell };
             // Landing anywhere but the caption stop ends
             // the caption edit, the composer included:
             // while an album send stands, Send leaves the
@@ -26709,7 +30293,7 @@ impl Shell {
             // straight on the composer, and the edit must
             // not stand behind that ring.
             let (text_target, media_focused) =
-                caption_edit_after_landing(self.text_target, self.media_focused, &id);
+                caption_edit_after_landing(self.text_target, self.media_focused, &*id);
             self.text_target = text_target;
             self.media_focused = media_focused;
             // Tabbing onto a settings text field edits
@@ -26720,7 +30304,7 @@ impl Shell {
             // the standing settings field edit, so the
             // stop's Enter and Space dispatch instead of
             // typing into the field behind the ring.
-            if id == "photo-editor-text-draft" {
+            if &*id == "photo-editor-text-draft" {
                 // Landing on the editor's draft field
                 // edits it, so typing works from the
                 // keyboard alone.
@@ -26732,7 +30316,7 @@ impl Shell {
                 if self.text_target == TextTarget::PhotoEditorText {
                     self.text_target = TextTarget::None;
                 }
-            } else if id == "media-staged-caption" {
+            } else if &*id == "media-staged-caption" {
                 // Landing on the caption stop edits it,
                 // the editor draft field's shape, so
                 // typing and its Enter work from the
@@ -26744,10 +30328,191 @@ impl Shell {
                 // ended the caption edit above, so Enter
                 // and Space dispatch the stop instead of
                 // typing into the caption behind the ring.
-            } else if let Some(target) = settings_field_text_target(&id) {
+            } else if let Some(action) = self
+                .status_overlay_focus_stops
+                .iter()
+                .find(|stop| &*stop.id == &*id)
+                .map(|stop| stop.action.clone())
+            {
+                // Landing on a status overlay field edits
+                // it, so typing and its Enter work from
+                // the keyboard alone; landing on any other
+                // overlay stop ends the overlay field edit
+                // behind the ring, the editor draft rule,
+                // and the viewer stops pausing for a reply
+                // the ring already left.
+                match action {
+                    StatusAction::FocusField(field) => {
+                        self.text_target = TextTarget::Status(field);
+                        self.status_state.set_reply_focused(field == status::Field::Reply);
+                    }
+                    _ => {
+                        if matches!(self.text_target, TextTarget::Status(_)) {
+                            self.text_target = TextTarget::None;
+                        }
+                        self.status_state.set_reply_focused(false);
+                    }
+                }
+            } else if self.channels_sheet_focus_stops.iter().any(|stop| &*stop.id == &*id) {
+                // Landing on a channels sheet stop ends a
+                // channels field edit behind the sheet, so
+                // typing never answers the panel search
+                // under its backdrop.
+                if matches!(self.text_target, TextTarget::Channels(_)) {
+                    self.text_target = TextTarget::None;
+                }
+            } else if let Some(action) = self
+                .communities_sheet_focus_stops
+                .iter()
+                .find(|stop| &*stop.id == &*id)
+                .map(|stop| stop.action.clone())
+            {
+                // Landing on the join field edits it, so
+                // typing and its Enter work from the
+                // keyboard alone; landing on any other
+                // sheet stop ends the sheet field edit
+                // behind the ring, the status overlay rule.
+                match action {
+                    CommunitiesAction::FocusField(field) => {
+                        self.text_target = TextTarget::Communities(field);
+                        self.communities_state.focused = Some(field);
+                    }
+                    _ => {
+                        if matches!(self.text_target, TextTarget::Communities(_)) {
+                            self.text_target = TextTarget::None;
+                            self.communities_state.focused = None;
+                        }
+                    }
+                }
+            } else if let Some(action) = self
+                .calls_sheet_focus_stops
+                .iter()
+                .find(|stop| &*stop.id == &*id)
+                .map(|stop| stop.action.clone())
+            {
+                // Landing on a sheet field edits it, the
+                // communities sheet rule; landing on any
+                // other sheet stop ends the sheet field
+                // edit behind the ring.
+                match action {
+                    CallsAction::FocusField(field) => {
+                        self.text_target = TextTarget::Calls(field);
+                        self.calls_state.focused = Some(field);
+                    }
+                    _ => {
+                        if matches!(self.text_target, TextTarget::Calls(_)) {
+                            self.text_target = TextTarget::None;
+                            self.calls_state.focused = None;
+                        }
+                    }
+                }
+            } else if self
+                .gallery_menu_focus_stops
+                .iter()
+                .chain(self.gallery_viewer_focus_stops.iter())
+                .chain(self.gallery_viewer_overflow_focus_stops.iter())
+                .any(|stop| &*stop.id == &*id)
+            {
+                // Landing on a gallery menu, viewer or
+                // overflow stop ends the gallery search
+                // edit behind the trap, so typing never
+                // answers the pill under the layer.
+                self.end_gallery_search_edit();
+            } else if let Some(action) = self
+                .picker_focus_stops
+                .iter()
+                .find(|stop| &*stop.id == &*id)
+                .map(|stop| stop.action.clone())
+            {
+                // Landing on the picker search edits it,
+                // so typing works from the keyboard
+                // alone; landing on any other picker stop
+                // ends the search edit behind the ring,
+                // the media picker rule.
+                match action {
+                    MediaAction::FocusField(media::FieldId::PickerSearch) => {
+                        self.media_focused = Some(media::FieldId::PickerSearch);
+                        self.text_target = TextTarget::PickerSearch;
+                    }
+                    _ => {
+                        if self.text_target == TextTarget::PickerSearch {
+                            self.text_target = TextTarget::None;
+                            self.media_focused = None;
+                        }
+                    }
+                }
+            } else if let Some(action) = self
+                .media_overlay_focus_stops
+                .iter()
+                .chain(self.camera_focus_stops.iter())
+                .find(|stop| &*stop.id == &*id)
+                .map(|stop| stop.action.clone())
+            {
+                // Landing on a media picker field edits
+                // it, so typing and its Enter work from
+                // the keyboard alone; landing on any
+                // other picker or camera stop ends the
+                // picker field edit behind the ring, the
+                // status overlay rule.
+                match action {
+                    MediaAction::FocusField(field) => {
+                        self.media_focused = Some(field);
+                        self.text_target = match field {
+                            media::FieldId::LocationSearch => TextTarget::LocationSearch,
+                            media::FieldId::ContactSearch => TextTarget::ContactSearch,
+                            draft_field => TextTarget::Media(draft_field),
+                        };
+                    }
+                    _ => {
+                        if matches!(
+                            self.text_target,
+                            TextTarget::LocationSearch
+                                | TextTarget::ContactSearch
+                                | TextTarget::Media(_)
+                        ) {
+                            self.text_target = TextTarget::None;
+                            self.media_focused = None;
+                        }
+                    }
+                }
+            } else if let Some(action) = self
+                .bug_focus_stops
+                .iter()
+                .find(|stop| stop.entry.id == id)
+                .map(|stop| stop.action.clone())
+            {
+                // Landing on the bug search edits it;
+                // landing on any other center stop ends
+                // the search edit behind the ring.
+                match action {
+                    ConnectAction::FocusBugSearch => {
+                        self.text_target = TextTarget::BugSearch;
+                    }
+                    _ => {
+                        if self.text_target == TextTarget::BugSearch {
+                            self.text_target = TextTarget::None;
+                        }
+                    }
+                }
+            } else if self.update_focus_stops.iter().any(|stop| stop.entry.id == id) {
+                // Landing on an update dialog stop ends
+                // a bug or media field edit the dialog
+                // covers, so Enter and Space dispatch
+                // the stop instead of typing behind it.
+                if matches!(
+                    self.text_target,
+                    TextTarget::BugSearch
+                        | TextTarget::LocationSearch
+                        | TextTarget::ContactSearch
+                        | TextTarget::Media(_)
+                ) {
+                    self.text_target = TextTarget::None;
+                    self.media_focused = None;
+                }
+            } else if let Some(target) = settings_field_text_target(&*id) {
                 self.text_target = target;
             } else {
-                self.text_target = match id.as_str() {
+                self.text_target = match &*id {
                     "connect-phone" => TextTarget::PhoneNumber,
                     "connect-country-search" => TextTarget::CountrySearch,
                     "connect-passkey-pin" => TextTarget::PasskeyPin,
@@ -26758,15 +30523,25 @@ impl Shell {
                     // edit behind the ring, so its Enter
                     // and Space dispatch the stop.
                     _ if id.starts_with("message-selection-")
-                        || id == FOCUS_MESSAGE_INFO_CLOSE
-                        || id.starts_with("toast-") =>
+                        || &*id == FOCUS_MESSAGE_INFO_CLOSE
+                        || id.starts_with("toast-")
+                        || matches!(
+                            &*id,
+                            "pinned-banner"
+                                | "recording-pause"
+                                | "recording-cancel"
+                                | "recording-send"
+                                | "edit-cancel"
+                                | "reply-cancel"
+                                | "comment-cancel"
+                        ) =>
                     {
                         TextTarget::None
                     }
                     // Landing on the search pill edits it,
                     // the egui editor's Tab stop, so typing
                     // works from the keyboard alone.
-                    _ if id == chat_list::FOCUS_SEARCH => TextTarget::ChatSearch,
+                    _ if &*id == chat_list::FOCUS_SEARCH => TextTarget::ChatSearch,
                     _ if matches!(
                         self.text_target,
                         TextTarget::PhoneNumber
@@ -26795,10 +30570,10 @@ impl Shell {
             // Enter would toggle it unseen. The egui
             // focused bubble scrolls into view; the
             // reveal is the same one the jump paths use.
-            if id == chat_list::FOCUS_SEARCH {
+            if &*id == chat_list::FOCUS_SEARCH {
                 self.search_text = self.search_query.clone();
             }
-            if let Some(row) = conversation::selection_pick_row(&self.rows, &id) {
+            if let Some(row) = conversation::selection_pick_row(&self.rows, &*id) {
                 self.list_state.scroll_to_reveal_item(row);
             }
             // Landing on an editor sticker tile scrolls
@@ -26808,7 +30583,7 @@ impl Shell {
             // away. The checklist scroll's shape; the
             // handle answers for the horizontal overflow
             // in prepaint.
-            if let Some(index) = photo_editor::sticker_stop_index(&id) {
+            if let Some(index) = photo_editor::sticker_stop_index(&*id) {
                 self.editor_sticker_scroll.scroll_to_item(index);
             }
             self.focus_stop = Some(id);
@@ -26852,7 +30627,7 @@ impl Shell {
                 if let Some(country) = self.phone_form.countries.first() {
                     let iso = country.iso.clone();
                     self.on_connect_action(ConnectAction::PickCountry(iso), cx);
-                    self.focus_stop = Some("connect-phone".to_owned());
+                    self.focus_stop = Some("connect-phone".into());
                 } else {
                     cx.notify();
                 }
@@ -26977,18 +30752,42 @@ impl Shell {
             }
             TextTarget::Channels(field) => match field {
                 channels::Field::FollowedSearch => edit(&mut self.channels_state.query),
-                channels::Field::DirectorySearch => edit(&mut self.channels_state.directory_query),
-                channels::Field::CreateName => edit(&mut self.channels_state.create.name),
-                channels::Field::CreateDescription => {
+                channels::Field::DirectorySearch => {
+                    edit(&mut self.channels_state.directory_query);
+                    // The directory search answers on the
+                    // server, so each edit asks again
+                    // behind the new text; a refusal lands
+                    // in the fetch record the page paints
+                    // with its retry, and a stale page is
+                    // dropped by its echoed ask.
+                    let query = self.channels_state.directory_query.clone();
+                    let _ = self.backend.request_channel_directory(Some(&query), false);
+                }
+                // The create draft rests while its create
+                // is in flight, the communities rule: a
+                // typing target left standing edits
+                // nothing until settlement.
+                channels::Field::CreateName if !self.channels_state.create.pending => {
+                    edit(&mut self.channels_state.create.name)
+                }
+                channels::Field::CreateDescription if !self.channels_state.create.pending => {
                     edit(&mut self.channels_state.create.description)
                 }
+                channels::Field::CreateName | channels::Field::CreateDescription => {}
                 channels::Field::EditName => edit(&mut self.channels_state.edit.name),
                 channels::Field::EditDescription => edit(&mut self.channels_state.edit.description),
                 channels::Field::AdminTarget => edit(&mut self.channels_state.admin_target),
                 channels::Field::FollowersSearch => edit(&mut self.channels_state.followers_query),
-                channels::Field::ReportDetails => edit(&mut self.channels_state.report.details),
-                // The channel composer is the caller's own
-                // surface, not a painted field to type into.
+                // The report draft rests while its submit
+                // is in flight, the create rule above.
+                channels::Field::ReportDetails if !self.channels_state.report.pending => {
+                    edit(&mut self.channels_state.report.details)
+                }
+                channels::Field::ReportDetails => {}
+                // The composer door routes to the roster
+                // chat's conversation composer, so no
+                // painted field stands behind this target;
+                // a stale one edits nothing.
                 channels::Field::Composer => {}
             },
             TextTarget::Communities(field) => match field {
@@ -27002,13 +30801,21 @@ impl Shell {
                     edit(&mut self.communities_state.create_description)
                 }
                 communities::Field::CreateName | communities::Field::CreateDescription => {}
-                communities::Field::JoinLink => {
+                // The join and subgroup drafts rest while
+                // their submits are in flight, the create
+                // rule above: a typing target left standing
+                // edits nothing until settlement.
+                communities::Field::JoinLink if !self.communities_state.join_pending => {
                     edit(&mut self.communities_state.join_link);
                     // A preview answers its exact link only.
                     self.communities_state.join_preview = None;
                     self.communities_state.join_error = None;
                 }
-                communities::Field::SubgroupName => edit(&mut self.communities_state.subgroup_name),
+                communities::Field::JoinLink => {}
+                communities::Field::SubgroupName if !self.communities_state.subgroup_pending => {
+                    edit(&mut self.communities_state.subgroup_name)
+                }
+                communities::Field::SubgroupName => {}
             },
             TextTarget::Calls(field) => match field {
                 calls::Field::PanelSearch => edit(&mut self.calls_state.search),
@@ -27147,24 +30954,29 @@ impl Shell {
     fn nav_active(&self, target: NavTarget) -> bool {
         match target {
             NavTarget::Destination(destination) => self.destination == destination,
-            NavTarget::MetaAi => meta_ai_selected(
-                self.destination,
-                self.open_chat,
-                meta_ai_chat_id(self.model().chats()),
-            ),
+            NavTarget::MetaAi => {
+                meta_ai_selected(self.destination, self.open_chat, meta_ai_chat_id(self.model()))
+            }
             NavTarget::Update => false,
             NavTarget::BugCenter => self.bug_open,
         }
     }
 
-    /// The marker one stop paints, from the standing counts.
+    /// The marker one stop paints, from the standing
+    /// counts. The badge reads the render snapshot the
+    /// rows and the filter chips paint from, never the
+    /// backend roster behind it: a backend mutation the
+    /// snapshot has not taken yet (a mark-read the drain
+    /// still holds) must not move the rail or the bottom
+    /// bar ahead of the list beside it, so both bars and
+    /// the rows always name one total in one frame.
     fn marker(&self, target: NavTarget, bottom_bar: bool) -> NavMarker {
         nav_marker(
             target,
             bottom_bar,
-            self.backend.unread_badge_count(),
+            self.model().unread_badge_count(),
             self.model().unseen_status_count() as u32,
-            self.backend.channel_unread_count(),
+            self.model().channel_unread_count(),
             self.platform.bugs.unseen_count() as u32,
             matches!(
                 self.platform.update.phase,
@@ -27198,7 +31010,7 @@ impl Shell {
             NavTarget::BugCenter => {
                 if self.bug_open {
                     self.close_bug_center();
-                    self.focus_stop = Some("nav-bug-center".to_owned());
+                    self.focus_stop = Some("nav-bug-center".into());
                     self.pending_focus = PendingFocus::Shell;
                     cx.notify();
                 } else {
@@ -27208,20 +31020,62 @@ impl Shell {
         }
     }
 
-    /// Open the Meta AI bot chat from the rail flower. A
-    /// bot chat in the roster opens in place, with the
-    /// chat-list filter back at All so the selected row
-    /// stands in the list (the egui transition); no bot in
-    /// the roster is a no-op and nothing is invented.
-    /// Returns whether a chat opened.
+    /// Open the Meta AI bot chat from the rail flower,
+    /// the egui `open_meta_ai_chat` whole: a roster bot
+    /// opens in place, an offered chat never opened
+    /// takes the detached slot the list never renders
+    /// until its first messages land it in the roster,
+    /// and no offer beside no roster bot is a no-op
+    /// with nothing invented. The filter returns to
+    /// All so a roster row stands selected in the list
+    /// (the egui transition). Returns whether a chat
+    /// opened.
     fn open_meta_ai_chat(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(id) = meta_ai_chat_id(self.model().chats()) else {
+        let Some(id) = self.backend.open_meta_ai_chat() else {
             return false;
         };
+        // The slot the open just filed rides the
+        // snapshot before activation reads the chat
+        // from it.
+        self.refresh_view();
         self.filter = ChatFilter::All;
-        self.focus_stop = Some("nav-meta-ai".to_owned());
+        self.focus_stop = Some("nav-meta-ai".into());
         self.activate_chat(id, cx);
         true
+    }
+
+    /// Open the update dialog, taking keyboard focus
+    /// onto its safe action and remembering the stop to
+    /// hand focus back to on close, the dialog rule.
+    /// Opening an open dialog moves nothing.
+    fn open_update_dialog(&mut self) {
+        if !self.update_dialog_open
+            && !self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("update-"))
+        {
+            self.focus_return = self.focus_stop.clone();
+        }
+        self.update_dialog_open = true;
+        self.focus_stop = Some("update-later".into());
+        self.pending_focus = PendingFocus::Shell;
+        self.settle_connect_text_target();
+    }
+
+    /// Close the update dialog and hand keyboard focus
+    /// back to the stop that held it when the dialog
+    /// opened, when the ring still stands on a dialog
+    /// stop. Every dismissal runs through here (safe
+    /// action, backdrop, Escape, the check or download
+    /// the primary starts), so no path strands focus
+    /// on a dead dialog stop.
+    fn close_update_dialog(&mut self) {
+        if !self.update_dialog_open {
+            return;
+        }
+        self.update_dialog_open = false;
+        self.update_focus_stops.clear();
+        if self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("update-")) {
+            self.focus_stop = restored_focus(self.focus_return.take(), self.focus_stop.take());
+        }
     }
 
     /// The rail update entry's click, by the platform click
@@ -27237,8 +31091,7 @@ impl Shell {
         }
         match platform::update_click(&self.platform.update.phase) {
             platform::UpdateClick::ShowDialog => {
-                self.update_dialog_open = true;
-                self.settle_connect_text_target();
+                self.open_update_dialog();
                 cx.notify();
             }
             platform::UpdateClick::CheckInBackground => self.start_update_check(cx),
@@ -27294,12 +31147,13 @@ impl Shell {
             }
             return;
         }
-        self.update_dialog_open = false;
+        self.close_update_dialog();
         self.update_check_silent = !manual;
+        let locale = self.locale;
         cx.spawn(async move |this, cx| {
             let outcome = cx
                 .background_executor()
-                .spawn(async move { crate::update::check_latest_release() })
+                .spawn(async move { crate::update::check_latest_release(locale) })
                 .await;
             this.update(cx, |shell, cx| {
                 let now = std::time::SystemTime::now()
@@ -27320,11 +31174,14 @@ impl Shell {
                         settings.update_last_check = now;
                         let _ = shell.backend.update_settings(settings);
                         shell.drain_backend_events();
-                        shell.update_dialog_open = manual
+                        if manual
                             && matches!(
                                 shell.platform.update.phase,
                                 platform::UpdatePhase::Available
-                            );
+                            )
+                        {
+                            shell.open_update_dialog();
+                        }
                     }
                     Err(failure) => {
                         if manual {
@@ -27364,10 +31221,11 @@ impl Shell {
             &release,
             std::env::consts::OS,
             std::env::consts::ARCH,
+            self.locale,
         ) {
             Ok(plan) => plan,
             Err(failure) => {
-                self.update_dialog_open = false;
+                self.close_update_dialog();
                 self.platform.update.fail(failure);
                 cx.notify();
                 return;
@@ -27376,9 +31234,10 @@ impl Shell {
         if !self.platform.update.start_download(plan.asset.size) {
             return;
         }
-        self.update_dialog_open = false;
+        self.close_update_dialog();
         self.update_check_silent = false;
         let progress = std::sync::Arc::new(crate::update::UpdateProgress::default());
+        let locale = self.locale;
         // Progress ticker: the worker records chunks on the
         // shared counter; this folds it into the state the
         // toast paints until the phase leaves Downloading.
@@ -27404,7 +31263,9 @@ impl Shell {
             let outcome = cx
                 .background_executor()
                 .spawn(
-                    async move { crate::update::download_verify_stage_guarded(&plan, &progress) },
+                    async move {
+                        crate::update::download_verify_stage_guarded(&plan, &progress, locale)
+                    },
                 )
                 .await;
             this.update(cx, |shell, cx| {
@@ -27415,8 +31276,7 @@ impl Shell {
                             // The staged restart opens its
                             // dialog for the decision, the
                             // egui rule.
-                            shell.update_dialog_open = true;
-                            shell.settle_connect_text_target();
+                            shell.open_update_dialog();
                         }
                     }
                     Err(failure) => {
@@ -27447,7 +31307,7 @@ impl Shell {
             Err(_) => {
                 self.toast(
                     ToastKind::Info,
-                    crate::update::launch_failure_message(&target),
+                    crate::update::launch_failure_message(&target, self.locale),
                     None,
                     cx,
                 );
@@ -27569,6 +31429,33 @@ impl Shell {
                         },
                     ))
                     .hover(move |style| style.bg(colors.bg_panel_alt.gpui()))
+                    // The focus ring paints as the first child,
+                    // never as the disc border, the rail stop
+                    // construction: GPUI paints an element
+                    // border after its children, so a bordered
+                    // disc laid its ring over the avatar and
+                    // shifted the tooltip anchor in by the
+                    // border width while focused. As a child
+                    // the ring lands under the avatar and the
+                    // tooltip keeps its named seat, focused
+                    // or not.
+                    .when(
+                        focus_ring_visible(
+                            self.focus_stop.as_deref() == Some("nav-profile"),
+                            self.focus_visible,
+                        ),
+                        |disc| {
+                        disc.child(
+                            div()
+                                .absolute()
+                                .top(px(0.0))
+                                .left(px(0.0))
+                                .size_full()
+                                .rounded_full()
+                                .border_2()
+                                .border_color(colors.focus_ring.gpui()),
+                        )
+                    })
                     .when(
                         self.rail_tooltip.visible_target(self.now_ms()) == Some("nav-profile"),
                         |disc| {
@@ -27578,9 +31465,6 @@ impl Shell {
                             ))
                         },
                     )
-                    .when(self.focus_stop.as_deref() == Some("nav-profile"), |disc| {
-                        disc.border_2().border_color(colors.focus_ring.gpui())
-                    })
                     .child(crate::avatar::element(
                         theme,
                         &self.view.settings.profile_name,
@@ -27616,7 +31500,13 @@ impl Shell {
         let colors = theme.colors;
         let active = self.nav_active(item.target);
         let marker = self.marker(item.target, false);
-        let focused = self.focus_stop.as_deref() == Some(item.id);
+        // The ring answers keyboard focus alone, the
+        // bottom tab rule: the seeded stop at rest paints
+        // no ring for the count badge to cut across.
+        let focused = focus_ring_visible(
+            self.focus_stop.as_deref() == Some(item.id),
+            self.focus_visible,
+        );
         let mut node = a11y::button(item.label(self.locale)).with_accessibility_id(item.id);
         if item.target != NavTarget::Update {
             node = node.with_selected(active);
@@ -27651,7 +31541,6 @@ impl Shell {
             .items_center()
             .justify_center()
             .when(active, |button| button.bg(disc.gpui()))
-            .when(focused, |button| button.border_2().border_color(colors.focus_ring.gpui()))
             .cursor_pointer()
             .on_hover(cx.listener(move |shell, hovered: &bool, _window, cx| {
                 shell.rail_tooltip_hover(item.id, *hovered, cx);
@@ -27661,6 +31550,28 @@ impl Shell {
             }))
             .hover(move |style| style.bg(hover.gpui()))
             .when(tip_shown, |button| button.child(Self::rail_tooltip_bubble(theme, tip_label)))
+            // The focus ring paints as the first child, never
+            // as the button border: GPUI paints an element
+            // border after its children, so a bordered seat
+            // laid its ring over the count pill where the
+            // digit crosses the ring band and the 6 stood in
+            // fragments on the focused stop. As a child the
+            // ring lands under the pill and its digit, and
+            // the pill anchor keeps its named seat, 6 pt
+            // past the 40 pt stop, focused or not, instead
+            // of shifting in by the border width.
+            .when(focused, |button| {
+                button.child(
+                    div()
+                        .absolute()
+                        .top(px(0.0))
+                        .left(px(0.0))
+                        .size_full()
+                        .rounded_full()
+                        .border_2()
+                        .border_color(colors.focus_ring.gpui()),
+                )
+            })
             .child(glyph)
             .when(matches!(marker, NavMarker::Count(_)), |button| {
                 let NavMarker::Count(count) = marker else { return button };
@@ -27686,8 +31597,22 @@ impl Shell {
     /// mode paints it, in the nav-bar tokens, never the
     /// rail fill. Four tabs in the phone order (Chats,
     /// Updates, Communities, Calls); Settings is not a tab.
+    /// The active tab's pill is the filled `chip_active`
+    /// indicator the native phone bar paints, with the
+    /// glyph in `nav_selected_glyph` and the semibold
+    /// primary label under it; at rest no tab paints an
+    /// outline stroke around the pill, so the seeded
+    /// focus stop never reads as a green outline around
+    /// the active tab. The focus ring paints only while
+    /// focus is visible, after Tab or an arrow key, and
+    /// then on the focused tab whether it is active or
+    /// not; a pointer press clears the flag. The count
+    /// badge and the dot ride over the pill's top right
+    /// edge, painted after the glyph so the fill never
+    /// covers them.
     fn bottom_bar(&mut self, theme: Theme, cx: &mut Context<Self>) -> Div {
         let colors = theme.colors;
+        let focus_visible = self.focus_visible;
         let entries = bottom_items();
         let size = entries.len();
         let items: Vec<_> = entries
@@ -27697,6 +31622,7 @@ impl Shell {
                 let active = self.nav_active(item.target);
                 let marker = self.marker(item.target, true);
                 let focused = self.focus_stop.as_deref() == Some(item.id);
+                let ring = focus_ring_visible(focused, focus_visible);
                 let mut node = a11y::tab(item.label(self.locale), active, index + 1, size)
                     .with_accessibility_id(item.id);
                 node = match marker {
@@ -27711,62 +31637,118 @@ impl Shell {
                     }
                     NavMarker::None => node,
                 };
-                let ink = if active { colors.nav_selected_glyph } else { colors.text_secondary };
+                let ink = if active {
+                    colors.nav_selected_glyph
+                } else if ring {
+                    colors.text_primary
+                } else {
+                    colors.nav_inactive_ink
+                };
                 node.apply(div().id(item.id))
                     .flex_1()
                     .h_full()
                     .flex()
                     .flex_col()
                     .items_center()
-                    .justify_center()
-                    .gap(px(theme.spacing.half))
+                    .pt(px(BOTTOM_PILL_TOP))
+                    .gap(px(theme.spacing.s1_5))
                     .cursor_pointer()
                     .child(
                         div()
                             .relative()
-                            .w(px(64.0))
-                            .h(px(32.0))
+                            .w(px(BOTTOM_PILL_W))
+                            .h(px(BOTTOM_PILL_H))
                             .rounded_full()
                             .flex()
                             .items_center()
                             .justify_center()
                             .when(active, |pill| pill.bg(colors.chip_active.gpui()))
-                            .when(focused, |pill| {
-                                pill.border_2().border_color(colors.focus_ring.gpui())
+                            // The focus ring paints as the first
+                            // child, never as the pill border, the
+                            // rail stop construction: GPUI paints
+                            // an element border after its children,
+                            // so a bordered pill laid its ring over
+                            // the count badge where the digit
+                            // crosses the ring band while focus is
+                            // visible. As a child the ring lands
+                            // under the glyph, the badge and its
+                            // digit, and the badge and dot anchors
+                            // keep their named seats, ring or not,
+                            // instead of shifting in by the border
+                            // width.
+                            .when(ring, |pill| {
+                                pill.child(
+                                    div()
+                                        .absolute()
+                                        .top(px(0.0))
+                                        .left(px(0.0))
+                                        .size_full()
+                                        .rounded_full()
+                                        .border_2()
+                                        .border_color(colors.focus_ring.gpui()),
+                                )
                             })
-                            .child(icons::element(item.icon, 24.0, ink, active))
+                            // Every tab glyph paints its asset
+                            // whole, the active chats bubble
+                            // included: its two lines stand as
+                            // even-odd holes in the filled
+                            // asset. The cutout construction
+                            // landed only the first line at
+                            // capture scale, the second line
+                            // subpath painting no ink alone or
+                            // under a whole-path overlay, so
+                            // the bubble read one line against
+                            // the frozen frame's two (batch
+                            // 145 unmasked navbar diff). The
+                            // whole glyph's facet seams stand
+                            // faint against that missing line.
+                            .child(icons::element_seated(
+                                item.icon,
+                                bottom_icon_size(item.icon),
+                                ink,
+                                active,
+                                bottom_glyph_seat(item.icon),
+                            ))
                             .when(matches!(marker, NavMarker::Count(_)), |pill| {
                                 let NavMarker::Count(count) = marker else { return pill };
                                 pill.child(
-                                    badge_disc(theme, count)
+                                    bottom_badge_disc(theme, count)
                                         .absolute()
-                                        .top(px(-4.0))
-                                        .right(px(7.0)),
+                                        .top(px(1.5))
+                                        .right(px(15.0)),
                                 )
                             })
                             .when(marker == NavMarker::Dot, |pill| {
                                 pill.child(
                                     div()
                                         .absolute()
-                                        .top(px(2.0))
-                                        .right(px(14.0))
-                                        .size(px(9.0))
+                                        .top(px(0.0))
+                                        .right(px(12.0))
+                                        .size(px(12.5))
                                         .rounded_full()
-                                        .bg(colors.accent.gpui()),
+                                        .bg(colors.nav_badge_bg.gpui()),
                                 )
                             }),
                     )
                     .child(
                         div()
-                            .text_size(px(theme.type_scale.caption))
-                            .when(active, |label| label.font_weight(FontWeight::SEMIBOLD))
+                            .text_size(px(BOTTOM_LABEL_SIZE))
+                            .line_height(px(BOTTOM_LABEL_LEADING))
+                            .when(active || ring, |label| {
+                                label.font_weight(FontWeight::SEMIBOLD)
+                            })
                             .text_color(
-                                if active { colors.text_primary } else { colors.text_secondary }
-                                    .gpui(),
+                                if active || ring {
+                                    colors.text_primary
+                                } else {
+                                    colors.nav_inactive_ink
+                                }
+                                .gpui(),
                             )
                             .child(item.label(self.locale)),
                     )
                     .on_click(cx.listener(move |shell, _event, _window, cx| {
+                        shell.focus_visible = false;
                         shell.pick_nav(item.target, cx);
                     }))
             })
@@ -27777,7 +31759,7 @@ impl Shell {
             .flex()
             .flex_col()
             .bg(colors.bg_nav_bar.gpui())
-            .child(div().w_full().h(px(1.0)).bg(colors.border.gpui()))
+            .child(div().w_full().h(px(1.0)).bg(colors.nav_divider.gpui()))
             .child(div().h(px(BOTTOM_BAR_H - 1.0)).flex().items_center().children(items))
     }
 
@@ -27795,6 +31777,15 @@ impl Shell {
         page: Option<SettingsPage>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        // The standing settings stops hand over whole,
+        // so a replayed page shares each admitted
+        // stop's interned id and label pair instead of
+        // copying the pair afresh each frame, and the
+        // ring rides in beside them so a literal landing
+        // ahead of its first paint shares its allocation
+        // with the stop it names. Taken before the props
+        // below borrow the shell for the frame.
+        let standing = std::mem::take(&mut self.settings_focus_stops);
         let blocked_owned: Vec<(String, String)> = self
             .backend
             .blocked_contacts()
@@ -27876,6 +31867,37 @@ impl Shell {
         props.phone = phone.as_deref();
         props.blocked = &blocked;
         props.locked_chats = &locked;
+        // The device status list: this device alone,
+        // because a linked device cannot read the
+        // account's other devices. Loading while the
+        // session state lands or a log out runs, empty
+        // in demo or with no link standing, and the one
+        // backed row while the link stands.
+        let linked_feed = linked_devices_feed(
+            self.mode,
+            &self.platform.connect.phase,
+            self.backend.can_log_out(),
+        );
+        let linked_subtitle = match linked_feed {
+            LinkedDevicesFeed::ThisDevice { active: true } => format!(
+                "{} \u{b7} {}",
+                i18n::t("settings.linked_this_device", self.locale),
+                i18n::t("settings.linked_active_now", self.locale)
+            ),
+            LinkedDevicesFeed::ThisDevice { active: false } => {
+                i18n::t("settings.linked_this_device", self.locale).to_owned()
+            }
+            LinkedDevicesFeed::Loading | LinkedDevicesFeed::Empty => String::new(),
+        };
+        let linked_owned: Vec<settings_deep::LinkedDeviceRow<'_>> = if linked_subtitle.is_empty() {
+            Vec::new()
+        } else {
+            vec![settings_deep::LinkedDeviceRow { name: "WhatNext", subtitle: &linked_subtitle }]
+        };
+        props.linked_devices = match linked_feed {
+            LinkedDevicesFeed::Loading => None,
+            LinkedDevicesFeed::Empty | LinkedDevicesFeed::ThisDevice { .. } => Some(&linked_owned),
+        };
         props.privacy_contacts = &privacy_contacts;
         let status_record = self.backend.status_audience().unwrap_or_default();
         props.status_share_facebook = status_record.share_facebook;
@@ -27939,23 +31961,85 @@ impl Shell {
         props.update_status = &update_status;
         props.update_failed =
             matches!(self.platform.update.phase, platform::UpdatePhase::Failed(_));
-        let (element, stops) = settings_deep::collect_focus_stops(|| match page {
-            Some(page) => settings_deep::render_page(page, &props, cx, Self::on_settings_action)
-                .into_any_element(),
-            None => settings_deep::render(&props, cx, Self::on_settings_action).into_any_element(),
-        });
+        // The mobile door rows stand on the backend's
+        // own lists: custom lists with their chat
+        // counts, broadcast lists with their recipient
+        // counts when the contract knows them.
+        let custom_owned: Vec<(String, String)> = self
+            .backend
+            .labels()
+            .into_iter()
+            .filter(|label| label.is_custom_list())
+            .map(|label| {
+                let count = label.chat_ids.len();
+                let subtitle = if count == 1 {
+                    i18n::t("labels.chat_count_one", self.locale).to_owned()
+                } else {
+                    i18n::tf(
+                        "labels.chat_count_many",
+                        self.locale,
+                        &[("count", &count.to_string())],
+                    )
+                };
+                (label.name, subtitle)
+            })
+            .collect();
+        let custom_rows: Vec<settings_deep::ManageRow<'_>> = custom_owned
+            .iter()
+            .map(|(name, subtitle)| settings_deep::ManageRow { name, subtitle })
+            .collect();
+        props.custom_lists = &custom_rows;
+        let broadcast_owned: Vec<(String, String)> = self
+            .backend
+            .broadcast_lists()
+            .into_iter()
+            .map(|list| {
+                let subtitle = list
+                    .recipient_count
+                    .map(|count| {
+                        i18n::tf(
+                            "chats.broadcast_count",
+                            self.locale,
+                            &[("count", &count.to_string()), ("max", "256")],
+                        )
+                    })
+                    .unwrap_or_default();
+                (list.name, subtitle)
+            })
+            .collect();
+        let broadcast_rows: Vec<settings_deep::ManageRow<'_>> = broadcast_owned
+            .iter()
+            .map(|(name, subtitle)| settings_deep::ManageRow { name, subtitle })
+            .collect();
+        props.broadcast_lists = &broadcast_rows;
+        let (element, stops) = settings_deep::collect_focus_stops(
+            standing,
+            self.focus_stop.as_ref(),
+            || match page {
+                Some(page) => {
+                    settings_deep::render_page(page, &props, cx, Self::on_settings_action)
+                        .into_any_element()
+                }
+                None => {
+                    settings_deep::render(&props, cx, Self::on_settings_action).into_any_element()
+                }
+            },
+        );
         self.settings_focus_stops = stops;
         element
     }
 
     fn panel(&mut self, theme: Theme, width: Option<f32>, cx: &mut Context<Self>) -> Div {
         let theme = portrait_ground_theme(theme, self.platform.mode);
-        // The chat list paints at the theme's fixed 440
-        // measure; on a surface narrower than that (the
-        // portrait phone, a yielded two-pane window) the
-        // measure follows the panel the shell actually
-        // paints, or the header discs clip at the right
-        // edge. Wider surfaces keep 440 exactly.
+        // The chat list, the communities panel and the
+        // settings panel paint
+        // at the theme's fixed 440 measure; on a surface
+        // narrower than that (the portrait phone, a
+        // yielded two-pane window) the measure follows
+        // the panel the shell actually paints, or the
+        // header discs clip at the right edge and the
+        // mobile construction never stands. Wider
+        // surfaces keep 440 exactly.
         let paint_width = panel_paint_width(width, self.platform.mode, self.platform.window.width);
         let mut list_theme = theme;
         list_theme.layout.chat_list = list_theme.layout.chat_list.min(paint_width);
@@ -27975,6 +32059,7 @@ impl Shell {
                         && self.focus_stop.as_deref() == Some(chat_list::FOCUS_SEARCH)))
                 .then_some(self.focus_stop.as_deref())
                 .flatten(),
+                self.chat_list_loading(),
                 cx,
                 Self::on_chat_list_action,
             )
@@ -28039,8 +32124,13 @@ impl Shell {
                 let automatic_messages = business::BusinessActionAvailability::Unavailable(
                     i18n::t("business.automatic_messages_unavailable", self.locale).to_owned(),
                 );
+                // The business panel follows the painted
+                // panel width like settings and
+                // communities, so below the native width
+                // it paints at the phone measure instead
+                // of resting on the 440 pt desktop panel.
                 let props = business::BusinessProps {
-                    theme,
+                    theme: list_theme,
                     state: &self.business_state,
                     own: browse.is_none(),
                     business_name: &business_name,
@@ -28061,26 +32151,49 @@ impl Shell {
                     catalog_edit: &catalog_edit,
                     automatic_messages: &automatic_messages,
                     now: Some(self.business_now(&profile)),
-                    width: business::WIDTH,
+                    width: business::WIDTH.min(paint_width),
                     locale: self.locale,
                 };
-                business::render(&props, cx, Self::on_business_action).into_any_element()
+                let (element, stops) =
+                    business::collect_focus_stops(self.focus_stop.as_deref(), || {
+                        business::render(&props, cx, Self::on_business_action).into_any_element()
+                    });
+                self.business_focus_stops = stops;
+                element
             }
-            Destination::Surface(Surface::Settings) => self.settings_element(theme, None, cx),
+            Destination::Surface(Surface::Settings) => self.settings_element(list_theme, None, cx),
             Destination::Surface(Surface::Media) => {
                 let items = self.media_items();
                 let playback = self.conv_video_playback();
                 let mut props = media::GalleryProps::new(theme, &self.gallery_state, &items);
-                props.width = width.unwrap_or(440.0);
+                props.width = paint_width.min(440.0);
                 props.playback = playback.as_ref();
                 props.locale = self.locale;
-                media::render_gallery(&props, cx, Self::on_media_action)
+                let (element, stops) =
+                    media::collect_focus_stops(self.focus_stop.as_deref(), || {
+                        media::render_gallery(&props, cx, Self::on_media_action)
+                    });
+                self.gallery_focus_stops = stops;
+                self.gallery_menu_focus_stops = media::take_gallery_menu_focus_stops();
+                self.gallery_viewer_focus_stops = media::take_gallery_viewer_focus_stops();
+                self.gallery_viewer_overflow_focus_stops =
+                    media::take_gallery_viewer_overflow_focus_stops();
+                element
             }
             Destination::Surface(Surface::Status) => self.status_element(theme, cx),
-            Destination::Surface(Surface::Channels) => self.channels_element(theme, width, cx),
-            Destination::Surface(Surface::Communities) => self.communities_element(theme, cx),
-            Destination::Surface(Surface::Calls) => self.calls_element(theme, width, cx),
-            Destination::Surface(Surface::Search) => self.search_element(theme, cx),
+            Destination::Surface(Surface::Channels) => {
+                self.channels_element(theme, Some(paint_width.min(channels::WIDTH)), cx)
+            }
+            Destination::Surface(Surface::Communities) => self.communities_element(list_theme, cx),
+            Destination::Surface(Surface::Calls) => {
+                self.calls_element(theme, Some(paint_width.min(calls::WIDTH)), cx)
+            }
+            // The search panel follows the painted panel
+            // width like settings and communities, so
+            // below the native width its Archived page
+            // paints the mobile construction instead of
+            // resting on the 440 pt desktop measure.
+            Destination::Surface(Surface::Search) => self.search_element(list_theme, cx),
             Destination::NewChat => self.new_chat_element(theme, cx),
             // The remaining surfaces paint where their deep
             // route stands: theme and about are deep
@@ -28090,14 +32203,14 @@ impl Shell {
             // page is a different page and never stands in
             // for it).
             Destination::Surface(surface) => match surface.deep_route() {
-                DeepRoute::Settings(page) => self.settings_element(theme, Some(page), cx),
+                DeepRoute::Settings(page) => self.settings_element(list_theme, Some(page), cx),
                 DeepRoute::LocationPicker => {
                     let props = media::LocationProps {
                         theme,
                         state: &self.location_state,
                         places: &self.place_results,
                         map: None,
-                        width: width.unwrap_or(440.0),
+                        width: paint_width.min(440.0),
                         locale: self.locale,
                     };
                     media::render_location(&props, cx, Self::on_media_action)
@@ -28138,7 +32251,15 @@ impl Shell {
             wrapper = wrapper.child(banner);
         }
         let wrapper =
-            wrapper.child(div().flex_1().min_w(px(0.0)).w_full().overflow_hidden().child(content));
+            wrapper.child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .min_h(px(0.0))
+                    .w_full()
+                    .overflow_hidden()
+                    .child(content),
+            );
         match width {
             Some(width) => wrapper.w(px(width)).flex_none(),
             None => wrapper.flex_1().min_w(px(0.0)),
@@ -28207,6 +32328,10 @@ impl Shell {
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
+                            .when(
+                                self.focus_stop.as_deref() == Some("recording-pause"),
+                                |disc| disc.border_2().border_color(colors.focus_ring.gpui()),
+                            )
                             .child(icons::element_resting(
                                 if state.paused { Icon::Play } else { Icon::Pause },
                                 icons::SIZE_MENU,
@@ -28229,6 +32354,10 @@ impl Shell {
                                 .items_center()
                                 .justify_center()
                                 .cursor_pointer()
+                                .when(
+                                    self.focus_stop.as_deref() == Some("recording-cancel"),
+                                    |disc| disc.border_2().border_color(colors.focus_ring.gpui()),
+                                )
                                 .child(icons::element_resting(
                                     Icon::Delete,
                                     icons::SIZE_MENU,
@@ -28252,6 +32381,10 @@ impl Shell {
                                 .justify_center()
                                 .cursor_pointer()
                                 .bg(colors.accent.gpui())
+                                .when(
+                                    self.focus_stop.as_deref() == Some("recording-send"),
+                                    |disc| disc.border_2().border_color(colors.focus_ring.gpui()),
+                                )
                                 .child(icons::element(
                                     Icon::Send,
                                     icons::SIZE_CONTROL,
@@ -28281,7 +32414,10 @@ impl Shell {
     /// "Editing message", and the cancel cross, the
     /// egui accessory bar treatment.
     /// The reply bar above the composer: sender name and
-    /// the quoted excerpt as the message stands now
+    /// the quoted excerpt as the message stands now, each
+    /// one ellipsized line beside one accent bar stretched
+    /// the whole height of both, the bubble quote card's
+    /// anatomy,
     /// (edited shows edited, deleted and sealed show
     /// their safe words through `preview`), with the
     /// cancel X. A target that left the chat paints no
@@ -28295,7 +32431,7 @@ impl Shell {
             Sender::Me => i18n::t("common.you", self.locale).to_owned(),
             Sender::Other(name) => name.clone(),
         };
-        let excerpt: String = message.preview().chars().take(64).collect();
+        let excerpt = quote_excerpt_line(&message.preview());
         Some(
             div()
                 .flex_none()
@@ -28306,12 +32442,10 @@ impl Shell {
                 .rounded(px(theme.radius.sheet))
                 .bg(colors.bg_panel_alt.gpui())
                 .flex()
-                .items_center()
                 .gap(px(theme.spacing.s3))
                 .child(
                     div()
                         .w(px(3.0))
-                        .h(px(30.0))
                         .flex_none()
                         .rounded_full()
                         .bg(colors.accent.gpui()),
@@ -28319,10 +32453,12 @@ impl Shell {
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .flex()
                         .flex_col()
                         .child(
                             div()
+                                .truncate()
                                 .text_color(colors.accent.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -28330,32 +32466,41 @@ impl Shell {
                         )
                         .child(
                             div()
+                                .truncate()
                                 .text_color(colors.text_secondary.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .child(excerpt),
                         ),
                 )
                 .child(
-                    a11y::button(self.label("common.cancel", "Cancel"))
-                        .apply(
-                            div()
-                                .id("reply-cancel")
-                                .size(px(28.0))
-                                .flex_none()
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .child(icons::element_resting(
-                                    Icon::X,
-                                    icons::SIZE_ROW,
-                                    colors.text_secondary,
-                                )),
-                        )
-                        .on_click(cx.listener(|shell, _event, _window, cx| {
-                            shell.cancel_reply(cx);
-                        })),
+                    div().flex().items_center().child(
+                        a11y::button(self.label("common.cancel", "Cancel"))
+                            .apply(
+                                div()
+                                    .id("reply-cancel")
+                                    .size(px(28.0))
+                                    .flex_none()
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .when(
+                                        self.focus_stop.as_deref() == Some("reply-cancel"),
+                                        |disc| {
+                                            disc.border_2().border_color(colors.focus_ring.gpui())
+                                        },
+                                    )
+                                    .child(icons::element_resting(
+                                        Icon::X,
+                                        icons::SIZE_ROW,
+                                        colors.text_secondary,
+                                    )),
+                            )
+                            .on_click(cx.listener(|shell, _event, _window, cx| {
+                                shell.cancel_reply(cx);
+                            })),
+                    ),
                 ),
         )
     }
@@ -28378,7 +32523,7 @@ impl Shell {
             Sender::Other(name) => name.clone(),
         };
         let heading = i18n::tf("composer.commenting_on", self.locale, &[("name", &sender)]);
-        let excerpt: String = message.preview().chars().take(64).collect();
+        let excerpt = quote_excerpt_line(&message.preview());
         Some(
             div()
                 .flex_none()
@@ -28389,12 +32534,10 @@ impl Shell {
                 .rounded(px(theme.radius.sheet))
                 .bg(colors.bg_panel_alt.gpui())
                 .flex()
-                .items_center()
                 .gap(px(theme.spacing.s3))
                 .child(
                     div()
                         .w(px(3.0))
-                        .h(px(30.0))
                         .flex_none()
                         .rounded_full()
                         .bg(colors.accent.gpui()),
@@ -28402,10 +32545,12 @@ impl Shell {
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .flex()
                         .flex_col()
                         .child(
                             div()
+                                .truncate()
                                 .text_color(colors.accent.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -28413,34 +32558,85 @@ impl Shell {
                         )
                         .child(
                             div()
+                                .truncate()
                                 .text_color(colors.text_secondary.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .child(excerpt),
                         ),
                 )
                 .child(
-                    a11y::button(self.label("common.cancel", "Cancel"))
-                        .apply(
-                            div()
-                                .id("comment-cancel")
-                                .size(px(28.0))
-                                .flex_none()
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .child(icons::element_resting(
-                                    Icon::X,
-                                    icons::SIZE_ROW,
-                                    colors.text_secondary,
-                                )),
-                        )
-                        .on_click(cx.listener(|shell, _event, _window, cx| {
-                            shell.cancel_comment(cx);
-                        })),
+                    div().flex().items_center().child(
+                        a11y::button(self.label("common.cancel", "Cancel"))
+                            .apply(
+                                div()
+                                    .id("comment-cancel")
+                                    .size(px(28.0))
+                                    .flex_none()
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .when(
+                                        self.focus_stop.as_deref() == Some("comment-cancel"),
+                                        |disc| {
+                                            disc.border_2().border_color(colors.focus_ring.gpui())
+                                        },
+                                    )
+                                    .child(icons::element_resting(
+                                        Icon::X,
+                                        icons::SIZE_ROW,
+                                        colors.text_secondary,
+                                    )),
+                            )
+                            .on_click(cx.listener(|shell, _event, _window, cx| {
+                                shell.cancel_comment(cx);
+                            })),
+                    ),
                 ),
         )
+    }
+
+    /// Whether the reply bar paints: its target stands
+    /// in the open chat and the chat record the
+    /// composer stack paints under stands with it.
+    /// The focus registry and the Enter dispatch read
+    /// the same gate the paint answers.
+    fn reply_bar_paints(&self) -> bool {
+        let Some(chat_id) = self.open_chat else { return false };
+        self.model().chat(chat_id).is_some()
+            && self
+                .reply_targets
+                .get(&chat_id)
+                .is_some_and(|target| self.open_message(*target).is_some())
+    }
+
+    /// Whether the comment bar paints, the reply
+    /// bar's gate whole.
+    fn comment_bar_paints(&self) -> bool {
+        let Some(chat_id) = self.open_chat else { return false };
+        self.model().chat(chat_id).is_some()
+            && self
+                .comment_targets
+                .get(&chat_id)
+                .is_some_and(|target| self.open_message(*target).is_some())
+    }
+
+    /// The newest pinned message the banner names:
+    /// its id, its whole preview, and how many stand
+    /// pinned. One lookup for the paint, the focus
+    /// registry label, and the Enter dispatch, so the
+    /// three never name different messages.
+    fn latest_pinned_message(&self) -> Option<(MessageId, String, usize)> {
+        let chat_id = self.open_chat?;
+        let pinned: Vec<_> = self
+            .model()
+            .messages_for(chat_id)
+            .into_iter()
+            .filter(|message| message.pinned && !message.deleted)
+            .collect();
+        let latest = pinned.last()?;
+        Some((latest.id, latest.preview(), pinned.len()))
     }
 
     /// The pinned banner's reveal click, a direct
@@ -28460,33 +32656,27 @@ impl Shell {
 
     /// The pinned banner under the conversation header:
     /// pin glyph, the newest pinned message's safe
-    /// preview, and a count when more stand pinned. A
-    /// tap reveals that message in the list.
+    /// preview, and a count when more stand pinned, the
+    /// label and preview each one ellipsized line, the
+    /// preview flattened for paint while the aria label
+    /// keeps it whole. A tap reveals that message in
+    /// the list.
     fn pinned_banner(
         &mut self,
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Stateful<Div>> {
+        // No chat record, no header, and so no banner
+        // under it: the empty pane stands alone.
         let chat_id = self.open_chat?;
-        let pinned: Vec<_> = self
-            .model()
-            .messages_for(chat_id)
-            .into_iter()
-            .filter(|message| message.pinned && !message.deleted)
-            .collect();
-        let latest = pinned.last()?;
-        let (latest_id, preview, count) = (latest.id, latest.preview(), pinned.len());
+        self.model().chat(chat_id)?;
+        let (latest_id, preview, count) = self.latest_pinned_message()?;
         let colors = theme.colors;
-        let label = if count > 1 {
-            format!("{} \u{b7} {count}", i18n::t("conversation.pinned", self.locale))
-        } else {
-            i18n::t("conversation.pinned", self.locale).to_owned()
-        };
+        let label = pinned_label(self.locale, count);
+        let painted_preview = quote_excerpt_line(&preview);
         Some(
-            div()
-                .id("pinned-banner")
-                .role(gpui::Role::Button)
-                .aria_label(format!("{label}: {preview}"))
+            a11y::button(format!("{label}: {preview}"))
+                .apply(div().id("pinned-banner"))
                 .flex_none()
                 .px(px(theme.spacing.s4))
                 .py(px(theme.spacing.s2))
@@ -28497,14 +32687,19 @@ impl Shell {
                 .items_center()
                 .gap(px(theme.spacing.s3))
                 .cursor_pointer()
+                .when(self.focus_stop.as_deref() == Some("pinned-banner"), |banner| {
+                    banner.border_2().border_color(colors.focus_ring.gpui())
+                })
                 .child(icons::element_resting(Icon::Pin, icons::SIZE_ROW, colors.accent))
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
                         .flex()
                         .flex_col()
                         .child(
                             div()
+                                .truncate()
                                 .text_color(colors.accent.gpui())
                                 .text_size(px(theme.type_scale.caption))
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -28512,9 +32707,10 @@ impl Shell {
                         )
                         .child(
                             div()
+                                .truncate()
                                 .text_color(colors.text_secondary.gpui())
                                 .text_size(px(theme.type_scale.caption))
-                                .child(preview),
+                                .child(painted_preview),
                         ),
                 )
                 .on_click(cx.listener(move |shell, _event, _window, cx| {
@@ -28536,12 +32732,10 @@ impl Shell {
                 .rounded(px(theme.radius.sheet))
                 .bg(colors.bg_panel_alt.gpui())
                 .flex()
-                .items_center()
                 .gap(px(theme.spacing.s3))
                 .child(
                     div()
                         .w(px(3.0))
-                        .h(px(18.0))
                         .flex_none()
                         .rounded_full()
                         .bg(colors.accent.gpui()),
@@ -28549,31 +32743,41 @@ impl Shell {
                 .child(
                     div()
                         .flex_1()
+                        .min_w(px(0.0))
+                        .truncate()
                         .text_color(colors.text_secondary.gpui())
                         .text_size(px(theme.type_scale.caption))
                         .child(self.label("conversation.editing_message", "Editing message")),
                 )
                 .child(
-                    a11y::button(i18n::t("common.cancel", self.locale))
-                        .apply(
-                            div()
-                                .id("edit-cancel")
-                                .size(px(28.0))
-                                .flex_none()
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .child(icons::element_resting(
-                                    Icon::X,
-                                    icons::SIZE_ROW,
-                                    colors.text_secondary,
-                                )),
-                        )
-                        .on_click(cx.listener(|shell, _event, _window, cx| {
-                            shell.cancel_edit(cx);
-                        })),
+                    div().flex().items_center().child(
+                        a11y::button(i18n::t("common.cancel", self.locale))
+                            .apply(
+                                div()
+                                    .id("edit-cancel")
+                                    .size(px(28.0))
+                                    .flex_none()
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .when(
+                                        self.focus_stop.as_deref() == Some("edit-cancel"),
+                                        |disc| {
+                                            disc.border_2().border_color(colors.focus_ring.gpui())
+                                        },
+                                    )
+                                    .child(icons::element_resting(
+                                        Icon::X,
+                                        icons::SIZE_ROW,
+                                        colors.text_secondary,
+                                    )),
+                            )
+                            .on_click(cx.listener(|shell, _event, _window, cx| {
+                                shell.cancel_edit(cx);
+                            })),
+                    ),
                 ),
         )
     }
@@ -28602,6 +32806,8 @@ impl Shell {
         }
         pane.typing = chat.and_then(|chat| chat.typing.then_some(chat.name.as_str()));
         pane.show_scroll_pill = conversation::should_show_scroll_pill(&self.list_state);
+        pane.spinner_now_ms = self.now_ms();
+        pane.spinner_animated = self.settings_state.animations;
         pane.selection = self
             .message_selection
             .as_ref()
@@ -28616,6 +32822,10 @@ impl Shell {
         pane.search_term =
             if self.in_chat_search_painted() { self.search_state.in_chat.query.trim() } else { "" };
         pane.show_back = self.platform.mode.is_single_pane();
+        // The banner seats inside the pane under its
+        // header, the WhatsApp seat; the column never
+        // paints it above the header.
+        pane.pinned_banner = pinned_banner;
         pane.chat_doodle = self.settings_state.chat_doodle;
         pane.font_size_points = self.settings_state.font_size.points() as u32;
         // The visible GIF tile loops in place: hand
@@ -28640,10 +32850,6 @@ impl Shell {
                 Self::on_search_action,
             ));
         }
-        let column = match pinned_banner {
-            Some(banner) => column.child(banner),
-            None => column,
-        };
         let column = column.child(pane.render(cx, Self::on_conversation_action));
         if let Some(chat) = chat {
             // Files dropped from the OS stage through the
@@ -28694,12 +32900,10 @@ impl Shell {
                 column
             };
             if !self.staged.is_empty() {
-                let items: Vec<media::StagedItem> =
-                    self.staged.iter().map(|entry| entry.item.clone()).collect();
                 let props = media::StagedProps {
                     theme,
                     locale: self.locale,
-                    items: &items,
+                    items: &self.staged[..],
                     caption: &self.staged_caption,
                     sending: self.staged_sending,
                     caption_focused: self.media_focused == Some(media::FieldId::Caption),
@@ -28794,7 +32998,10 @@ impl Shell {
     /// push drawer in two-pane mode, the page minus the
     /// rail in single-pane, the full page in portrait.
     fn conversation_pane_width(&self) -> f32 {
+        // A stray window width rests finite instead of
+        // carrying NaN through every pane arm.
         let window = self.platform.window.width;
+        let window = if window.is_finite() { window.clamp(0.0, 16_384.0) } else { 0.0 };
         match self.platform.mode {
             LayoutMode::TwoPane => {
                 let zone = conversation_zone_width(window, self.platform.mode);
@@ -28804,12 +33011,12 @@ impl Shell {
                     self.platform.drawer_open && self.open_chat.is_some(),
                 );
                 match placement {
-                    DrawerPlacement::Push { width } => (zone - width).max(0.0),
+                    DrawerPlacement::Push { width } => (zone - width).max(0.0).min(16_384.0),
                     _ => zone,
                 }
             }
-            LayoutMode::SinglePane => (window - platform::RAIL_WIDTH).max(0.0),
-            LayoutMode::Portrait => window.max(0.0),
+            LayoutMode::SinglePane => (window - platform::RAIL_WIDTH).clamp(0.0, 16_384.0),
+            LayoutMode::Portrait => window.clamp(0.0, 16_384.0),
         }
     }
 
@@ -28820,7 +33027,105 @@ impl Shell {
         // Portrait paints the phone ground through the
         // drawer page, like the panel and conversation.
         let theme = portrait_ground_theme(theme, self.platform.mode);
-        let chat = self.open_chat.and_then(|id| self.model().chat(id))?;
+        // The chat record clones once (its photo is a
+        // shared refcount): the member avatar resolution
+        // below asks the backend mutably through the
+        // sender funnel, which a standing model borrow
+        // would forbid, and the root chrome clones the
+        // same record for its thunks regardless.
+        let chat_owned = self.open_chat.and_then(|id| self.model().chat(id)).cloned()?;
+        let chat = &chat_owned;
+        // Member and requester avatars resolve before
+        // the message borrow below: the funnel ask is
+        // mutable backend access, which a standing model
+        // borrow would forbid.
+        // Group members paint from the port record,
+        // never the subtitle: admin badges, labels and
+        // the self row are the backend's facts.
+        let group_info = if chat.is_group() { self.backend.group_info(chat.id) } else { None };
+        let query = self.group_member_search.trim().to_lowercase();
+        let (member_owned, see_all_more) = group_info.as_ref().map_or_else(
+            || (Vec::new(), None),
+            |info| {
+                capped_group_member_rows(
+                    &info.members,
+                    &query,
+                    self.group_members_expanded,
+                    self.locale,
+                )
+            },
+        );
+        // Each painted member row resolves its picture
+        // through the identity behind it, the group
+        // sender seat's funnel whole: a stated person
+        // address fetches fetch-once through
+        // `ensure_sender_avatar` (roster chat or none, so
+        // a member never messaged still loads and the
+        // tint is the chat list tint for that identity),
+        // the self row paints the own photo in the
+        // neutral form, and a row with no wire identity
+        // (the demo roster) reads its roster chat's
+        // standing facts, else the name seed alone with
+        // no fetch claimed.
+        let own_photo = self.model().settings.own_photo.clone();
+        let member_fallbacks: Vec<Option<(crate::avatar::AvatarPhotoBytes, u8)>> = member_owned
+            .iter()
+            .map(|(_, _, _, _, _, _, chat_id)| {
+                chat_id.and_then(|id| self.model().chat(id)).map(|chat| {
+                    (
+                        crate::avatar::avatar_photo_state(
+                            chat.photo.as_ref(),
+                            chat.photo_loading,
+                        ),
+                        chat.avatar_seed,
+                    )
+                })
+            })
+            .collect();
+        let mut member_avatars: Vec<(crate::avatar::AvatarPhotoBytes, u8)> =
+            Vec::with_capacity(member_owned.len());
+        for ((_, name, _, _, is_self, address, _), fallback) in
+            member_owned.iter().zip(member_fallbacks)
+        {
+            member_avatars.push(if *is_self {
+                (crate::avatar::avatar_photo_state(own_photo.as_ref(), false), 0)
+            } else if crate::backend::valid_user_jid(address) {
+                (
+                    self.backend.ensure_sender_avatar(address),
+                    crate::avatar::seed_for_identity(address),
+                )
+            } else if let Some(fallback) = fallback {
+                fallback
+            } else {
+                (crate::avatar::AvatarPhotoBytes::Absent, crate::avatar::seed_for(name))
+            });
+        }
+        let request_owned: Vec<(String, String)> = group_info
+            .as_ref()
+            .and_then(|info| info.join_requests.as_ref())
+            .map(|requests| {
+                requests
+                    .iter()
+                    .map(|request| (request.label.clone(), request.address.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        // A join requester stands behind a wire address
+        // exactly as a member does: the same funnel
+        // fetches their picture and the tint is the
+        // identity seed, never the name seed.
+        let mut request_avatars: Vec<(crate::avatar::AvatarPhotoBytes, u8)> =
+            Vec::with_capacity(request_owned.len());
+        for (name, address) in &request_owned {
+            request_avatars.push(if crate::backend::valid_user_jid(address) {
+                (
+                    self.backend.ensure_sender_avatar(address),
+                    crate::avatar::seed_for_identity(address),
+                )
+            } else {
+                (crate::avatar::AvatarPhotoBytes::Absent, crate::avatar::seed_for(name))
+            });
+        }
         let messages = self.model().messages_for(chat.id);
         let counts = MediaCounts::from_messages(messages.iter().copied());
         let tab = match self.drawer_subpage {
@@ -28828,7 +33133,7 @@ impl Shell {
             _ => MediaTab::Media,
         };
         let slice = info_dock::gallery_messages(&messages, tab);
-        let gallery_owned: Vec<(String, String, bool)> = slice
+        let gallery_owned: Vec<(String, String, bool, Option<u32>, bool, bool)> = slice
             .iter()
             .map(|message| match tab {
                 // Link rows name the preview or the host
@@ -28837,7 +33142,9 @@ impl Shell {
                 // the egui sections; media tiles keep
                 // the localized preview as their label
                 // and carry the sealed flag their lock
-                // placeholder stands on.
+                // placeholder stands on, with the tile
+                // marks (video length or GIF flag) the
+                // grid paints over the frame.
                 MediaTab::Links => {
                     let url = info_dock::gallery_link_url(message).unwrap_or_default();
                     let title = message
@@ -28846,7 +33153,7 @@ impl Shell {
                         .map(|preview| preview.title.trim())
                         .filter(|title| !title.is_empty())
                         .map_or_else(|| media::link_host(&url).to_string(), str::to_owned);
-                    (title, url, false)
+                    (title, url, false, None, false, false)
                 }
                 MediaTab::Docs => (
                     message
@@ -28864,20 +33171,32 @@ impl Shell {
                         self.locale,
                     ),
                     false,
+                    None,
+                    false,
+                    false,
                 ),
-                MediaTab::Media => (
-                    message.preview_in(self.locale),
-                    crate::model::format_clock(message.sent_at),
-                    message.view_once,
-                ),
+                MediaTab::Media => {
+                    let (video_secs, gif) = info_dock::gallery_tile_marks(message);
+                    (
+                        message.preview_in(self.locale),
+                        crate::model::format_clock(message.sent_at),
+                        message.view_once,
+                        video_secs,
+                        gif,
+                        message.kind == MessageKind::Carousel,
+                    )
+                }
             })
             .collect();
         let gallery: Vec<GalleryItem<'_>> = gallery_owned
             .iter()
-            .map(|(title, subtitle, view_once)| GalleryItem {
+            .map(|(title, subtitle, view_once, video_secs, gif, carousel)| GalleryItem {
                 title,
                 subtitle,
                 view_once: *view_once,
+                video_secs: *video_secs,
+                gif: *gif,
+                carousel: *carousel,
             })
             .collect();
         // Tile photos index-aligned with the gallery items.
@@ -28898,75 +33217,30 @@ impl Shell {
             .iter()
             .map(|(sender, meta, snippet)| StarredEntry { sender, meta, snippet })
             .collect();
-        // Group members paint from the port record,
-        // never the subtitle: admin badges, labels and
-        // the self row are the backend's facts. The
-        // search filters name, member label and the
-        // self row's localized "You", and the painted list caps
-        // at the egui 200 until See all lifts it; each
-        // row keeps its full-list index for its actions.
-        let group_info = if chat.is_group() { self.backend.group_info(chat.id) } else { None };
-        let query = self.group_member_search.trim().to_lowercase();
-        let filtered: Vec<(usize, String, String, bool, bool)> = group_info
-            .as_ref()
-            .map(|info| {
-                info.members
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, member)| {
-                        query.is_empty()
-                            || member.label.to_lowercase().contains(&query)
-                            || member
-                                .member_label
-                                .as_deref()
-                                .is_some_and(|label| label.to_lowercase().contains(&query))
-                            || (member.is_self
-                                && (i18n::t("profile.you", self.locale)
-                                    .to_lowercase()
-                                    .contains(&query)
-                                    || "you".contains(&query)))
-                    })
-                    .map(|(index, member)| {
-                        let name = if member.is_self {
-                            i18n::t("profile.you", self.locale).to_owned()
-                        } else if member.label.is_empty() {
-                            i18n::t("call.unknown", self.locale).to_owned()
-                        } else {
-                            member.label.clone()
-                        };
-                        (
-                            index,
-                            name,
-                            member.member_label.clone().unwrap_or_default(),
-                            member.admin,
-                            member.is_self,
-                        )
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let shown =
-            if self.group_members_expanded { filtered.len() } else { filtered.len().min(200) };
-        let see_all_more = (filtered.len() > shown).then(|| filtered.len() - shown);
-        let member_owned: Vec<(usize, String, String, bool, bool)> =
-            filtered.into_iter().take(shown).collect();
         let members: Vec<Member<'_>> = member_owned
             .iter()
-            .map(|(index, name, subtitle, admin, is_self)| Member {
-                index: *index,
-                name,
-                subtitle,
-                admin: *admin,
-                is_self: *is_self,
+            .zip(&member_avatars)
+            .map(|((index, name, subtitle, admin, is_self, _, _), (photo, avatar_seed))| {
+                Member {
+                    index: *index,
+                    name,
+                    subtitle,
+                    admin: *admin,
+                    is_self: *is_self,
+                    photo: photo.clone(),
+                    avatar_seed: *avatar_seed,
+                }
             })
             .collect();
-        let request_owned: Vec<String> = group_info
-            .as_ref()
-            .and_then(|info| info.join_requests.as_ref())
-            .map(|requests| requests.iter().map(|request| request.label.clone()).collect())
-            .unwrap_or_default();
-        let requests: Vec<JoinRequest<'_>> =
-            request_owned.iter().map(|name| JoinRequest { name }).collect();
+        let requests: Vec<JoinRequest<'_>> = request_owned
+            .iter()
+            .zip(&request_avatars)
+            .map(|((name, _), (photo, avatar_seed))| JoinRequest {
+                name,
+                photo: photo.clone(),
+                avatar_seed: *avatar_seed,
+            })
+            .collect();
         let reported_owned: Vec<(Option<(String, String)>, String)> = group_info
             .as_ref()
             .and_then(|info| info.reported.as_ref())
@@ -28981,10 +33255,33 @@ impl Shell {
                 reporters,
             })
             .collect();
-        let candidate_owned: Vec<String> = if chat.is_group() {
+        // Add candidates are roster direct chats: the
+        // row carries that chat's standing picture state
+        // and tint seed whole, so a candidate paints the
+        // photo and tint their chat row paints. No fetch
+        // leaves from here: the candidates paint only on
+        // the add page, and their rows' fetch rides the
+        // chat list and new-chat funnels that already
+        // asked for every direct identity.
+        let candidate_owned: Vec<(
+            String,
+            crate::avatar::AvatarPhotoBytes,
+            u8,
+        )> = if chat.is_group() {
             self.group_add_candidates(chat.id)
                 .iter()
-                .filter_map(|id| self.model().chat(*id).map(|chat| chat.name.clone()))
+                .filter_map(|id| {
+                    self.model().chat(*id).map(|chat| {
+                        (
+                            chat.name.clone(),
+                            crate::avatar::avatar_photo_state(
+                                chat.photo.as_ref(),
+                                chat.photo_loading,
+                            ),
+                            chat.avatar_seed,
+                        )
+                    })
+                })
                 .collect()
         } else {
             Vec::new()
@@ -28992,7 +33289,15 @@ impl Shell {
         let candidates: Vec<Member<'_>> = candidate_owned
             .iter()
             .enumerate()
-            .map(|(index, name)| Member { index, name, subtitle: "", admin: false, is_self: false })
+            .map(|(index, (name, photo, avatar_seed))| Member {
+                index,
+                name,
+                subtitle: "",
+                admin: false,
+                is_self: false,
+                photo: photo.clone(),
+                avatar_seed: *avatar_seed,
+            })
             .collect();
         // The groups in common come from the port,
         // which reads only the member lists it already
@@ -29113,7 +33418,11 @@ impl Shell {
         props.disappearing = Disappearing::from_secs(chat.disappearing_secs);
         props.locked = chat.locked;
         props.blocked = chat.blocked;
-        Some(info_dock::render(&props, cx, Self::on_info_action))
+        let (element, stops) = info_dock::collect_focus_stops(self.focus_stop.as_deref(), || {
+            info_dock::render(&props, cx, Self::on_info_action)
+        });
+        self.drawer_focus_stops = stops;
+        Some(element)
     }
 
     /// Conversation plus drawer in the zone beside the panel:
@@ -29200,11 +33509,10 @@ impl Shell {
             .enumerate()
             .map(|(index, emoji)| {
                 let emoji = (*emoji).to_owned();
-                let standing = mine.as_deref() == Some(emoji.as_str());
-                div()
-                    .id(("shell-reaction-strip", index))
-                    .role(gpui::Role::Button)
-                    .aria_label(format!("{react_label} {emoji}"))
+                let standing =
+                    mine.as_deref().is_some_and(|mine| same_reaction(mine, &emoji));
+                a11y::toggle_button(format!("{react_label} {emoji}"), standing)
+                    .apply(div().id(("shell-reaction-strip", index)))
                     .w(px(32.0))
                     .h(px(36.0))
                     .flex()
@@ -29224,10 +33532,8 @@ impl Shell {
             })
             .collect();
         div().flex().items_center().justify_center().gap(px(2.0)).pb(px(8.0)).children(cells).child(
-            div()
-                .id("shell-reaction-expand")
-                .role(gpui::Role::Button)
-                .aria_label(i18n::t("menu.react_more", self.locale))
+            a11y::disclosure_button(i18n::t("menu.react_more", self.locale), false)
+                .apply(div().id("shell-reaction-expand"))
                 .w(px(26.0))
                 .h(px(26.0))
                 .flex()
@@ -29257,6 +33563,49 @@ impl Shell {
         // it: the context menu paint reads its own state,
         // so it mirrors the keyboard state every frame.
         self.context_menu_state.menu.highlighted = self.menu_state.highlighted;
+        // Tab and arrow highlight reveals its row: the
+        // rows are the capped surface's direct children,
+        // behind the reaction strip while it stands, and
+        // the latch keeps a hand scroll from being
+        // fought. The label checklist keeps its own
+        // handle and highlight reveal.
+        if !matches!(kind, MenuKind::RowLabels(_)) {
+            let header_offset = match kind {
+                MenuKind::Message(id) => usize::from(
+                    self.open_message(id)
+                        .is_some_and(|message| msgmenu::reaction_strip_allowed(&message)),
+                ),
+                _ => 0,
+            };
+            let highlighted = self
+                .menu_state
+                .highlighted
+                .filter(|index| *index < items.len());
+            let focused_child = highlighted.map(|index| index + header_offset);
+            // The latch names the highlighted row by
+            // the menu kind and the row's standing
+            // fields beside its index, so a menu whose
+            // rows swap under the same highlight, even
+            // under the same label, reveals the row
+            // standing there now.
+            let identity = highlighted.map_or(0, |index| {
+                let item = &items[index];
+                crate::r#virtual::key_hash(&(
+                    format!("{kind:?}"),
+                    item.label.as_str(),
+                    item.icon.as_deref(),
+                    format!("{:?}", item.glyph_icon),
+                    item.hint.as_deref(),
+                    item.danger,
+                    item.disabled,
+                    item.separator,
+                    item.submenu,
+                    format!("{:?}", item.dot),
+                ))
+            });
+            self.menu_scroll
+                .reveal_focused_child_named(focused_child, identity);
+        }
         let surface = match kind {
             MenuKind::Message(id) | MenuKind::FailedMessage(id) => {
                 // A tombstone menu carries no reaction
@@ -29275,10 +33624,11 @@ impl Shell {
                     &items,
                     240.0,
                     "shell-context-menu",
-                    "Message menu",
+                    i18n::t("shell.message_menu", self.locale),
                     cx,
                     Self::on_menu_pick,
                     strip,
+                    Some(self.menu_scroll.handle()),
                 )
                 .into_any_element()
             }
@@ -29288,10 +33638,11 @@ impl Shell {
                 &items,
                 self.menu_width,
                 "shell-row-menu",
-                "Chat menu",
+                i18n::t("shell.chat_menu", self.locale),
                 cx,
                 Self::on_menu_pick,
                 Self::on_menu_hover,
+                Some(self.menu_scroll.handle()),
             )
             .into_any_element(),
             MenuKind::RowLabels(_) => {
@@ -29325,7 +33676,7 @@ impl Shell {
                     rowmenu::checklist_height(items.len(), self.platform.window.height),
                     &self.checklist_scroll,
                     "shell-label-menu",
-                    "Labels",
+                    i18n::t("labels.title", self.locale),
                     cx,
                     Self::on_menu_pick,
                     Self::on_menu_row_hover,
@@ -29340,10 +33691,11 @@ impl Shell {
                     &items,
                     self.menu_width,
                     "shell-menu",
-                    "Menu",
+                    i18n::t("shell.focus_menu", self.locale),
                     cx,
                     Self::on_menu_pick,
                     Self::on_menu_row_hover,
+                    self.menu_scroll.handle(),
                 )
                 .into_any_element()
             }
@@ -29369,10 +33721,11 @@ impl Shell {
                     &items,
                     rowmenu::MUTE_FLYOUT_W,
                     "shell-mute-flyout",
-                    "Mute notifications",
+                    i18n::t("conversation.mute_notifications", self.locale),
                     cx,
                     Self::on_mute_pick,
                     Self::on_flyout_hover,
+                    None,
                 ))
         });
         // The catcher owns the dismissal press, every
@@ -29403,6 +33756,157 @@ impl Shell {
         Some(deferred(root).with_priority(2).into_any_element())
     }
 
+    /// The list message a selection sheet stands
+    /// over, read back from its bound chat: a
+    /// received, undeleted list message, or nothing.
+    /// The paint, the keyboard walk and the pick all
+    /// read through here, so a message revoked,
+    /// deleted or edited out of the list kind while
+    /// the sheet stands answers nothing.
+    fn list_sheet_message(
+        &self,
+        chat_id: ChatId,
+        message_id: MessageId,
+    ) -> Option<crate::model::Message> {
+        self.model()
+            .messages_for(chat_id)
+            .into_iter()
+            .find(|message| message.id == message_id)
+            .filter(|message| {
+                !message.deleted
+                    && !message.is_outgoing()
+                    && matches!(
+                        message.interactive,
+                        Some(crate::model::InteractiveMessage::List { .. })
+                    )
+            })
+            .cloned()
+    }
+
+    /// Open a list message's selection sheet, bound
+    /// to the open chat the way the menu's own
+    /// choices bind: a pick after a chat switch
+    /// dispatches nothing, the egui `OpenListSheet`
+    /// whole. Opening answers nothing by itself.
+    fn open_list_sheet(&mut self, id: MessageId, cx: &mut Context<Self>) {
+        if self.overlay_opening_blocked() {
+            cx.notify();
+            return;
+        }
+        let Some(chat_id) = self.open_chat else {
+            cx.notify();
+            return;
+        };
+        if self.list_sheet_message(chat_id, id).is_none() {
+            cx.notify();
+            return;
+        }
+        self.msg_choice = Some(MsgChoice::ListPick { chat_id, message_id: id });
+        self.choice_highlight = None;
+        // Reopening over a sheet still fading out
+        // retargets its phase back to open in the
+        // paint, from the standing value and velocity.
+        self.ensure_list_sheet_timer(cx);
+        cx.notify();
+    }
+
+    /// Close the choice dialog without picking: the
+    /// sheet's close button, its backdrop and Escape
+    /// all land here, and none of them dispatches. A
+    /// list sheet fades out from its snapshot instead
+    /// of cutting, the egui exit; the choice itself
+    /// clears at once, so nothing behind the fade
+    /// answers a key or a pick.
+    fn close_msg_choice(&mut self, cx: &mut Context<Self>) {
+        self.msg_choice = None;
+        self.choice_highlight = None;
+        self.ensure_list_sheet_timer(cx);
+        cx.notify();
+    }
+
+    /// The shell clock the sheet phase reads, seconds
+    /// since the shell stood up.
+    fn list_sheet_now(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+
+    /// Arm the frame wake driving the list sheet
+    /// phase while it runs: each tick repaints the
+    /// fade, and a settled exit clears the snapshot
+    /// and the phase whole so an idle shell never
+    /// repaints for a dead run, the egui repaint
+    /// discipline. With animation off, or behind the
+    /// app gate where no frame paints the sheet, the
+    /// run lands in its end state at once.
+    fn ensure_list_sheet_timer(&mut self, cx: &mut Context<Self>) {
+        if self.list_sheet_timer.is_some() {
+            return;
+        }
+        let wanted = matches!(self.msg_choice, Some(MsgChoice::ListPick { .. }))
+            || self.list_sheet_snapshot.is_some();
+        if !wanted {
+            return;
+        }
+        self.list_sheet_timer = Some(cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(16)).await;
+            let keep = this
+                .update(cx, |shell, cx| {
+                    let open =
+                        matches!(shell.msg_choice, Some(MsgChoice::ListPick { .. }));
+                    if shell.gate.is_some() || !shell.settings_state.animations {
+                        shell.list_sheet_phase = None;
+                        if !open {
+                            shell.list_sheet_snapshot = None;
+                        }
+                        shell.list_sheet_timer = None;
+                        cx.notify();
+                        return false;
+                    }
+                    let now = shell.list_sheet_now();
+                    match shell.list_sheet_phase {
+                        // The paint has not stood the run
+                        // up yet (the open or close landed
+                        // between frames): hold the wake
+                        // until it does, unless nothing
+                        // stands to fade at all.
+                        None if open || shell.list_sheet_snapshot.is_some() => {
+                            cx.notify();
+                            true
+                        }
+                        None => {
+                            shell.list_sheet_timer = None;
+                            false
+                        }
+                        Some(phase) if phase.done(now) && phase.target < 1.0 => {
+                            shell.list_sheet_snapshot = None;
+                            shell.list_sheet_phase = None;
+                            shell.list_sheet_timer = None;
+                            cx.notify();
+                            false
+                        }
+                        // Settled open: keep the resting
+                        // run so a later close retargets
+                        // from rest, and stop repainting.
+                        // A settled run under a cleared
+                        // choice is the exit the paint has
+                        // not retargeted yet: hold.
+                        Some(phase) if phase.done(now) && open => {
+                            shell.list_sheet_timer = None;
+                            false
+                        }
+                        Some(_) => {
+                            cx.notify();
+                            true
+                        }
+                    }
+                })
+                .unwrap_or(false);
+            if !keep {
+                break;
+            }
+        }));
+    }
+
     /// Settle one choice-dialog pick. The dialog bound
     /// itself to a chat and message at open; a pick after
     /// the chat switched, the message left, or the
@@ -29418,6 +33922,11 @@ impl Shell {
         self.leave_caption_edit("conversation");
         let Some(choice) = self.msg_choice.take() else { return };
         self.choice_highlight = None;
+        if matches!(choice, MsgChoice::ListPick { .. }) {
+            // The pick answers at once; the sheet
+            // fades out from its snapshot behind it.
+            self.ensure_list_sheet_timer(cx);
+        }
         match choice {
             MsgChoice::DeleteForms { chat_id, message_id, everyone, for_me } => {
                 let mut forms: Vec<bool> = Vec::new();
@@ -29463,10 +33972,12 @@ impl Shell {
                         in_announcement: false,
                     },
                 );
-                if message.deleted
-                    || (for_everyone && !everyone_now)
-                    || (!for_everyone && !for_me_now)
-                {
+                // A tombstone already stands deleted
+                // for everyone, so that form stays
+                // refused through the gate above;
+                // Delete for me still clears it
+                // locally through the port.
+                if (for_everyone && !everyone_now) || (!for_everyone && !for_me_now) {
                     cx.notify();
                     return;
                 }
@@ -29491,7 +34002,12 @@ impl Shell {
                         }
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             MsgChoice::PinDuration { chat_id, message_id } => {
@@ -29514,7 +34030,12 @@ impl Shell {
                         self.refresh_rows(RowsRefresh::Remeasure);
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Error, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
             MsgChoice::MuteDuration { chat_id } => {
@@ -29537,21 +34058,85 @@ impl Shell {
                         self.drain_backend_events();
                         cx.notify();
                     }
-                    Err(error) => self.toast(ToastKind::Info, error.to_string(), None, cx),
+                    Err(error) => self.toast(
+                        ToastKind::Info,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
+                }
+            }
+            MsgChoice::ListPick { chat_id, message_id } => {
+                // The sheet bound itself to the chat and
+                // message at open, and the pick
+                // revalidates both against the live
+                // message, the egui sheet rule: a pick
+                // after a chat switch, or over a message
+                // revoked or edited out of its rows,
+                // dispatches nothing. The flat index
+                // resolves to the row's wire id in the
+                // port, so the answer names the choice
+                // the sheet painted.
+                if self.open_chat != Some(chat_id) {
+                    cx.notify();
+                    return;
+                }
+                let Some(message) = self.list_sheet_message(chat_id, message_id) else {
+                    cx.notify();
+                    return;
+                };
+                let offered = message
+                    .interactive
+                    .as_ref()
+                    .and_then(|interactive| interactive.choice(index))
+                    .is_some_and(|(is_list, _, _, _, _)| is_list);
+                if !offered {
+                    cx.notify();
+                    return;
+                }
+                match self.backend.answer_interactive(message_id, index) {
+                    Ok(_) => {
+                        self.drain_backend_events();
+                        self.refresh_rows(RowsRefresh::Remeasure);
+                        cx.notify();
+                    }
+                    Err(error) => self.toast(
+                        ToastKind::Error,
+                        error.localized(self.locale),
+                        None,
+                        cx,
+                    ),
                 }
             }
         }
     }
 
-    /// The delete-forms / pin-duration choice dialog:
-    /// title over stacked plain rows and Cancel, the
-    /// egui sheet anatomy on the dialog scrim.
+    /// The choice dialog overlay: title over stacked
+    /// plain rows and Cancel, the egui sheet anatomy
+    /// on the dialog scrim. A list pick paints its
+    /// own bottom selection sheet instead, the native
+    /// construction, never the centred card, and a
+    /// list sheet still fading out paints from its
+    /// snapshot after the choice cleared.
     fn msg_choice_overlay(
         &mut self,
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        let choice = self.msg_choice?;
+        let Some(choice) = self.msg_choice else {
+            if self.list_sheet_snapshot.is_some() {
+                return self.list_sheet_overlay(theme, cx);
+            }
+            return None;
+        };
+        if let MsgChoice::ListPick { .. } = choice {
+            return self.list_sheet_overlay(theme, cx);
+        }
+        // Another choice stands where the sheet stood:
+        // the sheet leaves whole, never fading over
+        // the centred card.
+        self.list_sheet_snapshot = None;
+        self.list_sheet_phase = None;
         let colors = theme.colors;
         let (title, rows): (&str, Vec<ChoiceRow>) = match choice {
             MsgChoice::DeleteForms { everyone, for_me, .. } => {
@@ -29581,6 +34166,10 @@ impl Shell {
                     })
                     .collect(),
             ),
+            // Unreachable: a list pick delegates to its
+            // bottom sheet above and never reaches the
+            // centred card.
+            MsgChoice::ListPick { .. } => ("", Vec::new()),
         };
         let cancel_index = rows.len();
         let highlighted = self.choice_highlight;
@@ -29588,10 +34177,7 @@ impl Shell {
             .into_iter()
             .enumerate()
             .map(|(index, (label, danger, icon))| {
-                div()
-                    .id(("shell-msg-choice", index))
-                    .role(gpui::Role::Button)
-                    .aria_label(label.to_owned())
+                a11y::button(label.to_owned()).apply(div().id(("shell-msg-choice", index)))
                     .h(px(primitives::CONTEXT_ROW_H))
                     .flex()
                     .items_center()
@@ -29617,10 +34203,8 @@ impl Shell {
             })
             .collect();
         row_elements.push(
-            div()
-                .id(("shell-msg-choice", cancel_index))
-                .role(gpui::Role::Button)
-                .aria_label(self.label("common.cancel", "Cancel").to_owned())
+            a11y::button(self.label("common.cancel", "Cancel").to_owned())
+                .apply(div().id(("shell-msg-choice", cancel_index)))
                 .h(px(primitives::CONTEXT_ROW_H))
                 .flex()
                 .items_center()
@@ -29639,11 +34223,8 @@ impl Shell {
                     shell.on_msg_choice_pick(cancel_index, cx);
                 })),
         );
-        let card = div()
-            .id("shell-msg-choice-card")
-            .role(gpui::Role::Dialog)
-            .aria_label(title.to_owned())
-            .w(px(300.0))
+        let card = a11y::dialog(title.to_owned()).apply(div().id("shell-msg-choice-card"))
+            .w(px(overlay_card_width(300.0, self.platform.window.width)))
             .py(px(primitives::CONTEXT_PAD_Y))
             .flex()
             .flex_col()
@@ -29680,6 +34261,244 @@ impl Shell {
                     .items_center()
                     .justify_center()
                     .bg(colors.modal_backdrop.gpui())
+                    .child(card),
+            )
+            .with_priority(3)
+            .into_any_element(),
+        )
+    }
+
+    /// The list message's selection sheet: a
+    /// bottom-anchored sheet of its own, the native
+    /// construction, instead of the centred choice
+    /// card, the egui `draw_list_sheet` whole. The
+    /// message title heads the sheet with a close
+    /// button, each section's rows stack under the
+    /// section's heading in a capped scroll, and one
+    /// tap answers. Dismissal is the close button,
+    /// the backdrop or Escape; there is no Cancel
+    /// row, and dismissal dispatches nothing. The
+    /// sheet fades on the egui popup phase, in on the
+    /// snappy spring and out on the exit spring, the
+    /// backdrop alpha riding the same phase; the
+    /// snapshot outlives the choice through the exit,
+    /// its rows disabled while it fades, and
+    /// reopening mid-exit or closing mid-entrance
+    /// retargets the run from its standing value and
+    /// velocity. With animation off the sheet lands
+    /// in its end state on the same frame. A message
+    /// that left the list kind while the sheet stood
+    /// closes the choice and fades the snapshot out
+    /// instead of painting rows it no longer offers
+    /// as pickable.
+    fn list_sheet_overlay(
+        &mut self,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let mut open = false;
+        if let Some(MsgChoice::ListPick { chat_id, message_id }) = self.msg_choice {
+            if let Some(message) = self.list_sheet_message(chat_id, message_id) {
+                let title = message
+                    .typed_summary_label(self.locale)
+                    .unwrap_or_else(|| message.display_text().to_owned());
+                if let Some(crate::model::InteractiveMessage::List { sections, .. }) =
+                    message.interactive
+                {
+                    self.list_sheet_snapshot = Some(ListSheetSnapshot { title, sections });
+                    open = true;
+                }
+            }
+            if !open {
+                self.msg_choice = None;
+                self.choice_highlight = None;
+            }
+        }
+        let snapshot = self.list_sheet_snapshot.clone()?;
+        let phase_p = if self.settings_state.animations {
+            let now = self.list_sheet_now();
+            let phase = match (open, self.list_sheet_phase) {
+                (true, None) => ListSheetPhase::enter(now),
+                (true, Some(phase)) if phase.target < 1.0 => phase.retarget(now, 1.0),
+                (false, Some(phase)) if phase.target >= 1.0 => phase.retarget(now, 0.0),
+                (_, Some(phase)) => phase,
+                (false, None) => {
+                    self.list_sheet_snapshot = None;
+                    return None;
+                }
+            };
+            self.list_sheet_phase = Some(phase);
+            if !open && phase.done(now) {
+                self.list_sheet_snapshot = None;
+                self.list_sheet_phase = None;
+                return None;
+            }
+            if !phase.done(now) {
+                self.ensure_list_sheet_timer(cx);
+            }
+            phase.progress(now)
+        } else {
+            self.list_sheet_phase = None;
+            if !open {
+                self.list_sheet_snapshot = None;
+                return None;
+            }
+            1.0
+        };
+        let title = snapshot.title;
+        let sections = snapshot.sections;
+        let colors = theme.colors;
+        let highlighted = if open { self.choice_highlight } else { None };
+        let mut sheet_rows: Vec<gpui::AnyElement> = Vec::new();
+        let mut index = 0_usize;
+        for section in sections {
+            if !section.title.is_empty() {
+                sheet_rows.push(
+                    div()
+                        .px(px(theme.spacing.s4))
+                        .pb(px(theme.spacing.s1))
+                        .text_size(px(theme.type_scale.caption))
+                        .line_height(px(theme.type_scale.leading_caption))
+                        .text_color(colors.text_faint.gpui())
+                        .child(section.title.clone())
+                        .into_any_element(),
+                );
+            }
+            for row in section.rows {
+                let pick = index;
+                index += 1;
+                let label = if row.description.is_empty() {
+                    row.title.clone()
+                } else {
+                    format!("{}, {}", row.title, row.description)
+                };
+                let hover = colors.context_menu_hover();
+                sheet_rows.push(
+                    a11y::button(label)
+                        .apply(div().id(("shell-list-sheet-row", pick)))
+                        .min_h(px(if row.description.is_empty() { 38.0 } else { 54.0 }))
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .px(px(theme.spacing.s4))
+                        .rounded(px(theme.radius.micro))
+                        .when(open, |row_el| {
+                            row_el
+                                .cursor_pointer()
+                                .hover(move |style| style.bg(hover.gpui()))
+                        })
+                        .when(highlighted == Some(pick), |row_el| {
+                            row_el.bg(colors.context_menu_hover().gpui())
+                        })
+                        .child(
+                            div()
+                                .text_size(px(theme.type_scale.body2))
+                                .line_height(px(theme.type_scale.leading_body2))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(colors.text_primary.gpui())
+                                .child(row.title.clone()),
+                        )
+                        .when(!row.description.is_empty(), |row_el| {
+                            row_el.child(
+                                div()
+                                    .text_size(px(theme.type_scale.caption))
+                                    .line_height(px(theme.type_scale.leading_caption))
+                                    .text_color(colors.text_secondary.gpui())
+                                    .child(row.description.clone()),
+                            )
+                        })
+                        .on_click(cx.listener(move |shell, _event, _window, cx| {
+                            shell.on_msg_choice_pick(pick, cx);
+                        }))
+                        .into_any_element(),
+                );
+            }
+            sheet_rows.push(div().h(px(theme.spacing.s1)).into_any_element());
+        }
+        let card = a11y::dialog(title.clone())
+            .apply(div().id("shell-list-sheet-card"))
+            .opacity(phase_p)
+            .w(px(list_sheet_width(self.platform.window.width)))
+            .p(px(theme.layout.popover_padding))
+            .flex()
+            .flex_col()
+            .bg(colors.popup.gpui())
+            .border_1()
+            .border_color(colors.hairline.gpui())
+            .rounded(px(theme.radius.sheet))
+            .shadow_lg()
+            .child(
+                div()
+                    .pb(px(theme.spacing.s2))
+                    .flex()
+                    .items_center()
+                    .gap(px(theme.spacing.s3))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .text_size(px(theme.type_scale.dialog_body))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(colors.text_primary.gpui())
+                            .child(title),
+                    )
+                    .child(
+                        a11y::button(self.label("common.cancel", "Cancel").to_owned())
+                            .apply(div().id("shell-list-sheet-close"))
+                            .size(px(28.0))
+                            .flex_none()
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(open, |close_el| {
+                                close_el.cursor_pointer().hover(move |style| {
+                                    style.bg(colors.context_menu_hover().gpui())
+                                })
+                            })
+                            .child(icons::element_resting(
+                                Icon::X,
+                                icons::SIZE_ROW,
+                                colors.text_secondary,
+                            ))
+                            .on_click(cx.listener(|shell, _event, _window, cx| {
+                                shell.close_msg_choice(cx);
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .id("shell-list-sheet-scroll")
+                    .max_h(px(list_sheet_scroll_max_height(
+                        self.platform.window.height,
+                    )))
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .children(sheet_rows),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|shell, _event, _window, cx| {
+                    shell.close_msg_choice(cx);
+                }),
+            );
+        Some(
+            deferred(
+                div()
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .flex()
+                    .items_end()
+                    .justify_center()
+                    .pb(px(theme.spacing.s4))
+                    .bg(Color::with_alpha(
+                        colors.modal_backdrop.hex,
+                        list_sheet_backdrop_alpha(colors.modal_backdrop.alpha, phase_p),
+                    )
+                    .gpui())
                     .child(card),
             )
             .with_priority(3)
@@ -29811,10 +34630,8 @@ impl Shell {
                         .child(i18n::t("menu.message_info_live_only", locale)),
                 );
         }
-        let card = div()
-            .id("shell-message-info-card")
-            .role(gpui::Role::Dialog)
-            .aria_label(i18n::t("menu.message_info", locale))
+        let card = a11y::dialog(i18n::t("menu.message_info", locale))
+            .apply(div().id("shell-message-info-card"))
             .w(px(msginfo::message_info_card_width(self.platform.window.width)))
             .p(px(theme.spacing.s4))
             .flex()
@@ -29955,11 +34772,10 @@ impl Shell {
             .into_iter()
             .enumerate()
             .map(|(index, glyph)| {
-                let standing = mine.as_deref() == Some(glyph.as_str());
-                div()
-                    .id(("shell-reaction-picker", index))
-                    .role(gpui::Role::Button)
-                    .aria_label(format!("{react_label} {glyph}"))
+                let standing =
+                    mine.as_deref().is_some_and(|mine| same_reaction(mine, &glyph));
+                a11y::toggle_button(format!("{react_label} {glyph}"), standing)
+                    .apply(div().id(("shell-reaction-picker", index)))
                     .w(px(40.0))
                     .h(px(40.0))
                     .flex()
@@ -29979,11 +34795,9 @@ impl Shell {
                     }))
             })
             .collect();
-        let card = primitives::surface(theme)
-            .id("shell-reaction-picker-card")
-            .role(gpui::Role::Dialog)
-            .aria_label(i18n::t("menu.react_more", self.locale))
-            .w(px(352.0))
+        let card = a11y::dialog(i18n::t("menu.react_more", self.locale))
+            .apply(primitives::surface(theme).id("shell-reaction-picker-card"))
+            .w(px(overlay_card_width(352.0, self.platform.window.width)))
             .max_h(px(380.0))
             .overflow_y_scroll()
             .p(px(theme.spacing.s3))
@@ -30135,10 +34949,8 @@ impl Shell {
                     )
                     .child(
                         div().pt(px(theme.spacing.s4)).flex().justify_end().child(
-                            div()
-                                .id("lists-intro-continue")
-                                .role(gpui::Role::Button)
-                                .aria_label(i18n::t("lists.continue", self.locale))
+                            a11y::default_button(i18n::t("lists.continue", self.locale))
+                                .apply(div().id("lists-intro-continue"))
                                 .px(px(theme.spacing.s5))
                                 .py(px(theme.spacing.s2_5))
                                 .rounded(px(theme.radius.button_medium))
@@ -30202,23 +35014,34 @@ impl Shell {
     fn emoji_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         if self.channels_emoji_open || self.lists_emoji_open {
             // The create name field's picker (channel or
-            // list), over its panel.
+            // list), over its panel. Its controls
+            // register their stops while they paint,
+            // the modal picker shape, so Tab traps
+            // inside the popover and the ring paints
+            // on the standing stop.
             let emojis = self.emoji_entries();
             let mut props = media::PickerProps::new(theme, &self.picker_state, &emojis, &[], &[]);
+            props.width = overlay_card_width(media::PICKER_W, self.platform.window.width);
+            props.max_height = Some(self.platform.window.height - 104.0);
             props.locale = self.locale;
+            let (panel, stops) = media::collect_focus_stops(self.focus_stop.as_deref(), || {
+                media::render_picker(&props, cx, Self::on_media_action)
+            });
+            self.picker_focus_stops = stops;
             return Some(
                 deferred(
                     div()
                         .absolute()
                         .right(px(theme.spacing.s4))
                         .bottom(px(88.0))
-                        .child(media::render_picker(&props, cx, Self::on_media_action)),
+                        .child(panel),
                 )
                 .with_priority(1)
                 .into_any_element(),
             );
         }
         if !self.emoji_open || self.open_chat.is_none() {
+            self.picker_focus_stops.clear();
             return None;
         }
         let emojis = self.emoji_entries();
@@ -30232,14 +35055,22 @@ impl Shell {
             &self.sticker_packs,
             &self.gif_items,
         );
+        props.width = overlay_card_width(media::PICKER_W, self.platform.window.width);
+        props.max_height = Some(self.platform.window.height - 104.0);
         props.locale = self.locale;
+        props.synced_favorites = &self.synced_sticker_favorites;
+        props.synced_recents = &self.synced_sticker_recents;
+        let (panel, stops) = media::collect_focus_stops(self.focus_stop.as_deref(), || {
+            media::render_picker(&props, cx, Self::on_media_action)
+        });
+        self.picker_focus_stops = stops;
         Some(
             deferred(
                 div()
                     .absolute()
                     .right(px(theme.spacing.s4))
                     .bottom(px(88.0))
-                    .child(media::render_picker(&props, cx, Self::on_media_action)),
+                    .child(panel),
             )
             .with_priority(1)
             .into_any_element(),
@@ -30276,86 +35107,146 @@ impl Shell {
     /// number under the name); places are the standing
     /// search results.
     fn media_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let overlay = self.media_overlay?;
-        let width = 440.0_f32.min((self.platform.window.width - 32.0).max(280.0));
-        let body: gpui::AnyElement = match overlay {
-            MediaOverlay::Location => {
-                let props = media::LocationProps {
-                    theme,
-                    state: &self.location_state,
-                    places: &self.place_results,
-                    map: None,
-                    width,
-                    locale: self.locale,
-                };
-                media::render_location(&props, cx, Self::on_media_action)
-            }
-            MediaOverlay::Contacts => {
-                let contacts: Vec<media::ContactEntry> = self
-                    .backend
-                    .contacts()
-                    .iter()
-                    .map(|contact| media::ContactEntry {
-                        id: u64::from(contact.chat_id.0),
-                        name: contact.name.clone(),
-                        subtitle: contact.phone.clone(),
-                        avatar: self.model().chat(contact.chat_id).and_then(chat_photo_source),
-                    })
-                    .collect();
-                let props = media::ContactProps {
-                    theme,
-                    state: &self.contact_state,
-                    contacts: &contacts,
-                    width,
-                    locale: self.locale,
-                };
-                media::render_contacts(&props, cx, Self::on_media_action)
-            }
-            MediaOverlay::Poll => {
-                let props = media::PollProps {
-                    theme,
-                    draft: &self.poll_draft,
-                    focused: self.media_focused,
-                    width,
-                    locale: self.locale,
-                };
-                media::render_poll(&props, cx, Self::on_media_action).into_any_element()
-            }
-            MediaOverlay::Event => {
-                let props = media::EventProps {
-                    theme,
-                    draft: &self.event_draft,
-                    focused: self.media_focused,
-                    width,
-                    editing: self.event_edit.is_some(),
-                    locale: self.locale,
-                    can_submit: self.event_draft_for_submit().can_create(),
-                };
-                media::render_event(&props, cx, Self::on_media_action).into_any_element()
-            }
-            MediaOverlay::Forward => {
-                // Every chat but the open one, the egui
-                // forward picker's targets.
-                let targets: Vec<media::ForwardTarget> = self
-                    .model()
-                    .chats()
-                    .iter()
-                    .filter(|chat| Some(chat.id) != self.open_chat)
-                    .map(|chat| media::ForwardTarget {
-                        chat_id: chat.id,
-                        name: chat.name.clone(),
-                        avatar: chat_photo_source(chat),
-                    })
-                    .collect();
-                let props = media::ForwardProps {
-                    theme,
-                    state: &self.forward_state,
-                    targets: &targets,
-                    width,
-                    locale: self.locale,
-                };
-                media::render_forward(&props, cx, Self::on_media_action)
-            }
+        let Some(overlay) = self.media_overlay else {
+            self.media_overlay_focus_stops.clear();
+            return None;
+        };
+        // The pack dialog keeps its wider 400 pt
+        // content, clamped narrow, the egui measure;
+        // the pickers keep theirs.
+        let width = if overlay == MediaOverlay::StickerPack {
+            overlay_card_width(400.0, self.platform.window.width)
+        } else {
+            overlay_card_width(440.0, self.platform.window.width)
+        };
+        // The picker controls register their stops while
+        // they paint, the channels sheet shape: without
+        // it the modal standing over the conversation
+        // was pointer-only, its ring never painting and
+        // Tab held at the backdrop with nowhere to land.
+        let (body, stops) =
+            media::collect_focus_stops(self.focus_stop.as_deref(), || match overlay {
+                MediaOverlay::Location => {
+                    let props = media::LocationProps {
+                        theme,
+                        state: &self.location_state,
+                        places: &self.place_results,
+                        map: None,
+                        width,
+                        locale: self.locale,
+                    };
+                    media::render_location(&props, cx, Self::on_media_action)
+                }
+                MediaOverlay::Contacts => {
+                    let contacts: Vec<media::ContactEntry> = self
+                        .backend
+                        .contacts()
+                        .iter()
+                        .map(|contact| {
+                            let chat = self.model().chat(contact.chat_id);
+                            media::ContactEntry {
+                                id: u64::from(contact.chat_id.0),
+                                name: contact.name.clone(),
+                                subtitle: contact.phone.clone(),
+                                avatar: chat.and_then(chat_photo_source),
+                                avatar_loading: chat.is_some_and(|chat| {
+                                    chat.photo.is_none() && chat.photo_loading
+                                }),
+                                avatar_seed: chat.map_or_else(
+                                    || crate::avatar::seed_for(&contact.name),
+                                    |chat| chat.avatar_seed,
+                                ),
+                            }
+                        })
+                        .collect();
+                    let props = media::ContactProps {
+                        theme,
+                        state: &self.contact_state,
+                        contacts: &contacts,
+                        width,
+                        locale: self.locale,
+                    };
+                    media::render_contacts(&props, cx, Self::on_media_action)
+                }
+                MediaOverlay::Poll => {
+                    let props = media::PollProps {
+                        theme,
+                        draft: &self.poll_draft,
+                        focused: self.media_focused,
+                        width,
+                        locale: self.locale,
+                    };
+                    media::render_poll(&props, cx, Self::on_media_action).into_any_element()
+                }
+                MediaOverlay::Event => {
+                    let props = media::EventProps {
+                        theme,
+                        draft: &self.event_draft,
+                        focused: self.media_focused,
+                        width,
+                        editing: self.event_edit.is_some(),
+                        locale: self.locale,
+                        can_submit: self.event_draft_for_submit().can_create(),
+                    };
+                    media::render_event(&props, cx, Self::on_media_action).into_any_element()
+                }
+                MediaOverlay::StickerPack => {
+                    let view = self.sticker_pack_view.clone().unwrap_or_default();
+                    let props = media::StickerPackProps {
+                        theme,
+                        view: &view,
+                        width,
+                        locale: self.locale,
+                    };
+                    media::render_sticker_pack(&props, cx, Self::on_media_action)
+                }
+                MediaOverlay::Forward => {
+                    // Every chat but the open one, the egui
+                    // forward picker's targets.
+                    let targets: Vec<media::ForwardTarget> = self
+                        .model()
+                        .chats()
+                        .iter()
+                        .filter(|chat| Some(chat.id) != self.open_chat)
+                        .map(|chat| media::ForwardTarget {
+                            chat_id: chat.id,
+                            name: chat.name.clone(),
+                            kind: crate::avatar::AvatarKind::for_chat(chat),
+                            avatar: chat_photo_source(chat),
+                            avatar_loading: chat.photo.is_none() && chat.photo_loading,
+                            avatar_seed: chat.avatar_seed,
+                        })
+                        .collect();
+                    let props = media::ForwardProps {
+                        theme,
+                        state: &self.forward_state,
+                        targets: &targets,
+                        width,
+                        locale: self.locale,
+                    };
+                    media::render_forward(&props, cx, Self::on_media_action)
+                }
+            });
+        self.media_overlay_focus_stops = stops;
+        // The pack dialog's backdrop dismisses it, the
+        // egui modal rule: a release outside the panel,
+        // never a press inside it, so reaching for a
+        // grid tile can never dismiss the dialog under
+        // the pointer. The pickers keep their standing
+        // backdrop, which answers nothing.
+        let body = if overlay == MediaOverlay::StickerPack {
+            div()
+                .id("sticker-pack-panel")
+                .child(body)
+                .on_mouse_up_out(
+                    MouseButton::Left,
+                    cx.listener(|shell, _event, _window, cx| {
+                        shell.close_sticker_pack(cx);
+                    }),
+                )
+                .into_any_element()
+        } else {
+            body
         };
         Some(
             deferred(
@@ -30419,7 +35310,10 @@ impl Shell {
     /// inside it, so reaching for Take photo can never
     /// dismiss the dialog under the pointer.
     fn camera_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let capture = self.camera_capture.as_ref()?;
+        let Some(capture) = self.camera_capture.as_ref() else {
+            self.camera_focus_stops.clear();
+            return None;
+        };
         let width = 440.0_f32.min((self.platform.window.width - 32.0).max(280.0));
         let props = media::CameraProps {
             theme,
@@ -30429,6 +35323,12 @@ impl Shell {
             width,
             locale: self.locale,
         };
+        // The dialog controls register their stops while
+        // they paint, the media picker shape.
+        let (camera, stops) = media::collect_focus_stops(self.focus_stop.as_deref(), || {
+            media::render_camera(&props, cx, Self::on_media_action)
+        });
+        self.camera_focus_stops = stops;
         Some(
             deferred(
                 div()
@@ -30443,7 +35343,7 @@ impl Shell {
                     .child(
                         div()
                             .id("camera-capture-panel")
-                            .child(media::render_camera(&props, cx, Self::on_media_action))
+                            .child(camera)
                             .on_mouse_up_out(
                                 MouseButton::Left,
                                 cx.listener(|shell, _event, _window, cx| {
@@ -30476,7 +35376,7 @@ impl Shell {
             label: settings.profile_name.clone(),
             subtitle: connect::phase_label(&self.platform.connect.phase, &strings),
             initial: settings.profile_name.chars().next().unwrap_or('Y').to_string(),
-            unread: self.backend.unread_badge_count(),
+            unread: self.model().unread_badge_count(),
         };
         // The other stored slots of this binary, labels
         // from the shared registry only; an unlabelled
@@ -30583,6 +35483,7 @@ impl Shell {
 
     fn bug_overlay(&mut self, theme: Theme, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         if !self.bug_open {
+            self.bug_focus_stops.clear();
             return None;
         }
         let strings = self.connect_strings();
@@ -30597,7 +35498,16 @@ impl Shell {
             locale: self.locale,
             width: 560.0_f32.min((self.platform.window.width - 32.0).max(280.0)),
             height: 520.0_f32.min((self.platform.window.height - 32.0).max(280.0)),
+            scroll: &self.bug_scroll,
         };
+        // The center controls register their stops while
+        // they paint, the channels sheet shape.
+        let (bug_panel, stops) = connect::collect_focus_stops(
+            self.focus_stop.as_deref(),
+            theme.colors.focus_ring,
+            || connect::bug_center(theme, &view, &strings, cx, Self::on_connect_action),
+        );
+        self.bug_focus_stops = stops;
         Some(
             deferred(
                 div()
@@ -30615,13 +35525,7 @@ impl Shell {
                         // panel, never a press inside it.
                         div()
                             .id("bug-center-panel")
-                            .child(connect::bug_center(
-                                theme,
-                                &view,
-                                &strings,
-                                cx,
-                                Self::on_connect_action,
-                            ))
+                            .child(bug_panel)
                             .on_mouse_up_out(
                                 MouseButton::Left,
                                 cx.listener(|shell, _event, _window, cx| {
@@ -30656,9 +35560,16 @@ impl Shell {
             system_package: self.update_system_package,
             dialog_open: self.update_dialog_open,
         };
-        if let Some(dialog) =
-            connect::update_dialog(theme, &view, &strings, cx, Self::on_connect_action)
-        {
+        // The dialog controls register their stops while
+        // they paint, the bug center shape; a hidden
+        // presentation collects none and traps nothing.
+        let (dialog, stops) = connect::collect_focus_stops(
+            self.focus_stop.as_deref(),
+            theme.colors.focus_ring,
+            || connect::update_dialog(theme, &view, &strings, cx, Self::on_connect_action),
+        );
+        self.update_focus_stops = if dialog.is_some() { stops } else { Vec::new() };
+        if let Some(dialog) = dialog {
             return Some(
                 deferred(
                     div()
@@ -30838,15 +35749,467 @@ impl Shell {
         Some(fingerprint)
     }
 
+    /// Opens (or, on the same author, closes) the
+    /// status author context menu for the standing
+    /// focus stop, the keyboard twin of the feed row
+    /// and portrait card right-clicks. Returns whether
+    /// a stop claimed the key: only an author stop on
+    /// the painted Status panel menus, so the press
+    /// never menus a row behind another surface.
+    fn open_status_author_menu_from_focus(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.panel_is(Destination::Surface(Surface::Status)) {
+            return false;
+        }
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        let Some(action) = self
+            .status_focus_stops
+            .iter()
+            .find(|candidate| &*candidate.id == &*stop)
+            .and_then(|found| status::author_context_action(&found.action))
+        else {
+            return false;
+        };
+        self.on_status_action(action, cx);
+        true
+    }
+
+    /// Fires the standing surface panel stop's action,
+    /// the same action its click fires: a Status,
+    /// Channels, Communities, Business, gallery or
+    /// calls panel control
+    /// the last render collected. Returns whether a
+    /// stop claimed the key. Only while that panel
+    /// paints (the portrait Updates page carries the
+    /// channels section under the status cards, so
+    /// both stand there), and a field stop claims
+    /// nothing while a field edit stands, so Enter
+    /// still submits and Space still types there; a
+    /// button stop the ring walked to answers ahead
+    /// of the edit, the settings rule.
+    fn activate_surface_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        let editing = self.text_target != TextTarget::None;
+        match self.destination {
+            Destination::Surface(Surface::Status) if self.panel_is(self.destination) => {
+                if let Some(found) =
+                    self.status_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
+                {
+                    if editing && matches!(found.action, StatusAction::FocusField(_)) {
+                        return false;
+                    }
+                    let action = found.action.clone();
+                    self.on_status_action(action, cx);
+                    return true;
+                }
+                // The portrait Updates page paints the
+                // channels panel under the status cards.
+                if self.platform.mode == LayoutMode::Portrait
+                    && self.status_state.page == status::Page::Feed
+                {
+                    if let Some(found) =
+                        self.channels_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
+                    {
+                        if editing && matches!(found.action, ChannelsAction::FocusField(_)) {
+                            return false;
+                        }
+                        let action = found.action.clone();
+                        self.on_channels_action(action, cx);
+                        return true;
+                    }
+                }
+                false
+            }
+            Destination::Surface(Surface::Channels) if self.panel_is(self.destination) => {
+                let Some(found) =
+                    self.channels_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, ChannelsAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_channels_action(action, cx);
+                true
+            }
+            Destination::Surface(Surface::Communities) if self.panel_is(self.destination) => {
+                let Some(found) =
+                    self.communities_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, CommunitiesAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_communities_action(action, cx);
+                true
+            }
+            Destination::Business if self.panel_is(self.destination) => {
+                let Some(found) =
+                    self.business_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, BusinessAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_business_action(action, cx);
+                true
+            }
+            Destination::Surface(Surface::Media) if self.panel_is(self.destination) => {
+                // The standing layer's stops answer
+                // ahead of the panel behind it: the
+                // overflow rows while the sheet stands,
+                // the viewer controls while the viewer
+                // stands, the menu rows while the menu
+                // stands, so Enter never dispatches a
+                // cell the trap covers.
+                let overflow_open = self
+                    .gallery_state
+                    .viewer
+                    .as_ref()
+                    .is_some_and(|viewer| viewer.overflow_open);
+                let layers: [&[media::FocusStop]; 2] = if overflow_open {
+                    [
+                        &self.gallery_viewer_overflow_focus_stops,
+                        &self.gallery_viewer_focus_stops,
+                    ]
+                } else if self.gallery_state.viewer.is_some() {
+                    [&self.gallery_viewer_focus_stops, &[]]
+                } else if self.gallery_state.menu_for.is_some() {
+                    [&self.gallery_menu_focus_stops, &[]]
+                } else {
+                    [&self.gallery_focus_stops, &[]]
+                };
+                let Some(found) = layers
+                    .iter()
+                    .flat_map(|stops| stops.iter())
+                    .find(|candidate| &*candidate.id == &*stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, MediaAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_media_action(action, cx);
+                true
+            }
+            Destination::Surface(Surface::Calls) if self.panel_is(self.destination) => {
+                let Some(found) =
+                    self.calls_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, CallsAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_calls_action(action, cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Fires the standing drawer stop's
+    /// action, the same action its click fires, while
+    /// the drawer paints. The drawer stands beside
+    /// whatever panel destination stands, so its
+    /// activation answers apart from the surface
+    /// panel rule. A field stop claims nothing
+    /// while a field edit stands, so Enter still
+    /// submits and Space still types there, the
+    /// surface rule. Returns whether a stop claimed
+    /// the key.
+    fn activate_drawer_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.drawer_painted() {
+            return false;
+        }
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        let Some(found) = self.drawer_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
+        else {
+            return false;
+        };
+        if self.text_target != TextTarget::None
+            && matches!(found.action, InfoAction::FocusGroupField(_))
+        {
+            return false;
+        }
+        let action = found.action.clone();
+        self.on_info_action(action, cx);
+        true
+    }
+
+    /// Opens the gallery item menu for the standing
+    /// gallery cell or row stop, the keyboard twin of
+    /// its right click and trailing menu control.
+    /// Returns whether a stop claimed the key: only a
+    /// cell or row stop on the painted gallery menus,
+    /// and a standing item menu or viewer keeps the
+    /// press, the tile key rule.
+    fn open_gallery_item_menu_from_focus(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.gallery_painted()
+            || self.gallery_state.menu_for.is_some()
+            || self.gallery_state.viewer.is_some()
+        {
+            return false;
+        }
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        let Some(id) = self
+            .gallery_focus_stops
+            .iter()
+            .find(|candidate| &*candidate.id == &*stop)
+            .and_then(|found| match found.action {
+                MediaAction::OpenItem(id) | MediaAction::ToggleSelect(id) => Some(id),
+                _ => None,
+            })
+        else {
+            return false;
+        };
+        self.on_media_action(MediaAction::OpenItemMenu(id), cx);
+        true
+    }
+
+    /// Whether the calls invite sheet stands painted
+    /// over the call stage, stops or none: a sheet
+    /// whose controls all stand pending paints no
+    /// stop, and the stage behind it still walks and
+    /// answers nothing.
+    fn calls_invite_painted(&self) -> bool {
+        self.calls_state.sheet == calls::Sheet::InvitePicker
+            && self.gate.is_none()
+            && self.destination != Destination::Surface(Surface::Lock)
+    }
+
+    /// The panel sheet trapping Tab now, when one
+    /// stands: the communities or calls sheet over its
+    /// painted panel with no deferred layer over it, or
+    /// the calls invite sheet over the call stage while
+    /// the stage is the deferred stack's top layer. A
+    /// covering layer keeps the trap out whole, so Tab
+    /// and Enter always name the surface Escape peels,
+    /// and a sheet whose subject left paints no stops
+    /// and traps nothing.
+    fn sheet_focus_trap(&self, top_layer: Option<EscapeLayer>) -> Option<PanelSheetTrap> {
+        panel_sheet_trap(
+            top_layer,
+            self.panel_is(Destination::Surface(Surface::Communities)),
+            !self.communities_sheet_focus_stops.is_empty(),
+            self.panel_is(Destination::Surface(Surface::Calls)),
+            self.calls_invite_painted(),
+            !self.calls_sheet_focus_stops.is_empty(),
+        )
+    }
+
+    /// Whether the standing deferred surface traps Tab
+    /// on its painted stops now, the sheet trap's shape
+    /// for the update dialog, bug center, camera dialog,
+    /// media pickers and emoji picker popover; the call
+    /// stage traps whole while it stands top, pending
+    /// controls registering no stop at all.
+    fn modal_focus_trap(&self, top_layer: Option<EscapeLayer>) -> bool {
+        modal_trap_answers(
+            top_layer,
+            !self.update_focus_stops.is_empty(),
+            !self.bug_focus_stops.is_empty(),
+            !self.camera_focus_stops.is_empty(),
+            !self.media_overlay_focus_stops.is_empty(),
+            !self.picker_focus_stops.is_empty(),
+        )
+    }
+
+    /// Fires the standing modal surface stop's action,
+    /// the same action its click fires: a status
+    /// viewer or composer control while the overlay is
+    /// the deferred stack's top layer, a channels sheet
+    /// row while the sheet is, an update dialog, bug
+    /// center, camera, media picker, emoji picker or
+    /// call stage control while that surface is, a
+    /// communities or calls sheet
+    /// control while its sheet traps Tab over the
+    /// panel or the call stage. Returns whether a
+    /// stop claimed the key. A field stop claims
+    /// nothing while a field edit stands, so Enter
+    /// still submits and Space still types there; a
+    /// button stop the ring walked to answers ahead of
+    /// the edit, the surface panel rule. The status
+    /// overlay and channels sheet paint full-window
+    /// over whatever panel stands under them; the
+    /// panel sheets answer only beside their painted
+    /// panel or stage, the trap's own gate.
+    fn activate_modal_surface_focus_stop(
+        &mut self,
+        top_layer: Option<EscapeLayer>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(stop) = self.focus_stop.clone() else { return false };
+        let editing = self.text_target != TextTarget::None;
+        match top_layer {
+            Some(EscapeLayer::StatusOverlay) => {
+                if !status_overlay_stop_answers(&stop, status_sublayer(&self.status_state)) {
+                    return false;
+                }
+                let Some(found) =
+                    self.status_overlay_focus_stops
+                        .iter()
+                        .find(|candidate| &*candidate.id == &*stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, StatusAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_status_action(action, cx);
+                true
+            }
+            Some(EscapeLayer::ChannelsSheet) => {
+                let Some(found) =
+                    self.channels_sheet_focus_stops
+                        .iter()
+                        .find(|candidate| &*candidate.id == &*stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, ChannelsAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_channels_action(action, cx);
+                true
+            }
+            Some(EscapeLayer::UpdateDialog) => {
+                let Some(found) =
+                    self.update_focus_stops.iter().find(|candidate| &*candidate.entry.id == &*stop)
+                else {
+                    return false;
+                };
+                let action = found.action.clone();
+                self.on_connect_action(action, cx);
+                true
+            }
+            Some(EscapeLayer::BugCenter) => {
+                let Some(found) =
+                    self.bug_focus_stops.iter().find(|candidate| &*candidate.entry.id == &*stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, ConnectAction::FocusBugSearch) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_connect_action(action, cx);
+                true
+            }
+            Some(EscapeLayer::Camera) => {
+                let Some(found) =
+                    self.camera_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
+                else {
+                    return false;
+                };
+                let action = found.action.clone();
+                self.on_media_action(action, cx);
+                true
+            }
+            Some(EscapeLayer::MediaPicker) => {
+                let Some(found) = self
+                    .media_overlay_focus_stops
+                    .iter()
+                    .find(|candidate| &*candidate.id == &*stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, MediaAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_media_action(action, cx);
+                true
+            }
+            Some(EscapeLayer::EmojiPanel | EscapeLayer::ChannelsEmoji) => {
+                let Some(found) =
+                    self.picker_focus_stops.iter().find(|candidate| &*candidate.id == &*stop)
+                else {
+                    return false;
+                };
+                if editing && matches!(found.action, MediaAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_media_action(action, cx);
+                true
+            }
+            Some(EscapeLayer::ActiveCall) => {
+                // The invite sheet traps ahead of the
+                // stage it stands over; without it the
+                // stage's own painted controls answer,
+                // never the panel behind the stage.
+                let stops = if self.calls_invite_painted() {
+                    &self.calls_sheet_focus_stops
+                } else {
+                    &self.calls_stage_focus_stops
+                };
+                let Some(found) = stops.iter().find(|candidate| &*candidate.id == &*stop) else {
+                    return false;
+                };
+                if editing && matches!(found.action, CallsAction::FocusField(_)) {
+                    return false;
+                }
+                let action = found.action.clone();
+                self.on_calls_action(action, cx);
+                true
+            }
+            _ => match self.sheet_focus_trap(top_layer) {
+                Some(PanelSheetTrap::Communities) => {
+                    let Some(found) = self
+                        .communities_sheet_focus_stops
+                        .iter()
+                        .find(|candidate| &*candidate.id == &*stop)
+                    else {
+                        return false;
+                    };
+                    if editing && matches!(found.action, CommunitiesAction::FocusField(_)) {
+                        return false;
+                    }
+                    let action = found.action.clone();
+                    self.on_communities_action(action, cx);
+                    true
+                }
+                Some(PanelSheetTrap::Calls) => {
+                    let Some(found) =
+                        self.calls_sheet_focus_stops
+                            .iter()
+                            .find(|candidate| &*candidate.id == &*stop)
+                    else {
+                        return false;
+                    };
+                    if editing && matches!(found.action, CallsAction::FocusField(_)) {
+                        return false;
+                    }
+                    let action = found.action.clone();
+                    self.on_calls_action(action, cx);
+                    true
+                }
+                None => false,
+            },
+        }
+    }
+
     /// Fires the standing staged tray stop's action,
     /// the same action its click fires. Returns whether
     /// a tray stop claimed the key.
     fn activate_staged_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(stop) = self.focus_stop.clone() else { return false };
-        let items: Vec<media::StagedItem> =
-            self.staged.iter().map(|entry| entry.item.clone()).collect();
-        let Some(action) =
-            media::staged_stop_action(&items, self.locale, self.staged_sending, &stop)
+        let Some(action) = media::staged_stop_action_by(
+            || self.staged.iter().map(|entry| (entry.item.id, entry.item.kind)),
+            self.staged.len(),
+            self.locale,
+            self.staged_sending,
+            &*stop,
+        )
         else {
             return false;
         };
@@ -30863,7 +36226,7 @@ impl Shell {
     /// on the painted single-pane conversation page.
     fn activate_nav_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(stop) = self.focus_stop.clone() else { return false };
-        if stop == "shell-back" {
+        if &*stop == "shell-back" {
             if self.platform.mode.is_single_pane() && self.conversation_painted() {
                 self.back_to_chat_list();
                 cx.notify();
@@ -30871,7 +36234,7 @@ impl Shell {
             }
             return false;
         }
-        if stop == "nav-profile" {
+        if &*stop == "nav-profile" {
             if self.account_open {
                 self.close_account_switcher();
             } else {
@@ -30882,7 +36245,7 @@ impl Shell {
             return true;
         }
         let Some(item) =
-            NAV_ITEMS.iter().chain(RAIL_LOWER.iter()).find(|item| item.id == stop).copied()
+            NAV_ITEMS.iter().chain(RAIL_LOWER.iter()).find(|item| item.id == &*stop).copied()
         else {
             return false;
         };
@@ -30903,6 +36266,56 @@ impl Shell {
             }
             Some("toast-close") if toast.dismissible() => {
                 self.on_toast_close(cx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Fires the standing conversation accessory stop,
+    /// the pinned banner or one recording, edit, reply
+    /// or comment bar control, only while that control
+    /// still paints: the recording discs stand only on
+    /// a locked take, and a reply or comment cancel
+    /// only while its target message stands. Returns
+    /// whether a stop claimed the key.
+    fn activate_accessory_focus_stop(&mut self, cx: &mut Context<Self>) -> bool {
+        match self.focus_stop.as_deref() {
+            Some("pinned-banner") => {
+                let Some((message_id, _, _)) = self.latest_pinned_message() else {
+                    return false;
+                };
+                self.reveal_pinned_message(message_id, cx);
+                true
+            }
+            Some("recording-pause")
+                if self.recording.is_some_and(|state| state.locked) =>
+            {
+                self.toggle_recording_pause(cx);
+                true
+            }
+            Some("recording-cancel")
+                if self.recording.is_some_and(|state| state.locked) =>
+            {
+                self.cancel_recording(cx);
+                true
+            }
+            Some("recording-send")
+                if self.recording.is_some_and(|state| state.locked) =>
+            {
+                self.finish_recording(cx);
+                true
+            }
+            Some("edit-cancel") if self.editing.is_some() => {
+                self.cancel_edit(cx);
+                true
+            }
+            Some("reply-cancel") if self.reply_bar_paints() => {
+                self.cancel_reply(cx);
+                true
+            }
+            Some("comment-cancel") if self.comment_bar_paints() => {
+                self.cancel_comment(cx);
                 true
             }
             _ => false,
@@ -30931,7 +36344,7 @@ impl Shell {
         } else {
             return false;
         };
-        let Some(found) = stops.into_iter().find(|candidate| candidate.entry.id == stop) else {
+        let Some(found) = stops.into_iter().find(|candidate| &*candidate.entry.id == &*stop) else {
             return false;
         };
         self.on_connect_action(found.action, cx);
@@ -30971,6 +36384,58 @@ impl Shell {
         let caption_paint_cleared =
             self.gate.is_none() && !setup_standing && self.release_unpainted_standing_state();
         let mut registry = FocusRegistry::new();
+        // The chat-list controls register only where
+        // the Chats panel paints, so their counts,
+        // labels and empty link build only there: the
+        // chip words take the frame legs the paint in
+        // this generation resolved whole, counts,
+        // all-archived tally and label name together,
+        // with the labels standing shared behind
+        // them, instead of the registry paying the
+        // counts pass and the archived and label
+        // scans behind the paint. Behind no paint the
+        // first registry read resolves and stamps the
+        // legs for the rebuilds of its generation.
+        // The Archived destination with no selection
+        // registers no chip, label or entry stop, so
+        // it reads no counts at all there.
+        let chat_panel_painted = self.destination == Destination::Chats
+            && chat_list_panel_painted(
+                self.platform.mode,
+                self.mobile_page,
+                self.platform.drawer_open,
+                self.open_chat.is_some(),
+            );
+        let archived_destination = self.model().filter() == ChatFilter::Archived;
+        // The panel construction the registry names
+        // is the painted one, read once here: the
+        // chip words take its counted-label rule
+        // (mobile Favorites plain, desktop counted)
+        // and the controls take its header order,
+        // so the ring never names a count the
+        // painted chip does not paint.
+        let mobile_panel = chat_list_mobile_panel(
+            self.platform.mode,
+            self.platform.window.width,
+        );
+        let chip_words = (chat_panel_painted
+            && (!archived_destination || self.chat_selection.is_some()))
+        .then(|| {
+            self.chat_list_state.registry_chip_words(
+                self.model(),
+                self.locale,
+                self.chat_selection.as_ref(),
+                mobile_panel,
+            )
+        });
+        let list_chips: Vec<(String, String)> = if mobile_panel && chat_panel_painted {
+            chat_list::mobile_list_chips(self.model())
+                .into_iter()
+                .map(|(id, name, _)| (chat_list::list_chip_stop(&id), name))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let base = focus_entries(
             self.destination,
             self.platform.mode,
@@ -30981,30 +36446,63 @@ impl Shell {
             self.menu.is_some(),
             self.bug_open
                 || self.media_overlay.is_some()
+                || self.camera_capture.is_some()
                 || self.status_state.overlay_open()
                 || self.channels_state.sheet != channels::Sheet::None
                 || self.calls_state.active.is_some(),
             self.attach_state.open,
             self.account_open,
             self.platform.drawer_open,
-            Some(ChatListControls {
-                archived: self.model().filter() == ChatFilter::Archived,
+            chat_panel_painted.then(|| ChatListControls {
+                archived: archived_destination,
+                mobile_panel,
                 selection_count: self.chat_selection.as_ref().map(ChatSelection::count),
-                all_archived: self.chat_selection.as_ref().is_some_and(|selection| {
-                    rowmenu::selection_all_archived(selection, self.model().chats())
-                }),
+                all_archived: chip_words.as_ref().is_some_and(|words| words.all_archived),
                 delete_armed: self.chat_selection.as_ref().is_some_and(ChatSelection::delete_armed),
-                chip_labels: chat_list::chip_labels(self.model(), self.locale),
-                label_chip: self.model().label_filter_label().map(|label| label.name.clone()),
-                archived_entry: chat_list::archived_entry_focus_label(
-                    self.model(),
-                    self.chat_selection.is_some(),
-                    self.locale,
+                chip_labels: chip_words.as_ref().map_or(
+                    [ControlWords::Text(""); 4],
+                    |words| {
+                        words.chip_words.map(|(name, count)| match count {
+                            Some(count) => {
+                                ControlWords::Counted { name, separator: " ", count }
+                            }
+                            None => ControlWords::Text(name),
+                        })
+                    },
                 ),
+                label_chip: chip_words
+                    .as_ref()
+                    .and_then(|words| words.label_chip.as_ref().map(|name| &**name)),
+                list_chips: &list_chips,
+                archived_entry: chip_words.as_ref().and_then(|words| {
+                    chat_list::archived_entry_words_counted(
+                        self.model(),
+                        self.chat_selection.is_some(),
+                        self.locale,
+                        words.archived_count(),
+                    )
+                    .map(|(name, count)| ControlWords::Counted {
+                        name,
+                        separator: ", ",
+                        count,
+                    })
+                }),
                 search_clear: !self.model().search_query().is_empty(),
-                empty_link: chat_list::empty_link(self.model(), self.locale)
+                // The painted empty link stands whole
+                // behind the paint; behind no paint the
+                // first registry read stamps it for the
+                // generation instead of reading the
+                // visible run in each rebuild.
+                empty_link: self
+                    .chat_list_state
+                    .registry_empty_link(
+                        self.model(),
+                        self.locale,
+                        self.chat_list_loading().is_some(),
+                    )
                     .map(|(label, _action)| label),
             }),
+            self.focus_registry.entries(),
         );
         // Settings rows are the stops, not one panel
         // stop, while the panel paints and this render
@@ -31073,25 +36571,74 @@ impl Shell {
                 self.open_chat.is_some(),
                 self.platform.drawer_open,
             );
+        // The conversation accessory controls standing
+        // this frame, the pinned banner and the bars
+        // over the composer, read off the same gates
+        // their paint answers. The tray stops shift
+        // ahead of the bar stops below, the painted
+        // order over the composer.
+        let accessory_controls = if tray_painted {
+            let chat_record = self
+                .open_chat
+                .is_some_and(|chat_id| self.model().chat(chat_id).is_some());
+            ConversationAccessoryControls {
+                pinned_label: chat_record
+                    .then(|| self.latest_pinned_message())
+                    .flatten()
+                    .map(|(_, preview, count)| {
+                        format!("{}: {preview}", pinned_label(self.locale, count))
+                    }),
+                recording_paused: self
+                    .recording
+                    .filter(|state| chat_record && state.locked)
+                    .map(|state| state.paused),
+                edit_cancel: chat_record && self.editing.is_some(),
+                reply_cancel: self.reply_bar_paints(),
+                comment_cancel: self.comment_bar_paints(),
+            }
+        } else {
+            ConversationAccessoryControls::default()
+        };
         if tray_painted && !self.staged.is_empty() {
-            let items: Vec<media::StagedItem> =
-                self.staged.iter().map(|entry| entry.item.clone()).collect();
-            let stops = media::staged_focus_stops(&items, self.locale, self.staged_sending);
-            let count = stops.len() as i32;
-            entries.extend(stops.into_iter().enumerate().map(|(index, stop)| {
-                FocusEntry::new(stop.id, stop.label, FocusGroup::Composer, index as i32 - count)
+            // The registry walk reads the entries' keys
+            // in place and shares the standing stop
+            // buffer: no staged item clones into a list
+            // and no stop buffer rebuilds per frame, the
+            // entry taking each interned pair by refcount.
+            let stops = media::staged_focus_stops_by(
+                || self.staged.iter().map(|entry| (entry.item.id, entry.item.kind)),
+                self.staged.len(),
+                self.locale,
+                self.staged_sending,
+            );
+            let count = stops.len() as i32 + accessory_controls.composer_count();
+            entries.extend(stops.iter().enumerate().map(|(index, stop)| {
+                FocusEntry::new(
+                    stop.id.clone(),
+                    stop.label.clone(),
+                    FocusGroup::Composer,
+                    index as i32 - count,
+                )
             }));
         }
         // The gallery viewer is a body layer over the
         // gallery panel, absent from the deferred stack:
-        // while it stands painted its own stop registers
-        // in dialog group, trapping Tab on the viewer the
-        // way the other modal overlays trap, so the
-        // invariant below reads its live ring as live
-        // instead of re-parking it on the gallery under
-        // it. Off the Media panel the viewer paints
+        // while it stands painted its own controls
+        // register in dialog group, trapping Tab on the
+        // viewer the way the other modal overlays trap,
+        // so the invariant below reads its live ring as
+        // live instead of re-parking it on the gallery
+        // under it. The overflow sheet traps on its own
+        // rows while it stands over the viewer, and the
+        // whole-viewer stop stands ahead of the painted
+        // controls either way, the stage doors among
+        // them with the chrome hidden, so the trap
+        // holds. Off the Media panel the viewer paints
         // nowhere and registers nothing.
         if self.photo_editor.is_none()
+            && !matches!(top_layer, Some(EscapeLayer::StatusOverlay | EscapeLayer::ChannelsSheet))
+            && !self.modal_focus_trap(top_layer)
+            && self.sheet_focus_trap(top_layer).is_none()
             && self.gallery_state.viewer.is_some()
             && self.destination == Destination::Surface(Surface::Media)
             && chat_list_panel_painted(
@@ -31101,11 +36648,42 @@ impl Shell {
                 self.open_chat.is_some(),
             )
         {
-            entries.push(FocusEntry::new(
-                "media-viewer",
+            let overflow_open = self
+                .gallery_state
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| viewer.overflow_open);
+            entries.extend(gallery_viewer_trap_entries(
+                &self.gallery_viewer_focus_stops,
+                &self.gallery_viewer_overflow_focus_stops,
+                overflow_open,
                 i18n::t("shell.focus_media_viewer", self.locale),
-                FocusGroup::Dialog,
-                -1,
+            ));
+        }
+        // The gallery item menu traps Tab on its rows
+        // in menu group while it stands over its painted
+        // panel with no deferred layer over it, the
+        // emoji popover shape: a covering layer keeps
+        // the trap out whole, so Tab always names the
+        // surface Escape peels, and the viewer standing
+        // over the panel holds its own dialog trap
+        // instead of the menu under it.
+        if top_layer.is_none()
+            && self.photo_editor.is_none()
+            && self.gallery_state.menu_for.is_some()
+            && self.gallery_state.viewer.is_none()
+            && self.destination == Destination::Surface(Surface::Media)
+            && chat_list_panel_painted(
+                self.platform.mode,
+                self.mobile_page,
+                self.platform.drawer_open,
+                self.open_chat.is_some(),
+            )
+        {
+            entries.extend(popover_focus_entries(
+                self.gallery_menu_focus_stops
+                    .iter()
+                    .map(|stop| (stop.id.clone(), stop.label.clone())),
             ));
         }
         let mut ring_moved = resolved.is_some();
@@ -31115,10 +36693,17 @@ impl Shell {
         // Tab while its panel stands. Both fold in
         // before the ring resolves, so a stranded
         // selection or dialog stop lands on a painted
-        // stop instead of an invisible one.
+        // stop instead of an invisible one. The controls
+        // build only where the fold admits them: an
+        // editor trap standing over the pane, or a pane
+        // that does not paint (no generic conversation
+        // stop in the entries, the fold's own proof),
+        // registers no selection stop, so no pick label
+        // formats for a registry that would refuse it.
         let selection_controls = self
             .message_selection
             .as_ref()
+            .filter(|_| !editor_trap && entries.iter().any(|entry| &*entry.id == "conversation"))
             .filter(|selection| Some(selection.chat_id) == self.open_chat)
             .map(|selection| MessageSelectionControls {
                 count: selection.count(),
@@ -31145,18 +36730,23 @@ impl Shell {
         let entries = if editor_trap {
             entries
         } else {
-            fold_message_focus_entries(
-                entries,
-                selection_controls.as_ref(),
-                ConversationPillControls {
-                    blocked: self
-                        .open_chat
-                        .and_then(|id| self.model().chat(id))
-                        .is_some_and(conversation::blocked_strip_stands),
-                    safety: self.safety_card_chat().is_some()
-                        && self.safety_card_chat() == self.open_chat,
-                },
-                self.message_info.is_some(),
+            fold_accessory_focus_entries(
+                fold_message_focus_entries(
+                    entries,
+                    selection_controls.as_ref(),
+                    self.focus_registry.entries(),
+                    ConversationPillControls {
+                        blocked: self
+                            .open_chat
+                            .and_then(|id| self.model().chat(id))
+                            .is_some_and(conversation::blocked_strip_stands),
+                        safety: self.safety_card_chat().is_some()
+                            && self.safety_card_chat() == self.open_chat,
+                    },
+                    self.message_info.is_some(),
+                    self.locale,
+                ),
+                &accessory_controls,
                 self.locale,
             )
         };
@@ -31170,11 +36760,259 @@ impl Shell {
             // Escape, a prune, a chat switch): hand focus
             // back to the stop that opened it, never
             // strand it on the dead X.
-            self.focus_stop = self.focus_return.take().or_else(|| Some("conversation".to_owned()));
+            self.focus_stop = self.focus_return.take().or_else(|| Some("conversation".into()));
             ring_moved = true;
         }
         for entry in entries {
             let _ = registry.register(entry);
+        }
+        // The standing surface panel's own controls tab
+        // behind its whole-panel stop in painted order,
+        // the stops this frame's render collected: a
+        // Status, Channels, Communities, gallery or
+        // calls control in the chat-list group, a
+        // Business control in
+        // the settings group its panel stop already
+        // stands in. Only while that panel paints, so
+        // a stale collection from a surface left behind
+        // registers nothing; the portrait Updates page
+        // paints the channels panel under the status
+        // cards, so its stops follow the status stops
+        // there. A modal overlay over the panel traps
+        // traversal in its own group above these, the
+        // registry's standing rule.
+        if self.panel_painted() {
+            match self.destination {
+                Destination::Surface(Surface::Status) => {
+                    for (index, stop) in self.status_focus_stops.iter().enumerate() {
+                        let _ = registry.register(FocusEntry::new(
+                            stop.id.clone(),
+                            stop.label.clone(),
+                            FocusGroup::ChatList,
+                            index as i32 + 1,
+                        ));
+                    }
+                    if self.platform.mode == LayoutMode::Portrait
+                        && self.status_state.page == status::Page::Feed
+                    {
+                        let base = self.status_focus_stops.len() as i32 + 1;
+                        for (index, stop) in self.channels_focus_stops.iter().enumerate() {
+                            let _ = registry.register(FocusEntry::new(
+                                stop.id.clone(),
+                                stop.label.clone(),
+                                FocusGroup::ChatList,
+                                base + index as i32,
+                            ));
+                        }
+                    }
+                }
+                Destination::Surface(Surface::Channels) => {
+                    for (index, stop) in self.channels_focus_stops.iter().enumerate() {
+                        let _ = registry.register(FocusEntry::new(
+                            stop.id.clone(),
+                            stop.label.clone(),
+                            FocusGroup::ChatList,
+                            index as i32 + 1,
+                        ));
+                    }
+                }
+                Destination::Surface(Surface::Communities) => {
+                    for (index, stop) in self.communities_focus_stops.iter().enumerate() {
+                        let _ = registry.register(FocusEntry::new(
+                            stop.id.clone(),
+                            stop.label.clone(),
+                            FocusGroup::ChatList,
+                            index as i32 + 1,
+                        ));
+                    }
+                }
+                Destination::Business => {
+                    for (index, stop) in self.business_focus_stops.iter().enumerate() {
+                        let _ = registry.register(FocusEntry::new(
+                            stop.id.clone(),
+                            stop.label.clone(),
+                            FocusGroup::Settings,
+                            index as i32 + 1,
+                        ));
+                    }
+                }
+                Destination::Surface(Surface::Media) => {
+                    for (index, stop) in self.gallery_focus_stops.iter().enumerate() {
+                        let _ = registry.register(FocusEntry::new(
+                            stop.id.clone(),
+                            stop.label.clone(),
+                            FocusGroup::ChatList,
+                            index as i32 + 1,
+                        ));
+                    }
+                }
+                Destination::Surface(Surface::Calls) => {
+                    for (index, stop) in self.calls_focus_stops.iter().enumerate() {
+                        let _ = registry.register(FocusEntry::new(
+                            stop.id.clone(),
+                            stop.label.clone(),
+                            FocusGroup::ChatList,
+                            index as i32 + 1,
+                        ));
+                    }
+                }
+                _ => {}
+            }
+        }
+        // The drawer controls tab behind the whole
+        // drawer stop in painted order while the
+        // drawer paints, header, identity and
+        // business circles, entry and common-group
+        // rows, member search, virtual member rows,
+        // the See all tail, the member label editor
+        // and the sub-page controls included, only
+        // while it paints, so a stale collection
+        // from a closed
+        // drawer registers nothing.
+        if self.drawer_painted() {
+            for (index, stop) in self.drawer_focus_stops.iter().enumerate() {
+                let _ = registry.register(FocusEntry::new(
+                    stop.id.clone(),
+                    stop.label.clone(),
+                    FocusGroup::Drawer,
+                    index as i32 + 1,
+                ));
+            }
+        }
+        // The status overlay and the channels sheet
+        // trap Tab on their own painted controls while
+        // either stands on top of the deferred stack,
+        // the update dialog, bug center, camera dialog
+        // media pickers and call stage trap it on theirs
+        // while either stands on top, and the communities and
+        // calls sheets trap it on theirs while either
+        // stands over its painted panel (the invite
+        // sheet over the call stage): the stops this
+        // frame collected register in the dialog group,
+        // replacing the generic modal stop the base
+        // entries named for them, whose ring no control
+        // painted and whose Enter dispatched nothing.
+        // A covering layer keeps them out whole, so the
+        // trap always names the surface Escape peels.
+        let modal_stops: Vec<(Rc<str>, Rc<str>)> = match top_layer {
+            Some(EscapeLayer::StatusOverlay) => self
+                .status_overlay_focus_stops
+                .iter()
+                .filter(|stop| {
+                    status_overlay_stop_answers(&*stop.id, status_sublayer(&self.status_state))
+                })
+                .map(|stop| (stop.id.clone(), stop.label.clone()))
+                .collect(),
+            Some(EscapeLayer::ChannelsSheet) => self
+                .channels_sheet_focus_stops
+                .iter()
+                .map(|stop| (stop.id.clone(), stop.label.clone()))
+                .collect(),
+            Some(EscapeLayer::UpdateDialog) => self
+                .update_focus_stops
+                .iter()
+                .map(|stop| (stop.entry.id.clone(), stop.entry.label.clone()))
+                .collect(),
+            Some(EscapeLayer::BugCenter) => self
+                .bug_focus_stops
+                .iter()
+                .map(|stop| (stop.entry.id.clone(), stop.entry.label.clone()))
+                .collect(),
+            Some(EscapeLayer::Camera) => self
+                .camera_focus_stops
+                .iter()
+                .map(|stop| (stop.id.clone(), stop.label.clone()))
+                .collect(),
+            Some(EscapeLayer::MediaPicker) => self
+                .media_overlay_focus_stops
+                .iter()
+                .map(|stop| (stop.id.clone(), stop.label.clone()))
+                .collect(),
+            Some(EscapeLayer::ActiveCall) => {
+                // The invite sheet's stops replace the
+                // stage's while it stands over the stage,
+                // the activation rule whole; otherwise
+                // the stage traps Tab on its own painted
+                // controls and the panel behind it walks
+                // nothing.
+                let stops = if self.calls_invite_painted() {
+                    &self.calls_sheet_focus_stops
+                } else {
+                    &self.calls_stage_focus_stops
+                };
+                stops
+                    .iter()
+                    .map(|stop| (stop.id.clone(), stop.label.clone()))
+                    .collect()
+            }
+            _ => match self.sheet_focus_trap(top_layer) {
+                Some(PanelSheetTrap::Communities) => self
+                    .communities_sheet_focus_stops
+                    .iter()
+                    .map(|stop| (stop.id.clone(), stop.label.clone()))
+                    .collect(),
+                Some(PanelSheetTrap::Calls) => self
+                    .calls_sheet_focus_stops
+                    .iter()
+                    .map(|stop| (stop.id.clone(), stop.label.clone()))
+                    .collect(),
+                None => Vec::new(),
+            },
+        };
+        if !modal_stops.is_empty() {
+            registry.unregister("media-picker");
+            for entry in modal_surface_focus_entries(modal_stops) {
+                let _ = registry.register(entry);
+            }
+        } else if top_layer == Some(EscapeLayer::ActiveCall) {
+            // The stage stands top with every control
+            // pending, or the invite sheet over it with
+            // none painted yet: one whole-stage stop
+            // holds Tab inside the stage instead of
+            // walking the panel behind it, the gallery
+            // viewer's chrome-hidden shape.
+            registry.unregister("media-picker");
+            let label = self
+                .calls_state
+                .active
+                .as_ref()
+                .map(|call| call.title.trim().to_owned())
+                .filter(|title| !title.is_empty())
+                .unwrap_or_else(|| "calls-stage".to_owned());
+            let _ = registry.register(FocusEntry::new(
+                "calls-stage",
+                label,
+                FocusGroup::Dialog,
+                0,
+            ));
+        }
+        // The emoji picker popover traps Tab on its
+        // painted controls while it stands on top of
+        // the deferred stack, the modal shape in the
+        // menu group: the stops this frame collected
+        // register in painted order, and a picker
+        // painting no stops yet names one generic stop
+        // so the trap holds instead of walking the
+        // composer behind it. A covering layer keeps
+        // them out whole, so the trap always names
+        // the surface Escape peels.
+        if matches!(top_layer, Some(EscapeLayer::EmojiPanel | EscapeLayer::ChannelsEmoji)) {
+            if self.picker_focus_stops.is_empty() {
+                let _ = registry.register(FocusEntry::new(
+                    "media-picker-panel",
+                    PickerTab::Emoji.label(self.locale),
+                    FocusGroup::Menu,
+                    2,
+                ));
+            } else {
+                for entry in popover_focus_entries(
+                    self.picker_focus_stops
+                        .iter()
+                        .map(|stop| (stop.id.clone(), stop.label.clone())),
+                ) {
+                    let _ = registry.register(entry);
+                }
+            }
         }
         // The connect screen's stops are its painted
         // controls, not one whole-screen stop; the
@@ -31207,15 +37045,23 @@ impl Shell {
         // does not paint at all (the panel page, Status,
         // a full screen drawer) registers neither the
         // bar close nor the conversation to land on.
-        match resolve_selection_focus(self.focus_stop.as_deref(), &registry.ordered_ids()) {
-            SelectionFocus::Keep => {}
-            SelectionFocus::Move(stop) => {
-                self.focus_stop = Some(stop);
-                ring_moved = true;
-            }
-            SelectionFocus::Clear => {
-                self.focus_stop = None;
-                ring_moved = true;
+        // The resolve reads the borrowed registry
+        // entries only while the ring names a selection
+        // stop, building no ordered buffer: a frame
+        // whose ring stands elsewhere clones no refcount
+        // for a resolve that would only answer Keep, and
+        // a landing clones the one allocation it names.
+        if self.focus_stop.as_deref().is_some_and(is_selection_stop) {
+            match resolve_selection_focus(self.focus_stop.as_deref(), &registry) {
+                SelectionFocus::Keep => {}
+                SelectionFocus::Move(stop) => {
+                    self.focus_stop = Some(stop);
+                    ring_moved = true;
+                }
+                SelectionFocus::Clear => {
+                    self.focus_stop = None;
+                    ring_moved = true;
+                }
             }
         }
         // The standing toast's action and close tab
@@ -31231,7 +37077,7 @@ impl Shell {
                 if let Some(action) = &toast.action_label {
                     let _ = registry.register(FocusEntry::new(
                         "toast-action",
-                        action.clone(),
+                        action.as_str(),
                         FocusGroup::Toast,
                         0,
                     ));
@@ -31263,16 +37109,46 @@ impl Shell {
             self.debug_banner_stands(),
             self.debug_inspector_open,
             self.debug_export_open,
+            self.locale,
         ) {
             let _ = registry.register(entry);
         }
         if self.debug_banner_stands()
             && matches!(top_layer, Some(EscapeLayer::DebugInspector | EscapeLayer::DebugExport))
         {
-            registry.retain(|entry| {
-                matches!(entry.group, FocusGroup::Debug | FocusGroup::Toast)
-                    || entry.id.starts_with("debug-export-")
-            });
+            registry.retain_groups_or_prefix(
+                &[FocusGroup::Debug, FocusGroup::Toast],
+                "debug-export-",
+            );
+        }
+        // A ring whose viewer stage door unpainted
+        // this frame hands to the first fresh stop
+        // after its last surviving predecessor, the
+        // previous registry still standing here to
+        // name that predecessor, instead of parking
+        // on the whole viewer or resting dead under
+        // the status overlay. The gate and the setup
+        // prompt own their stops outside this
+        // registry, so no ring hands over behind
+        // them; a covering sheet registers no
+        // survivor of the previous walk, so the
+        // handoff itself stands down there and the
+        // ring rests until the sheet peels.
+        let mut handoff_moved = false;
+        if self.gate.is_none()
+            && !setup_active
+            && self.focus_stop.as_deref().is_some_and(viewer_stage_stop_stands)
+        {
+            // Both walks borrow their registry entries
+            // whole, so the handoff clones only the
+            // successor refcount it lands on, building
+            // no ordered buffer on either side.
+            if let Some(successor) =
+                viewer_door_handoff(self.focus_stop.as_deref(), &self.focus_registry, &registry)
+            {
+                self.focus_stop = Some(successor);
+                handoff_moved = true;
+            }
         }
         // The dead-ring invariant, against the whole
         // registry this frame built (tray, connect,
@@ -31293,9 +37169,16 @@ impl Shell {
         // resolve their own stranded rings.
         let mut invariant_moved = false;
         if top_layer.is_none() && self.gate.is_none() && !setup_active {
-            if let Some(home) =
-                dead_ring_home(self.focus_stop.as_deref(), &registry, self.destination)
-            {
+            // The ring and the return settle in the one
+            // borrowed pass, so a frame where both stand
+            // dead reads the trap once between them.
+            let (ring_home, return_home) = dead_ring_homes(
+                self.focus_stop.as_deref(),
+                self.focus_return.as_deref(),
+                &registry,
+                self.destination,
+            );
+            if let Some(home) = ring_home {
                 // The real focus follows the ring when
                 // it leaves the conversation family (the
                 // composer entity must not keep typing
@@ -31310,14 +37193,12 @@ impl Shell {
                 self.focus_stop = home;
                 invariant_moved = true;
             }
-            if let Some(home) =
-                dead_ring_home(self.focus_return.as_deref(), &registry, self.destination)
-            {
+            if let Some(home) = return_home {
                 self.focus_return = home;
             }
         }
         self.focus_registry = registry;
-        ring_moved || caption_paint_cleared || invariant_moved
+        ring_moved || caption_paint_cleared || invariant_moved || handoff_moved
     }
 
     /// Whether the debug banner stands: `--debug` on a
@@ -31342,7 +37223,7 @@ impl Shell {
         // the banner door that opened the screen, never
         // strands on a stop that just unpainted.
         if self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("debug-log-")) {
-            self.focus_stop = Some("debug-banner-inspector".to_owned());
+            self.focus_stop = Some("debug-banner-inspector".into());
         }
     }
 
@@ -31351,7 +37232,7 @@ impl Shell {
     fn close_debug_export(&mut self) {
         self.debug_export_open = false;
         if self.focus_stop.as_deref().is_some_and(|stop| stop.starts_with("debug-export-")) {
-            self.focus_stop = Some("debug-banner-export".to_owned());
+            self.focus_stop = Some("debug-banner-export".into());
         }
     }
 
@@ -31368,7 +37249,7 @@ impl Shell {
         }
         let Some(stop) = self.focus_stop.clone() else { return false };
         if self.debug_export_open {
-            return match stop.as_str() {
+            return match &*stop {
                 "debug-export-confirm" => {
                     self.close_debug_export();
                     self.export_debug_bundle(cx);
@@ -31383,7 +37264,7 @@ impl Shell {
                 _ => false,
             };
         }
-        match stop.as_str() {
+        match &*stop {
             "debug-banner-overlay" => {
                 self.toggle_debug_overlay();
                 cx.notify();
@@ -31409,13 +37290,12 @@ impl Shell {
                 true
             }
             _ if self.debug_inspector_open => {
-                let Some((_, rank)) = diagnostics::LOG_SEVERITIES
-                    .iter()
-                    .find(|(label, _)| debug_severity_stop_id(label) == stop)
+                let Some(severity) =
+                    diagnostics::LOG_SEVERITIES.iter().find(|severity| severity.id == &*stop)
                 else {
                     return false;
                 };
-                self.debug_log_max_rank = *rank;
+                self.debug_log_max_rank = severity.max_rank;
                 // The click's focus rule: picking a
                 // severity leaves the filter field.
                 if self.text_target == TextTarget::DebugLogFilter {
@@ -31482,7 +37362,7 @@ impl Shell {
                 .apply(div().id(id))
                 .px(px(theme.spacing.s2))
                 .py(px(theme.spacing.half))
-                .rounded(px(6.0))
+                .rounded(px(theme.radius.micro))
                 .when(focus_stop.as_deref() == Some(id), |el| {
                     el.border_2().border_color(colors.focus_ring.gpui())
                 })
@@ -31603,7 +37483,7 @@ impl Shell {
             node.apply(div().id(id))
                 .px(px(theme.spacing.s3))
                 .py(px(theme.spacing.s1))
-                .rounded(px(6.0))
+                .rounded(px(theme.radius.micro))
                 .when(focus_stop.as_deref() == Some(id), |el| {
                     el.border_2().border_color(colors.focus_ring.gpui())
                 })
@@ -31622,12 +37502,12 @@ impl Shell {
         // the Export and Cancel buttons stand in.
         let card = a11y::dialog("Export debug bundle")
             .apply(div().id("debug-export-dialog"))
-            .w(px(430.0_f32.min((self.platform.window.width - 32.0).max(280.0))))
+            .w(px(overlay_card_width(430.0, self.platform.window.width)))
             .flex()
             .flex_col()
             .gap(px(theme.spacing.s3))
             .p(px(theme.spacing.s4))
-            .rounded(px(8.0))
+            .rounded(px(theme.radius.panel))
             .bg(colors.bg_panel.gpui())
             .border_1()
             .border_color(colors.border.gpui())
@@ -31641,12 +37521,15 @@ impl Shell {
                 div()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_secondary.gpui())
-                    .child(diagnostics::EXPORT_DIALOG_CONTENTS),
+                    .child(diagnostics::export_dialog_contents(self.locale)),
             )
             .child(
                 div()
                     .text_size(px(theme.type_scale.caption))
-                    .child(diagnostics::export_timeline_line(diagnostics::timeline_entry_count())),
+                    .child(diagnostics::export_timeline_line(
+                        diagnostics::timeline_entry_count(),
+                        self.locale,
+                    )),
             )
             .child(
                 div()
@@ -31725,9 +37608,12 @@ impl Shell {
             &entries,
             self.debug_log_max_rank,
             &self.debug_log_filter,
+            self.locale,
         );
         let mut severities = div().flex().items_center().gap(px(theme.spacing.s1));
-        for (label, rank) in diagnostics::LOG_SEVERITIES {
+        for severity in diagnostics::LOG_SEVERITIES {
+            let label = severity.label(self.locale);
+            let rank = severity.max_rank;
             let selected = self.debug_log_max_rank == rank;
             // A toggle button carrying its pressed
             // state, the filter-chip anatomy: the egui
@@ -31736,11 +37622,11 @@ impl Shell {
             // was never reported at all.
             severities = severities.child(
                 a11y::toggle_button(label, selected)
-                    .apply(div().id(debug_severity_stop_id(label)))
+                    .apply(div().id(severity.id))
                     .px(px(theme.spacing.s2))
                     .py(px(theme.spacing.half))
-                    .rounded(px(6.0))
-                    .when(self.focus_stop.as_deref() == Some(debug_severity_stop_id(label)), |el| {
+                    .rounded(px(theme.radius.micro))
+                    .when(self.focus_stop.as_deref() == Some(severity.id), |el| {
                         el.border_2().border_color(colors.focus_ring.gpui())
                     })
                     .cursor_pointer()
@@ -31776,7 +37662,7 @@ impl Shell {
                 .w(px(180.0))
                 .px(px(theme.spacing.s2))
                 .py(px(theme.spacing.half))
-                .rounded(px(6.0))
+                .rounded(px(theme.radius.micro))
                 .bg(colors.bg_search.gpui())
                 .border_1()
                 .border_color(colors.border.gpui())
@@ -31828,7 +37714,7 @@ impl Shell {
             body = body.child(
                 div()
                     .font_family("monospace")
-                    .text_size(px(11.0))
+                    .text_size(px(theme.type_scale.caption))
                     .text_color(colors.text_secondary.gpui())
                     .child(line),
             );
@@ -31950,6 +37836,7 @@ impl Shell {
             archive,
             self.debug_event_stamps.len() as f32 / 5.0,
             self.backend.queued_events(),
+            self.locale,
         );
         let colors = theme.colors;
         // The egui debug accents, deliberately outside
@@ -31962,8 +37849,14 @@ impl Shell {
             |_bounds, _window, _cx| {},
             move |bounds, _state, window, _cx| {
                 let origin = bounds.origin;
-                let width = f32::from(bounds.size.width);
-                let height = f32::from(bounds.size.height);
+                let width = {
+                    let value = f32::from(bounds.size.width);
+                    if value.is_finite() { value.clamp(0.0, 16_384.0) } else { 0.0 }
+                };
+                let height = {
+                    let value = f32::from(bounds.size.height);
+                    if value.is_finite() { value.clamp(0.0, 16_384.0) } else { 0.0 }
+                };
                 let budget_y = origin.y + px(height - (16.7 / 50.0) * height);
                 let mut budget = PathBuilder::stroke(px(1.0));
                 budget.move_to(point(origin.x, budget_y));
@@ -31977,7 +37870,7 @@ impl Shell {
                     for (index, ms) in graph_frames.iter().enumerate() {
                         let at = point(
                             origin.x + px(step * index as f32),
-                            origin.y + px(height - (ms.min(50.0) / 50.0) * height),
+                            origin.y + px(height - ((if ms.is_finite() { ms.clamp(0.0, 50.0) } else { 0.0 }) / 50.0) * height),
                         );
                         if index == 0 {
                             line.move_to(at);
@@ -32002,7 +37895,7 @@ impl Shell {
             .flex_col()
             .gap(px(theme.spacing.s1))
             .p(px(theme.spacing.s3))
-            .rounded(px(8.0))
+            .rounded(px(theme.radius.panel))
             .bg(colors.bg_panel.gpui())
             .border_1()
             .border_color(colors.border.gpui())
@@ -32014,7 +37907,7 @@ impl Shell {
             )
             .child(graph);
         for line in lines {
-            card = card.child(div().text_size(px(11.0)).child(line));
+            card = card.child(div().text_size(px(theme.type_scale.caption)).child(line));
         }
         Some(deferred(card).with_priority(2).into_any_element())
     }
@@ -32045,6 +37938,11 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // One paint generation per shell render, so a
+        // reveal latch answers whether its panel stood
+        // in the paint between: a panel returning after
+        // it stopped painting reveals its ring again.
+        crate::r#virtual::next_paint_generation();
         // The Advanced frame rate cap, the egui
         // throttle: hold this frame until the cap
         // interval since the last frame start passed.
@@ -32170,7 +38068,17 @@ impl Render for Shell {
         // raised between the pick and this frame, then
         // lands when it lifts.
         let covered = composer_holds(escape_layer(self.escape_stack()), self.gate.is_some());
-        self.composer.update(cx, |composer, cx| composer.set_covered(covered, cx));
+        // The attach menu stands in this shell, so
+        // each render feeds its standing back to
+        // the composer beside the cover: the button
+        // paints active, reports expanded, and reads
+        // its next press as a dismissal exactly
+        // while the menu stands, however it closed.
+        let attach_open = self.attach_state.open;
+        self.composer.update(cx, |composer, cx| {
+            composer.set_covered(covered, cx);
+            composer.set_attach_open(attach_open, cx);
+        });
         if !covered {
             if let Some(glyph) = self.pending_emoji.take() {
                 self.composer.update(cx, |composer, cx| {
@@ -32225,7 +38133,16 @@ impl Render for Shell {
                     let page_is_panel =
                         self.mobile_page == MobilePage::Panel && !self.platform.drawer_open;
                     let page = self.single_pane_page(theme, cx);
-                    let column = div().size_full().flex().flex_col().child(page);
+                    // The page seat shrinks below its content
+                    // so the bottom bar keeps its own height
+                    // in flow: the panel and its list end
+                    // above the bar instead of running under
+                    // it and losing their last row to it.
+                    let column = div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .child(div().flex_1().min_h_0().flex().child(page));
                     if page_is_panel {
                         column.child(self.bottom_bar(theme, cx))
                     } else {
@@ -32255,7 +38172,12 @@ impl Render for Shell {
             .group(DROP_GROUP)
             .bg(window_ground(theme, mode).gpui())
             .text_color(theme.colors.text_primary.gpui())
-            .font_family("sans-serif");
+            // The bundled Roboto family, registered before
+            // the window opens (see text_font): the generic
+            // this named before carried no bold face behind
+            // the capture box, so weight tokens painted at
+            // whatever single face the generic resolved to.
+            .font_family(crate::text_font::TEXT_FAMILY);
         // Emoji fallback families ride the root text style so
         // every descendant inherits them. gpui-ce has no
         // `Styled::font_fallbacks` setter; the refinement
@@ -32265,6 +38187,15 @@ impl Render for Shell {
         let mut root = root
             .key_context(CONTEXT_WORKSPACE)
             .track_focus(&self.focus_handle)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|shell, _event, _window, cx| {
+                    if shell.focus_visible {
+                        shell.focus_visible = false;
+                        cx.notify();
+                    }
+                }),
+            )
             .on_key_down(cx.listener(Self::on_key_down))
             .on_action(cx.listener(|s, _: &platform::NewChat, _w, cx| {
                 s.shortcut(ShortcutAction::NewChat, cx)
@@ -32524,7 +38455,7 @@ fn settings_button_action(
     if settings_field_text_target(id).is_some() || id == "settings-app-lock-password" {
         return None;
     }
-    stops.iter().find(|stop| stop.id == id).map(|stop| stop.action)
+    stops.iter().find(|stop| &*stop.id == id).map(|stop| stop.action)
 }
 
 /// The stop activating `action` stands on, when a
@@ -32534,20 +38465,66 @@ fn settings_button_action(
 /// stands, so its field wins over the profile row
 /// behind it that shares the open action. A control
 /// with no painted stop (the dialog scrim) names
-/// none and the ring keeps its place.
-fn settings_stop_for_action<'a>(
+/// none and the ring keeps its place. The ring
+/// shares the painted stop's interned id, so a
+/// settings click copies no string onto it.
+fn settings_stop_for_action(
     action: SettingsAction,
-    stops: &'a [settings_deep::SettingsFocusStop],
-    about_stops: &'a [settings_deep::SettingsFocusStop],
-) -> Option<&'a str> {
+    stops: &[settings_deep::SettingsFocusStop],
+    about_stops: &[settings_deep::SettingsFocusStop],
+) -> Option<Rc<str>> {
     about_stops
         .iter()
         .chain(stops.iter())
         .find(|stop| {
             stop.action == action
-                || stop.segment.as_ref().is_some_and(|segment| segment.actions.contains(&action))
+                || stop.segment.as_ref().is_some_and(|segment| segment.actions().contains(&action))
         })
-        .map(|stop| stop.id.as_str())
+        .map(|stop| stop.id.clone())
+}
+
+thread_local! {
+    /// The settings literal stop ids, interned once
+    /// per thread: a landing ahead of its stop's
+    /// first paint, no standing stop naming it yet,
+    /// shares the one allocation its literal stands
+    /// under instead of allocating a fresh copy on
+    /// every landing, and that first paint shares
+    /// the same allocation through the collector.
+    /// The set stands bounded by the literal stops
+    /// the shell names.
+    static SETTINGS_LITERAL_IDS: std::cell::RefCell<HashMap<&'static str, Rc<str>>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+/// The ring id for a settings landing or field
+/// close naming its stop by literal: the standing
+/// painted stop's interned allocation shared by
+/// refcount where the registry already holds that
+/// stop, answered direct off each surface's index
+/// with no walk over the standing stops, the About
+/// dialog's stops answering first as on a click,
+/// and the literal's one interned allocation where
+/// no standing stop names it yet, a landing ahead
+/// of its first paint, whose allocation that first
+/// paint then shares through the collector instead
+/// of interning a second.
+fn settings_literal_ring(
+    stops: &settings_deep::SettingsFocusStops,
+    about_stops: &settings_deep::SettingsFocusStops,
+    literal: &'static str,
+) -> Rc<str> {
+    if let Some(id) = settings_deep::standing_stop_id(about_stops, literal)
+        .or_else(|| settings_deep::standing_stop_id(stops, literal))
+    {
+        return id;
+    }
+    SETTINGS_LITERAL_IDS.with(|ids| {
+        ids.borrow_mut()
+            .entry(literal)
+            .or_insert_with(|| literal.into())
+            .clone()
+    })
 }
 
 /// Where focus lands when an About picker pick closes
@@ -32660,6 +38637,52 @@ fn settings_escape_action(
     Some(if language_menu_open { SettingsAction::ToggleLanguageMenu } else { SettingsAction::Back })
 }
 
+/// What the linked devices page paints for the standing
+/// session: the loading line, the empty state, or this
+/// device's one backed row. A linked device cannot read
+/// the account's other devices, so no other row ever
+/// stands here; the phone's list owns those.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LinkedDevicesFeed {
+    /// The session state has not landed, or a log out
+    /// is in flight.
+    Loading,
+    /// Demo, or no link standing.
+    Empty,
+    /// The link stands; `active` while connected now,
+    /// quiet while the link is held through a drop.
+    ThisDevice {
+        /// Connected now, the native Active now line.
+        active: bool,
+    },
+}
+
+/// Classify the standing session for the linked devices
+/// page from the mode, the connect phase and the
+/// backend's log out standing, the three facts the shell
+/// already paints elsewhere.
+fn linked_devices_feed(
+    mode: ShellMode,
+    phase: &platform::ConnectPhase,
+    can_log_out: bool,
+) -> LinkedDevicesFeed {
+    match mode {
+        ShellMode::Demo => LinkedDevicesFeed::Empty,
+        ShellMode::Live if can_log_out => {
+            LinkedDevicesFeed::ThisDevice { active: *phase == platform::ConnectPhase::Linked }
+        }
+        ShellMode::Live
+            if matches!(
+                phase,
+                platform::ConnectPhase::Starting | platform::ConnectPhase::LoggingOut
+            ) =>
+        {
+            LinkedDevicesFeed::Loading
+        }
+        ShellMode::Live => LinkedDevicesFeed::Empty,
+    }
+}
+
 /// Where focus lands when Back steps onto the settings
 /// root: its search field, stop and typing target
 /// together, the entry rule in `go`. A drilled landing
@@ -32762,7 +38785,7 @@ fn setup_key_outcome(
         "enter" | "space" => {
             let stop = focus_stop
                 .filter(|id| *id != "settings-app-lock-password" && is_setup_stop(id))
-                .and_then(|id| stops.iter().find(|stop| stop.id == id));
+                .and_then(|id| stops.iter().find(|stop| &*stop.id == id));
             match (key, stop) {
                 (_, Some(stop)) => SetupKey::Dispatch(stop.action),
                 ("enter", None) => SetupKey::Lock(SettingsAction::PinContinue),
@@ -32829,6 +38852,7 @@ fn spell_sync_settlement(assigned: bool, failed: bool, error_shown: bool) -> (bo
 fn reseeded_settings_state(current: SettingsDeepState, standing: &DemoModel) -> SettingsDeepState {
     let mut seeded = settings_seed(standing);
     seeded.page = current.page;
+    seeded.page_origin = current.page_origin;
     // The audiences have no model counterpart: the
     // fetched records and picks stand as they are,
     // unknown included, like the rows below.
@@ -32861,6 +38885,14 @@ fn seeded_locale(settings: &crate::model::Settings) -> Locale {
 
 fn settings_seed(model: &DemoModel) -> SettingsDeepState {
     let settings = &model.settings;
+    // The accessibility switches paint the effective
+    // value: the explicit choice where one stands,
+    // the system setting where none does.
+    let (animations, high_contrast) = crate::a11y::effective_switches(
+        settings.advanced_animations,
+        settings.advanced_high_contrast,
+        desktop::system_a11y_hints(),
+    );
     SettingsDeepState {
         theme_choice: if settings.theme_system {
             ThemeChoice::System
@@ -32899,7 +38931,10 @@ fn settings_seed(model: &DemoModel) -> SettingsDeepState {
         },
         render_scale: settings.advanced_render_scale,
         frame_cap: settings.advanced_frame_cap,
-        animations: settings.advanced_animations,
+        animations,
+        animations_choice: settings.advanced_animations,
+        high_contrast,
+        high_contrast_choice: settings.advanced_high_contrast,
         debug_logging: settings.advanced_debug,
         media_quality_px: settings.advanced_media_cap,
         cache_scale: settings.advanced_cache_scale,
@@ -32965,20 +39000,31 @@ fn member_fallback_label(address: &str) -> String {
 fn hit_kind(message: &crate::model::Message) -> search::HitKind {
     match message.kind {
         MessageKind::Image => search::HitKind::Photo,
+        MessageKind::Sticker => search::HitKind::Sticker,
+        MessageKind::Video if message.gif_playback => search::HitKind::Gif,
         MessageKind::Video => search::HitKind::Video,
         MessageKind::Voice => search::HitKind::Voice,
+        MessageKind::Audio => search::HitKind::Audio,
         MessageKind::Document => search::HitKind::Document,
         MessageKind::Location => search::HitKind::Location,
         MessageKind::Poll => search::HitKind::Poll,
         MessageKind::Event => search::HitKind::Event,
         MessageKind::Contact => search::HitKind::Contact,
+        MessageKind::Product => search::HitKind::Product,
         MessageKind::Unsupported => search::HitKind::Text,
         MessageKind::Text
             if message.body.contains("http://") || message.body.contains("https://") =>
         {
             search::HitKind::Link
         }
-        MessageKind::Text | MessageKind::Order | MessageKind::Unavailable | MessageKind::Notice => {
+        MessageKind::Text
+        | MessageKind::Order
+        | MessageKind::Buttons
+        | MessageKind::ListMsg
+        | MessageKind::Carousel
+        | MessageKind::Unavailable
+        | MessageKind::Notice
+        | MessageKind::System => {
             search::HitKind::Text
         }
     }
@@ -33013,15 +39059,17 @@ fn frame_cap_wait(cap: u32, elapsed: Duration) -> Duration {
     Duration::from_secs_f64(1.0 / f64::from(cap)).saturating_sub(elapsed)
 }
 
-/// The two-pane list panel width the shell paints: the native
-/// fixed 440 pt, never the platform share growth past it (a
-/// 1920 pt window keeps a 440 pt list, like the native client;
-/// the panel is not draggable and does not stretch). Below the
-/// width that holds 440 beside the conversation floor the
-/// platform yielding rule still applies, so a narrow two-pane
-/// window keeps a usable conversation instead of clipping it.
+/// The two-pane list panel width the shell paints: the
+/// platform rule itself, the native fixed 440 pt at every
+/// desktop and medium width (a 1920 pt window keeps a
+/// 440 pt list, like the native client; the panel is not
+/// draggable and does not stretch), yielding only in the
+/// narrow band that cannot hold 440 beside the
+/// conversation floor. The shell paints the platform
+/// width whole, with no second cap of its own, so the
+/// painted panel and the rule cannot drift apart.
 fn two_pane_panel_width(window_width: f32) -> f32 {
-    platform::list_panel_width(window_width).min(platform::LIST_PANEL_WIDTH)
+    platform::list_panel_width(window_width)
 }
 
 /// The theme portrait surfaces paint with. Only the true
@@ -33088,16 +39136,32 @@ fn panel_paint_width(width: Option<f32>, mode: LayoutMode, window_width: f32) ->
         },
     };
     if width.is_finite() {
-        width.max(0.0)
+        width.clamp(0.0, 16_384.0)
     } else {
         0.0
     }
 }
 
+/// Whether the chat list panel paints the mobile
+/// construction at this window: the same painted panel
+/// width the header reads, the yielded two-pane measure
+/// in two-pane and the page measure in the small modes,
+/// capped at the native width the list theme carries.
+/// The focus registry reads this flag, not the layout
+/// mode, so a narrow non-portrait panel tabs its header
+/// seats in the mobile painted order.
+fn chat_list_mobile_panel(mode: LayoutMode, window_width: f32) -> bool {
+    let width = match mode {
+        LayoutMode::TwoPane => Some(two_pane_panel_width(window_width)),
+        LayoutMode::SinglePane | LayoutMode::Portrait => None,
+    };
+    let paint_width = panel_paint_width(width, mode, window_width);
+    chat_list::mobile_panel_width(paint_width.min(platform::LIST_PANEL_WIDTH))
+}
+
 /// The conversation zone beside the painted panel. Computed
-/// from the painted widths, not the platform share rule, so
-/// drawer placement measures the zone that is actually on
-/// screen at wide windows.
+/// from the painted widths, so drawer placement measures
+/// the zone that is actually on screen at wide windows.
 fn conversation_zone_width(window_width: f32, mode: LayoutMode) -> f32 {
     let width = match mode {
         LayoutMode::TwoPane => {
@@ -33107,7 +39171,7 @@ fn conversation_zone_width(window_width: f32, mode: LayoutMode) -> f32 {
         LayoutMode::Portrait => window_width,
     };
     if width.is_finite() {
-        width.max(0.0)
+        width.clamp(0.0, 16_384.0)
     } else {
         0.0
     }
@@ -33149,7 +39213,7 @@ fn swallow_menu_presses(mut element: Div, cx: &mut Context<Shell>) -> Div {
 /// stop that held focus when it opened, or the standing
 /// stop when nothing was recorded, never a dead overlay
 /// stop left behind.
-fn restored_focus(return_to: Option<String>, current: Option<String>) -> Option<String> {
+fn restored_focus(return_to: Option<Rc<str>>, current: Option<Rc<str>>) -> Option<Rc<str>> {
     return_to.or(current)
 }
 
@@ -33243,22 +39307,27 @@ fn chat_list_panel_painted(
 /// Whether a painted chat-list control answers its
 /// focus stop: the back chevron answers only in the
 /// Archived destination whose header paints it, the
-/// kebab, new-chat disc, chips, label chip, lists
-/// chevron and Archived entry only on the plain list
-/// that paints them, and the selection bar in either,
+/// kebab, new-chat disc, chips, label chip and
+/// Archived entry only on the plain list that paints
+/// them, the camera seat only on the mobile plain
+/// list and the lists chevron only on the desktop
+/// plain list, each construction painting one and
+/// not the other, and the selection bar in either,
 /// as painted. The stop decides, not the action: the
 /// back chevron and the All chip ask for the same
 /// filter from opposite headers.
-fn chat_list_control_answers(stop: &str, archived: bool) -> bool {
+fn chat_list_control_answers(stop: &str, archived: bool, mobile_panel: bool) -> bool {
     match stop {
         chat_list::FOCUS_BACK => archived,
+        chat_list::FOCUS_CAMERA => !archived && mobile_panel,
+        chat_list::FOCUS_FILTER_CHEVRON => !archived && !mobile_panel,
         chat_list::FOCUS_KEBAB
         | chat_list::FOCUS_NEW_CHAT
         | chat_list::FOCUS_SEARCH
         | chat_list::FOCUS_SEARCH_CLEAR
         | chat_list::FOCUS_LABEL_CHIP
-        | chat_list::FOCUS_FILTER_CHEVRON
         | chat_list::FOCUS_ARCHIVED_ENTRY => !archived,
+        _ if stop.starts_with("chat-list-list-chip-") => !archived && mobile_panel,
         _ if chat_list::chip_focus_stop(ChatFilter::All) == Some(stop)
             || chat_list::chip_focus_stop(ChatFilter::Unread) == Some(stop)
             || chat_list::chip_focus_stop(ChatFilter::Favorites) == Some(stop)
@@ -33446,11 +39515,13 @@ fn escape_layer(stack: EscapeStack) -> Option<EscapeLayer> {
 /// paint on the channels pages themselves, the sheet
 /// over them carrying menus only, and the calls fields
 /// on the calls pages, the call stage painting over
-/// both.
+/// both, except the invite search, which paints in
+/// the sheet over the stage and belongs to it.
 fn text_target_layer(
     target: TextTarget,
     about_dialog_open: bool,
     channels_emoji_open: bool,
+    calls_invite_painted: bool,
 ) -> Option<EscapeLayer> {
     match target {
         TextTarget::PickerSearch | TextTarget::Media(media::FieldId::PickerSearch) => {
@@ -33481,6 +39552,9 @@ fn text_target_layer(
             | media::FieldId::EventLink,
         ) => Some(EscapeLayer::MediaPicker),
         TextTarget::Status(_) => Some(EscapeLayer::StatusOverlay),
+        TextTarget::Calls(calls::Field::InviteSearch) if calls_invite_painted => {
+            Some(EscapeLayer::ActiveCall)
+        }
         TextTarget::PhotoEditorText => Some(EscapeLayer::PhotoEditor),
         TextTarget::Profile(settings_deep::ProfileField::About) if about_dialog_open => {
             Some(EscapeLayer::AboutDialog)
@@ -33515,33 +39589,15 @@ fn text_target_answers(
     top_layer: Option<EscapeLayer>,
     about_dialog_open: bool,
     channels_emoji_open: bool,
+    calls_invite_painted: bool,
 ) -> bool {
     target != TextTarget::None
-        && text_target_layer(target, about_dialog_open, channels_emoji_open) == top_layer
-}
-
-/// Whether a menu press the menu state left untouched
-/// falls through to the surface behind the menu. Only
-/// Tab, Shift+Tab, Home and End do, and only on a
-/// `None` outcome with no row or strip highlight
-/// standing: the menu state answers `None` while no
-/// row highlight stands, but the reaction strip keeps
-/// its own highlight over a message menu, and while
-/// that wash stands the press stays with the menu
-/// instead of walking the surface behind it. With no
-/// highlight at all those keys keep their surface
-/// meaning behind a pointer-opened menu, the egui
-/// `menus_nav` rule. Every other untouched press
-/// stays held, Enter with no highlight and Right on a
-/// standing highlight, the submenu key, included.
-fn menu_none_falls_through(
-    nav: NavKey,
-    outcome: primitives::MenuOutcome,
-    strip_highlight: Option<usize>,
-) -> bool {
-    outcome == primitives::MenuOutcome::None
-        && strip_highlight.is_none()
-        && matches!(nav, NavKey::Tab | NavKey::BackTab | NavKey::Home | NavKey::End)
+        && text_target_layer(
+            target,
+            about_dialog_open,
+            channels_emoji_open,
+            calls_invite_painted,
+        ) == top_layer
 }
 
 /// Whether Tab walks the focus registry now. The
@@ -33549,29 +39605,496 @@ fn menu_none_falls_through(
 /// conversation and the composer, so a walk under any
 /// deferred layer lands focus behind that layer; the
 /// dialog, choice, reaction, menu and attach handlers
-/// walk their own rows before Tab reaches the registry.
-/// The debug inspector and export dialog are the
-/// exception: their controls are registry stops and no
-/// handler walks them, so Tab answers there too, the
-/// registry holding only the debug stops under the
-/// inspector and the dialog trap scoping the export
-/// pair. A Tab the standing menu left untouched falls
-/// through the same way, the menu layer alone: the
-/// press was never the menu's to hold.
-fn tab_registry_answers(top_layer: Option<EscapeLayer>, menu_fallthrough: bool) -> bool {
-    matches!(top_layer, None | Some(EscapeLayer::DebugInspector | EscapeLayer::DebugExport))
-        || (menu_fallthrough && top_layer == Some(EscapeLayer::Menu))
+/// trap their own rows before Tab reaches the registry,
+/// pointer-opened included. The debug inspector and
+/// export dialog are the exception: their controls are
+/// registry stops and no handler walks them, so Tab
+/// answers there too, the registry holding only the
+/// debug stops under the inspector and the dialog trap
+/// scoping the export pair. The status overlay and the
+/// channels sheet answer the same way: their painted
+/// controls are registry stops in the dialog group, so
+/// the trap scopes the walk to the viewer, composer or
+/// sheet standing over the panel and no stop behind its
+/// backdrop can take the ring. The update dialog, bug
+/// center, camera dialog, media pickers, emoji
+/// picker popover and call stage answer the same way
+/// while their
+/// painted stops stand (`modal_trap`, see
+/// [`modal_trap_answers`]): a surface painting no
+/// stops, the update dialog in a hidden presentation,
+/// holds Tab whole instead of walking the shell
+/// behind it.
+fn tab_registry_answers(top_layer: Option<EscapeLayer>, modal_trap: bool) -> bool {
+    matches!(
+        top_layer,
+        None | Some(
+            EscapeLayer::DebugInspector
+                | EscapeLayer::DebugExport
+                | EscapeLayer::StatusOverlay
+                | EscapeLayer::ChannelsSheet
+        )
+    ) || (modal_trap
+        && matches!(
+            top_layer,
+            Some(
+                EscapeLayer::UpdateDialog
+                    | EscapeLayer::BugCenter
+                    | EscapeLayer::Camera
+                    | EscapeLayer::MediaPicker
+                    | EscapeLayer::EmojiPanel
+                    | EscapeLayer::ChannelsEmoji
+                    | EscapeLayer::ActiveCall
+            )
+        ))
 }
 
-/// The inspector severity choice's focus stop id, the
-/// element id its chip paints, stable per choice.
-fn debug_severity_stop_id(label: &str) -> &'static str {
-    match label {
-        "Error" => "debug-log-severity-error",
-        "Warn+" => "debug-log-severity-warn",
-        "Info+" => "debug-log-severity-info",
-        "Debug+" => "debug-log-severity-debug",
-        _ => "debug-log-severity-all",
+/// Whether the standing deferred surface traps Tab on
+/// its painted stops now: the update dialog, bug
+/// center, camera dialog, a media picker or the emoji
+/// picker popover on top of the deferred stack with
+/// stops collected from its last paint, and the call
+/// stage on top whole, its pending controls
+/// registering no stop while the stage still covers
+/// the shell. A surface painting no stops traps
+/// nothing, the stage aside, and a covering layer
+/// keeps every trap out whole, so Tab and Enter
+/// always name the surface Escape peels.
+fn modal_trap_answers(
+    top_layer: Option<EscapeLayer>,
+    update_stops: bool,
+    bug_stops: bool,
+    camera_stops: bool,
+    media_stops: bool,
+    picker_stops: bool,
+) -> bool {
+    match top_layer {
+        Some(EscapeLayer::UpdateDialog) => update_stops,
+        Some(EscapeLayer::BugCenter) => bug_stops,
+        Some(EscapeLayer::Camera) => camera_stops,
+        Some(EscapeLayer::MediaPicker) => media_stops,
+        Some(EscapeLayer::EmojiPanel | EscapeLayer::ChannelsEmoji) => picker_stops,
+        Some(EscapeLayer::ActiveCall) => true,
+        _ => false,
+    }
+}
+
+/// A sheet painting inside its panel (or, for the
+/// calls invite sheet, over the call stage) whose
+/// painted controls trap Tab in the dialog group, the
+/// status overlay and channels sheet shape for the
+/// sheets that never joined the deferred stack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PanelSheetTrap {
+    Communities,
+    Calls,
+}
+
+/// Which panel sheet traps Tab now. The communities
+/// and calls sheets answer only beside their painted
+/// panel with no deferred layer over it, the order
+/// Escape peels them in the body layers; the calls
+/// invite sheet answers over the call stage while the
+/// stage is the top layer, its own paint order. A
+/// sheet painting no stops (its subject left, or no
+/// sheet stands) traps nothing, and a covering layer
+/// keeps every trap out whole.
+fn panel_sheet_trap(
+    top_layer: Option<EscapeLayer>,
+    communities_panel: bool,
+    communities_sheet_stops: bool,
+    calls_panel: bool,
+    calls_invite_painted: bool,
+    calls_sheet_stops: bool,
+) -> Option<PanelSheetTrap> {
+    if top_layer.is_none() && communities_panel && communities_sheet_stops {
+        Some(PanelSheetTrap::Communities)
+    } else if calls_sheet_stops
+        && ((top_layer.is_none() && calls_panel)
+            || (top_layer == Some(EscapeLayer::ActiveCall) && calls_invite_painted))
+    {
+        Some(PanelSheetTrap::Calls)
+    } else {
+        None
+    }
+}
+
+/// One modal surface's painted stops as registry
+/// entries in painted order, in the dialog group so
+/// traversal traps inside the surface standing over
+/// the panel. The caller registers them only while
+/// that surface is the deferred stack's top layer, so
+/// a covering dialog, call or update layer keeps the
+/// trap whole and no covered stop walks.
+fn modal_surface_focus_entries<I, L>(stops: impl IntoIterator<Item = (I, L)>) -> Vec<FocusEntry>
+where
+    I: Into<Rc<str>>,
+    L: Into<Rc<str>>,
+{
+    stops
+        .into_iter()
+        .enumerate()
+        .map(|(order, (id, label))| FocusEntry::new(id, label, FocusGroup::Dialog, order as i32))
+        .collect()
+}
+
+/// One popover's painted stops as registry entries in
+/// painted order, in the menu group so traversal traps
+/// inside the standing popover under a dialog or the
+/// account switcher, the modal surface shape one layer
+/// down. The caller registers them only while the
+/// popover is the deferred stack's top layer, so a
+/// covering menu, dialog, call or update layer keeps
+/// the trap whole and no covered stop walks.
+fn popover_focus_entries<I, L>(stops: impl IntoIterator<Item = (I, L)>) -> Vec<FocusEntry>
+where
+    I: Into<Rc<str>>,
+    L: Into<Rc<str>>,
+{
+    stops
+        .into_iter()
+        .enumerate()
+        .map(|(order, (id, label))| FocusEntry::new(id, label, FocusGroup::Menu, order as i32))
+        .collect()
+}
+
+/// The gallery viewer's trap entries: the overflow
+/// sheet's rows while the sheet stands open over the
+/// viewer, else the whole-viewer stop ahead of the
+/// viewer's own painted controls, all in dialog
+/// group in painted order. The whole-viewer stop is
+/// where opening lands and where Enter and Space
+/// keep toggling play; the header, stage, arrows,
+/// transport or play disc, the note line beside the
+/// transport, the GIF badge, the caption line, zoom
+/// and strip stops follow it, the stage doors
+/// standing with the chrome hidden too, so the trap
+/// never walks the
+/// gallery behind the viewer.
+fn gallery_viewer_trap_entries(
+    viewer_stops: &[media::FocusStop],
+    overflow_stops: &[media::FocusStop],
+    overflow_open: bool,
+    whole_label: &str,
+) -> Vec<FocusEntry> {
+    if overflow_open && !overflow_stops.is_empty() {
+        modal_surface_focus_entries(
+            overflow_stops.iter().map(|stop| (stop.id.clone(), stop.label.clone())),
+        )
+    } else {
+        let mut entries = vec![FocusEntry::new(
+            "media-viewer",
+            whole_label,
+            FocusGroup::Dialog,
+            -1,
+        )];
+        entries.extend(modal_surface_focus_entries(
+            viewer_stops.iter().map(|stop| (stop.id.clone(), stop.label.clone())),
+        ));
+        entries
+    }
+}
+
+/// Whether one viewer stage door stands either way
+/// the chrome stands: the gallery stage, its arrows,
+/// the transport or play disc, the note line beside
+/// the transport and the looping GIF's badge paint
+/// with the chrome hidden, while the header, the
+/// caption line, zoom, strip and overflow stops
+/// unpaint with it, so hiding it parks a ring on
+/// those alone. The status caption band, poster
+/// disc and failure note are stage doors of the
+/// same kind, so a ring any of them unpaints under
+/// hands to its successor instead of parking.
+fn viewer_stage_stop_stands(id: &str) -> bool {
+    matches!(
+        id,
+        "media-viewer-stage"
+            | "media-viewer-previous"
+            | "media-viewer-next"
+            | "media-viewer-play-disc"
+            | "media-viewer-gif-badge"
+            | "status-viewer-caption"
+            | "status-viewer-play-disc"
+            | "status-viewer-failure-note"
+            | "video-audio-note"
+    ) || id.starts_with("video-transport-")
+}
+
+/// Whether a poster disc play intent still stands
+/// for the shown item, clearing it whole when the
+/// viewer stepped away or closed: the intent names
+/// one item, and no other item, and no reopened
+/// viewer, inherits the gesture. Standing keeps the
+/// intent filed; the sync spends it only once the
+/// stage it asked for actually stands playing.
+fn status_play_intent_stands(intent: &mut Option<String>, shown: Option<&str>) -> bool {
+    let stands = matches!(
+        (intent.as_deref(), shown),
+        (Some(want), Some(id)) if want == id
+    );
+    if intent.is_some() && !stands {
+        *intent = None;
+    }
+    stands
+}
+
+/// The successor a ring hands to when its viewer
+/// stage door unpaints under it: an arrow stepping
+/// out of painting at the strip's end, a mute toggle
+/// whose sound track ends, a play disc whose player
+/// lands, or a transport whose player drops. The
+/// successor is the first fresh stop after the last
+/// predecessor that still stands in the fresh
+/// registration, so a door the fresh paint inserted
+/// there (the transport play toggle where the disc
+/// stood, the disc where the transport stood) takes
+/// the ring ahead of the next survivor, while stops
+/// the fresh paint inserted ahead of that survivor
+/// never borrow the ring backwards, and no fresh
+/// stop after it wraps to the trap's first stop,
+/// the Tab walk's own successor. Only the id hands
+/// over: a seek successor dispatches the position
+/// its fresh registration carries, never a
+/// carried-over one, and the repaint the move owes
+/// re-registers it again before Enter answers.
+/// `None` keeps the standing resolve: the ring is
+/// live, names no stage door, stood in no previous
+/// walk, or no previous stop survives in the fresh
+/// one, the viewer closed or a sheet standing over
+/// it, so the ring parks or rests as before instead
+/// of landing on a body stop at a borrowed slot.
+fn viewer_door_handoff(
+    ring: Option<&str>,
+    previous: &FocusRegistry,
+    fresh: &FocusRegistry,
+) -> Option<Rc<str>> {
+    let dead = ring?;
+    if !viewer_stage_stop_stands(dead) {
+        return None;
+    }
+    // Each registry's trap settles once, and the walk
+    // each ordered buffer would have sorted reads off
+    // the borrowed entries by their Tab key, group,
+    // order and registration, so the handoff builds
+    // no ordered buffer and sorts nothing on either
+    // side. A predecessor candidate reads the fresh
+    // entries for its survival, the scans the ordered
+    // positions paid, borrowed whole.
+    let previous_trap = previous.trap_group();
+    let fresh_trap = fresh.trap_group();
+    let in_walk = |entry: &FocusEntry, trap: Option<FocusGroup>| {
+        entry.is_reachable() && trap.is_none_or(|group| entry.group == group)
+    };
+    if fresh
+        .entries()
+        .iter()
+        .any(|entry| in_walk(entry, fresh_trap) && &*entry.id == dead)
+    {
+        return None;
+    }
+    let (dead_index, dead_entry) = previous
+        .entries()
+        .iter()
+        .enumerate()
+        .find(|(_, entry)| in_walk(entry, previous_trap) && &*entry.id == dead)?;
+    let dead_key = (dead_entry.group, dead_entry.order, dead_index);
+    let survives = |id: &str| {
+        fresh
+            .entries()
+            .iter()
+            .any(|entry| in_walk(entry, fresh_trap) && &*entry.id == id)
+    };
+    let fresh_first = || {
+        fresh
+            .entries()
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| in_walk(entry, fresh_trap))
+            .min_by_key(|(index, entry)| (entry.group, entry.order, *index))
+            .map(|(_, entry)| entry)
+    };
+    let predecessor = previous
+        .entries()
+        .iter()
+        .enumerate()
+        .filter(|(index, entry)| {
+            in_walk(entry, previous_trap)
+                && (entry.group, entry.order, *index) < dead_key
+                && survives(&entry.id)
+        })
+        .max_by_key(|(index, entry)| (entry.group, entry.order, *index))
+        .map(|(_, entry)| entry);
+    let successor = match predecessor {
+        Some(survivor) => fresh
+            .entries()
+            .iter()
+            .enumerate()
+            .find(|(_, entry)| in_walk(entry, fresh_trap) && entry.id == survivor.id)
+            .and_then(|(survivor_index, survivor_entry)| {
+                let survivor_key = (survivor_entry.group, survivor_entry.order, survivor_index);
+                fresh
+                    .entries()
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, entry)| {
+                        in_walk(entry, fresh_trap)
+                            && (entry.group, entry.order, *index) > survivor_key
+                    })
+                    .min_by_key(|(index, entry)| (entry.group, entry.order, *index))
+                    .map(|(_, entry)| entry)
+            })
+            .or_else(fresh_first),
+        None => {
+            if !previous
+                .entries()
+                .iter()
+                .any(|entry| in_walk(entry, previous_trap) && survives(&entry.id))
+            {
+                return None;
+            }
+            fresh_first()
+        }
+    };
+    // The successor stands in the fresh registry by
+    // construction, so the ring shares that entry
+    // allocation whole instead of copying its id, and
+    // it is the one refcount the handoff clones.
+    successor.map(|entry| entry.id.clone())
+}
+
+/// Whether a media click claims one focus stop: the
+/// same action whole, a seek click claiming the
+/// seek stop whatever target it landed on, the stop
+/// carrying the standing position it registered at.
+fn media_stop_claims(stop: &MediaAction, action: &MediaAction) -> bool {
+    stop == action
+        || matches!(
+            (stop, action),
+            (
+                MediaAction::ViewerTransport(video_stage::TransportAction::Seek(_)),
+                MediaAction::ViewerTransport(video_stage::TransportAction::Seek(_)),
+            )
+        )
+}
+
+/// The status twin of [`media_stop_claims`]: a seek
+/// click claims the seek stop whatever its target.
+fn status_stop_claims(stop: &StatusAction, action: &StatusAction) -> bool {
+    stop == action
+        || matches!(
+            (stop, action),
+            (StatusAction::VideoSeek(_), StatusAction::VideoSeek(_))
+        )
+}
+
+/// One arrow step inside a gallery menu trap, the
+/// item menu and the viewer overflow sheet sharing
+/// the rule: Down and Up cycle the rows from a ring
+/// standing on one, Home and End land on the first
+/// and last row, and a ring outside the rows (the
+/// opener the menu stands over) enters at the first
+/// row on Down and the last on Up, the Tab entry's
+/// arrow twin. `None` when no row stands or the key
+/// is no trap arrow.
+fn gallery_menu_step(
+    current: Option<&str>,
+    stops: &[media::FocusStop],
+    key: &str,
+) -> Option<Rc<str>> {
+    if stops.is_empty() {
+        return None;
+    }
+    let standing = current.and_then(|id| stops.iter().position(|stop| &*stop.id == id));
+    let index = match (key, standing) {
+        ("home", _) => 0,
+        ("end", _) => stops.len() - 1,
+        ("down", Some(index)) => (index + 1) % stops.len(),
+        ("down", None) => 0,
+        ("up", Some(index)) => (index + stops.len() - 1) % stops.len(),
+        ("up", None) => stops.len() - 1,
+        _ => return None,
+    };
+    Some(stops[index].id.clone())
+}
+
+/// The status overlay's own topmost sub-layer, in the
+/// order its Escape peels them: the audience picker,
+/// the privacy sheet, the emoji sheet, then the delete
+/// confirm, viewers sheet and viewer menu over the
+/// viewer. `None` leaves the whole viewer or composer
+/// standing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StatusSublayer {
+    Picker,
+    Privacy,
+    Emoji,
+    DeleteConfirm,
+    Viewers,
+    ViewerMenu,
+}
+
+fn status_sublayer(state: &status::StatusState) -> Option<StatusSublayer> {
+    if state.picker.is_some() && state.composer.is_some() {
+        Some(StatusSublayer::Picker)
+    } else if let Some(composer) = &state.composer {
+        if composer.privacy_open {
+            Some(StatusSublayer::Privacy)
+        } else if composer.emoji_open {
+            Some(StatusSublayer::Emoji)
+        } else {
+            None
+        }
+    } else if state.delete_confirm.is_some() {
+        Some(StatusSublayer::DeleteConfirm)
+    } else if let Some(viewer) = &state.viewer {
+        if viewer.show_viewers {
+            Some(StatusSublayer::Viewers)
+        } else if viewer.menu_open {
+            Some(StatusSublayer::ViewerMenu)
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+
+/// Whether one painted status overlay stop belongs to
+/// the standing sub-layer, so Tab and Enter answer the
+/// sheet Escape would peel and never a viewer or
+/// composer control behind it. With no sub-layer every
+/// overlay stop answers.
+fn status_overlay_stop_answers(id: &str, sublayer: Option<StatusSublayer>) -> bool {
+    match sublayer {
+        None => true,
+        Some(StatusSublayer::Picker) => {
+            id.starts_with("status-composer-picker-")
+                || id.starts_with("status-picker-")
+                || id == "status-search-clear"
+        }
+        Some(StatusSublayer::Privacy) => {
+            id == "status-privacy-sheet-close"
+                || id.starts_with("status-audience-")
+                || id.starts_with("status-cross-")
+                || id == "status-instagram-story"
+        }
+        Some(StatusSublayer::Emoji) => {
+            id.starts_with("status-emoji-") || id == "status-search-clear"
+        }
+        Some(StatusSublayer::DeleteConfirm) => {
+            matches!(id, "status-delete-cancel" | "status-delete-confirm-button")
+        }
+        Some(StatusSublayer::Viewers) => {
+            id == "status-viewers-close" || id.starts_with("status-viewers-row-")
+        }
+        Some(StatusSublayer::ViewerMenu) => matches!(
+            id,
+            "status-viewer-forward"
+                | "status-viewer-download"
+                | "status-viewer-delete"
+                | "status-viewer-mute"
+        ),
     }
 }
 
@@ -33584,7 +40107,12 @@ fn debug_severity_stop_id(label: &str) -> &'static str {
 /// names it. Nothing registers without the banner,
 /// so a plain launch and a release build walk exactly
 /// the stops they walked before.
-fn debug_focus_entries(banner: bool, inspector: bool, export: bool) -> Vec<FocusEntry> {
+fn debug_focus_entries(
+    banner: bool,
+    inspector: bool,
+    export: bool,
+    locale: Locale,
+) -> Vec<FocusEntry> {
     if !banner {
         return Vec::new();
     }
@@ -33594,10 +40122,10 @@ fn debug_focus_entries(banner: bool, inspector: bool, export: bool) -> Vec<Focus
         FocusEntry::new("debug-banner-export", "Export bundle\u{2026}", FocusGroup::Debug, 2),
     ];
     if inspector {
-        for (index, (label, _rank)) in diagnostics::LOG_SEVERITIES.iter().enumerate() {
+        for (index, severity) in diagnostics::LOG_SEVERITIES.iter().enumerate() {
             entries.push(FocusEntry::new(
-                debug_severity_stop_id(label),
-                *label,
+                severity.id,
+                severity.label(locale),
                 FocusGroup::Debug,
                 3 + index as i32,
             ));
@@ -33657,26 +40185,166 @@ fn stale_row_menu(menu: Option<MenuKind>, visible: &[ChatId]) -> bool {
 /// bar only while Select chats stands, and its bulk
 /// buttons only while something is picked, exactly as
 /// painted.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ChatListControls {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ChatListControls<'a> {
     archived: bool,
+    /// The panel paints the mobile construction, so
+    /// the header seats the plain camera left of the
+    /// kebab, new chat rides the floating button
+    /// behind the row list, and the registry tabs
+    /// them in that painted order.
+    mobile_panel: bool,
     selection_count: Option<usize>,
     all_archived: bool,
     delete_armed: bool,
-    /// The four filter chips' painted labels in chip
-    /// order, counts included.
-    chip_labels: [String; 4],
+    /// The four filter chips' painted words in chip
+    /// order, counts included, read borrowed so the
+    /// registry builds a chip's joined label only
+    /// while its words moved.
+    chip_labels: [ControlWords<'a>; 4],
     /// The standing label chip's name, while one stands.
-    label_chip: Option<String>,
-    /// The Archived entry's painted label, while the
+    label_chip: Option<&'a str>,
+    /// The mobile strip's custom-list chips in
+    /// painted order, stop and name; empty on the
+    /// desktop construction, whose standing list
+    /// chip rides label_chip beside the chevron.
+    list_chips: &'a [(String, String)],
+    /// The Archived entry's painted words, while the
     /// entry stands.
-    archived_entry: Option<String>,
+    archived_entry: Option<ControlWords<'a>>,
     /// A search query stands, so the pill paints its
     /// clear disc.
     search_clear: bool,
     /// The empty-state link's painted label, while a
     /// link stands.
-    empty_link: Option<String>,
+    empty_link: Option<&'a str>,
+}
+
+/// One chat-list control's painted words before they
+/// join: a slice the paint already names, or a name
+/// with the count standing beside it. Reading the
+/// words this way lets the standing label answer by
+/// comparison, part by part and the count spelled
+/// on the stack, before any allocation builds, so a
+/// replay shares the standing label whole and only
+/// a moved label builds its fresh copy, the
+/// settings stop label rule over the chip, label
+/// chip, archived entry and empty link words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ControlWords<'a> {
+    Text(&'a str),
+    Counted { name: &'a str, separator: &'a str, count: usize },
+}
+
+/// The widest counted label joining on the
+/// stack: at or under it the parts join in a
+/// stack spelling tiered to their width and
+/// copy once into the registry allocation, no
+/// standing scratch growing to the widest
+/// label a thread joins or holding its words
+/// beside the next, and a wider label joins
+/// in one exact string ahead of that copy and
+/// drops it behind.
+const COUNTED_LABEL_STACK_BYTES: usize = 1024;
+
+impl ControlWords<'_> {
+    /// Whether the standing label already spells
+    /// these words whole, read without joining them.
+    fn matches(&self, standing: &str) -> bool {
+        let standing = standing.as_bytes();
+        let mut at = 0;
+        let mut take = |part: &str| {
+            let part = part.as_bytes();
+            let matches = standing.get(at..at + part.len()) == Some(part);
+            at += part.len();
+            matches
+        };
+        let whole = match self {
+            Self::Text(text) => take(text),
+            Self::Counted { name, separator, count } => {
+                let mut spelling = [0u8; 24];
+                let count = crate::platform::count_spelling(*count as u64, &mut spelling);
+                take(name) && take(separator) && take(count)
+            }
+        };
+        whole && at == standing.len()
+    }
+
+    /// The words interned whole, the one registry
+    /// allocation a new or moved label pays: one
+    /// part standing whole interns direct, counted
+    /// parts join on a stack spelling tiered to
+    /// their width at or under 1024 bytes, the
+    /// narrow label a chip paints zeroing its
+    /// narrow tier alone instead of the full
+    /// width, and copy once into that allocation,
+    /// and a wider counted label joins in one
+    /// exact string and copies once the same way,
+    /// that string dropping behind the copy. No
+    /// standing scratch grows to the widest label
+    /// the thread joins, reallocates past a
+    /// retained cap behind a one-off width or
+    /// holds joined words beside the next label,
+    /// and no borrow stands held across the join
+    /// for a re-entrant build to trip on; the
+    /// bound stands at a label past the stack
+    /// spelling paying its exact joined string
+    /// ahead of the registry copy each build, no
+    /// safe spelling filling the registry
+    /// allocation direct from the parts.
+    fn build(&self) -> Rc<str> {
+        // One part standing whole interns direct,
+        // a wide label chip name included: no stack
+        // join and no string stands ahead of the one
+        // allocation the registry keeps.
+        if let ControlWords::Text(text) = self {
+            return (*text).into();
+        }
+        let mut spelling = [0u8; 24];
+        let parts: [&str; 3] = match self {
+            Self::Text(text) => [text, "", ""],
+            Self::Counted { name, separator, count } => [
+                name,
+                separator,
+                crate::platform::count_spelling(*count as u64, &mut spelling),
+            ],
+        };
+        let total = parts.iter().fold(0usize, |sum, part| sum.saturating_add(part.len()));
+        if total > COUNTED_LABEL_STACK_BYTES {
+            // Past the stack spelling the parts join
+            // exact in one string and copy once into
+            // the registry allocation, the string
+            // dropping behind that copy instead of a
+            // standing scratch retaining the width.
+            let mut joined = String::with_capacity(total);
+            for part in parts {
+                joined.push_str(part);
+            }
+            return Rc::from(joined.as_str());
+        }
+        // The stack spelling tiers to the label
+        // width: a counted chip or archived entry
+        // joins in the narrow tier and zeroes that
+        // tier alone, a wide name in the tier its
+        // width names, never the full width behind
+        // every counted build.
+        fn joined_on_stack<const N: usize>(parts: [&str; 3], total: usize) -> Rc<str> {
+            let mut joined = [0u8; N];
+            let mut at = 0;
+            for part in parts {
+                joined[at..at + part.len()].copy_from_slice(part.as_bytes());
+                at += part.len();
+            }
+            std::str::from_utf8(&joined[..total])
+                .expect("control words stand utf8")
+                .into()
+        }
+        match total {
+            0..=64 => joined_on_stack::<64>(parts, total),
+            65..=256 => joined_on_stack::<256>(parts, total),
+            _ => joined_on_stack::<COUNTED_LABEL_STACK_BYTES>(parts, total),
+        }
+    }
 }
 
 /// The Message info dialog's one focus stop, the header
@@ -33703,48 +40371,154 @@ struct MessageSelectionControls {
 /// conversation order, before the composer.
 fn message_selection_focus_entries(
     controls: &MessageSelectionControls,
+    standing: &[FocusEntry],
     locale: Locale,
 ) -> Vec<FocusEntry> {
-    let mut entries = vec![FocusEntry::new(
-        conversation::FOCUS_SELECTION_CLOSE,
-        i18n::t("common.close", locale),
-        FocusGroup::Conversation,
-        0,
-    )];
-    if controls.count > 0 {
-        entries.push(FocusEntry::new(
-            conversation::FOCUS_SELECTION_COPY,
-            i18n::t("conversation.copy_selected", locale),
-            FocusGroup::Conversation,
-            1,
-        ));
-        entries.push(FocusEntry::new(
-            conversation::FOCUS_SELECTION_STAR,
-            i18n::t("conversation.star_selected", locale),
-            FocusGroup::Conversation,
-            2,
-        ));
-        entries.push(FocusEntry::new(
-            conversation::FOCUS_SELECTION_DELETE,
-            i18n::t(
-                if controls.delete_armed {
-                    "conversation.delete_selected_confirm"
-                } else {
-                    "conversation.delete_selected"
-                },
-                locale,
-            ),
-            FocusGroup::Conversation,
-            3,
-        ));
+    // A bar stop standing in the previous registry
+    // keeps its interned id and label pair whole
+    // instead of interning the literal pair fresh
+    // every frame, and its id alone while the words
+    // moved, a locale change or the delete arming.
+    // The bar stops and the picks stand in the
+    // standing registry in the order they register
+    // here, bar first, so the one forward scan the
+    // picks already paid answers the bar on its way:
+    // a bar stop the scan does not reach before the
+    // first standing pick stands nowhere the bar
+    // registered it, the bulk buttons on the frame
+    // the first pick lands among them, so it
+    // interns fresh that frame and the scan stops
+    // at the pick instead of spending the picks'
+    // sharing to look for it. The next frame the
+    // stop stands in the registry and shares again.
+    let mut scan = 0;
+    let mut entries =
+        Vec::with_capacity(controls.picks.len() + if controls.count > 0 { 4 } else { 1 });
+    {
+        let mut bar = |id: &str, label: &str, order: i32| {
+            let mut shared = None;
+            while scan < standing.len() {
+                let entry = &standing[scan];
+                if &*entry.id == id {
+                    scan += 1;
+                    shared = Some(entry);
+                    break;
+                }
+                if conversation::selection_pick_id(&entry.id).is_some() {
+                    break;
+                }
+                scan += 1;
+            }
+            match shared {
+                Some(entry) if &*entry.label == label => FocusEntry::new(
+                    entry.id.clone(),
+                    entry.label.clone(),
+                    FocusGroup::Conversation,
+                    order,
+                ),
+                Some(entry) => {
+                    FocusEntry::new(entry.id.clone(), label, FocusGroup::Conversation, order)
+                }
+                None => FocusEntry::new(id, label, FocusGroup::Conversation, order),
+            }
+        };
+        entries.push(bar(conversation::FOCUS_SELECTION_CLOSE, i18n::t("common.close", locale), 0));
+        if controls.count > 0 {
+            entries.push(bar(
+                conversation::FOCUS_SELECTION_COPY,
+                i18n::t("conversation.copy_selected", locale),
+                1,
+            ));
+            entries.push(bar(
+                conversation::FOCUS_SELECTION_STAR,
+                i18n::t("conversation.star_selected", locale),
+                2,
+            ));
+            entries.push(bar(
+                conversation::FOCUS_SELECTION_DELETE,
+                i18n::t(
+                    if controls.delete_armed {
+                        "conversation.delete_selected_confirm"
+                    } else {
+                        "conversation.delete_selected"
+                    },
+                    locale,
+                ),
+                3,
+            ));
+        }
     }
+    // A pick standing in the previous registry keeps
+    // its interned id allocation whole instead of
+    // formatting the same stop id every frame, and its
+    // label allocation while the words stand unchanged.
+    // Both walks run in conversation order, so the
+    // forward scan the bar stops left standing answers
+    // every pick: a pick the scan passes without a
+    // match (a message that just arrived, a history
+    // page prepended) formats its id once, and the
+    // picks behind it format that frame too, the scan
+    // already spent; the next frame they stand in the
+    // registry and share again. A duplicate pick in
+    // one frame shares the first entry's allocation
+    // the same way, so no formatted copy is built for
+    // the registry to discard on re-register, while
+    // its label and order still replace the standing
+    // slot exactly as a second registration did. The
+    // duplicate guard's map builds only while more
+    // than one pick stands: a single pick duplicates
+    // nothing, so it allocates no map at all.
+    let mut seen: Option<HashMap<MessageId, usize>> = (controls.picks.len() > 1)
+        .then(|| HashMap::with_capacity(controls.picks.len()));
     for (index, (id, label)) in controls.picks.iter().enumerate() {
-        entries.push(FocusEntry::new(
-            conversation::selection_pick_focus_stop(*id),
-            label.clone(),
-            FocusGroup::Conversation,
-            4 + index as i32,
-        ));
+        if let Some(first) = seen.as_ref().and_then(|seen| seen.get(id).copied()) {
+            let shared = entries[first].id.clone();
+            entries.push(FocusEntry::new(
+                shared,
+                label.as_str(),
+                FocusGroup::Conversation,
+                4 + index as i32,
+            ));
+            continue;
+        }
+        if let Some(seen) = seen.as_mut() {
+            seen.insert(*id, entries.len());
+        }
+        let mut shared = None;
+        while scan < standing.len() {
+            let entry = &standing[scan];
+            scan += 1;
+            if conversation::selection_pick_id(&entry.id) == Some(*id) {
+                shared = Some(entry);
+                break;
+            }
+        }
+        match shared {
+            Some(entry) if &*entry.label == label.as_str() => {
+                entries.push(FocusEntry::new(
+                    entry.id.clone(),
+                    entry.label.clone(),
+                    FocusGroup::Conversation,
+                    4 + index as i32,
+                ));
+            }
+            Some(entry) => {
+                entries.push(FocusEntry::new(
+                    entry.id.clone(),
+                    label.as_str(),
+                    FocusGroup::Conversation,
+                    4 + index as i32,
+                ));
+            }
+            None => {
+                entries.push(FocusEntry::new(
+                    conversation::selection_pick_focus_stop(*id),
+                    label.as_str(),
+                    FocusGroup::Conversation,
+                    4 + index as i32,
+                ));
+            }
+        }
     }
     entries
 }
@@ -33771,6 +40545,7 @@ struct ConversationPillControls {
 fn fold_message_focus_entries(
     mut entries: Vec<FocusEntry>,
     selection: Option<&MessageSelectionControls>,
+    standing: &[FocusEntry],
     pills: ConversationPillControls,
     message_info_open: bool,
     locale: Locale,
@@ -33778,11 +40553,11 @@ fn fold_message_focus_entries(
     // The generic conversation stop in the base entries
     // is the painted proof for every conversation stop
     // folded here, selection and pills alike.
-    let conversation_painted = entries.iter().any(|entry| entry.id == "conversation");
+    let conversation_painted = entries.iter().any(|entry| &*entry.id == "conversation");
     if let Some(controls) = selection {
         if conversation_painted {
-            entries.retain(|entry| entry.id != "conversation");
-            entries.extend(message_selection_focus_entries(controls, locale));
+            entries.retain(|entry| &*entry.id != "conversation");
+            entries.extend(message_selection_focus_entries(controls, standing, locale));
         }
     }
     if conversation_painted && (pills.blocked || pills.safety) {
@@ -33801,7 +40576,7 @@ fn fold_message_focus_entries(
                 FocusGroup::Conversation,
                 order,
             ));
-            order += 1;
+            order = order.saturating_add(1);
         }
         if pills.safety {
             entries.push(FocusEntry::new(
@@ -33829,6 +40604,109 @@ fn fold_message_focus_entries(
     entries
 }
 
+/// The pinned banner's painted label: the pinned
+/// word alone, or with the count while more than one
+/// message stands pinned. The banner paint and its
+/// focus stop label read the same spelling.
+fn pinned_label(locale: Locale, count: usize) -> String {
+    if count > 1 {
+        format!("{} \u{b7} {count}", i18n::t("conversation.pinned", locale))
+    } else {
+        i18n::t("conversation.pinned", locale).to_owned()
+    }
+}
+
+/// What the conversation accessory controls paint
+/// for the focus registry: the pinned banner under
+/// the header and the recording, edit, reply and
+/// comment bars over the composer. Each field stands
+/// only while its control paints, the gates the
+/// shell already answers; the recording discs stand
+/// only on a locked take, carrying its paused state
+/// for the pause disc's label.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct ConversationAccessoryControls {
+    pinned_label: Option<String>,
+    recording_paused: Option<bool>,
+    edit_cancel: bool,
+    reply_cancel: bool,
+    comment_cancel: bool,
+}
+
+impl ConversationAccessoryControls {
+    /// How many of these stops tab in the composer
+    /// group, ahead of the composer itself. The tray
+    /// stops shift by this count, so the walk keeps
+    /// the painted order tray, bars, composer.
+    fn composer_count(&self) -> i32 {
+        let recording = if self.recording_paused.is_some() { 3 } else { 0 };
+        recording
+            + i32::from(self.edit_cancel)
+            + i32::from(self.reply_cancel)
+            + i32::from(self.comment_cancel)
+    }
+}
+
+/// Fold the conversation accessory stops into one
+/// frame's registry entries. The composer stop in
+/// the base entries is the painted proof for the
+/// whole column, selection mode included, where the
+/// generic conversation stop leaves the entries; a
+/// column that does not paint registers none of
+/// them, however the flags stand. The pinned banner
+/// tabs in the conversation group ahead of the
+/// stream, sharing the header back chevron's order
+/// and standing after it by registration, its
+/// painted seat under the header. The bar controls
+/// tab in the composer group in painted order,
+/// recording discs, then the edit, reply and
+/// comment cancels, landing on the composer last.
+fn fold_accessory_focus_entries(
+    mut entries: Vec<FocusEntry>,
+    controls: &ConversationAccessoryControls,
+    locale: Locale,
+) -> Vec<FocusEntry> {
+    if !entries.iter().any(|entry| &*entry.id == "composer") {
+        return entries;
+    }
+    if let Some(label) = &controls.pinned_label {
+        entries.push(FocusEntry::new(
+            "pinned-banner",
+            label.as_str(),
+            FocusGroup::Conversation,
+            -1,
+        ));
+    }
+    let cancel = i18n::try_t("common.cancel", locale).unwrap_or("Cancel");
+    let mut stops: Vec<(&str, String)> = Vec::new();
+    if let Some(paused) = controls.recording_paused {
+        stops.push((
+            "recording-pause",
+            i18n::t(
+                if paused { "shell.recording_resume" } else { "shell.recording_pause" },
+                locale,
+            )
+            .to_owned(),
+        ));
+        stops.push(("recording-cancel", i18n::t("shell.recording_cancel", locale).to_owned()));
+        stops.push(("recording-send", i18n::t("shell.recording_send", locale).to_owned()));
+    }
+    if controls.edit_cancel {
+        stops.push(("edit-cancel", cancel.to_owned()));
+    }
+    if controls.reply_cancel {
+        stops.push(("reply-cancel", cancel.to_owned()));
+    }
+    if controls.comment_cancel {
+        stops.push(("comment-cancel", cancel.to_owned()));
+    }
+    let count = stops.len() as i32;
+    for (index, (id, label)) in stops.into_iter().enumerate() {
+        entries.push(FocusEntry::new(id, label, FocusGroup::Composer, index as i32 - count));
+    }
+    entries
+}
+
 /// What a Select messages ring does against one
 /// frame's registry: keep standing, move to a painted
 /// stop, or clear when no stop stands at all.
@@ -33838,7 +40716,7 @@ enum SelectionFocus {
     /// no selection stop at all.
     Keep,
     /// The ring moves to this registered stop.
-    Move(String),
+    Move(Rc<str>),
     /// No stop stands: the ring clears rather than
     /// naming a stop nothing paints, and the next Tab
     /// lands on the first stop that stands.
@@ -33848,8 +40726,8 @@ enum SelectionFocus {
 /// The resolve for a stranded Select messages ring: a
 /// bulk stop whose pick emptied, a pick whose message
 /// left, or any selection stop after the mode ended
-/// or its pane stopped painting. `ordered` is the
-/// whole registry in Tab order, traps included, so
+/// or its pane stopped painting. The registry answers
+/// in Tab order, traps included, so
 /// every landing is a stop the frame paints: while
 /// the bar still paints the ring lands on its close;
 /// once the mode is gone it lands back on the
@@ -33858,23 +40736,79 @@ enum SelectionFocus {
 /// it clears. `Keep` is also what the next frame over
 /// the same registry returns once a resolve landed,
 /// so the repaint a resolve owes cannot loop.
-fn resolve_selection_focus(focus_stop: Option<&str>, ordered: &[&str]) -> SelectionFocus {
+fn is_selection_stop(id: &str) -> bool {
+    conversation::selection_control_action(id).is_some()
+        || conversation::selection_pick_id(id).is_some()
+}
+
+fn resolve_selection_focus(focus_stop: Option<&str>, registry: &FocusRegistry) -> SelectionFocus {
     let Some(id) = focus_stop else {
         return SelectionFocus::Keep;
     };
-    let selection_stop = conversation::selection_control_action(id).is_some()
-        || conversation::selection_pick_id(id).is_some();
-    if !selection_stop || ordered.contains(&id) {
+    if !is_selection_stop(id) {
+        return SelectionFocus::Keep;
+    }
+    // The settlement index answers the trap, the
+    // ring's liveness and every landing by lookup:
+    // the first settle over the registry builds it
+    // in one pass, and the resolve behind it reads
+    // no reachable entry to the standing end, a
+    // named stop standing unreachable settling from
+    // its absence in the index whole. Every landing
+    // stands in the registry by construction, so
+    // the ring shares that entry allocation whole
+    // instead of copying its id, and it is the one
+    // refcount the resolve clones.
+    let settlement = registry.settlement();
+    let entries = registry.entries();
+    let in_walk = |name: &str| {
+        settlement
+            .by_id
+            .get(name)
+            .copied()
+            .filter(|&seat| settlement.in_walk(registry, seat))
+            .map(|seat| entries[seat].id.clone())
+    };
+    if in_walk(id).is_some() {
         return SelectionFocus::Keep;
     }
     for landing in [conversation::FOCUS_SELECTION_CLOSE, "conversation"] {
-        if ordered.contains(&landing) {
-            return SelectionFocus::Move(landing.to_owned());
+        if let Some(standing) = in_walk(landing) {
+            return SelectionFocus::Move(standing);
         }
     }
-    match ordered.first() {
-        Some(first) => SelectionFocus::Move((*first).to_owned()),
+    match settlement.walk.first() {
+        Some(&first) => SelectionFocus::Move(entries[first].id.clone()),
         None => SelectionFocus::Clear,
+    }
+}
+
+/// The ring a Select messages pick lands on: the
+/// standing registry allocation for that bubble pick
+/// while the pick stands in the ordered walk, so the
+/// click shares the stop it names instead of
+/// formatting a fresh copy of its id. The settlement
+/// index answers the trap and the pick candidate by
+/// lookup, so a pick click with no dialog standing,
+/// or with the candidate standing nowhere reachable,
+/// settles from the index instead of scanning the
+/// borrowed entries to the standing end. The pick id
+/// spells on the stack once. A pick standing in no
+/// ordered walk yet (the registry has not rebuilt,
+/// the pick stands unreachable, or a trap scopes the
+/// walk past it) falls back to the spelled id
+/// interned whole, the one allocation its owned
+/// clone paid before, with no formatted string ahead
+/// of it.
+fn selection_pick_ring(registry: &FocusRegistry, id: MessageId) -> Rc<str> {
+    let mut spelling = [0u8; 48];
+    let pick = conversation::selection_pick_spelling(id, &mut spelling);
+    let settlement = registry.settlement();
+    match settlement.by_id.get(pick).copied() {
+        Some(seat) if settlement.in_walk(registry, seat) => {
+            registry.entries()[seat].id.clone()
+        }
+        _ => pick.into(),
     }
 }
 
@@ -33950,9 +40884,9 @@ fn humanized_notice(message: &str, locale: Locale) -> String {
 /// stands on a switcher row, whose stale id is no
 /// return address.
 fn open_account_focus(
-    focus_stop: &mut Option<String>,
-    focus_return: &mut Option<String>,
-    first: Option<String>,
+    focus_stop: &mut Option<Rc<str>>,
+    focus_return: &mut Option<Rc<str>>,
+    first: Option<Rc<str>>,
 ) {
     if !focus_stop.as_deref().is_some_and(|stop| stop.starts_with("account-")) {
         *focus_return = focus_stop.clone();
@@ -33967,7 +40901,7 @@ fn open_account_focus(
 /// stands on a switcher row. Focus that moved
 /// elsewhere while the switcher stood (a dialog over
 /// it) is never stolen back.
-fn close_account_focus(focus_stop: &mut Option<String>, focus_return: &mut Option<String>) {
+fn close_account_focus(focus_stop: &mut Option<Rc<str>>, focus_return: &mut Option<Rc<str>>) {
     if focus_stop.as_deref().is_some_and(|stop| stop.starts_with("account-")) {
         *focus_stop = focus_return.take();
     }
@@ -33979,7 +40913,7 @@ fn close_account_focus(focus_stop: &mut Option<String>, focus_return: &mut Optio
 /// crash stop, so no close strands focus on a dead
 /// crash row. With no return address focus clears and
 /// the next Tab lands on the first standing stop.
-fn restore_crash_focus(focus_stop: &mut Option<String>, focus_return: &mut Option<String>) {
+fn restore_crash_focus(focus_stop: &mut Option<Rc<str>>, focus_return: &mut Option<Rc<str>>) {
     if focus_stop.as_deref().is_some_and(|stop| stop.starts_with("crash-")) {
         *focus_stop = focus_return.take();
     }
@@ -33993,7 +40927,12 @@ fn settings_focus_entries(stops: &[settings_deep::SettingsFocusStop]) -> Vec<Foc
         .iter()
         .enumerate()
         .map(|(order, stop)| {
-            FocusEntry::new(stop.id.clone(), stop.label.clone(), FocusGroup::Settings, order as i32)
+            FocusEntry::new(
+                stop.id.clone(),
+                stop.label.clone(),
+                FocusGroup::Settings,
+                order as i32,
+            )
         })
         .collect()
 }
@@ -34022,7 +40961,7 @@ fn compose_focus_entries(
     if setup_active && settings_painted {
         let mut trapped: Vec<FocusEntry> = stops
             .iter()
-            .filter(|stop| is_setup_stop(&stop.id))
+            .filter(|stop| is_setup_stop(&*stop.id))
             .enumerate()
             .map(|(order, stop)| {
                 FocusEntry::new(
@@ -34044,7 +40983,7 @@ fn compose_focus_entries(
         return trapped;
     }
     if settings_painted && !stops.is_empty() {
-        entries.retain(|entry| entry.id != "settings-panel");
+        entries.retain(|entry| &*entry.id != "settings-panel");
         entries.extend(settings_focus_entries(stops));
     }
     entries
@@ -34072,7 +41011,7 @@ fn editor_owns_focus_trap(
 fn editor_frame_entries(
     stops: &[photo_editor::EditorFocusStop],
     focus_stop: Option<&str>,
-) -> (Vec<FocusEntry>, Option<String>) {
+) -> (Vec<FocusEntry>, Option<Rc<str>>) {
     let entries: Vec<FocusEntry> = stops
         .iter()
         .enumerate()
@@ -34081,7 +41020,7 @@ fn editor_frame_entries(
         })
         .collect();
     let resolved = match focus_stop {
-        Some(id) if entries.iter().any(|entry| entry.id == id) => None,
+        Some(id) if entries.iter().any(|entry| &*entry.id == id) => None,
         _ => stops.first().map(|stop| stop.id.clone()),
     };
     (entries, resolved)
@@ -34112,14 +41051,14 @@ fn frame_focus_entries(
     setup_active: bool,
     focus_stop: Option<&str>,
     locale: Locale,
-) -> (Vec<FocusEntry>, Option<String>) {
+) -> (Vec<FocusEntry>, Option<Rc<str>>) {
     let mut entries =
         compose_focus_entries(base, settings_stops, settings_painted, setup_active, locale);
     entries.extend(about_stops.iter().enumerate().map(|(order, stop)| {
         FocusEntry::new(stop.id.clone(), stop.label.clone(), FocusGroup::Dialog, order as i32)
     }));
     let resolved = match focus_stop {
-        Some(id) if !about_stops.is_empty() && !entries.iter().any(|entry| entry.id == id) => {
+        Some(id) if !about_stops.is_empty() && !entries.iter().any(|entry| &*entry.id == id) => {
             about_stops.first().map(|stop| stop.id.clone())
         }
         _ => resolve_focus_stop(focus_stop, &entries, settings_painted, setup_active),
@@ -34139,9 +41078,9 @@ fn resolve_focus_stop(
     entries: &[FocusEntry],
     settings_painted: bool,
     setup_active: bool,
-) -> Option<String> {
+) -> Option<Rc<str>> {
     let id = focus_stop?;
-    if entries.iter().any(|entry| entry.id == id) {
+    if entries.iter().any(|entry| &*entry.id == id) {
         return None;
     }
     if setup_active && settings_painted {
@@ -34180,10 +41119,11 @@ fn panel_focus_stop(destination: Destination) -> &'static str {
     }
 }
 
-/// The live home a ring naming a stop this frame does
-/// not register re-parks on, or `None` while the ring
-/// stands on a registered stop (or no ring stands).
-/// Every conditionally registered stop is covered by
+/// The live homes a ring and the captured focus
+/// return naming a stop this frame does not register
+/// re-park on, each `None` while its ring stands on
+/// a registered stop (or no ring stands). Every
+/// conditionally registered stop is covered by
 /// the one rule, not by a door list: the conversation
 /// and composer, the tray, the drawer, the selection
 /// bar and header kebab, the panel of a surface left
@@ -34199,47 +41139,86 @@ fn panel_focus_stop(destination: Destination) -> &'static str {
 /// last the frame's first stop, which is the connect
 /// screen's first painted control once its panel
 /// stop leaves. A frame registering nothing clears
-/// the ring instead of naming a dead stop.
-fn dead_ring_home(
+/// that ring instead of naming a dead stop.
+///
+/// The settlement index settles both liveness
+/// reads, the trap and every home candidate the
+/// two rings name by lookup, so a frame where both
+/// stand dead pays no find scan per candidate
+/// behind the one index build. Liveness reads
+/// every reachable stop, not the trap-filtered
+/// walk: a return captured behind the gallery
+/// viewer's dialog trap stands live while the
+/// viewer does, even though Tab cannot walk to it
+/// until the viewer closes. A home names a stop
+/// the registry already holds, so the ring shares
+/// that entry's interned id instead of allocating
+/// a fresh copy of the literal on the landing. No
+/// ring standing reads no reachable entry at all.
+fn dead_ring_homes(
     ring: Option<&str>,
+    focus_return: Option<&str>,
     registry: &FocusRegistry,
     destination: Destination,
-) -> Option<Option<String>> {
-    let dead = ring?;
-    let ordered = registry.ordered();
-    // Liveness reads every registered stop, not the
-    // trap-filtered walk: a return captured behind the
-    // gallery viewer's dialog trap stands live while
-    // the viewer does, even though Tab cannot walk to
-    // it until the viewer closes.
-    if registry.contains_reachable(dead) {
-        return None;
+) -> (Option<Option<Rc<str>>>, Option<Option<Rc<str>>>) {
+    if ring.is_none() && focus_return.is_none() {
+        // No ring stands, so no home is owed and no
+        // reachable entry reads at all.
+        return (None, None);
     }
-    let live = |id: &str| ordered.iter().any(|entry| entry.id == id);
-    let beside = match dead {
-        "info-drawer" => Some("conversation"),
-        "media-attach" => Some("composer"),
-        _ if is_tray_stop(dead) || dead.starts_with("photo-editor-") => Some("composer"),
+    let beside = |dead: Option<&str>| match dead {
+        Some("info-drawer") => Some("conversation"),
+        Some("media-attach") => Some("composer"),
+        Some(dead) if is_tray_stop(dead) || dead.starts_with("photo-editor-") => {
+            Some("composer")
+        }
         _ => None,
     };
-    let home = beside
-        .filter(|id| live(id))
-        .map(str::to_owned)
-        .or_else(|| {
-            let panel = panel_focus_stop(destination);
-            live(panel).then(|| panel.to_owned())
-        })
-        .or_else(|| {
-            ordered
-                .iter()
-                .find(|entry| entry.group == FocusGroup::Settings)
-                .map(|entry| entry.id.clone())
-        })
-        .or_else(|| live("conversation").then(|| "conversation".to_owned()))
-        .or_else(|| live("composer").then(|| "composer".to_owned()))
-        .or_else(|| nav_id(destination).filter(|id| live(id)).map(str::to_owned))
-        .or_else(|| ordered.first().map(|entry| entry.id.clone()));
-    Some(home)
+    // The settlement index answers both liveness
+    // reads and every named home by lookup: the
+    // first settle over the registry builds it in
+    // one pass, and a frame with either ring dead
+    // behind it reads no reachable entry to the
+    // standing end, absence settling from the index
+    // whole. Liveness reads every reachable stop,
+    // not the trap-filtered walk: a return captured
+    // behind the gallery viewer's dialog trap stands
+    // live while the viewer does, even though Tab
+    // cannot walk to it until the viewer closes. A
+    // home names a stop the registry already holds,
+    // so the ring shares that entry's interned id
+    // instead of allocating a fresh copy of the
+    // literal on the landing.
+    let settlement = registry.settlement();
+    let entries = registry.entries();
+    let live = |name: Option<&str>| {
+        name.is_none_or(|name| settlement.by_id.contains_key(name))
+    };
+    let ring_live = live(ring);
+    let return_live = live(focus_return);
+    if ring_live && return_live {
+        return (None, None);
+    }
+    let in_walk = |seat: Option<usize>| {
+        seat.filter(|&seat| settlement.in_walk(registry, seat))
+            .map(|seat| entries[seat].id.clone())
+    };
+    let named = |name: Option<&str>| {
+        in_walk(name.and_then(|name| settlement.by_id.get(name).copied()))
+    };
+    let home = |dead: Option<&str>| {
+        named(beside(dead))
+            .or_else(|| named(Some(panel_focus_stop(destination))))
+            .or_else(|| in_walk(settlement.settings_first))
+            .or_else(|| named(Some("conversation")))
+            .or_else(|| named(Some("composer")))
+            .or_else(|| named(nav_id(destination)))
+            .or_else(|| settlement.walk.first().map(|&first| entries[first].id.clone()))
+    };
+    (
+        (!ring_live).then(|| home(ring)),
+        (!return_live).then(|| home(focus_return)),
+    )
 }
 
 /// Whether one destination is a whole-window screen
@@ -34277,6 +41256,100 @@ fn conversation_column_painted(
         && (mode == LayoutMode::TwoPane || mobile_page == MobilePage::Conversation)
 }
 
+/// The standing entry under one literal stop id, read
+/// off the one forward scan the base entries share:
+/// the literal stops stand in the previous registry
+/// in the order they register here, the base entries
+/// ahead of every fold the last frame appended, so
+/// the scan answers each stop in turn and reaches
+/// the chat-list selection bar already standing at
+/// the bar, past the rail and header stops it
+/// answered on its way, instead of starting over at
+/// the registry's first entry. A stop standing
+/// nowhere yet, a bar bulk stop on the frame the
+/// first pick lands or a clear disc on the frame a
+/// search opens among them, interns fresh that
+/// frame: the base seats stand in group and order
+/// as they register, so the scan stops at the first
+/// standing seat past the stop it names, the search
+/// pill behind a landing bulk stop or the composer
+/// behind a conversation stop a fold removed,
+/// leaving the cursor on that seat for the stop
+/// behind it to share from, instead of spending
+/// itself through the folds the last frame appended.
+/// The next frame the stop stands in the registry
+/// and shares again.
+fn standing_literal<'a>(
+    standing: &'a [FocusEntry],
+    scan: &mut usize,
+    id: &str,
+    group: FocusGroup,
+    order: i32,
+) -> Option<&'a FocusEntry> {
+    while *scan < standing.len() {
+        let entry = &standing[*scan];
+        if &*entry.id == id {
+            *scan += 1;
+            return Some(entry);
+        }
+        if (entry.group, entry.order) > (group, order) {
+            return None;
+        }
+        *scan += 1;
+    }
+    None
+}
+
+/// One literal base stop, sharing the standing
+/// interned id and label pair whole while the words
+/// stand unchanged, its id alone while they moved, a
+/// locale change, the archive wording or the delete
+/// arming among them, instead of interning the
+/// literal pair fresh every frame, the Select
+/// messages bar rule read over every literal stop
+/// the base entries name.
+fn literal_stop(
+    standing: &[FocusEntry],
+    scan: &mut usize,
+    id: &str,
+    label: &str,
+    group: FocusGroup,
+    order: i32,
+) -> FocusEntry {
+    match standing_literal(standing, scan, id, group, order) {
+        Some(entry) if &*entry.label == label => {
+            FocusEntry::new(entry.id.clone(), entry.label.clone(), group, order)
+        }
+        Some(entry) => FocusEntry::new(entry.id.clone(), label, group, order),
+        None => FocusEntry::new(id, label, group, order),
+    }
+}
+
+/// The counted-words leg of [`literal_stop`]: a
+/// chip or archived entry whose words stand
+/// unchanged shares its standing pair whole, the
+/// words read borrowed against the standing label
+/// part by part, and only a moved count or name,
+/// or a stop standing nowhere yet, builds the
+/// joined label, under its standing id while one
+/// stands.
+fn words_stop(
+    standing: &[FocusEntry],
+    scan: &mut usize,
+    id: &str,
+    words: ControlWords<'_>,
+    group: FocusGroup,
+    order: i32,
+) -> FocusEntry {
+    match standing_literal(standing, scan, id, group, order) {
+        Some(entry) if words.matches(&entry.label) => {
+            FocusEntry::new(entry.id.clone(), entry.label.clone(), group, order)
+        }
+        Some(entry) => FocusEntry::new(entry.id.clone(), words.build(), group, order),
+        None => FocusEntry::new(id, words.build(), group, order),
+    }
+}
+
 /// Focus stops for one frame, in registry order, scoped to
 /// what the layout actually paints: the rail (or the portrait
 /// bottom bar, never both), the standing panel, the
@@ -34285,6 +41358,13 @@ fn conversation_column_painted(
 /// traps traversal inside the registry itself. Stops for
 /// surfaces the frame does not paint would let Tab walk
 /// invisible controls, so they are not registered at all.
+/// `standing` is the previous registry's entries in
+/// registration order: a literal stop standing there
+/// keeps its interned id and label pair whole instead
+/// of interning the literal pair fresh every frame,
+/// the Select messages bar rule, on the one forward
+/// scan that reaches the selection bar already
+/// standing at the bar.
 #[allow(clippy::too_many_arguments)]
 fn focus_entries(
     destination: Destination,
@@ -34298,9 +41378,15 @@ fn focus_entries(
     attach_open: bool,
     account_open: bool,
     drawer_open: bool,
-    chat_controls: Option<ChatListControls>,
+    chat_controls: Option<ChatListControls<'_>>,
+    standing: &[FocusEntry],
 ) -> Vec<FocusEntry> {
     let mut entries: Vec<FocusEntry> = Vec::new();
+    // The one forward scan every literal stop shares,
+    // standing at the selection bar when the bar
+    // registers, the rail and header stops answered
+    // on its way.
+    let mut scan = 0;
     let connect = destination == Destination::Connect;
     // A whole-window screen paints no rail, bottom
     // bar, panel, conversation or drawer stop; the
@@ -34318,7 +41404,9 @@ fn focus_entries(
         // stands): its four tabs are the navigation stops, in
         // painted order.
         for (order, item) in bottom_items().iter().enumerate() {
-            entries.push(FocusEntry::new(
+            entries.push(literal_stop(
+                standing,
+                &mut scan,
                 item.id,
                 item.label(locale),
                 FocusGroup::Rail,
@@ -34335,14 +41423,18 @@ fn focus_entries(
         // avatar at the foot.
         let rail = NAV_ITEMS.iter().chain(RAIL_LOWER.iter());
         for (index, item) in rail.enumerate() {
-            entries.push(FocusEntry::new(
+            entries.push(literal_stop(
+                standing,
+                &mut scan,
                 item.id,
                 item.label(locale),
                 FocusGroup::Rail,
                 index as i32,
             ));
         }
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "nav-profile",
             i18n::try_t("nav.account", locale).unwrap_or("Account"),
             FocusGroup::Rail,
@@ -34397,66 +41489,108 @@ fn focus_entries(
     if panel_painted {
         // The chat-list controls tab before the row list
         // in painted order: the header (back in the
-        // Archived destination, else the kebab and the
-        // new-chat disc), the selection bar, the search
-        // pill and its clear disc, then the filter chips,
-        // the standing label chip, the lists chevron, the
-        // Archived entry and the empty-state link, so
-        // searching, filtering and every header door run
-        // keyboard alone, the egui doors. Their labels are
+        // Archived destination, else the header seats
+        // in their painted order), the
+        // selection bar, the search pill and its clear
+        // disc, then the filter chips,
+        // the standing label chip, the desktop lists
+        // chevron, the Archived entry and the
+        // empty-state link, so searching, filtering and
+        // every header door run keyboard alone, the egui
+        // doors. Their labels are
         // the painted controls' own. The Archived
         // destination paints no search pill, chip row or
         // entry, so none of those stops register there.
+        // The mobile new-chat floating button floats over
+        // the rows at the panel foot, so its stop tabs
+        // behind the row list below, in painted order.
         if destination == Destination::Chats {
             if let Some(controls) = chat_controls {
                 if controls.archived {
-                    entries.push(FocusEntry::new(
+                    entries.push(literal_stop(
+                        standing,
+                        &mut scan,
                         chat_list::FOCUS_BACK,
                         i18n::t("common.back", locale),
                         FocusGroup::ChatList,
                         -24,
                     ));
                 } else {
-                    entries.push(FocusEntry::new(
-                        chat_list::FOCUS_KEBAB,
-                        i18n::t("conversation.more_options", locale),
-                        FocusGroup::ChatList,
-                        -23,
-                    ));
-                    entries.push(FocusEntry::new(
-                        chat_list::FOCUS_NEW_CHAT,
-                        i18n::t("chats.new_chat", locale),
-                        FocusGroup::ChatList,
-                        -22,
-                    ));
+                    // Painted order: the desktop header
+                    // seats the kebab left of the green
+                    // new-chat disc, the mobile header
+                    // seats the plain camera left of the
+                    // kebab at the right edge, new chat
+                    // riding the floating button behind
+                    // the row list. The flag reads the
+                    // painted panel width, so a narrow
+                    // non-portrait panel tabs in its
+                    // mobile painted order too.
+                    let header_stops = if controls.mobile_panel {
+                        [
+                            (chat_list::FOCUS_CAMERA, "attach.camera"),
+                            (chat_list::FOCUS_KEBAB, "conversation.more_options"),
+                        ]
+                    } else {
+                        [
+                            (chat_list::FOCUS_KEBAB, "conversation.more_options"),
+                            (chat_list::FOCUS_NEW_CHAT, "chats.new_chat"),
+                        ]
+                    };
+                    for (index, (stop, label_key)) in header_stops.into_iter().enumerate() {
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
+                            stop,
+                            i18n::t(label_key, locale),
+                            FocusGroup::ChatList,
+                            -23 + index as i32,
+                        ));
+                    }
                 }
                 if let Some(count) = controls.selection_count {
-                    entries.push(FocusEntry::new(
+                    // The scan stands at the bar here,
+                    // the rail and header stops answered
+                    // on its way, so the bar stops share
+                    // their standing pair without
+                    // reading the registry entries ahead
+                    // of the close again.
+                    entries.push(literal_stop(
+                        standing,
+                        &mut scan,
                         chat_list::FOCUS_SELECTION_CLOSE,
                         i18n::t("common.close", locale),
                         FocusGroup::ChatList,
                         -21,
                     ));
                     if count > 0 {
-                        entries.push(FocusEntry::new(
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
                             chat_list::FOCUS_SELECTION_ARCHIVE,
                             i18n::t(rowmenu::archive_label_key(controls.all_archived), locale),
                             FocusGroup::ChatList,
                             -20,
                         ));
-                        entries.push(FocusEntry::new(
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
                             chat_list::FOCUS_SELECTION_MUTE,
                             i18n::t("chats.mute_selected", locale),
                             FocusGroup::ChatList,
                             -19,
                         ));
-                        entries.push(FocusEntry::new(
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
                             chat_list::FOCUS_SELECTION_READ,
                             i18n::t("chats.mark_read_selected", locale),
                             FocusGroup::ChatList,
                             -18,
                         ));
-                        entries.push(FocusEntry::new(
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
                             chat_list::FOCUS_SELECTION_DELETE,
                             i18n::t(
                                 if controls.delete_armed {
@@ -34472,14 +41606,18 @@ fn focus_entries(
                     }
                 }
                 if !controls.archived {
-                    entries.push(FocusEntry::new(
+                    entries.push(literal_stop(
+                        standing,
+                        &mut scan,
                         chat_list::FOCUS_SEARCH,
                         i18n::t("profile.search", locale),
                         FocusGroup::ChatList,
                         -16,
                     ));
                     if controls.search_clear {
-                        entries.push(FocusEntry::new(
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
                             chat_list::FOCUS_SEARCH_CLEAR,
                             i18n::t("search.clear", locale),
                             FocusGroup::ChatList,
@@ -34496,7 +41634,9 @@ fn focus_entries(
                     .zip(controls.chip_labels)
                     .enumerate()
                     {
-                        entries.push(FocusEntry::new(
+                        entries.push(words_stop(
+                            standing,
+                            &mut scan,
                             chat_list::chip_focus_stop(filter)
                                 .expect("a chip filter stands a stop"),
                             label,
@@ -34504,22 +41644,45 @@ fn focus_entries(
                             -14 + index as i32,
                         ));
                     }
-                    if let Some(label) = controls.label_chip {
-                        entries.push(FocusEntry::new(
+                    if controls.mobile_panel {
+                        for (stop, name) in controls.list_chips {
+                            entries.push(literal_stop(
+                                standing,
+                                &mut scan,
+                                stop,
+                                name,
+                                FocusGroup::ChatList,
+                                -10,
+                            ));
+                        }
+                    } else if let Some(label) = controls.label_chip {
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
                             chat_list::FOCUS_LABEL_CHIP,
                             label,
                             FocusGroup::ChatList,
                             -10,
                         ));
                     }
-                    entries.push(FocusEntry::new(
-                        chat_list::FOCUS_FILTER_CHEVRON,
-                        i18n::t("lists.filter_by_list", locale),
-                        FocusGroup::ChatList,
-                        -9,
-                    ));
+                    // The lists chevron disc stands on
+                    // desktop alone: the mobile chip row
+                    // paints no disc, so no stop tabs
+                    // where no control paints.
+                    if !controls.mobile_panel {
+                        entries.push(literal_stop(
+                            standing,
+                            &mut scan,
+                            chat_list::FOCUS_FILTER_CHEVRON,
+                            i18n::t("lists.filter_by_list", locale),
+                            FocusGroup::ChatList,
+                            -9,
+                        ));
+                    }
                     if let Some(label) = controls.archived_entry {
-                        entries.push(FocusEntry::new(
+                        entries.push(words_stop(
+                            standing,
+                            &mut scan,
                             chat_list::FOCUS_ARCHIVED_ENTRY,
                             label,
                             FocusGroup::ChatList,
@@ -34528,7 +41691,9 @@ fn focus_entries(
                     }
                 }
                 if let Some(label) = controls.empty_link {
-                    entries.push(FocusEntry::new(
+                    entries.push(literal_stop(
+                        standing,
+                        &mut scan,
                         chat_list::FOCUS_EMPTY_LINK,
                         label,
                         FocusGroup::ChatList,
@@ -34537,7 +41702,29 @@ fn focus_entries(
                 }
             }
         }
-        entries.push(FocusEntry::new(panel_id, panel_label, panel_group, 0));
+        entries.push(literal_stop(standing, &mut scan, panel_id, panel_label, panel_group, 0));
+        // The mobile floating button's stop, behind the
+        // row list it floats over: the same three legs
+        // the paint reads (mobile panel, plain home
+        // list, no Select chats bar), the desktop
+        // disc's own stop and label, so Enter and Space
+        // open the same new-chat picker the disc opens
+        // and no invisible stop tabs where no button
+        // paints.
+        if destination == Destination::Chats
+            && chat_controls.is_some_and(|controls| {
+                controls.mobile_panel && !controls.archived && controls.selection_count.is_none()
+            })
+        {
+            entries.push(literal_stop(
+                standing,
+                &mut scan,
+                chat_list::FOCUS_NEW_CHAT,
+                i18n::t("chats.new_chat", locale),
+                FocusGroup::ChatList,
+                1,
+            ));
+        }
     }
     let conversation_painted =
         conversation_column_painted(destination, mode, mobile_page, chat_open, drawer_open);
@@ -34546,20 +41733,26 @@ fn focus_entries(
         // conversation it leaves, in painted order,
         // only in the single-pane modes that paint it.
         if mode.is_single_pane() {
-            entries.push(FocusEntry::new(
+            entries.push(literal_stop(
+                standing,
+                &mut scan,
                 "shell-back",
                 i18n::t("common.back", locale),
                 FocusGroup::Conversation,
                 -1,
             ));
         }
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "conversation",
             i18n::t("shell.focus_conversation", locale),
             FocusGroup::Conversation,
             0,
         ));
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "composer",
             i18n::t("shell.focus_message", locale),
             FocusGroup::Composer,
@@ -34576,7 +41769,9 @@ fn focus_entries(
         && !whole_window
         && !(mode == LayoutMode::TwoPane && destination == Destination::Surface(Surface::Status))
     {
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "info-drawer",
             i18n::t("shell.focus_chat_info", locale),
             FocusGroup::Drawer,
@@ -34584,7 +41779,9 @@ fn focus_entries(
         ));
     }
     if menu_open {
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "shell-menu",
             i18n::t("shell.focus_menu", locale),
             FocusGroup::Menu,
@@ -34592,7 +41789,9 @@ fn focus_entries(
         ));
     }
     if attach_open {
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "media-attach",
             i18n::t("shell.focus_attach", locale),
             FocusGroup::Menu,
@@ -34600,7 +41799,9 @@ fn focus_entries(
         ));
     }
     if account_open {
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "account-switcher",
             i18n::t("shell.focus_account", locale),
             FocusGroup::AccountSwitcher,
@@ -34608,7 +41809,9 @@ fn focus_entries(
         ));
     }
     if modal_overlay_open {
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "media-picker",
             i18n::t("shell.focus_picker", locale),
             FocusGroup::Dialog,
@@ -34616,7 +41819,9 @@ fn focus_entries(
         ));
     }
     if dialog_open {
-        entries.push(FocusEntry::new(
+        entries.push(literal_stop(
+            standing,
+            &mut scan,
             "shell-dialog",
             i18n::t("shell.focus_dialog", locale),
             FocusGroup::Dialog,
@@ -34702,11 +41907,22 @@ fn stepped_chat(visible: &[ChatId], current: Option<ChatId>, delta: i32) -> Opti
     Some(visible[next])
 }
 
+/// The nav count pill, in the one badge family geometry
+/// the chat row and channel badges already paint: a 20 pt
+/// pill, at least as wide as it is tall so one digit
+/// stands in a circle, 6 pt of side padding so two digits
+/// and the capped form grow the pill instead of crowding
+/// its curve, and the caption line height named outright.
+/// The 18 pt seat this replaces left the 12 pt digit's
+/// line box taller than the pill, so the flex seat shrank
+/// the text and its lower curve clipped away, leaving a
+/// tick where the 6 stood on the rail.
 fn badge_disc(theme: Theme, count: u32) -> Div {
     div()
-        .min_w(px(18.0))
-        .h(px(18.0))
-        .px(px(theme.spacing.s1))
+        .min_w(px(20.0))
+        .h(px(20.0))
+        .flex_none()
+        .px(px(theme.spacing.s1_5))
         .rounded_full()
         .flex()
         .items_center()
@@ -34714,6 +41930,35 @@ fn badge_disc(theme: Theme, count: u32) -> Div {
         .bg(theme.colors.badge_bg.gpui())
         .text_color(theme.colors.badge_text.gpui())
         .text_size(px(theme.type_scale.caption))
+        .line_height(px(theme.type_scale.leading_caption))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(if count > 99 { "99+".to_owned() } else { count.to_string() })
+}
+
+/// The Portrait tab count disc, measured off the frozen
+/// phone frame: a 14.95 pt circle whose centre stands
+/// 22.43 pt left of the pill's right edge and 8.79 pt
+/// under its top, where the shared 20 pt rail disc
+/// overhung the pill and read a third too large. The
+/// nominal 15 pt disc at the 1.5 pt top and 15 pt right
+/// anchors lands that centre; two digits and the capped
+/// form grow it leftward off the same right anchor. The
+/// 11 pt digit on its 13 pt line stands whole inside
+/// the 15 pt seat. The rail keeps the 20 pt disc whole.
+fn bottom_badge_disc(theme: Theme, count: u32) -> Div {
+    div()
+        .min_w(px(15.0))
+        .h(px(15.0))
+        .flex_none()
+        .px(px(theme.spacing.s1))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(theme.colors.nav_badge_bg.gpui())
+        .text_color(theme.colors.badge_text.gpui())
+        .text_size(px(11.0))
+        .line_height(px(13.0))
         .font_weight(FontWeight::SEMIBOLD)
         .child(if count > 99 { "99+".to_owned() } else { count.to_string() })
 }
@@ -34721,6 +41966,43 @@ fn badge_disc(theme: Theme, count: u32) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A roster past the painted cap clones only the
+    /// rows that paint until See all lifts the cap, and
+    /// the count behind See all still states the whole
+    /// filtered roster, search included.
+    #[test]
+    fn capped_group_member_rows_clone_only_painted_rows() {
+        let members: Vec<crate::backend::GroupMember> = (0..250)
+            .map(|index| crate::backend::GroupMember {
+                address: format!("{index}@s.whatsapp.net"),
+                label: format!("Member {index}"),
+                admin: index == 0,
+                member_label: Some(format!("Label {index}")),
+                chat_id: None,
+                is_self: index == 249,
+            })
+            .collect();
+        let (rows, more) = capped_group_member_rows(&members, "", false, Locale::En);
+        assert_eq!(rows.len(), 200);
+        assert_eq!(more, Some(50));
+        assert_eq!(rows[0].0, 0);
+        assert_eq!(rows[199].1, "Member 199");
+        // The painted row keeps the wire identity and
+        // roster chat behind its avatar seat, so the
+        // drawer resolves the picture and tint by
+        // identity, never by the painted name.
+        assert_eq!(rows[199].5, "199@s.whatsapp.net");
+        assert_eq!(rows[199].6, None);
+        let (rows, more) = capped_group_member_rows(&members, "", true, Locale::En);
+        assert_eq!(rows.len(), 250);
+        assert_eq!(more, None);
+        assert_eq!(rows[249].1, "You", "the self row keeps its localized name");
+        let (rows, more) = capped_group_member_rows(&members, "member 24", false, Locale::En);
+        assert_eq!(rows.len(), 11, "Member 24 and Member 240..249 match");
+        assert_eq!(more, None);
+        assert_eq!(rows[0].0, 24, "rows keep their full-list index");
+    }
 
     /// The drop gate across kinds and roles: only a
     /// channel the account cannot post to refuses
@@ -34956,7 +42238,16 @@ mod tests {
         let model = DemoModel::demo();
         let mut chats = model.chats().to_vec();
         let linked = chats[0].id;
+        // A landed photo is whole encoded bytes; a
+        // header-truncated stub claims no source, the
+        // avatar sniffing rule, so the default form
+        // paints instead of a broken image.
         chats[0].photo = Some(std::sync::Arc::from(vec![0xff, 0xd8, 0xff, 0xe0]));
+        assert!(
+            linked_chat_photo(&chats, Some(linked)).is_none(),
+            "a header-truncated photo keeps the default form"
+        );
+        chats[0].photo = Some(std::sync::Arc::from(crate::model::DEMO_PHOTO_PNG));
         assert!(linked_chat_photo(&chats, Some(linked)).is_some());
         assert!(linked_chat_photo(&chats, None).is_none(), "no link, no photo");
         assert!(
@@ -34989,9 +42280,9 @@ mod tests {
             chat_id,
             is_self: false,
         };
-        // Emma's direct chat is ChatId(1) and carries the
-        // demo photo; the member record names it outright,
-        // push-name marker and all.
+        // Emma's direct chat is ChatId(1); the member
+        // record names it outright, push-name marker
+        // and all.
         let members = [member("~Emma Wilson", Some(ChatId(1)))];
         assert_eq!(sender_avatar_chat_id("Emma Wilson", Some(&members), chats), Some(ChatId(1)));
         // The same member with no roster chat resolves to
@@ -35079,10 +42370,13 @@ mod tests {
             AvatarPhotoBytes::Photo(bytes) if bytes[..] == [0xff, 0xd8, 0xff, 9]
         ));
         // No stated address: the unique direct chat
-        // fallback stands whole, demo photo included.
+        // fallback stands whole. Emma carries no demo
+        // profile photo fixture, so the seat settles
+        // absent and paints her silhouette disc through
+        // the avatar fallback.
         let senders = vec![("Emma Wilson".to_owned(), None)];
         let states = sender_seat_states(&senders, None, chats, &mut live);
-        assert!(matches!(states[&senders[0]], AvatarPhotoBytes::Photo(_)));
+        assert!(matches!(states[&senders[0]], AvatarPhotoBytes::Absent));
         // An address no person stands behind never
         // fetches and never borrows past the member
         // record that blocks the name fallback.
@@ -35107,6 +42401,20 @@ mod tests {
             staged_size_problem(MAX_SEND_BYTES + 1, Locale::Id).as_deref(),
             Some("file lebih besar dari batas pengiriman 512 MB")
         );
+    }
+
+    /// A staged PDF names its document mime, the egui
+    /// staging rule, in either case; every other
+    /// document keeps the generic stream, and the photo
+    /// and GIF names stand beside them.
+    #[test]
+    fn staged_pdf_names_its_document_mime() {
+        let mime = |name: &str, kind| attach_mime(std::path::Path::new(name), kind);
+        assert_eq!(mime("report.pdf", media::StagedKind::Document), "application/pdf");
+        assert_eq!(mime("Report.PDF", media::StagedKind::Document), "application/pdf");
+        assert_eq!(mime("notes.xyz", media::StagedKind::Document), "application/octet-stream");
+        assert_eq!(mime("shot.jpg", media::StagedKind::Photo), "image/jpeg");
+        assert_eq!(mime("loop.gif", media::StagedKind::Gif), "image/gif");
     }
 
     /// The finished-send summary names every failed
@@ -35147,10 +42455,10 @@ mod tests {
         StagedEntry {
             item: media::StagedItem {
                 id,
-                name: name.to_owned(),
+                name: name.into(),
                 kind,
                 thumb: None,
-                size_label: String::new(),
+                size_label: "".into(),
                 view_once: false,
                 hd: false,
             },
@@ -35204,7 +42512,7 @@ mod tests {
             "every failure named, first and last"
         );
         assert_eq!(
-            outcome.remaining.iter().map(|entry| entry.item.name.as_str()).collect::<Vec<_>>(),
+            outcome.remaining.iter().map(|entry| &*entry.item.name).collect::<Vec<_>>(),
             ["empty.png", "boom.png"],
             "refused files return in staging order"
         );
@@ -35336,13 +42644,21 @@ mod tests {
         let old_temp = pasted.join("pasted-1-1-0.png");
         std::fs::write(&old_temp, b"x").expect("write");
         let edited = pasted.join("pasted-1-1-1.jpg");
-        std::fs::write(&edited, b"jpeg").expect("write");
+        // Whole JPEG bytes, as the editor writes: the
+        // thumbnail source stands only behind a header
+        // inside the decode bound, so a stub naming the
+        // format earns no thumbnail.
+        let mut jpeg: Vec<u8> = Vec::new();
+        image::DynamicImage::new_rgb8(8, 8)
+            .write_to(&mut std::io::Cursor::new(&mut jpeg), image::ImageFormat::Jpeg)
+            .expect("encode");
+        std::fs::write(&edited, &jpeg).expect("write");
         let mut entry = staged_entry(1, "photo.png", media::StagedKind::Photo, old_temp.clone());
         repoint_staged_entry(&mut entry, edited.clone(), 2048, &dir);
         assert_eq!(entry.path, edited);
         assert_eq!(entry.mime, "image/jpeg");
         assert!(entry.item.thumb.is_some(), "the thumbnail follows the edit");
-        assert_eq!(entry.item.size_label, format_bytes(2048));
+        assert_eq!(&*entry.item.size_label, format_bytes(2048).as_str());
         assert!(!old_temp.exists(), "the replaced temp is discarded");
         let picked = dir.join("holiday.png");
         std::fs::write(&picked, b"x").expect("write");
@@ -35395,7 +42711,7 @@ mod tests {
         ];
         let stops = media::staged_focus_stops(&items, Locale::En, false);
         assert_eq!(
-            stops.iter().map(|stop| stop.id.as_str()).collect::<Vec<_>>(),
+            stops.iter().map(|stop| &*stop.id).collect::<Vec<_>>(),
             [
                 "staged-edit-7",
                 "staged-remove-7",
@@ -35408,19 +42724,19 @@ mod tests {
         assert_eq!(stops[0].action, MediaAction::EditStaged(7));
         assert_eq!(stops[2].action, MediaAction::ToggleStagedHd(7));
         assert_eq!(stops[4].action, MediaAction::FocusField(media::FieldId::Caption));
-        assert_eq!(stops[4].label, "Add a caption\u{2026}");
+        assert_eq!(&*stops[4].label, "Add a caption\u{2026}");
         assert_eq!(stops[5].action, MediaAction::SendStaged);
-        assert_eq!(stops[5].label, "Send 2");
+        assert_eq!(&*stops[5].label, "Send 2");
         let count = stops.len() as i32;
         let mut registry = FocusRegistry::new();
         registry
             .register(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0))
             .expect("composer registers");
-        for (index, stop) in stops.into_iter().enumerate() {
+        for (index, stop) in stops.iter().enumerate() {
             registry
                 .register(FocusEntry::new(
-                    stop.id,
-                    stop.label,
+                    stop.id.clone(),
+                    stop.label.clone(),
                     FocusGroup::Composer,
                     index as i32 - count,
                 ))
@@ -35465,7 +42781,7 @@ mod tests {
             vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png")).item];
         let stops = media::staged_focus_stops(&items, Locale::Id, false);
         assert_eq!(
-            stops.iter().map(|stop| stop.id.as_str()).collect::<Vec<_>>(),
+            stops.iter().map(|stop| &*stop.id).collect::<Vec<_>>(),
             [
                 "staged-edit-3",
                 "staged-remove-3",
@@ -35475,10 +42791,10 @@ mod tests {
                 "media-staged-send",
             ]
         );
-        assert_eq!(stops[3].label, "Tambahkan keterangan\u{2026}");
-        assert_eq!(stops[4].label, "Lihat sekali: foto hanya terbuka satu kali, lalu hilang");
+        assert_eq!(&*stops[3].label, "Tambahkan keterangan\u{2026}");
+        assert_eq!(&*stops[4].label, "Lihat sekali: foto hanya terbuka satu kali, lalu hilang");
         assert_eq!(stops[4].action, MediaAction::ToggleStagedViewOnce);
-        assert_eq!(stops[5].label, "Kirim");
+        assert_eq!(&*stops[5].label, "Kirim");
         assert_eq!(
             media::staged_stop_action(&items, Locale::Id, false, "media-staged-view-once"),
             Some(MediaAction::ToggleStagedViewOnce)
@@ -35495,7 +42811,7 @@ mod tests {
         assert_eq!(media::staged_send_label(1, true, Locale::Id), "Mengirim\u{2026}");
         let sending = media::staged_focus_stops(&items, Locale::En, true);
         assert!(
-            !sending.iter().any(|stop| stop.id == "media-staged-send"),
+            !sending.iter().any(|stop| &*stop.id == "media-staged-send"),
             "disabled Sending leaves the stops"
         );
         assert_eq!(
@@ -35558,36 +42874,65 @@ mod tests {
             staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png")).item,
             staged_entry(5, "b.png", media::StagedKind::Photo, PathBuf::from("b.png")).item,
         ];
+        let stops = media::staged_focus_stops(&album, Locale::En, false);
+        let sending = media::staged_focus_stops(&album, Locale::En, true);
+        let empty = media::staged_focus_stops(&[], Locale::En, false);
         assert_eq!(
-            tray_ring_after_stop_change(Some("media-staged-view-once"), &album, Locale::En, false)
+            tray_ring_after_stop_change(Some("media-staged-view-once".into()), &stops, None)
                 .as_deref(),
             Some("staged-edit-3"),
             "the dead view-once ring lands on the first tray stop"
         );
         assert_eq!(
-            tray_ring_after_stop_change(Some("media-staged-caption"), &album, Locale::En, true)
+            tray_ring_after_stop_change(Some("media-staged-caption".into()), &sending, None)
                 .as_deref(),
             Some("media-staged-caption"),
             "a standing stop keeps its ring while a send stands"
         );
         assert_eq!(
-            tray_ring_after_stop_change(Some("media-staged-send"), &album, Locale::En, true)
+            tray_ring_after_stop_change(Some("media-staged-send".into()), &sending, None)
                 .as_deref(),
             Some("staged-edit-3"),
             "disabled Sending leaves no ring on a dead stop"
         );
         assert_eq!(
-            tray_ring_after_stop_change(Some("rail-chats"), &album, Locale::En, false).as_deref(),
+            tray_ring_after_stop_change(Some("rail-chats".into()), &stops, None).as_deref(),
             Some("rail-chats"),
             "a ring outside the tray does not move"
         );
         assert_eq!(
-            tray_ring_after_stop_change(Some("media-staged-view-once"), &[], Locale::En, false)
+            tray_ring_after_stop_change(Some("media-staged-view-once".into()), &empty, None)
                 .as_deref(),
             Some("composer"),
             "an emptied tray parks the ring on the composer"
         );
-        assert_eq!(tray_ring_after_stop_change(None, &album, Locale::En, false), None);
+        assert_eq!(tray_ring_after_stop_change(None, &stops, None), None);
+        // The re-park shares allocations: a standing
+        // ring keeps its own interned id whole, a dead
+        // ring lands sharing the tray stop's, and an
+        // emptied tray shares the standing composer
+        // allocation the registry holds.
+        let standing: Rc<str> = "media-staged-caption".into();
+        let kept = tray_ring_after_stop_change(Some(standing.clone()), &stops, None)
+            .expect("standing ring");
+        assert!(Rc::ptr_eq(&standing, &kept));
+        let parked =
+            tray_ring_after_stop_change(Some("media-staged-view-once".into()), &stops, None)
+                .expect("re-parked ring");
+        assert!(Rc::ptr_eq(&parked, &stops[0].id));
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0))
+            .expect("composer registers");
+        let composer = registry.standing_id("composer").expect("standing composer");
+        let home = tray_ring_after_stop_change(
+            Some("media-staged-view-once".into()),
+            &empty,
+            Some(composer.clone()),
+        )
+        .expect("emptied tray home");
+        assert!(Rc::ptr_eq(&home, &composer));
+        assert_eq!(registry.standing_id("no-such-stop"), None);
     }
 
     /// Run `run` against a real shell in a headless
@@ -35598,7 +42943,13 @@ mod tests {
 
         let text_system = Arc::new(gpui_wgpu::CosmicTextSystem::new("IBM Plex Sans"));
         let mut cx = gpui::HeadlessAppContext::with_platform(text_system, Arc::new(()), || None);
-        cx.update(register);
+        // The main window's font registration, so the
+        // shell root's Roboto family resolves against the
+        // bundled faces here exactly as in the window.
+        cx.update(|cx| {
+            crate::text_font::register(cx);
+            register(cx);
+        });
         let captured: Rc<RefCell<Option<Entity<Shell>>>> = Rc::default();
         let slot = Rc::clone(&captured);
         let _window = cx
@@ -35763,7 +43114,8 @@ mod tests {
                 _chat_id: ChatId,
                 _video: bool,
             ) -> crate::backend::BackendResult<()> {
-                self.shared.borrow_mut().starts += 1;
+                let mut shared = self.shared.borrow_mut();
+                shared.starts = shared.starts.saturating_add(1);
                 Ok(())
             }
             fn drain_events(&mut self) -> Vec<BackendEvent> {
@@ -35991,6 +43343,59 @@ mod tests {
         });
     }
 
+    /// The channel foot's composer door answers for an
+    /// owned channel: the demo create files its roster
+    /// chat beside the channel row, the live create's
+    /// order, so the door opens that conversation and
+    /// lands on its composer instead of answering
+    /// unavailable. A channel with no roster chat filed
+    /// yet still names the unavailable line in
+    /// `on_channels_action` and parks no dead typing
+    /// target.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn channel_composer_door_opens_the_owned_roster_chat() {
+        with_headless_shell(|shell, cx| {
+            shell
+                .backend
+                .create_channel("Studio Notes", "")
+                .expect("the demo create lands");
+            shell.drain_backend_events();
+            let created = shell
+                .backend
+                .channels()
+                .into_iter()
+                .find(|channel| channel.name == "Studio Notes")
+                .expect("the created channel stands");
+            assert!(created.role.can_post(), "the creator admins the channel");
+            let roster = created.chat_id.expect("the roster chat files at create");
+            shell.destination = Destination::Surface(Surface::Channels);
+            shell.channels_state.page = channels::ChannelsPage::Channel;
+            shell.channels_state.open_id = Some(created.id.0.to_string());
+            shell.text_target = TextTarget::None;
+            shell.on_channels_action(
+                ChannelsAction::FocusField(channels::Field::Composer),
+                cx,
+            );
+            assert_eq!(shell.open_chat, Some(roster), "the roster chat opens");
+            assert_eq!(
+                shell.destination,
+                Destination::Chats,
+                "the conversation column stands"
+            );
+            assert_eq!(
+                shell.mobile_page,
+                MobilePage::Conversation,
+                "the narrow page is the conversation"
+            );
+            assert_eq!(
+                shell.pending_focus,
+                PendingFocus::Composer,
+                "the landing focus is the composer"
+            );
+        });
+    }
+
     /// The business identity circles answer whole: Share
     /// copies the name over the number and says the
     /// profile copied, and Add opens the new-contact
@@ -36014,6 +43419,119 @@ mod tests {
             assert_eq!(shell.new_chat_state.contact.first_name, chat.name.trim());
             assert!(shell.new_chat_state.contact.phone_national.is_empty());
             assert!(!shell.new_chat_state.contact.saving);
+        });
+    }
+
+    /// The business actions the module settles locally
+    /// answer in the shell without the unavailable
+    /// toast: the catch-all arm stands defensive only,
+    /// so a painted tap on a local door moves its state
+    /// and raises nothing.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn business_local_actions_settle_without_the_unavailable_toast() {
+        with_headless_shell(|shell, cx| {
+            shell.go(Destination::Business, cx);
+            shell.business_state.catalog_query = "shoes".to_owned();
+            shell.on_business_action(
+                BusinessAction::ClearSearch(business::SearchTarget::Catalog),
+                cx,
+            );
+            assert!(shell.business_state.catalog_query.is_empty());
+            shell.on_business_action(BusinessAction::ToggleHoursExpanded, cx);
+            assert!(shell.business_state.hours_expanded);
+            let websites = shell.business_state.profile_draft.websites.len();
+            shell.on_business_action(BusinessAction::AddWebsiteBox, cx);
+            assert_eq!(shell.business_state.profile_draft.websites.len(), websites + 1);
+            shell.on_business_action(BusinessAction::SetLabelColor(3), cx);
+            assert_eq!(shell.business_state.label_draft.color, 3);
+            shell.on_business_action(BusinessAction::ToggleProductHidden, cx);
+            assert!(shell.business_state.product_draft.hidden);
+            shell.on_business_action(BusinessAction::OpenListsPicker, cx);
+            assert!(shell.business_state.lists_create.picker_open);
+            let chat = shell.model().chats()[0].id;
+            shell.on_business_action(BusinessAction::ToggleListsPick(chat), cx);
+            assert_eq!(shell.business_state.lists_create.picked, vec![chat]);
+            shell.on_business_action(BusinessAction::OpenProduct("7".to_owned()), cx);
+            assert_eq!(shell.business_state.open_product_id.as_deref(), Some("7"));
+            assert_eq!(shell.business_state.page, business::BusinessPage::ProductDetail);
+            assert!(shell.toasts.current().is_none(), "no unavailable toast stands");
+        });
+    }
+
+    /// The wired mobile root doors route to their real
+    /// surfaces without the unavailable toast: a Lists
+    /// row opens that list's chats, the create row the
+    /// lists create page, Broadcasts the broadcast
+    /// lists page, and an Account row toasts its own
+    /// specific reason alone.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn wired_settings_doors_route_without_the_unavailable_toast() {
+        with_headless_shell(|shell, cx| {
+            shell.settings_state.page =
+                SettingsPage::RootDoor(settings_deep::RootDoorKind::Lists);
+            shell.go(Destination::Surface(Surface::Settings), cx);
+            shell.on_settings_action(SettingsAction::OpenList(0), cx);
+            assert_eq!(
+                shell.new_chat_state.page,
+                new_chat::NewChatPage::LabelChats("demo-label-family".to_owned()),
+                "the first custom list opens its chats"
+            );
+            assert!(shell.toasts.current().is_none(), "no unavailable toast stands");
+            shell.settings_state.page =
+                SettingsPage::RootDoor(settings_deep::RootDoorKind::Lists);
+            shell.go(Destination::Surface(Surface::Settings), cx);
+            shell.on_settings_action(SettingsAction::CreateList, cx);
+            assert_eq!(shell.business_state.page, business::BusinessPage::ListsCreate);
+            assert!(shell.toasts.current().is_none());
+            shell.settings_state.page =
+                SettingsPage::RootDoor(settings_deep::RootDoorKind::Broadcasts);
+            shell.go(Destination::Surface(Surface::Settings), cx);
+            shell.on_settings_action(SettingsAction::OpenBroadcasts, cx);
+            assert_eq!(shell.new_chat_state.page, new_chat::NewChatPage::BroadcastLists);
+            assert!(shell.toasts.current().is_none());
+            shell.settings_state.page =
+                SettingsPage::RootDoor(settings_deep::RootDoorKind::Account);
+            shell.go(Destination::Surface(Surface::Settings), cx);
+            shell.on_settings_action(
+                SettingsAction::DoorNotice("shell.settings_two_step_unavailable"),
+                cx,
+            );
+            assert_eq!(
+                shell.toasts.current().map(|toast| toast.text.as_str()),
+                Some(i18n::t("shell.settings_two_step_unavailable", shell.locale)),
+                "the Account row states its own reason"
+            );
+        });
+    }
+
+    /// A parked draft stands in the shell snapshot
+    /// the chat list paints from, the draft row leg
+    /// whole beside the preview it replaces.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn seeded_draft_stands_in_the_painted_snapshot() {
+        with_headless_shell(|shell, cx| {
+            shell.seed_draft_for_shot(ChatId(2), "Half typed weekend plans", cx);
+            assert_eq!(
+                shell.model().draft_preview(ChatId(2)),
+                Some("Half typed weekend plans")
+            );
+            shell.drain_backend_events();
+            shell.refresh_view();
+            assert_eq!(
+                shell.model().draft_preview(ChatId(2)),
+                Some("Half typed weekend plans"),
+                "the draft survives the snapshot rebuild"
+            );
+            // The open chat's draft stands the same:
+            // typing beside the list paints the draft
+            // row in two-pane, never only after a switch.
+            shell.seed_draft_for_shot(ChatId(1), "Half typed reply", cx);
+            shell.drain_backend_events();
+            shell.refresh_view();
+            assert_eq!(shell.model().draft_preview(ChatId(1)), Some("Half typed reply"));
         });
     }
 
@@ -36073,6 +43591,61 @@ mod tests {
                 shell.on_business_action(BusinessAction::ToggleAutoMessage(kind), cx);
                 assert_eq!(shell.text_target, TextTarget::None);
             }
+        });
+    }
+
+    /// Community fields rest while their submit is in
+    /// flight, the create rule: focus installs no typing
+    /// target, and a target left standing from before the
+    /// submit edits neither the join link nor the
+    /// subgroup name until settlement.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn community_pending_fields_rest_while_submitting() {
+        with_headless_shell(|shell, cx| {
+            shell.go(Destination::Surface(Surface::Communities), cx);
+            shell.communities_state.join_link = "https://chat.whatsapp.com/abc".to_owned();
+            shell.communities_state.join_error = Some("kept".to_owned());
+            shell.communities_state.subgroup_name = "Weekend".to_owned();
+            shell.communities_state.join_pending = true;
+            shell.communities_state.subgroup_pending = true;
+            for field in [communities::Field::JoinLink, communities::Field::SubgroupName] {
+                shell.text_target = TextTarget::None;
+                shell.communities_state.focused = None;
+                shell.on_communities_action(CommunitiesAction::FocusField(field), cx);
+                assert_eq!(shell.text_target, TextTarget::None, "no target while pending");
+                assert_eq!(shell.communities_state.focused, None, "no focus while pending");
+                // A target left standing from before the
+                // submit still edits nothing.
+                shell.text_target = TextTarget::Communities(field);
+                shell.edit_text_target(|text| text.push_str(" typed"));
+            }
+            assert_eq!(shell.communities_state.join_link, "https://chat.whatsapp.com/abc");
+            assert_eq!(
+                shell.communities_state.join_error.as_deref(),
+                Some("kept"),
+                "pending typing clears no error"
+            );
+            assert_eq!(shell.communities_state.subgroup_name, "Weekend");
+            // Settlement reopens both fields.
+            shell.communities_state.join_pending = false;
+            shell.communities_state.subgroup_pending = false;
+            shell.on_communities_action(
+                CommunitiesAction::FocusField(communities::Field::JoinLink),
+                cx,
+            );
+            assert_eq!(
+                shell.text_target,
+                TextTarget::Communities(communities::Field::JoinLink)
+            );
+            shell.edit_text_target(|text| text.push_str("x"));
+            assert_eq!(shell.communities_state.join_link, "https://chat.whatsapp.com/abcx");
+            shell.on_communities_action(
+                CommunitiesAction::FocusField(communities::Field::SubgroupName),
+                cx,
+            );
+            shell.edit_text_target(|text| text.push_str(" crew"));
+            assert_eq!(shell.communities_state.subgroup_name, "Weekend crew");
         });
     }
 
@@ -36316,7 +43889,8 @@ mod tests {
                 .dev_action("assert_state", &serde_json::json!({"field": "nope", "equals": 1}), cx,)
                 .is_err());
             // Demo archives for real and closes the open
-            // pane; send_text needs the fake live session.
+            // pane; send_text refuses by name, because no
+            // fake live session stands behind this shell.
             let archived = shell
                 .dev_action(
                     "archive",
@@ -36334,6 +43908,30 @@ mod tests {
                     cx,
                 )
                 .is_err());
+            // No fake backend stands behind this binary:
+            // the dump says so in demo, and a live shell
+            // refuses the mutating actions by name even
+            // in a build without the whatsapp feature,
+            // where the launch is the failed start, never
+            // a fake session (batch 148, item 108).
+            assert_eq!(state["fake_backend"], false);
+            shell.mode = ShellMode::Live;
+            let live_state =
+                shell.dev_action("state", &serde_json::json!({}), cx).expect("state answers");
+            assert_eq!(live_state["live_mode"], true);
+            assert_eq!(live_state["fake_backend"], false);
+            for action in ["archive", "send_text"] {
+                let refusal = shell
+                    .dev_action(
+                        action,
+                        &serde_json::json!({"chat_id": chat.0, "archived": false, "text": "hello"}),
+                        cx,
+                    )
+                    .expect_err("a live shell refuses mutating dev actions");
+                assert!(refusal.contains("--demo"), "{refusal}");
+                assert!(!refusal.contains("--fake-backend"), "{refusal}");
+            }
+            shell.mode = ShellMode::Demo;
             let shot = shell
                 .dev_action("screenshot", &serde_json::json!({}), cx)
                 .expect_err("screenshot refuses by name");
@@ -36440,17 +44038,17 @@ mod tests {
                 ],
                 "no body stop stands behind the inspector"
             );
-            shell.focus_stop = Some("debug-log-severity-warn".to_owned());
+            shell.focus_stop = Some("debug-log-severity-warn".into());
             assert!(shell.activate_debug_focus_stop(cx));
             assert_eq!(shell.debug_log_max_rank, Some(1));
             assert!(shell.activate_debug_focus_stop(cx), "the standing choice re-picks");
-            shell.focus_stop = Some("debug-banner-inspector".to_owned());
+            shell.focus_stop = Some("debug-banner-inspector".into());
             assert!(shell.activate_debug_focus_stop(cx));
             assert!(!shell.debug_inspector_open);
             // A ring left on a severity choice returns
             // to the door when the screen closes under it.
             shell.debug_inspector_open = true;
-            shell.focus_stop = Some("debug-log-filter".to_owned());
+            shell.focus_stop = Some("debug-log-filter".into());
             shell.text_target = TextTarget::DebugLogFilter;
             shell.close_debug_inspector();
             assert_eq!(shell.focus_stop.as_deref(), Some("debug-banner-inspector"));
@@ -36458,7 +44056,7 @@ mod tests {
             // The export dialog traps the walk and its
             // Cancel returns the ring to the banner door;
             // the doors behind it claim no key meanwhile.
-            shell.focus_stop = Some("debug-banner-export".to_owned());
+            shell.focus_stop = Some("debug-banner-export".into());
             assert!(shell.activate_debug_focus_stop(cx));
             assert!(shell.debug_export_open);
             shell.rebuild_focus_registry();
@@ -36467,7 +44065,7 @@ mod tests {
                 ["debug-export-confirm", "debug-export-cancel"]
             );
             assert!(!shell.activate_debug_focus_stop(cx), "the door behind the modal is inert");
-            shell.focus_stop = Some("debug-export-cancel".to_owned());
+            shell.focus_stop = Some("debug-export-cancel".into());
             assert!(shell.activate_debug_focus_stop(cx));
             assert!(!shell.debug_export_open);
             assert_eq!(shell.focus_stop.as_deref(), Some("debug-banner-export"));
@@ -36502,18 +44100,18 @@ mod tests {
             registry
                 .register(FocusEntry::new("composer", "Message", FocusGroup::Composer, 0))
                 .expect("composer registers");
-            for (index, stop) in stops.into_iter().enumerate() {
+            for (index, stop) in stops.iter().enumerate() {
                 registry
                     .register(FocusEntry::new(
-                        stop.id,
-                        stop.label,
+                        stop.id.clone(),
+                        stop.label.clone(),
                         FocusGroup::Composer,
                         index as i32 - count,
                     ))
                     .expect("tray stop registers");
             }
             shell.focus_registry = registry;
-            shell.focus_stop = Some("media-staged-caption".to_owned());
+            shell.focus_stop = Some("media-staged-caption".into());
             shell.text_target = TextTarget::Media(media::FieldId::Caption);
             shell.media_focused = Some(media::FieldId::Caption);
             shell.walk_focus(false, cx);
@@ -36540,7 +44138,7 @@ mod tests {
                 vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
             shell.staged_sending = false;
             shell.next_staged_id = 5;
-            shell.focus_stop = Some("media-staged-view-once".to_owned());
+            shell.focus_stop = Some("media-staged-view-once".into());
             shell.stage_selection(
                 platform::AttachSelection {
                     staged: vec![platform::StagedFile {
@@ -36567,7 +44165,7 @@ mod tests {
             shell.open_chat = Some(ChatId(1));
             shell.staged_chat = Some(ChatId(1));
             shell.staged_sending = true;
-            shell.focus_stop = Some("media-staged-view-once".to_owned());
+            shell.focus_stop = Some("media-staged-view-once".into());
             shell.finish_staged_send(
                 ChatId(1),
                 String::new(),
@@ -36592,7 +44190,7 @@ mod tests {
     /// and field click do, for the exit tests below.
     #[cfg(all(feature = "headless-shots", target_os = "linux"))]
     fn arm_caption_edit(shell: &mut Shell) {
-        shell.focus_stop = Some("media-staged-caption".to_owned());
+        shell.focus_stop = Some("media-staged-caption".into());
         shell.text_target = TextTarget::Media(media::FieldId::Caption);
         shell.media_focused = Some(media::FieldId::Caption);
     }
@@ -36635,7 +44233,7 @@ mod tests {
                 !shell.focus_registry.contains_reachable("toast-action"),
                 "no action, no action stop"
             );
-            shell.focus_stop = Some("toast-close".to_owned());
+            shell.focus_stop = Some("toast-close".into());
             assert!(shell.activate_toast_focus_stop(cx), "close stop claims the key");
             assert!(shell.toasts.current().is_none(), "close dismisses the busy card");
 
@@ -36646,7 +44244,7 @@ mod tests {
                 !shell.focus_registry.contains_reachable("toast-close"),
                 "info carries no close stop"
             );
-            shell.focus_stop = Some("toast-action".to_owned());
+            shell.focus_stop = Some("toast-action".into());
             assert!(shell.activate_toast_focus_stop(cx), "action stop claims the key");
             assert!(shell.toasts.current().is_none(), "action dismisses the card");
 
@@ -37346,7 +44944,7 @@ mod tests {
                 vec![staged_entry(3, "a.png", media::StagedKind::Photo, PathBuf::from("a.png"))];
             shell.staged_chat = Some(first);
             arm_caption_edit(shell);
-            shell.focus_return = Some("media-staged-caption".to_owned());
+            shell.focus_return = Some("media-staged-caption".into());
             shell.backend.delete_chat(first).expect("the demo chat deletes");
             shell.drain_backend_events();
             faces.push((
@@ -37501,7 +45099,10 @@ mod tests {
             shell.platform.drawer_open = false;
             shell.locate_highlight = None;
             shell.search_state.in_chat.open(chat);
-            shell.search_state.in_chat.set_query("Rail");
+            // The starred, pinned demo message 2 is the
+            // dinner invitation; the in-chat strip lands
+            // on it and washes it like every jump.
+            shell.search_state.in_chat.set_query("Dinner");
             shell.refresh_in_chat_matches();
             faces.push((
                 "in-chat match",
@@ -37639,7 +45240,7 @@ mod tests {
             let mut faces = Vec::new();
             for stop in ["composer", "conversation"] {
                 shell.mobile_page = MobilePage::Conversation;
-                shell.focus_stop = Some(stop.to_owned());
+                shell.focus_stop = Some(stop.into());
                 shell.escape(cx);
                 faces.push((
                     if stop == "composer" { "escape composer" } else { "escape conversation" },
@@ -37648,7 +45249,7 @@ mod tests {
                 ));
             }
             shell.mobile_page = MobilePage::Conversation;
-            shell.focus_stop = Some("conversation".to_owned());
+            shell.focus_stop = Some("conversation".into());
             shell.back_to_chat_list();
             faces.push((
                 "back rail conversation",
@@ -37657,7 +45258,7 @@ mod tests {
             for stop in ["composer", "conversation"] {
                 shell.destination = Destination::Chats;
                 shell.mobile_page = MobilePage::Conversation;
-                shell.focus_stop = Some(stop.to_owned());
+                shell.focus_stop = Some(stop.into());
                 shell.apply_link_action(
                     platform::LinkAction::JoinGroup { code: "invite".to_owned() },
                     cx,
@@ -37670,8 +45271,8 @@ mod tests {
             shell.destination = Destination::Chats;
             shell.platform.mode = LayoutMode::TwoPane;
             shell.open_chat = Some(chat);
-            shell.focus_stop = Some("conversation".to_owned());
-            shell.focus_return = Some("composer".to_owned());
+            shell.focus_stop = Some("conversation".into());
+            shell.focus_return = Some("composer".into());
             shell.close_conversation(cx);
             faces.push((
                 "desktop close conversation",
@@ -37680,8 +45281,8 @@ mod tests {
                     && shell.focus_return.as_deref() == Some(chat_list::FOCUS_LIST),
             ));
             shell.open_chat = Some(other);
-            shell.focus_stop = Some("conversation".to_owned());
-            shell.focus_return = Some("composer".to_owned());
+            shell.focus_stop = Some("conversation".into());
+            shell.focus_return = Some("composer".into());
             shell.toggle_archive_open(cx);
             faces.push((
                 "archive close conversation",
@@ -37692,7 +45293,7 @@ mod tests {
             // The bulk-archive close runs the same
             // switch funnel with no next chat.
             shell.open_chat = Some(chat);
-            shell.focus_stop = Some("conversation".to_owned());
+            shell.focus_stop = Some("conversation".into());
             shell.switch_staged_chat(None, chat_list::FOCUS_LIST);
             shell.open_chat = None;
             faces.push((
@@ -37709,8 +45310,8 @@ mod tests {
                     PathBuf::from("b.png"),
                 )];
                 shell.staged_chat = Some(open);
-                shell.focus_stop = Some(ring.to_owned());
-                shell.focus_return = Some(captured.to_owned());
+                shell.focus_stop = Some(ring.into());
+                shell.focus_return = Some(captured.into());
                 shell.backend.delete_chat(open).expect("the demo chat deletes");
                 shell.drain_backend_events();
                 faces.push((
@@ -37720,8 +45321,8 @@ mod tests {
                         && shell.focus_return.as_deref() == Some(chat_list::FOCUS_LIST),
                 ));
             }
-            shell.focus_stop = Some("conversation".to_owned());
-            shell.focus_return = Some("composer".to_owned());
+            shell.focus_stop = Some("conversation".into());
+            shell.focus_return = Some("composer".into());
             shell.exit_demo(cx);
             faces.push((
                 "demo exit conversation",
@@ -37776,13 +45377,13 @@ mod tests {
                 ("communities-panel", chat_list::FOCUS_LIST),
                 ("connect-phone", chat_list::FOCUS_LIST),
             ] {
-                shell.focus_stop = Some(dead.to_owned());
+                shell.focus_stop = Some(dead.into());
                 shell.focus_return = None;
                 shell.rebuild_focus_registry();
                 faces.push((dead, shell.focus_stop.as_deref() == Some(home)));
             }
-            shell.focus_stop = Some("composer".to_owned());
-            shell.focus_return = Some("conversation".to_owned());
+            shell.focus_stop = Some("composer".into());
+            shell.focus_return = Some("conversation".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "live ring and return stand",
@@ -37790,8 +45391,8 @@ mod tests {
                     && shell.focus_return.as_deref() == Some("conversation"),
             ));
             shell.open_chat = None;
-            shell.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
-            shell.focus_return = Some("composer".to_owned());
+            shell.focus_stop = Some(chat_list::FOCUS_LIST.into());
+            shell.focus_return = Some("composer".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "dead focus return parks",
@@ -37800,7 +45401,7 @@ mod tests {
             shell.open_chat = Some(chat);
             shell.platform.mode = LayoutMode::SinglePane;
             shell.mobile_page = MobilePage::Panel;
-            shell.focus_stop = Some("conversation".to_owned());
+            shell.focus_stop = Some("conversation".into());
             shell.focus_return = None;
             shell.rebuild_focus_registry();
             faces.push((
@@ -37808,7 +45409,7 @@ mod tests {
                 shell.focus_stop.as_deref() == Some(chat_list::FOCUS_LIST),
             ));
             shell.mobile_page = MobilePage::Conversation;
-            shell.focus_stop = Some(chat_list::FOCUS_LIST.to_owned());
+            shell.focus_stop = Some(chat_list::FOCUS_LIST.into());
             shell.rebuild_focus_registry();
             faces.push((
                 "narrow conversation panel",
@@ -37816,13 +45417,13 @@ mod tests {
             ));
             shell.platform.mode = LayoutMode::TwoPane;
             shell.destination = Destination::Surface(Surface::Status);
-            shell.focus_stop = Some("composer".to_owned());
+            shell.focus_stop = Some("composer".into());
             shell.rebuild_focus_registry();
             faces.push(("status composer", shell.focus_stop.as_deref() == Some("status-panel")));
             shell.destination = Destination::Connect;
             shell.platform.connect = platform::ConnectState::default();
-            shell.focus_stop = Some("nav-chats".to_owned());
-            shell.focus_return = Some("conversation".to_owned());
+            shell.focus_stop = Some("nav-chats".into());
+            shell.focus_return = Some("conversation".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "connect rail",
@@ -37835,8 +45436,8 @@ mod tests {
             ));
             shell.destination = Destination::Chats;
             shell.bug_open = true;
-            shell.focus_stop = Some("bug-center".to_owned());
-            shell.focus_return = Some("composer".to_owned());
+            shell.focus_stop = Some("bug-center".into());
+            shell.focus_return = Some("composer".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "ring rests under its layer",
@@ -37845,7 +45446,7 @@ mod tests {
             ));
             shell.bug_open = false;
             shell.gate = Some(GateState::new(GatePurpose::App));
-            shell.focus_stop = Some("settings-app-lock-password".to_owned());
+            shell.focus_stop = Some("settings-app-lock-password".into());
             shell.focus_return = None;
             shell.rebuild_focus_registry();
             faces.push((
@@ -37873,7 +45474,7 @@ mod tests {
     #[test]
     fn portrait_registry_and_gallery_viewer_ring_match_the_paint() {
         let ids = |entries: Vec<FocusEntry>| {
-            entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>()
+            entries.iter().map(|entry| entry.id.to_string()).collect::<Vec<_>>()
         };
         let mut faces: Vec<(&str, bool)> = Vec::new();
         let entries = |destination, mode, page, chat_open, drawer_open| {
@@ -37890,6 +45491,7 @@ mod tests {
                 false,
                 drawer_open,
                 None,
+                &[],
             ))
         };
         faces.push((
@@ -37954,8 +45556,8 @@ mod tests {
             shell.open_chat = Some(chat);
             shell.platform.drawer_open = false;
             shell.staged.clear();
-            shell.focus_stop = Some("nav-chats".to_owned());
-            shell.focus_return = Some("nav-status".to_owned());
+            shell.focus_stop = Some("nav-chats".into());
+            shell.focus_return = Some("nav-status".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "portrait conversation ring homes on the conversation",
@@ -37963,8 +45565,8 @@ mod tests {
                     && shell.focus_return.as_deref() == Some("conversation"),
             ));
             shell.platform.drawer_open = true;
-            shell.focus_stop = Some("composer".to_owned());
-            shell.focus_return = Some("composer".to_owned());
+            shell.focus_stop = Some("composer".into());
+            shell.focus_return = Some("composer".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "portrait drawer ring homes on the drawer",
@@ -37975,8 +45577,8 @@ mod tests {
             shell.platform.mode = LayoutMode::TwoPane;
             shell.destination = Destination::Surface(Surface::Media);
             shell.gallery_state.viewer = Some(media::ViewerState::open(media::MediaId(1)));
-            shell.focus_stop = Some("media-viewer".to_owned());
-            shell.focus_return = Some("media-gallery".to_owned());
+            shell.focus_stop = Some("media-viewer".into());
+            shell.focus_return = Some("media-gallery".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "viewer open ring and return stand",
@@ -37989,6 +45591,69 @@ mod tests {
             faces.push((
                 "viewer closed ring parks on the gallery",
                 shell.focus_stop.as_deref() == Some("media-gallery"),
+            ));
+            // The viewer controls trap behind the
+            // whole-viewer stop, the overflow rows trap
+            // alone while the sheet stands, and the item
+            // menu rows trap in the menu group once the
+            // viewer closes.
+            let stop = |id: &str, action: MediaAction| {
+                let id: Rc<str> = id.into();
+                media::FocusStop { id: id.clone(), label: id, action }
+            };
+            shell.gallery_viewer_focus_stops = vec![
+                stop("media-viewer-close", MediaAction::ViewerClose),
+                stop("media-viewer-strip-0", MediaAction::ViewerJump(media::MediaId(1))),
+            ];
+            shell.gallery_viewer_overflow_focus_stops = vec![stop(
+                "media-viewer-overflow-row-0",
+                MediaAction::ViewerOverflow {
+                    id: media::MediaId(1),
+                    action: media::ViewerOverflow::DeleteForMe,
+                },
+            )];
+            shell.gallery_state.viewer = Some(media::ViewerState::open(media::MediaId(1)));
+            shell.focus_stop = Some("media-viewer".into());
+            shell.focus_return = Some("media-gallery".into());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "viewer controls trap behind the whole stop",
+                shell.focus_registry.ordered_ids()
+                    == ["media-viewer", "media-viewer-close", "media-viewer-strip-0"],
+            ));
+            shell
+                .gallery_state
+                .viewer
+                .as_mut()
+                .expect("viewer stands")
+                .overflow_open = true;
+            shell.focus_stop = Some("media-viewer-overflow-row-0".into());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "overflow rows trap alone",
+                shell.focus_registry.ordered_ids() == ["media-viewer-overflow-row-0"],
+            ));
+            shell.gallery_state.close_viewer();
+            shell.gallery_menu_focus_stops = vec![
+                stop(
+                    "media-item-menu-row-0",
+                    MediaAction::Item { id: media::MediaId(1), action: media::ItemAction::Open },
+                ),
+                stop(
+                    "media-item-menu-row-1",
+                    MediaAction::Item {
+                        id: media::MediaId(1),
+                        action: media::ItemAction::Forward,
+                    },
+                ),
+            ];
+            shell.gallery_state.menu_for = Some(media::MediaId(1));
+            shell.focus_stop = Some("media-item-menu-row-0".into());
+            shell.rebuild_focus_registry();
+            faces.push((
+                "item menu rows trap",
+                shell.focus_registry.ordered_ids()
+                    == ["media-item-menu-row-0", "media-item-menu-row-1"],
             ));
         });
         assert!(
@@ -38012,7 +45677,7 @@ mod tests {
     #[test]
     fn registry_names_the_tray_and_status_conversation_it_paints() {
         let ids = |entries: Vec<FocusEntry>| {
-            entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>()
+            entries.iter().map(|entry| entry.id.to_string()).collect::<Vec<_>>()
         };
         let mut faces: Vec<(&str, bool)> = Vec::new();
         let entries = |destination, mode, page, chat_open, drawer_open| {
@@ -38029,6 +45694,7 @@ mod tests {
                 false,
                 drawer_open,
                 None,
+                &[],
             ))
         };
         faces.push((
@@ -38098,8 +45764,8 @@ mod tests {
                 ("tray beside the new-chat panel", Destination::NewChat),
             ] {
                 shell.destination = destination;
-                shell.focus_stop = Some("media-staged-send".to_owned());
-                shell.focus_return = Some("media-staged-caption".to_owned());
+                shell.focus_stop = Some("media-staged-send".into());
+                shell.focus_return = Some("media-staged-caption".into());
                 shell.rebuild_focus_registry();
                 let ordered = shell.focus_registry.ordered_ids();
                 faces.push((
@@ -38119,8 +45785,8 @@ mod tests {
                 shell.destination = Destination::Surface(Surface::Status);
                 shell.platform.mode = mode;
                 shell.mobile_page = MobilePage::Conversation;
-                shell.focus_stop = Some("media-staged-send".to_owned());
-                shell.focus_return = Some("composer".to_owned());
+                shell.focus_stop = Some("media-staged-send".into());
+                shell.focus_return = Some("composer".into());
                 shell.rebuild_focus_registry();
                 let ordered = shell.focus_registry.ordered_ids();
                 faces.push((
@@ -38138,7 +45804,7 @@ mod tests {
             shell.destination = Destination::Surface(Surface::Status);
             shell.platform.mode = LayoutMode::TwoPane;
             shell.mobile_page = MobilePage::Panel;
-            shell.focus_stop = Some("media-staged-send".to_owned());
+            shell.focus_stop = Some("media-staged-send".into());
             shell.focus_return = None;
             shell.rebuild_focus_registry();
             faces.push((
@@ -38150,7 +45816,7 @@ mod tests {
             shell.platform.mode = LayoutMode::Portrait;
             shell.mobile_page = MobilePage::Conversation;
             shell.platform.drawer_open = true;
-            shell.focus_stop = Some("media-staged-send".to_owned());
+            shell.focus_stop = Some("media-staged-send".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "tray behind the full-screen drawer",
@@ -38159,7 +45825,7 @@ mod tests {
             ));
             shell.platform.drawer_open = false;
             shell.mobile_page = MobilePage::Panel;
-            shell.focus_stop = Some("media-staged-send".to_owned());
+            shell.focus_stop = Some("media-staged-send".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "tray behind the single-pane panel page",
@@ -38169,7 +45835,7 @@ mod tests {
             shell.destination = Destination::Connect;
             shell.platform.mode = LayoutMode::TwoPane;
             shell.platform.connect = platform::ConnectState::default();
-            shell.focus_stop = Some("media-staged-send".to_owned());
+            shell.focus_stop = Some("media-staged-send".into());
             shell.rebuild_focus_registry();
             faces.push((
                 "tray behind the connect screen",
@@ -39168,6 +46834,12 @@ mod tests {
             shell.on_new_chat_action(NewChatAction::OpenChat(other), cx);
             faces.push(("new chat open chat painted", shell.open_chat == Some(other)));
             reset(shell, Destination::NewChat, two, panel, false);
+            shell.on_new_chat_action(NewChatAction::NewBroadcast, cx);
+            faces.push((
+                "demo broadcast door opens the recipient picker",
+                shell.new_chat_state.page == new_chat::NewChatPage::BroadcastRecipients,
+            ));
+            reset(shell, Destination::NewChat, two, panel, false);
             shell.on_new_chat_action(NewChatAction::NewCommunity, cx);
             faces.push((
                 "new community door lands on create page",
@@ -39807,7 +47479,7 @@ mod tests {
             shell.search_text = "emma".to_owned();
             shell.search_query = "emma".to_owned();
             shell.text_target = TextTarget::ChatSearch;
-            shell.focus_stop = Some(chat_list::FOCUS_SEARCH.to_owned());
+            shell.focus_stop = Some(chat_list::FOCUS_SEARCH.into());
             shell.escape(cx);
             assert!(shell.search_text.is_empty() && shell.search_query.is_empty());
             assert_eq!(shell.text_target, TextTarget::ChatSearch, "the edit stands");
@@ -39824,7 +47496,7 @@ mod tests {
             // stands for the next press.
             shell.search_text = "emma".to_owned();
             shell.search_query = "emma".to_owned();
-            shell.focus_stop = Some(chat_list::FOCUS_SEARCH_CLEAR.to_owned());
+            shell.focus_stop = Some(chat_list::FOCUS_SEARCH_CLEAR.into());
             shell.escape(cx);
             assert!(shell.search_text.is_empty() && shell.search_query.is_empty());
             assert_eq!(shell.text_target, TextTarget::None);
@@ -41183,7 +48855,7 @@ mod tests {
             shell.search_state.in_chat.open(other);
             shell.text_target = TextTarget::InChatSearch;
             shell.media_focused = None;
-            shell.focus_stop = Some("conversation".to_owned());
+            shell.focus_stop = Some("conversation".into());
             shell.on_search_action(SearchAction::CloseInChatSearch, cx);
             faces.push((
                 "close mismatched search releases its own typing",
@@ -41342,9 +49014,10 @@ mod tests {
                     false,
                     drawer_open,
                     None,
+                    &[],
                 )
                 .iter()
-                .map(|entry| entry.id.clone())
+                .map(|entry| entry.id.to_string())
                 .collect::<Vec<_>>()
             };
             faces.push((
@@ -42041,6 +49714,24 @@ mod tests {
                 "attach beside chats opens and ends caption",
                 shell.attach_state.open && !caption_stands(shell),
             ));
+            // A second press dismisses through the
+            // same door, and Alt+A toggles alike:
+            // neither reopens the standing menu.
+            shell.attach_requested(cx);
+            faces.push(("attach second press dismisses", !shell.attach_state.open));
+            shell.shortcut(ShortcutAction::AttachOptions, cx);
+            faces.push(("attach shortcut opens", shell.attach_state.open));
+            shell.shortcut(ShortcutAction::AttachOptions, cx);
+            faces.push(("attach shortcut second press dismisses", !shell.attach_state.open));
+            // The emoji door dismisses a standing
+            // attach menu instead of stacking.
+            shell.attach_requested(cx);
+            shell.open_emoji_panel(PickerTab::Emoji, cx);
+            faces.push((
+                "emoji panel closes attach menu",
+                shell.emoji_open && !shell.attach_state.open,
+            ));
+            shell.emoji_open = false;
 
             // The shot doors mutate nothing behind a
             // gate or beside a whole-window screen.
@@ -42245,6 +49936,11 @@ mod tests {
             }
             reset(shell, chats);
             shell.recording = Some(RecordingState::locked(chat));
+            // A whole take stands beside the state, the
+            // finish door's both-halves rule; the silent
+            // recorder encodes nothing and refuses
+            // honestly, but the take still finishes.
+            shell.recorder = Some(voice::Recorder::silent());
             shell.shortcut(ShortcutAction::SendPtt, cx);
             faces.push((
                 "send ptt beside chats finishes",
@@ -42519,6 +50215,11 @@ mod tests {
             }
             reset(shell, chats, false);
             shell.recording = Some(RecordingState::locked(chat));
+            // A whole take stands beside the state, the
+            // finish door's both-halves rule; the silent
+            // recorder encodes nothing and refuses
+            // honestly, but the take still finishes.
+            shell.recorder = Some(voice::Recorder::silent());
             shell.finish_recording(cx);
             faces.push((
                 "finish beside chats finishes",
@@ -42774,6 +50475,34 @@ mod tests {
     }
 
     #[test]
+    fn quote_bar_excerpt_flattens_to_one_line() {
+        // A multi-line quoted body paints as the bar's
+        // one excerpt line, breaks and whitespace runs
+        // collapsed; the bar's truncate ellipsizes it at
+        // the painted width, so no fixed character cut
+        // ends it mid-word without an ellipsis.
+        assert_eq!(
+            quote_excerpt_line("first line\n\nsecond   line\twith tabs"),
+            "first line second line with tabs"
+        );
+        assert_eq!(quote_excerpt_line("  padded  "), "padded");
+        assert_eq!(quote_excerpt_line(""), "");
+        let long = "word ".repeat(40);
+        assert_eq!(quote_excerpt_line(&long).chars().count(), 199);
+    }
+
+    #[test]
+    fn pinned_banner_preview_flattens_for_paint_only() {
+        // The banner paints the flattened one-line
+        // preview under its truncate, while the aria
+        // label keeps the preview whole, breaks and
+        // all, so speech loses nothing to the paint.
+        let preview = "first line\n\nsecond   line";
+        assert_eq!(quote_excerpt_line(preview), "first line second line");
+        assert_eq!(preview, "first line\n\nsecond   line");
+    }
+
+    #[test]
     fn qr_payload_sync_feeds_rotates_and_retires_the_connect_gate() {
         let mut state = platform::ConnectState::default();
         assert!(!state.can_show_qr(), "nothing issued, nothing paints");
@@ -42887,7 +50616,7 @@ mod tests {
             fresh.settings.read_receipts = false;
             fresh.settings.link_previews = false;
             fresh.settings.font_size_points = 18;
-            fresh.settings.spell_personal = vec!["whatNext".to_owned(), "Rifan".to_owned()];
+            fresh.settings.spell_personal = vec!["WhatNext".to_owned(), "Rifan".to_owned()];
             fresh.settings.advanced_render_scale = 125;
             fresh.settings.advanced_media_cap = 2048;
             fresh.settings.advanced_cache_scale = 200;
@@ -42938,7 +50667,7 @@ mod tests {
             assert_eq!(seeded.cache_scale, 200);
             assert_eq!(seeded.wallpaper, settings_deep::WallpaperChoice::SolidPanel);
             assert!(!seeded.app_lock_enabled, "no lock gates the fresh link");
-            assert_eq!(shell.spell_personal_text, "whatNext, Rifan");
+            assert_eq!(shell.spell_personal_text, "WhatNext, Rifan");
             assert_eq!(
                 crate::asset_cache::display_photo_cap(),
                 2048,
@@ -43002,7 +50731,17 @@ mod tests {
         assert_eq!(reseeded.read_receipts, standing.settings.read_receipts);
         assert_eq!(reseeded.render_scale, standing.settings.advanced_render_scale);
         assert_eq!(reseeded.frame_cap, standing.settings.advanced_frame_cap);
-        assert_eq!(reseeded.animations, standing.settings.advanced_animations);
+        assert_eq!(reseeded.animations_choice, standing.settings.advanced_animations);
+        assert_eq!(
+            reseeded.animations,
+            crate::a11y::effective_switches(
+                standing.settings.advanced_animations,
+                standing.settings.advanced_high_contrast,
+                desktop::system_a11y_hints(),
+            )
+            .0,
+            "the effective switch resolves choice over system"
+        );
         assert_eq!(reseeded.media_quality_px, standing.settings.advanced_media_cap);
         assert_eq!(reseeded.theme_choice, ThemeChoice::Dark, "theme rolls back whole");
         assert_eq!(
@@ -43015,21 +50754,21 @@ mod tests {
     #[test]
     fn settings_stops_walk_the_registry_and_arrows_move_segments() {
         let stops = vec![
-            settings_deep::SettingsFocusStop {
-                id: "settings-chats-theme".to_owned(),
-                label: "Theme".to_owned(),
-                action: SettingsAction::OpenThemeDialog,
-                segment: None,
-            },
-            settings_deep::SettingsFocusStop {
-                id: "settings-download-audio".to_owned(),
-                label: "Voice messages".to_owned(),
-                action: SettingsAction::SetAutoDownload {
+            settings_deep::SettingsFocusStop::new(
+                "settings-chats-theme".into(),
+                "Theme".into(),
+                SettingsAction::OpenThemeDialog,
+                None,
+            ),
+            settings_deep::SettingsFocusStop::new(
+                "settings-download-audio".into(),
+                "Voice messages".into(),
+                SettingsAction::SetAutoDownload {
                     kind: settings_deep::MediaKind::Audio,
                     choice: settings_deep::AutoDownload::Wifi,
                 },
-                segment: Some(settings_deep::SegmentFocus {
-                    actions: vec![
+                Some(settings_deep::SegmentFocus::new(
+                    &[
                         SettingsAction::SetAutoDownload {
                             kind: settings_deep::MediaKind::Audio,
                             choice: settings_deep::AutoDownload::Never,
@@ -43043,18 +50782,24 @@ mod tests {
                             choice: settings_deep::AutoDownload::WifiAndMobile,
                         },
                     ],
-                    selected: 1,
-                }),
-            },
-            settings_deep::SettingsFocusStop {
-                id: "settings-blocked-0".to_owned(),
-                label: "Promo: Unblock".to_owned(),
-                action: SettingsAction::UnblockContact(0),
-                segment: None,
-            },
+                    1,
+                )),
+            ),
+            settings_deep::SettingsFocusStop::new(
+                "settings-blocked-0".into(),
+                "Promo: Unblock".into(),
+                SettingsAction::UnblockContact(0),
+                None,
+            ),
         ];
+        let entries = settings_focus_entries(&stops);
+        // The registry entries share the stops' interned
+        // id and label allocations instead of cloning
+        // each string into the registry again.
+        assert!(Rc::ptr_eq(&entries[0].id, &stops[0].id));
+        assert!(Rc::ptr_eq(&entries[0].label, &stops[0].label));
         let mut registry = FocusRegistry::new();
-        for entry in settings_focus_entries(&stops) {
+        for entry in entries {
             registry.register(entry).expect("valid settings stop");
         }
         assert_eq!(
@@ -43063,7 +50808,7 @@ mod tests {
             "rows walk in painted order, one stop per segment group"
         );
         assert_eq!(
-            registry.next(Some("settings-chats-theme")).map(|e| e.id.as_str()),
+            registry.next(Some("settings-chats-theme")).map(|e| &*e.id),
             Some("settings-download-audio")
         );
         // Arrows dispatch the neighbouring segment and
@@ -43148,11 +50893,9 @@ mod tests {
         // field stop itself and the password field
         // keep their text routing, and an unpainted
         // stop dispatches nothing.
-        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
-            segment: None,
+        let stop = |id: &str, action: SettingsAction| {
+            let id: Rc<str> = id.into();
+            settings_deep::SettingsFocusStop::new(id.clone(), id, action, None)
         };
         let stops = [
             stop("settings-gradient-hex-field", SettingsAction::EditGradientStop { from: true }),
@@ -43219,8 +50962,45 @@ mod tests {
         // the door page itself exits through the door.
         state.page = SettingsPage::Wallpaper;
         assert!(state.apply(SettingsAction::Back));
-        assert_eq!(state.page, SettingsPage::CustomTheme);
+        assert_eq!(state.page, SettingsPage::Appearance);
         assert_eq!(settings_back_landing(Destination::Surface(Surface::Theme), state.page), None);
+    }
+
+    #[test]
+    fn linked_devices_feed_names_loading_empty_and_this_device() {
+        use platform::ConnectPhase;
+        // Demo never invents a device, whatever the
+        // phase behind it claims.
+        assert_eq!(
+            linked_devices_feed(ShellMode::Demo, &ConnectPhase::Linked, true),
+            LinkedDevicesFeed::Empty
+        );
+        // The standing link paints this device, active
+        // while connected and quiet while the link is
+        // held through a drop.
+        assert_eq!(
+            linked_devices_feed(ShellMode::Live, &ConnectPhase::Linked, true),
+            LinkedDevicesFeed::ThisDevice { active: true }
+        );
+        assert_eq!(
+            linked_devices_feed(ShellMode::Live, &ConnectPhase::Lost("drop".to_owned()), true),
+            LinkedDevicesFeed::ThisDevice { active: false }
+        );
+        // Before the session lands and while a log out
+        // runs, the loading line stands; with no link
+        // standing, the empty state does.
+        for phase in [ConnectPhase::Starting, ConnectPhase::LoggingOut] {
+            assert_eq!(
+                linked_devices_feed(ShellMode::Live, &phase, false),
+                LinkedDevicesFeed::Loading
+            );
+        }
+        for phase in [ConnectPhase::WaitingQr, ConnectPhase::LoggedOut] {
+            assert_eq!(
+                linked_devices_feed(ShellMode::Live, &phase, false),
+                LinkedDevicesFeed::Empty
+            );
+        }
     }
 
     #[test]
@@ -43248,11 +51028,9 @@ mod tests {
         // owes no repaint, while a ring left on the
         // editor field resolves onto that same search
         // stop instead of stranding on the left page.
-        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
-            segment: None,
+        let stop = |id: &str, action: SettingsAction| {
+            let id: Rc<str> = id.into();
+            settings_deep::SettingsFocusStop::new(id.clone(), id, action, None)
         };
         let root_stops = vec![
             stop("settings-deep-search", SettingsAction::EditSettingsSearch),
@@ -43272,6 +51050,7 @@ mod tests {
                 false,
                 false,
                 None,
+                &[],
             )
         };
         let (_, resolved) = frame_focus_entries(
@@ -43311,11 +51090,9 @@ mod tests {
         // a moved ring) has no unit seam and stays
         // proven by reading that one call site, as
         // PARITY records.
-        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
-            segment: None,
+        let stop = |id: &str, action: SettingsAction| {
+            let id: Rc<str> = id.into();
+            settings_deep::SettingsFocusStop::new(id.clone(), id, action, None)
         };
         let base = |destination| {
             focus_entries(
@@ -43331,6 +51108,7 @@ mod tests {
                 false,
                 false,
                 None,
+                &[],
             )
         };
         // Cold door landing: nothing collected yet, the
@@ -43356,7 +51134,7 @@ mod tests {
             ring,
             Locale::En,
         );
-        assert!(!entries.iter().any(|entry| entry.id == "settings-panel"));
+        assert!(!entries.iter().any(|entry| &*entry.id == "settings-panel"));
         assert_eq!(resolved, None);
         // Setup from the idle app lock page: the last
         // frame collected the idle stops, starting the
@@ -43377,7 +51155,7 @@ mod tests {
             stop("settings-app-lock-change", SettingsAction::ChangeAppLockCode),
         ];
         let ring = Some("settings-deep-back");
-        assert!(collected.iter().any(|stop| stop.id == "settings-app-lock-enable"));
+        assert!(collected.iter().any(|stop| &*stop.id == "settings-app-lock-enable"));
         collected = vec![
             stop("settings-deep-back", SettingsAction::Back),
             stop("settings-app-lock-digit-1", SettingsAction::PinDigit(1)),
@@ -43395,7 +51173,7 @@ mod tests {
             ring,
             Locale::En,
         );
-        let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
+        let ids: Vec<&str> = entries.iter().map(|entry| &*entry.id).collect();
         assert_eq!(
             ids,
             [
@@ -43421,7 +51199,7 @@ mod tests {
         for _ in 0..collected.len() {
             let action = collected
                 .iter()
-                .find(|stop| stop.id == current)
+                .find(|stop| &*stop.id == current)
                 .expect("walked stop painted")
                 .action;
             assert_eq!(
@@ -43429,7 +51207,7 @@ mod tests {
                 SetupKey::Dispatch(action),
                 "{current}"
             );
-            current = registry.next(Some(current)).expect("trap stop").id.as_str();
+            current = &*registry.next(Some(current)).expect("trap stop").id;
         }
         assert_eq!(current, "settings-deep-back");
         // A ring left on an idle stop resolves into the
@@ -43481,11 +51259,9 @@ mod tests {
         // reports the move so render paints the ring
         // there on the owed frame; the next frame over
         // the same stops resolves nothing.
-        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
-            segment: None,
+        let stop = |id: &str, action: SettingsAction| {
+            let id: Rc<str> = id.into();
+            settings_deep::SettingsFocusStop::new(id.clone(), id, action, None)
         };
         let base = || {
             focus_entries(
@@ -43501,6 +51277,7 @@ mod tests {
                 false,
                 false,
                 None,
+                &[],
             )
         };
         let profile_stops = vec![
@@ -43535,10 +51312,10 @@ mod tests {
         let mut current = "settings-about-dialog-field";
         for _ in 0..about_stops.len() {
             assert!(
-                about_stops.iter().any(|stop| stop.id == current),
+                about_stops.iter().any(|stop| &*stop.id == current),
                 "{current} stands inside the dialog"
             );
-            current = registry.next(Some(current)).expect("dialog stop").id.as_str();
+            current = &*registry.next(Some(current)).expect("dialog stop").id;
         }
         assert_eq!(current, "settings-about-dialog-field");
         // The emoji picker closed under its walked
@@ -43637,11 +51414,9 @@ mod tests {
         // composer made Shift+Tab from the first
         // settings stop land in the composer and Tab
         // reach the panel only past the conversation.
-        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
-            segment: None,
+        let stop = |id: &str, action: SettingsAction| {
+            let id: Rc<str> = id.into();
+            settings_deep::SettingsFocusStop::new(id.clone(), id, action, None)
         };
         let stops = vec![
             stop("settings-deep-back", SettingsAction::Back),
@@ -43660,6 +51435,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         );
         let (entries, resolved) =
             frame_focus_entries(base, &stops, &[], true, false, None, Locale::En);
@@ -43674,11 +51450,11 @@ mod tests {
         assert!(at("settings-deep-search") < at("conversation"), "{ids:?}");
         assert!(at("conversation") < at("composer"), "{ids:?}");
         assert_eq!(
-            registry.next(Some("settings-deep-search")).map(|e| e.id.as_str()),
+            registry.next(Some("settings-deep-search")).map(|e| &*e.id),
             Some("conversation")
         );
         assert_eq!(
-            registry.previous(Some("settings-deep-back")).map(|e| e.id.as_str()),
+            registry.previous(Some("settings-deep-back")).map(|e| &*e.id),
             Some("nav-profile")
         );
         // Activating a control names its own stop, so a
@@ -43694,8 +51470,8 @@ mod tests {
                 choice: settings_deep::AutoDownload::Wifi,
             },
         );
-        segment.segment = Some(settings_deep::SegmentFocus {
-            actions: vec![
+        segment.segment = Some(settings_deep::SegmentFocus::new(
+            &[
                 SettingsAction::SetAutoDownload {
                     kind: settings_deep::MediaKind::Audio,
                     choice: settings_deep::AutoDownload::Never,
@@ -43705,21 +51481,27 @@ mod tests {
                     choice: settings_deep::AutoDownload::Wifi,
                 },
             ],
-            selected: 1,
-        });
-        let page = vec![
+            1,
+        ));
+        let page = settings_deep::SettingsFocusStops::new(vec![
             stop("settings-profile-about", SettingsAction::OpenAboutDialog),
             stop("settings-app-lock-enable", SettingsAction::Toggle(SettingToggle::AppLockEnabled)),
             segment,
-        ];
-        let about = vec![stop("settings-about-dialog-field", SettingsAction::OpenAboutDialog)];
-        assert_eq!(
-            settings_stop_for_action(
-                SettingsAction::Toggle(SettingToggle::AppLockEnabled),
-                &page,
-                &[]
-            ),
-            Some("settings-app-lock-enable")
+        ]);
+        let about = settings_deep::SettingsFocusStops::new(vec![stop(
+            "settings-about-dialog-field",
+            SettingsAction::OpenAboutDialog,
+        )]);
+        let clicked = settings_stop_for_action(
+            SettingsAction::Toggle(SettingToggle::AppLockEnabled),
+            &page,
+            &[],
+        )
+        .expect("the clicked row names its stop");
+        assert_eq!(&*clicked, "settings-app-lock-enable");
+        assert!(
+            Rc::ptr_eq(&clicked, &page[1].id),
+            "the click shares the painted stop allocation"
         );
         assert_eq!(
             settings_stop_for_action(
@@ -43729,14 +51511,54 @@ mod tests {
                 },
                 &page,
                 &[]
-            ),
+            )
+            .as_deref(),
             Some("settings-download-audio")
         );
-        assert_eq!(
-            settings_stop_for_action(SettingsAction::OpenAboutDialog, &page, &about),
-            Some("settings-about-dialog-field")
+        let about_clicked =
+            settings_stop_for_action(SettingsAction::OpenAboutDialog, &page, &about)
+                .expect("the About field names its stop");
+        assert_eq!(&*about_clicked, "settings-about-dialog-field");
+        assert!(
+            Rc::ptr_eq(&about_clicked, &about[0].id),
+            "the About click shares its painted stop allocation"
         );
         assert_eq!(settings_stop_for_action(SettingsAction::CloseAboutDialog, &page, &[]), None);
+        // A literal landing or field close shares the
+        // standing stop allocation the same way, the
+        // About stops answering first, and names a
+        // stop no paint holds yet with one fresh copy.
+        let landed = settings_literal_ring(&page, &about, "settings-profile-about");
+        assert!(
+            Rc::ptr_eq(&landed, &page[0].id),
+            "the literal landing shares the painted stop allocation"
+        );
+        let about_landed = settings_literal_ring(&page, &about, "settings-about-dialog-field");
+        assert!(
+            Rc::ptr_eq(&about_landed, &about[0].id),
+            "the About literal shares its painted stop allocation"
+        );
+        let unpainted = settings_literal_ring(&page, &about, "settings-deep-search");
+        assert_eq!(&*unpainted, "settings-deep-search");
+        // A landing ahead of the first paint shares
+        // the literal's one interned allocation on
+        // every landing, not a fresh copy each time,
+        // and a different literal stands apart.
+        let landed_again = settings_literal_ring(
+            &settings_deep::SettingsFocusStops::default(),
+            &settings_deep::SettingsFocusStops::default(),
+            "settings-deep-search",
+        );
+        assert!(
+            Rc::ptr_eq(&unpainted, &landed_again),
+            "the unpainted landing shares its literal allocation"
+        );
+        let other = settings_literal_ring(
+            &settings_deep::SettingsFocusStops::default(),
+            &settings_deep::SettingsFocusStops::default(),
+            "settings-deep-back",
+        );
+        assert!(!Rc::ptr_eq(&unpainted, &other));
         // Picker and editor closes return the ring to
         // the control that opened them, stop and typing
         // together where typing stands.
@@ -43755,11 +51577,9 @@ mod tests {
 
     #[test]
     fn setup_prompt_traps_the_walk_and_dispatches_its_stops() {
-        let stop = |id: &str, action: SettingsAction| settings_deep::SettingsFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
-            segment: None,
+        let stop = |id: &str, action: SettingsAction| {
+            let id: Rc<str> = id.into();
+            settings_deep::SettingsFocusStop::new(id.clone(), id, action, None)
         };
         let stops = vec![
             stop("settings-deep-back", SettingsAction::Back),
@@ -43785,8 +51605,9 @@ mod tests {
             false,
             false,
             None,
+            &[],
         );
-        assert!(base.iter().any(|entry| entry.id == "composer"));
+        assert!(base.iter().any(|entry| &*entry.id == "composer"));
         let entries = compose_focus_entries(base, &stops, true, true, Locale::En);
         let mut registry = FocusRegistry::new();
         for entry in &entries {
@@ -43796,7 +51617,7 @@ mod tests {
         let mut walked = vec!["settings-deep-back"];
         let mut current = "settings-deep-back";
         for _ in 0..stops.len() {
-            current = registry.next(Some(current)).expect("trap stop").id.as_str();
+            current = &*registry.next(Some(current)).expect("trap stop").id;
             walked.push(current);
         }
         assert_eq!(
@@ -43868,18 +51689,18 @@ mod tests {
         // page stepped away from) resolves to the
         // page's first registered stop.
         let stops = vec![
-            settings_deep::SettingsFocusStop {
-                id: "settings-deep-back".to_owned(),
-                label: "Back".to_owned(),
-                action: SettingsAction::Back,
-                segment: None,
-            },
-            settings_deep::SettingsFocusStop {
-                id: "settings-chats-theme".to_owned(),
-                label: "Theme".to_owned(),
-                action: SettingsAction::OpenThemeDialog,
-                segment: None,
-            },
+            settings_deep::SettingsFocusStop::new(
+                "settings-deep-back".into(),
+                "Back".into(),
+                SettingsAction::Back,
+                None,
+            ),
+            settings_deep::SettingsFocusStop::new(
+                "settings-chats-theme".into(),
+                "Theme".into(),
+                SettingsAction::OpenThemeDialog,
+                None,
+            ),
         ];
         let base = focus_entries(
             Destination::Surface(Surface::Settings),
@@ -43894,9 +51715,10 @@ mod tests {
             false,
             false,
             None,
+            &[],
         );
         let entries = compose_focus_entries(base, &stops, true, false, Locale::En);
-        assert!(!entries.iter().any(|entry| entry.id == "settings-panel"));
+        assert!(!entries.iter().any(|entry| &*entry.id == "settings-panel"));
         for stranded in ["settings-panel", "settings-chats-spell-personal"] {
             assert_eq!(
                 resolve_focus_stop(Some(stranded), &entries, true, false).as_deref(),
@@ -43947,7 +51769,7 @@ mod tests {
         update.phase = platform::UpdatePhase::Ready;
         assert_eq!(
             update_status_text(&update, false, Locale::En),
-            "The update is installed. Restart whatNext to finish."
+            "The update is installed. Restart WhatNext to finish."
         );
         assert_eq!(
             update_status_text(&update, true, Locale::En),
@@ -43962,11 +51784,11 @@ mod tests {
 
     #[test]
     fn spell_editor_keys_type_backspace_and_submit() {
-        let mut text = "whatNext, zap".to_owned();
+        let mut text = "WhatNext, zap".to_owned();
         assert_eq!(apply_spell_editor_key(&mut text, "r", Some("r")), SpellEditorKey::Edited);
-        assert_eq!(text, "whatNext, zapr", "typed text is never normalized");
+        assert_eq!(text, "WhatNext, zapr", "typed text is never normalized");
         assert_eq!(apply_spell_editor_key(&mut text, "backspace", None), SpellEditorKey::Edited);
-        assert_eq!(text, "whatNext, zap");
+        assert_eq!(text, "WhatNext, zap");
         assert_eq!(apply_spell_editor_key(&mut text, "enter", None), SpellEditorKey::Submit);
         assert_eq!(apply_spell_editor_key(&mut text, "escape", None), SpellEditorKey::Escape);
         assert_eq!(apply_spell_editor_key(&mut text, "tab", None), SpellEditorKey::Tab);
@@ -44071,8 +51893,17 @@ mod tests {
         assert_eq!(admitted.len(), 1, "a pruned pool admits the next sender");
         // The poll cadence stands at video rate only while
         // remote video flows.
-        assert_eq!(poll_delay_ms(true), 33);
-        assert_eq!(poll_delay_ms(false), 200);
+        assert_eq!(poll_delay_ms(true, false), 33);
+        assert_eq!(poll_delay_ms(false, true), 50);
+        assert_eq!(poll_delay_ms(false, false), 200);
+        // The demo expiry wake lands just past a near
+        // deadline, asks at once past a due one, and
+        // rests a minute while none stands near.
+        assert_eq!(expiry_timer_delay_ms(Some(1_005), 1_000), 5_050);
+        assert_eq!(expiry_timer_delay_ms(Some(1_000), 1_000), 50);
+        assert_eq!(expiry_timer_delay_ms(Some(999), 1_000), 50);
+        assert_eq!(expiry_timer_delay_ms(Some(9_999), 1_000), 60_000);
+        assert_eq!(expiry_timer_delay_ms(None, 1_000), 60_000);
     }
 
     #[test]
@@ -44178,6 +52009,7 @@ mod tests {
             query: "cat".to_owned(),
             skin_tone: media::SkinTone::Medium,
             pack: Some(1),
+            scroll: crate::r#virtual::StandingScroll::new(),
         };
         // A tab switch drops the query (egui searches
         // per tab) and keeps category, pack and tone.
@@ -44201,6 +52033,97 @@ mod tests {
         assert_eq!(state.category, media::EmojiCategory::Recent);
         assert_eq!(state.pack, Some(1));
         assert_eq!(state.skin_tone, media::SkinTone::Medium);
+    }
+
+    /// A bare sticker tap opens its pack dialog and
+    /// no message menu and no picker panel; the menu
+    /// door itself still opens the menu, the
+    /// secondary click's landing.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn sticker_tap_opens_the_pack_dialog_not_the_menu() {
+        with_headless_shell(|shell, cx| {
+            let (chat, _) = two_chat_ids(shell);
+            shell.activate_chat(chat, cx);
+            let sticker = shell
+                .backend
+                .send_media(
+                    chat,
+                    &OutgoingMedia {
+                        kind: OutgoingMediaKind::Sticker,
+                        data: vec![1, 2, 3],
+                        mime: "image/webp".to_owned(),
+                        caption: String::new(),
+                        file_name: None,
+                        seconds: 0,
+                        view_once: false,
+                        waveform: None,
+                    },
+                )
+                .expect("the demo sticker send files");
+            shell.drain_backend_events();
+            shell.refresh_view();
+            assert_eq!(
+                shell.open_message(sticker).map(|message| message.kind),
+                Some(MessageKind::Sticker),
+                "the sent sticker files as a sticker"
+            );
+            shell.on_conversation_action(ConversationAction::OpenStickerPack(sticker), cx);
+            assert_eq!(shell.media_overlay, Some(MediaOverlay::StickerPack));
+            assert!(!shell.emoji_open, "the tap opens no picker panel");
+            // No session pack identity stands for a
+            // sticker filed behind the shell, so the
+            // dialog heads with the sticker itself and
+            // no pack is invented.
+            let view = shell.sticker_pack_view.as_ref().expect("the dialog stands");
+            assert_eq!(view.pack_name, None);
+            assert!(view.stickers.is_empty());
+            assert_eq!(view.highlight, None);
+            assert!(shell.menu.is_none(), "the tap opens no message menu");
+            // The close door drops the dialog whole.
+            shell.on_media_action(MediaAction::CloseStickerPack, cx);
+            assert_eq!(shell.media_overlay, None);
+            assert!(shell.sticker_pack_view.is_none());
+            // A sticker this session sent from a local
+            // pack opens that pack, its own tile ringed.
+            shell.sticker_packs = vec![media::StickerPack {
+                id: 1,
+                name: "Faces".to_owned(),
+                stickers: vec![
+                    media::StickerItem {
+                        id: 10,
+                        label: "smile".to_owned(),
+                        thumb: None,
+                        favorite: true,
+                        recent: false,
+                    },
+                    media::StickerItem {
+                        id: 11,
+                        label: "wave".to_owned(),
+                        thumb: None,
+                        favorite: false,
+                        recent: false,
+                    },
+                ],
+            }];
+            shell.sent_sticker_items.insert(sticker, 10);
+            shell.on_conversation_action(ConversationAction::OpenStickerPack(sticker), cx);
+            let view = shell.sticker_pack_view.as_ref().expect("the dialog stands");
+            assert_eq!(view.pack_name.as_deref(), Some("Faces"));
+            assert_eq!(view.stickers.len(), 2);
+            assert_eq!(view.highlight, Some(10));
+            assert!(view.favorite, "the local favorite row stands");
+            // A grid pick drops the dialog and sends
+            // through the picker send path; the seeded
+            // file stands on no disk, so the send
+            // refuses honestly and the dialog stays shut.
+            shell.on_media_action(MediaAction::PickSticker(11), cx);
+            assert_eq!(shell.media_overlay, None);
+            assert!(shell.sticker_pack_view.is_none());
+            // The context door still lands on the menu.
+            shell.on_conversation_action(ConversationAction::Message(sticker), cx);
+            assert_eq!(shell.menu, Some(MenuKind::Message(sticker)));
+        });
     }
 
     #[test]
@@ -44464,16 +52387,17 @@ mod tests {
             false,
             false,
             None,
+            &[],
         ) {
             registry.register(entry).expect("valid focus entry");
         }
-        assert_eq!(registry.first().map(|e| e.id.as_str()), Some("nav-chats"));
-        assert_eq!(registry.next(Some("nav-chats")).map(|e| e.id.as_str()), Some("nav-calls"));
+        assert_eq!(registry.first().map(|e| &*e.id), Some("nav-chats"));
+        assert_eq!(registry.next(Some("nav-chats")).map(|e| &*e.id), Some("nav-calls"));
         // The walk runs the whole painted rail: top set,
         // lower set, profile avatar last.
-        assert_eq!(registry.next(Some("nav-meta-ai")).map(|e| e.id.as_str()), Some("nav-update"));
+        assert_eq!(registry.next(Some("nav-meta-ai")).map(|e| &*e.id), Some("nav-update"));
         assert_eq!(
-            registry.next(Some("nav-bug-center")).map(|e| e.id.as_str()),
+            registry.next(Some("nav-bug-center")).map(|e| &*e.id),
             Some("nav-profile")
         );
         let mut trapped = FocusRegistry::new();
@@ -44490,6 +52414,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         ) {
             trapped.register(entry).expect("valid focus entry");
         }
@@ -44533,9 +52458,9 @@ mod tests {
         // lands on the first switcher row, so the next
         // Enter fires that row, and closing returns to
         // the pill.
-        let mut stop = Some("connect-accounts".to_owned());
+        let mut stop = Some("connect-accounts".into());
         let mut back = None;
-        open_account_focus(&mut stop, &mut back, Some("account-switch-gpui-2".to_owned()));
+        open_account_focus(&mut stop, &mut back, Some("account-switch-gpui-2".into()));
         assert_eq!(stop.as_deref(), Some("account-switch-gpui-2"));
         assert_eq!(back.as_deref(), Some("connect-accounts"));
         close_account_focus(&mut stop, &mut back);
@@ -44543,25 +52468,25 @@ mod tests {
         assert_eq!(back, None);
         // Focus that moved elsewhere while the switcher
         // stood is not stolen on close.
-        let mut stop = Some("shell-dialog".to_owned());
-        let mut back = Some("nav-chats".to_owned());
+        let mut stop = Some("shell-dialog".into());
+        let mut back = Some("nav-chats".into());
         close_account_focus(&mut stop, &mut back);
         assert_eq!(stop.as_deref(), Some("shell-dialog"));
         // The crash helper restores from any crash stop
         // and clears with no return address, never
         // stranding on the dead crash row.
-        let mut stop = Some("crash-close".to_owned());
-        let mut back = Some("connect-help".to_owned());
+        let mut stop = Some("crash-close".into());
+        let mut back = Some("connect-help".into());
         restore_crash_focus(&mut stop, &mut back);
         assert_eq!(stop.as_deref(), Some("connect-help"));
-        let mut stop = Some("crash-report".to_owned());
+        let mut stop = Some("crash-report".into());
         let mut back = None;
         restore_crash_focus(&mut stop, &mut back);
         assert_eq!(stop, None);
         // Focus off the crash stops (the switcher opened
         // over it) survives the auto-dismiss.
-        let mut stop = Some("account-quit".to_owned());
-        let mut back = Some("nav-profile".to_owned());
+        let mut stop = Some("account-quit".into());
+        let mut back = Some("nav-profile".into());
         restore_crash_focus(&mut stop, &mut back);
         assert_eq!(stop.as_deref(), Some("account-quit"));
         assert_eq!(back.as_deref(), Some("nav-profile"));
@@ -44592,8 +52517,9 @@ mod tests {
                 false,
                 false,
                 None,
+                &[],
             );
-            assert!(entries.iter().any(|entry| entry.id == panel), "{panel} focus stop stands");
+            assert!(entries.iter().any(|entry| &*entry.id == panel), "{panel} focus stop stands");
         }
     }
 
@@ -44632,6 +52558,43 @@ mod tests {
         assert_eq!(panel_paint_width(Some(396.0), LayoutMode::TwoPane, 900.0), 396.0);
         assert_eq!(panel_paint_width(Some(440.0), LayoutMode::TwoPane, 1440.0), 440.0);
         assert_eq!(panel_paint_width(None, LayoutMode::Portrait, f32::NAN), 0.0);
+        // The mobile flag the focus registry reads
+        // follows that painted width in every mode: a
+        // yielded two-pane panel and a narrow
+        // single-pane page take the mobile header
+        // order, the native width keeps the desktop
+        // order, portrait included at the full 440.
+        assert!(chat_list_mobile_panel(LayoutMode::Portrait, 405.0));
+        assert!(chat_list_mobile_panel(LayoutMode::SinglePane, 480.0));
+        assert!(chat_list_mobile_panel(LayoutMode::TwoPane, 900.0));
+        assert!(!chat_list_mobile_panel(LayoutMode::TwoPane, 944.0));
+        assert!(!chat_list_mobile_panel(LayoutMode::TwoPane, 1440.0));
+        assert!(!chat_list_mobile_panel(LayoutMode::SinglePane, 600.0));
+        assert!(!chat_list_mobile_panel(LayoutMode::Portrait, 440.0));
+    }
+
+    #[test]
+    fn overlay_cards_yield_inside_a_narrow_window() {
+        // Every overlay card the shell paints keeps a
+        // 16 pt margin from each edge at the window
+        // minimum and through the narrow band, and
+        // stands at its preferred measure once the
+        // window holds it: the emoji picker, the
+        // reaction picker, the message choice card and
+        // the media pickers never clip past an edge.
+        for preferred in [media::PICKER_W, 352.0, 300.0, 400.0, 440.0] {
+            let mut window = 320.0;
+            while window <= 1440.0 {
+                let width = overlay_card_width(preferred, window);
+                assert!(width <= window - 32.0, "{preferred} at {window}: {width}");
+                assert!(width <= preferred, "{preferred} at {window}: {width}");
+                window += 8.0;
+            }
+            assert_eq!(overlay_card_width(preferred, 1440.0), preferred);
+            assert_eq!(overlay_card_width(preferred, f32::NAN), preferred);
+        }
+        assert_eq!(overlay_card_width(media::PICKER_W, 320.0), 288.0);
+        assert_eq!(overlay_card_width(352.0, 405.0), 352.0);
     }
 
     #[test]
@@ -44710,7 +52673,7 @@ mod tests {
     #[test]
     fn focus_stops_match_the_painted_layout() {
         let ids = |entries: Vec<FocusEntry>| {
-            entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>()
+            entries.iter().map(|entry| entry.id.to_string()).collect::<Vec<_>>()
         };
         // Portrait: bottom-bar tabs, no rail stops, and no
         // conversation stops while the panel page stands.
@@ -44727,6 +52690,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         ));
         assert_eq!(
             portrait,
@@ -44746,6 +52710,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         ));
         assert!(!idle.iter().any(|id| id == "conversation" || id == "composer"));
         // Connect stands whole-window: only its own stop.
@@ -44762,6 +52727,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         ));
         assert_eq!(connect, ["connect-screen"]);
         // A full-screen drawer replaces both single-pane pages.
@@ -44778,6 +52744,7 @@ mod tests {
             false,
             true,
             None,
+            &[],
         ));
         assert!(drawer.iter().any(|id| id == "info-drawer"));
         assert!(!drawer.iter().any(|id| id == "composer" || id == "chat-list"));
@@ -44789,23 +52756,455 @@ mod tests {
         // dialog stop, on every close path that runs the
         // one helper.
         assert_eq!(
-            restored_focus(Some("chat-list".to_owned()), Some("shell-dialog".to_owned())),
-            Some("chat-list".to_owned())
+            restored_focus(Some("chat-list".into()), Some("shell-dialog".into())),
+            Some("chat-list".into())
         );
         assert_eq!(
             restored_focus(
-                Some(chat_list::FOCUS_KEBAB.to_owned()),
-                Some("shell-dialog".to_owned())
+                Some(chat_list::FOCUS_KEBAB.into()),
+                Some("shell-dialog".into())
             ),
-            Some(chat_list::FOCUS_KEBAB.to_owned())
+            Some(chat_list::FOCUS_KEBAB.into())
         );
         // Nothing recorded: the standing stop stands,
         // never nothing while a stop exists.
         assert_eq!(
-            restored_focus(None, Some("chat-list".to_owned())),
-            Some("chat-list".to_owned())
+            restored_focus(None, Some("chat-list".into())),
+            Some("chat-list".into())
         );
         assert_eq!(restored_focus(None, None), None);
+    }
+
+    #[test]
+    fn ring_landing_and_capture_share_the_interned_allocation() {
+        // A landing on a harvested stop, the capture
+        // an opening layer takes of the standing ring
+        // and the dead-ring home all name the stop by
+        // the allocation it registered with, never a
+        // fresh copy of its id.
+        let id: Rc<str> = "media-item-menu-row-0".into();
+        let stops = vec![media::FocusStop {
+            id: id.clone(),
+            label: id.clone(),
+            action: MediaAction::ViewerClose,
+        }];
+        let landed = gallery_menu_step(None, &stops, "down").expect("the first row lands");
+        assert!(Rc::ptr_eq(&landed, &id), "the landing shares the stop allocation");
+        let mut stop = Some(landed);
+        let mut back = None;
+        open_account_focus(&mut stop, &mut back, Some("account-switch-gpui-2".into()));
+        assert!(
+            Rc::ptr_eq(back.as_ref().expect("the ring is captured"), &id),
+            "the capture shares the ring allocation"
+        );
+        close_account_focus(&mut stop, &mut back);
+        assert!(
+            Rc::ptr_eq(stop.as_ref().expect("the ring returns"), &id),
+            "the return shares the captured allocation"
+        );
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new(id.clone(), "Row", FocusGroup::Menu, 0))
+            .expect("menu stop");
+        let home = dead_ring_homes(Some("dead-stop"), None, &registry, Destination::Chats).0
+            .expect("a dead ring re-parks")
+            .expect("the first standing stop is the home");
+        assert!(Rc::ptr_eq(&home, &id), "the home shares the registry allocation");
+        // A literal home shares the same way: the
+        // beside, panel, conversation, composer and
+        // rail homes each name a stop the registry
+        // already holds, never a fresh copy of the
+        // literal they resolved through.
+        let literal_home = |dead: &str, home_id: &str, destination: Destination| {
+            let home_id: Rc<str> = home_id.into();
+            let mut registry = FocusRegistry::new();
+            registry
+                .register(FocusEntry::new(home_id.clone(), "Home", FocusGroup::ChatList, 0))
+                .expect("home stop");
+            let home = dead_ring_homes(Some(dead), None, &registry, destination).0
+                .expect("a dead ring re-parks")
+                .expect("the literal home stands");
+            assert!(
+                Rc::ptr_eq(&home, &home_id),
+                "the {dead} home shares the registry allocation"
+            );
+        };
+        literal_home("info-drawer", "conversation", Destination::Chats);
+        literal_home("media-attach", "composer", Destination::Chats);
+        literal_home("dead-stop", "chat-list", Destination::Chats);
+        literal_home("dead-stop", "conversation", Destination::Business);
+        literal_home("dead-stop", "composer", Destination::Business);
+        literal_home("dead-stop", "nav-calls", Destination::Surface(Surface::Calls));
+        // The settings home is the first row in Tab
+        // order, not the first registered, and it
+        // shares that row's allocation.
+        let early: Rc<str> = "settings-row-early".into();
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new("settings-row-late", "Late", FocusGroup::Settings, 4))
+            .expect("late row");
+        registry
+            .register(FocusEntry::new(early.clone(), "Early", FocusGroup::Settings, 1))
+            .expect("early row");
+        let home = dead_ring_homes(Some("dead-stop"), None, &registry, Destination::Business).0
+            .expect("a dead ring re-parks")
+            .expect("the first settings row is the home");
+        assert!(Rc::ptr_eq(&home, &early), "the settings home shares the row allocation");
+        // A standing trap scopes the home to its own
+        // stops: the beside conversation stands
+        // behind the menu, so the ring lands on the
+        // menu stop the walk names first, while a
+        // ring on that conversation itself stands
+        // live behind the trap and never re-parks.
+        let menu: Rc<str> = "menu-row".into();
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new("conversation", "Conversation", FocusGroup::Conversation, 0))
+            .expect("conversation stop");
+        registry
+            .register(FocusEntry::new(menu.clone(), "Row", FocusGroup::Menu, 0))
+            .expect("menu stop");
+        assert_eq!(
+            dead_ring_homes(Some("conversation"), None, &registry, Destination::Chats).0,
+            None
+        );
+        let home = dead_ring_homes(Some("info-drawer"), None, &registry, Destination::Chats).0
+            .expect("a dead ring re-parks")
+            .expect("the trap stop is the home");
+        assert!(Rc::ptr_eq(&home, &menu), "the trapped home shares the menu allocation");
+        // An unreachable beside home is skipped for
+        // the standing panel, the walk's own rule.
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new("composer", "Composer", FocusGroup::Composer, 0))
+            .expect("composer stop");
+        registry
+            .register(FocusEntry::new("chat-list", "Chats", FocusGroup::ChatList, 0))
+            .expect("panel stop");
+        registry.set_enabled("composer", false);
+        let home = dead_ring_homes(Some("media-attach"), None, &registry, Destination::Chats).0
+            .expect("a dead ring re-parks")
+            .expect("the panel is the home");
+        assert_eq!(&*home, "chat-list");
+    }
+
+    #[test]
+    fn successor_resolves_share_the_registry_allocation() {
+        // The viewer door handoff, the selection
+        // resolve and a standing selection pick all
+        // name their successor by the registry
+        // allocation it stands on, never a copy of
+        // its id; a pick standing in no ordered walk
+        // falls back to formatting its id whole.
+        // Both resolves borrow the registry entries
+        // whole, so only the successor and landing
+        // refcounts clone, never an ordered buffer
+        // built per rebuild.
+        let entries = |ids: &[&str]| -> Vec<FocusEntry> {
+            ids.iter()
+                .enumerate()
+                .map(|(order, id)| FocusEntry::new(*id, *id, FocusGroup::Dialog, order as i32))
+                .collect()
+        };
+        let registry_of = |entries: &[FocusEntry]| {
+            let mut registry = FocusRegistry::new();
+            for entry in entries {
+                registry.register(entry.clone()).expect("valid focus entry");
+            }
+            registry
+        };
+        let previous = entries(&[
+            "media-viewer",
+            "media-viewer-stage",
+            "media-viewer-previous",
+            "media-viewer-next",
+        ]);
+        let fresh = entries(&[
+            "media-viewer",
+            "media-viewer-stage",
+            "media-viewer-previous",
+            "video-transport-play",
+        ]);
+        let successor =
+            viewer_door_handoff(
+                Some("media-viewer-next"),
+                &registry_of(&previous),
+                &registry_of(&fresh),
+            )
+                .expect("the transport play succeeds the next arrow");
+        assert!(
+            Rc::ptr_eq(&successor, &fresh[3].id),
+            "the successor shares the fresh registry allocation"
+        );
+        let ordered = entries(&[conversation::FOCUS_SELECTION_CLOSE, "composer"]);
+        let SelectionFocus::Move(landing) = resolve_selection_focus(
+            Some(conversation::FOCUS_SELECTION_DELETE),
+            &registry_of(&ordered),
+        ) else {
+            panic!("a stranded bulk ring lands on the bar close");
+        };
+        assert!(
+            Rc::ptr_eq(&landing, &ordered[0].id),
+            "the selection landing shares the registry allocation"
+        );
+        let mut registry = FocusRegistry::new();
+        let pick: Rc<str> = conversation::selection_pick_focus_stop(MessageId(7)).into();
+        registry
+            .register(FocusEntry::new(
+                pick.clone(),
+                "Select messages: first",
+                FocusGroup::Conversation,
+                4,
+            ))
+            .expect("pick stop");
+        assert!(
+            Rc::ptr_eq(&selection_pick_ring(&registry, MessageId(7)), &pick),
+            "a standing pick shares its registry allocation"
+        );
+        assert_eq!(
+            &*selection_pick_ring(&registry, MessageId(9)),
+            "message-selection-pick-9",
+            "a pick standing nowhere formats its id whole"
+        );
+        // A trap scopes the walk past the standing
+        // pick, so the click formats its id whole
+        // instead of sharing the allocation behind
+        // the trap, and an unreachable pick answers
+        // the same way.
+        registry
+            .register(FocusEntry::new("menu-row", "Row", FocusGroup::Menu, 0))
+            .expect("menu stop");
+        let trapped = selection_pick_ring(&registry, MessageId(7));
+        assert_eq!(&*trapped, "message-selection-pick-7");
+        assert!(!Rc::ptr_eq(&trapped, &pick), "the trapped pick formats a fresh id");
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new(
+                pick.clone(),
+                "Select messages: first",
+                FocusGroup::Conversation,
+                4,
+            ))
+            .expect("pick stop");
+        registry.set_enabled(&pick, false);
+        let unreachable = selection_pick_ring(&registry, MessageId(7));
+        assert_eq!(&*unreachable, "message-selection-pick-7");
+        assert!(!Rc::ptr_eq(&unreachable, &pick), "the unreachable pick formats a fresh id");
+        // A pick standing inside the trapping group
+        // shares whole, the dialog winning the trap
+        // over the menu standing beside it, and a
+        // stranded ring behind that trap resolves onto
+        // the trap's first stop, never the bar close
+        // behind it.
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new(
+                conversation::FOCUS_SELECTION_CLOSE,
+                "Close",
+                FocusGroup::Conversation,
+                0,
+            ))
+            .expect("bar close stop");
+        registry
+            .register(FocusEntry::new("menu-row", "Row", FocusGroup::Menu, 0))
+            .expect("menu stop");
+        registry
+            .register(FocusEntry::new(
+                pick.clone(),
+                "Select messages: first",
+                FocusGroup::Dialog,
+                4,
+            ))
+            .expect("pick stop");
+        assert!(
+            Rc::ptr_eq(&selection_pick_ring(&registry, MessageId(7)), &pick),
+            "a pick inside the dialog trap shares its registry allocation"
+        );
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &registry),
+            SelectionFocus::Move(pick.clone()),
+            "the resolve lands inside the trap, on its first stop"
+        );
+        // One pass settles the trap, liveness and the
+        // landing together: a menu trap names its
+        // first stop by order, not registration, a ring
+        // standing live in that menu still resolves
+        // into a dialog standing over it, and a ring
+        // standing inside the dialog keeps its seat.
+        let mut registry = FocusRegistry::new();
+        for (id, group, order) in [
+            (conversation::FOCUS_SELECTION_CLOSE, FocusGroup::Conversation, 0),
+            ("menu-second", FocusGroup::Menu, 2),
+            ("menu-first", FocusGroup::Menu, 1),
+        ] {
+            registry
+                .register(FocusEntry::new(id, id, group, order))
+                .expect("standing stop");
+        }
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &registry),
+            SelectionFocus::Move("menu-first".into()),
+            "the resolve lands on the menu trap first stop by order"
+        );
+        registry
+            .register(FocusEntry::new(
+                pick.clone(),
+                "Select messages: first",
+                FocusGroup::Menu,
+                4,
+            ))
+            .expect("pick stop");
+        assert_eq!(
+            resolve_selection_focus(Some(&*pick), &registry),
+            SelectionFocus::Keep,
+            "a ring standing inside the menu trap keeps its seat"
+        );
+        registry
+            .register(FocusEntry::new("dialog-row", "Row", FocusGroup::Dialog, 0))
+            .expect("dialog stop");
+        assert_eq!(
+            resolve_selection_focus(Some(&*pick), &registry),
+            SelectionFocus::Move("dialog-row".into()),
+            "a dialog over the menu resolves the ring into the dialog"
+        );
+        // The ring naming the bar close itself settles
+        // both slots on the one entry: live inside the
+        // walk it keeps its seat, and behind a dialog
+        // it resolves into the trap instead of landing
+        // on its own dead close.
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new(
+                conversation::FOCUS_SELECTION_CLOSE,
+                "Close",
+                FocusGroup::Conversation,
+                0,
+            ))
+            .expect("bar close stop");
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_CLOSE), &registry),
+            SelectionFocus::Keep,
+            "a ring on the standing close keeps its seat"
+        );
+        registry
+            .register(FocusEntry::new("dialog-row", "Row", FocusGroup::Dialog, 0))
+            .expect("dialog stop");
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_CLOSE), &registry),
+            SelectionFocus::Move("dialog-row".into()),
+            "a ring on the close behind a dialog resolves into the trap"
+        );
+        // A pick standing ahead of the dialog in
+        // registration still answers the trap the
+        // dialog settles behind it, and the ring and
+        // return both dead settle their homes in the
+        // one pass, the beside seat for the ring and
+        // the panel for the return, while two live
+        // rings owe no home at all.
+        let mut registry = FocusRegistry::new();
+        registry
+            .register(FocusEntry::new(
+                pick.clone(),
+                "Select messages: first",
+                FocusGroup::Conversation,
+                4,
+            ))
+            .expect("pick stop");
+        registry
+            .register(FocusEntry::new("dialog-row", "Row", FocusGroup::Dialog, 0))
+            .expect("dialog stop");
+        let trapped = selection_pick_ring(&registry, MessageId(7));
+        assert_eq!(&*trapped, "message-selection-pick-7");
+        assert!(
+            !Rc::ptr_eq(&trapped, &pick),
+            "a pick ahead of the dialog still formats behind its trap"
+        );
+        let mut registry = FocusRegistry::new();
+        for (id, group, order) in [
+            ("chat-list", FocusGroup::ChatList, 0),
+            ("conversation", FocusGroup::Conversation, 0),
+            ("composer", FocusGroup::Composer, 0),
+        ] {
+            registry
+                .register(FocusEntry::new(id, id, group, order))
+                .expect("standing stop");
+        }
+        let (ring_home, return_home) = dead_ring_homes(
+            Some("info-drawer"),
+            Some("dead-return"),
+            &registry,
+            Destination::Chats,
+        );
+        assert_eq!(
+            ring_home.expect("the dead ring re-parks").as_deref(),
+            Some("conversation"),
+            "the dead ring lands beside its drawer"
+        );
+        assert_eq!(
+            return_home.expect("the dead return re-parks").as_deref(),
+            Some("chat-list"),
+            "the dead return lands on the standing panel"
+        );
+        assert_eq!(
+            dead_ring_homes(
+                Some("conversation"),
+                Some("composer"),
+                &registry,
+                Destination::Chats,
+            ),
+            (None, None),
+            "two live rings owe no home"
+        );
+        assert_eq!(
+            dead_ring_homes(None, None, &registry, Destination::Chats),
+            (None, None),
+            "no ring standing owes no home"
+        );
+        assert_eq!(
+            dead_ring_homes(
+                Some("conversation"),
+                Some("conversation"),
+                &registry,
+                Destination::Chats,
+            ),
+            (None, None),
+            "both rings on the one live stop owe no home"
+        );
+        // A dialog settling the trap answers on its
+        // landing whole: a ring inside it keeps, and
+        // a ring outside it lands on the close
+        // standing in the dialog ahead of the
+        // conversation there, whatever registers
+        // behind that answer.
+        let mut registry = FocusRegistry::new();
+        for (id, group, order) in [
+            (conversation::FOCUS_SELECTION_DELETE, FocusGroup::Dialog, 5),
+            ("dialog-row", FocusGroup::Dialog, 0),
+        ] {
+            registry
+                .register(FocusEntry::new(id, id, group, order))
+                .expect("dialog stop");
+        }
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &registry),
+            SelectionFocus::Keep,
+            "a ring inside the dialog keeps its seat"
+        );
+        let mut registry = FocusRegistry::new();
+        for (id, group, order) in [
+            (conversation::FOCUS_SELECTION_DELETE, FocusGroup::Conversation, 5),
+            (conversation::FOCUS_SELECTION_CLOSE, FocusGroup::Dialog, 5),
+            ("conversation", FocusGroup::Dialog, 0),
+        ] {
+            registry
+                .register(FocusEntry::new(id, id, group, order))
+                .expect("standing stop");
+        }
+        assert_eq!(
+            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &registry),
+            SelectionFocus::Move(conversation::FOCUS_SELECTION_CLOSE.into()),
+            "the close in the dialog lands ahead of the conversation there"
+        );
     }
 
     #[test]
@@ -44882,24 +53281,35 @@ mod tests {
         // chevron and no chip row; the back chevron
         // answers only there, and the selection bar
         // answers in either, as painted.
-        assert!(!chat_list_control_answers(chat_list::FOCUS_KEBAB, true));
-        assert!(chat_list_control_answers(chat_list::FOCUS_KEBAB, false));
-        assert!(chat_list_control_answers(chat_list::FOCUS_BACK, true));
-        assert!(!chat_list_control_answers(chat_list::FOCUS_BACK, false));
+        assert!(!chat_list_control_answers(chat_list::FOCUS_KEBAB, true, false));
+        assert!(chat_list_control_answers(chat_list::FOCUS_KEBAB, false, false));
+        assert!(chat_list_control_answers(chat_list::FOCUS_BACK, true, false));
+        assert!(!chat_list_control_answers(chat_list::FOCUS_BACK, false, false));
         for stop in [
             chat_list::FOCUS_NEW_CHAT,
             chat_list::FOCUS_SEARCH,
             chat_list::FOCUS_SEARCH_CLEAR,
             chat_list::FOCUS_LABEL_CHIP,
-            chat_list::FOCUS_FILTER_CHEVRON,
             chat_list::FOCUS_ARCHIVED_ENTRY,
             chat_list::chip_focus_stop(ChatFilter::All).unwrap(),
             chat_list::chip_focus_stop(ChatFilter::Groups).unwrap(),
         ] {
-            assert!(chat_list_control_answers(stop, false), "{stop} on the plain list");
-            assert!(!chat_list_control_answers(stop, true), "{stop} shut in Archived");
+            assert!(chat_list_control_answers(stop, false, false), "{stop} on the plain list");
+            assert!(chat_list_control_answers(stop, false, true), "{stop} on the mobile list");
+            assert!(!chat_list_control_answers(stop, true, false), "{stop} shut in Archived");
         }
-        assert!(chat_list_control_answers(chat_list::FOCUS_SELECTION_CLOSE, true));
+        // The camera seat paints on mobile alone and
+        // the lists chevron disc on desktop alone, so
+        // a standing stop from the other construction
+        // answers nothing after a resize across the
+        // native panel width.
+        assert!(chat_list_control_answers(chat_list::FOCUS_CAMERA, false, true));
+        assert!(!chat_list_control_answers(chat_list::FOCUS_CAMERA, false, false));
+        assert!(!chat_list_control_answers(chat_list::FOCUS_CAMERA, true, true));
+        assert!(chat_list_control_answers(chat_list::FOCUS_FILTER_CHEVRON, false, false));
+        assert!(!chat_list_control_answers(chat_list::FOCUS_FILTER_CHEVRON, false, true));
+        assert!(!chat_list_control_answers(chat_list::FOCUS_FILTER_CHEVRON, true, false));
+        assert!(chat_list_control_answers(chat_list::FOCUS_SELECTION_CLOSE, true, false));
     }
 
     #[test]
@@ -45146,7 +53556,7 @@ mod tests {
     fn text_fields_answer_only_under_their_owning_layer() {
         use EscapeLayer::*;
         let answers = |target, top, about, channels_emoji| {
-            text_target_answers(target, top, about, channels_emoji)
+            text_target_answers(target, top, about, channels_emoji, false)
         };
         // A body field answers with no layer standing
         // and holds under every one: the chat search
@@ -45203,6 +53613,17 @@ mod tests {
         assert!(answers(TextTarget::PhotoEditorText, Some(PhotoEditor), false, false));
         assert!(!answers(TextTarget::PhotoEditorText, Some(ActiveCall), false, false));
         assert!(!answers(TextTarget::PhotoEditorText, None, false, false));
+        // The invite search paints in the sheet over
+        // the call stage, so it belongs to the stage
+        // while the sheet stands there and answers
+        // typing under it; without the sheet painted it
+        // is a body field the stage holds like any
+        // other.
+        let invite = TextTarget::Calls(calls::Field::InviteSearch);
+        assert!(text_target_answers(invite, Some(ActiveCall), false, false, true));
+        assert!(!text_target_answers(invite, Some(ActiveCall), false, false, false));
+        assert!(!text_target_answers(invite, None, false, false, true));
+        assert!(answers(invite, None, false, false));
         let caption = TextTarget::Media(media::FieldId::Caption);
         assert!(answers(caption, None, false, false));
         assert!(!answers(caption, Some(EmojiPanel), false, false));
@@ -45215,10 +53636,9 @@ mod tests {
     /// into the trap instead of behind the stage.
     #[test]
     fn editor_tab_order_walks_the_painted_stops_and_traps() {
-        let stop = |id: &str, action: EditorAction| photo_editor::EditorFocusStop {
-            id: id.to_owned(),
-            label: id.to_owned(),
-            action,
+        let stop = |id: &str, action: EditorAction| {
+            let id: Rc<str> = id.into();
+            photo_editor::EditorFocusStop { id: id.clone(), label: id, action }
         };
         let stops = vec![
             stop("photo-editor-close", EditorAction::Cancel),
@@ -45230,6 +53650,11 @@ mod tests {
             stop("photo-editor-add-text", EditorAction::AddText),
         ];
         let (entries, resolved) = editor_frame_entries(&stops, Some("nav-chats"));
+        // The registry entries share the stops' interned
+        // id and label allocations instead of cloning
+        // each string into the registry again.
+        assert!(Rc::ptr_eq(&entries[0].id, &stops[0].id));
+        assert!(Rc::ptr_eq(&entries[0].label, &stops[0].label));
         assert_eq!(resolved.as_deref(), Some("photo-editor-close"), "stranded ring traps");
         let (_, resolved) = editor_frame_entries(&stops, Some("photo-editor-hd"));
         assert_eq!(resolved, None, "a standing stop keeps the ring");
@@ -45241,26 +53666,26 @@ mod tests {
         let mut current: Option<String> = None;
         for _ in 0..stops.len() + 1 {
             let next = registry.next(current.as_deref()).expect("walk answers");
-            walked.push(next.id.clone());
-            current = Some(next.id.clone());
+            walked.push(next.id.to_string());
+            current = Some(next.id.to_string());
         }
-        let painted: Vec<&str> = stops.iter().map(|stop| stop.id.as_str()).collect();
+        let painted: Vec<&str> = stops.iter().map(|stop| &*stop.id).collect();
         assert_eq!(
             walked,
             painted.iter().chain(painted.first()).map(|id| (*id).to_owned()).collect::<Vec<_>>(),
             "Tab walks painted order and wraps inside the stage"
         );
         let back = registry.previous(Some("photo-editor-close")).expect("back walk answers");
-        assert_eq!(back.id, "photo-editor-add-text", "Shift+Tab wraps to the last stop");
+        assert_eq!(&*back.id, "photo-editor-add-text", "Shift+Tab wraps to the last stop");
     }
 
     #[test]
     fn debug_focus_stops_walk_painted_order_and_trap_the_export_dialog() {
         // No banner, no stops: a plain launch walks
         // exactly what it walked before.
-        assert!(debug_focus_entries(false, true, true).is_empty());
+        assert!(debug_focus_entries(false, true, true, Locale::En).is_empty());
         let mut registry = FocusRegistry::new();
-        for entry in debug_focus_entries(true, true, false) {
+        for entry in debug_focus_entries(true, true, false, Locale::En) {
             registry.register(entry).expect("debug stop registers");
         }
         // A body stop behind the inspector: the retain
@@ -45287,64 +53712,777 @@ mod tests {
             ],
             "banner doors, severity choices, then the filter, painted order"
         );
+        // Indonesian labels rename no stop: the ids
+        // stand exactly as in English, only the
+        // accessible names resolve per locale.
+        let indonesian = debug_focus_entries(true, true, false, Locale::Id);
+        assert_eq!(
+            indonesian
+                .iter()
+                .filter(|entry| entry.id.starts_with("debug-log-severity-"))
+                .map(|entry| (&*entry.id, &*entry.label))
+                .collect::<Vec<_>>(),
+            [
+                ("debug-log-severity-all", "Semua"),
+                ("debug-log-severity-error", "Error"),
+                ("debug-log-severity-warn", "Peringatan+"),
+                ("debug-log-severity-info", "Info+"),
+                ("debug-log-severity-debug", "Debug+"),
+            ]
+        );
         // The export pair traps Tab inside the modal,
         // the banner doors behind it unreachable.
-        for entry in debug_focus_entries(true, true, true) {
+        for entry in debug_focus_entries(true, true, true, Locale::En) {
             registry.register(entry).expect("export stop registers");
         }
         assert_eq!(registry.ordered_ids(), ["debug-export-confirm", "debug-export-cancel"]);
         assert_eq!(
-            registry.next(Some("debug-export-cancel")).map(|entry| entry.id.as_str()),
+            registry.next(Some("debug-export-cancel")).map(|entry| &*entry.id),
             Some("debug-export-confirm"),
             "Tab wraps inside the dialog"
         );
     }
 
     #[test]
-    fn menu_none_fallthrough_keeps_surface_keys_only() {
-        use primitives::MenuOutcome;
-        // Tab, Shift+Tab, Home and End the menu state
-        // left untouched keep their surface meaning
-        // behind a pointer-opened menu with no row or
-        // strip highlight standing.
-        for nav in [NavKey::Tab, NavKey::BackTab, NavKey::Home, NavKey::End] {
-            assert!(
-                menu_none_falls_through(nav, MenuOutcome::None, None),
-                "{nav:?} must fall through"
-            );
-            // Once a row highlight stands the menu
-            // answers the same keys itself and holds
-            // the press.
-            assert!(!menu_none_falls_through(nav, MenuOutcome::Highlighted, None));
-            assert!(!menu_none_falls_through(nav, MenuOutcome::Picked(0), None));
-            assert!(!menu_none_falls_through(nav, MenuOutcome::Closed, None));
-            // A standing reaction strip highlight holds
-            // the press too, even though the menu state
-            // still answers None with no row highlighted:
-            // focus never walks the surface behind the
-            // washed strip.
-            assert!(
-                !menu_none_falls_through(nav, MenuOutcome::None, Some(0)),
-                "{nav:?} must hold while the strip highlight stands"
-            );
-        }
-        // Every other untouched press stays held:
-        // Enter with no highlight, Right on a standing
-        // highlight, typeahead and the remaining keys
-        // never reach the surface behind the menu.
-        for nav in [
-            NavKey::Activate,
-            NavKey::Right,
-            NavKey::Left,
-            NavKey::Up,
-            NavKey::Down,
-            NavKey::PageUp,
-            NavKey::PageDown,
-            NavKey::Escape,
-            NavKey::Char('a'),
+    fn popover_stops_trap_tab_in_painted_order() {
+        // The emoji picker controls register in the
+        // menu group in painted order, so the registry
+        // trap scopes Tab to the popover over the
+        // composer and the walk wraps inside it, never
+        // landing on the rail, panel or composer behind
+        // it. A dialog over the popover still wins.
+        let mut registry = FocusRegistry::new();
+        for entry in [
+            FocusEntry::new("nav-chats", "Chats", FocusGroup::Rail, 0),
+            FocusEntry::new("composer", "Message", FocusGroup::Composer, 0),
         ] {
-            assert!(!menu_none_falls_through(nav, MenuOutcome::None, None), "{nav:?} must hold");
+            registry.register(entry).expect("body stop");
         }
+        for entry in popover_focus_entries([
+            ("media-picker-tab-0", "Emoji"),
+            ("media-picker-search", "Search emoji"),
+            ("media-emoji-cell-0", "grinning face"),
+        ]) {
+            registry.register(entry).expect("popover stop");
+        }
+        assert_eq!(
+            registry.ordered_ids(),
+            ["media-picker-tab-0", "media-picker-search", "media-emoji-cell-0"]
+        );
+        assert_eq!(
+            registry.next(Some("media-emoji-cell-0")).map(|entry| &*entry.id),
+            Some("media-picker-tab-0"),
+            "Tab wraps inside the popover"
+        );
+        assert_eq!(
+            registry.previous(Some("media-picker-tab-0")).map(|entry| &*entry.id),
+            Some("media-emoji-cell-0"),
+            "Shift+Tab wraps back inside the popover"
+        );
+        // A pick lands the ring on the composer
+        // outside the trap; Tab re-enters at the first
+        // picker stop and Shift+Tab at the last.
+        assert_eq!(
+            registry.next(Some("composer")).map(|entry| &*entry.id),
+            Some("media-picker-tab-0"),
+            "Tab re-enters the popover from the composer"
+        );
+        assert_eq!(
+            registry.previous(Some("composer")).map(|entry| &*entry.id),
+            Some("media-emoji-cell-0"),
+            "Shift+Tab re-enters the popover from below"
+        );
+        registry
+            .register(FocusEntry::new("shell-dialog", "Dialog", FocusGroup::Dialog, 0))
+            .expect("dialog stop");
+        assert_eq!(registry.ordered_ids(), ["shell-dialog"], "the dialog trap wins");
+        assert!(popover_focus_entries::<&str, &str>([]).is_empty());
+    }
+
+    #[test]
+    fn gallery_menu_and_viewer_stops_trap_tab_in_painted_order() {
+        // The gallery item menu rows register in the
+        // menu group and the viewer controls in the
+        // dialog group behind the whole-viewer stop, so
+        // Tab cycles inside the standing layer and never
+        // walks the cells behind it; the overflow sheet
+        // traps on its own rows while it stands.
+        let stop = |id: &str, action: MediaAction| {
+            let id: Rc<str> = id.into();
+            media::FocusStop { id: id.clone(), label: id, action }
+        };
+        let menu_stops = vec![
+            stop(
+                "media-item-menu-row-0",
+                MediaAction::Item { id: media::MediaId(1), action: media::ItemAction::Open },
+            ),
+            stop(
+                "media-item-menu-row-1",
+                MediaAction::Item { id: media::MediaId(1), action: media::ItemAction::Forward },
+            ),
+        ];
+        let viewer_stops = vec![
+            stop("media-viewer-close", MediaAction::ViewerClose),
+            stop("media-viewer-strip-0", MediaAction::ViewerJump(media::MediaId(1))),
+        ];
+        let overflow_stops = vec![stop(
+            "media-viewer-overflow-row-0",
+            MediaAction::ViewerOverflow {
+                id: media::MediaId(1),
+                action: media::ViewerOverflow::DeleteForMe,
+            },
+        )];
+        let mut registry = FocusRegistry::new();
+        for entry in [
+            FocusEntry::new("media-gallery", "Gallery", FocusGroup::ChatList, 0),
+            FocusEntry::new("media-cell-0", "Photo", FocusGroup::ChatList, 1),
+            FocusEntry::new("composer", "Message", FocusGroup::Composer, 0),
+        ] {
+            registry.register(entry).expect("body stop");
+        }
+        for entry in popover_focus_entries(
+            menu_stops.iter().map(|stop| (stop.id.clone(), stop.label.clone())),
+        ) {
+            registry.register(entry).expect("menu stop");
+        }
+        assert_eq!(
+            registry.ordered_ids(),
+            ["media-item-menu-row-0", "media-item-menu-row-1"],
+            "Tab traps inside the item menu"
+        );
+        assert_eq!(
+            registry.next(Some("media-cell-0")).map(|entry| &*entry.id),
+            Some("media-item-menu-row-0"),
+            "Tab enters the menu from the opener cell"
+        );
+        assert_eq!(
+            registry.previous(Some("media-cell-0")).map(|entry| &*entry.id),
+            Some("media-item-menu-row-1"),
+            "Shift+Tab enters the menu from below"
+        );
+        // The trap arrows cycle the rows and enter
+        // from the opener at either end.
+        assert_eq!(
+            gallery_menu_step(Some("media-cell-0"), &menu_stops, "down").as_deref(),
+            Some("media-item-menu-row-0")
+        );
+        assert_eq!(
+            gallery_menu_step(Some("media-cell-0"), &menu_stops, "up").as_deref(),
+            Some("media-item-menu-row-1")
+        );
+        assert_eq!(
+            gallery_menu_step(Some("media-item-menu-row-1"), &menu_stops, "down").as_deref(),
+            Some("media-item-menu-row-0")
+        );
+        assert_eq!(
+            gallery_menu_step(Some("media-item-menu-row-0"), &menu_stops, "end").as_deref(),
+            Some("media-item-menu-row-1")
+        );
+        assert_eq!(gallery_menu_step(Some("media-item-menu-row-0"), &menu_stops, "left"), None);
+        assert_eq!(gallery_menu_step(None, &[], "down"), None);
+        // The viewer trap stands whole stop first, so
+        // opening lands where Enter toggles play and
+        // Tab walks the controls after it.
+        let mut registry = FocusRegistry::new();
+        for entry in [
+            FocusEntry::new("media-gallery", "Gallery", FocusGroup::ChatList, 0),
+            FocusEntry::new("composer", "Message", FocusGroup::Composer, 0),
+        ] {
+            registry.register(entry).expect("body stop");
+        }
+        for entry in
+            gallery_viewer_trap_entries(&viewer_stops, &overflow_stops, false, "Media viewer")
+        {
+            registry.register(entry).expect("viewer stop");
+        }
+        assert_eq!(
+            registry.ordered_ids(),
+            ["media-viewer", "media-viewer-close", "media-viewer-strip-0"]
+        );
+        assert_eq!(
+            registry.next(Some("media-viewer-strip-0")).map(|entry| &*entry.id),
+            Some("media-viewer"),
+            "Tab wraps inside the viewer"
+        );
+        // The overflow sheet replaces the viewer trap
+        // whole while it stands, and a viewer painting
+        // no control traps on the whole stop alone.
+        let mut registry = FocusRegistry::new();
+        for entry in
+            gallery_viewer_trap_entries(&viewer_stops, &overflow_stops, true, "Media viewer")
+        {
+            registry.register(entry).expect("overflow stop");
+        }
+        assert_eq!(registry.ordered_ids(), ["media-viewer-overflow-row-0"]);
+        let entries = gallery_viewer_trap_entries(&[], &overflow_stops, false, "Media viewer");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(&*entries[0].id, "media-viewer");
+        assert_eq!(entries[0].group, FocusGroup::Dialog);
+        // The stage doors stand with the chrome
+        // hidden, so hiding it parks no ring on them;
+        // the header, zoom, strip and overflow stops
+        // unpaint and park.
+        for id in [
+            "media-viewer-stage",
+            "media-viewer-previous",
+            "media-viewer-next",
+            "media-viewer-play-disc",
+            "status-viewer-play-disc",
+            "status-viewer-failure-note",
+            "video-transport-play",
+            "video-transport-seek",
+            "video-transport-mute",
+            "video-transport-fullscreen",
+            "video-audio-note",
+            "media-viewer-gif-badge",
+            "status-viewer-caption",
+        ] {
+            assert!(viewer_stage_stop_stands(id), "{id} stands");
+        }
+        for id in [
+            "media-viewer-close",
+            "media-viewer-caption",
+            "media-viewer-zoom-in",
+            "media-viewer-strip-0",
+            "media-viewer-overflow-row-0",
+        ] {
+            assert!(!viewer_stage_stop_stands(id), "{id} unpaints");
+        }
+        // A seek click claims the seek stop whatever
+        // target it landed on, on either viewer; a
+        // toggle click claims only its own stop.
+        assert!(media_stop_claims(
+            &MediaAction::ViewerTransport(video_stage::TransportAction::Seek(12.5)),
+            &MediaAction::ViewerTransport(video_stage::TransportAction::Seek(40.0)),
+        ));
+        assert!(!media_stop_claims(
+            &MediaAction::ViewerTransport(video_stage::TransportAction::TogglePlay),
+            &MediaAction::ViewerTransport(video_stage::TransportAction::Seek(40.0)),
+        ));
+        assert!(status_stop_claims(
+            &StatusAction::VideoSeek(12.5),
+            &StatusAction::VideoSeek(40.0),
+        ));
+        assert!(!status_stop_claims(
+            &StatusAction::VideoTogglePlay,
+            &StatusAction::VideoSeek(40.0),
+        ));
+    }
+
+    #[test]
+    fn unpainted_viewer_doors_hand_the_ring_to_their_successor() {
+        // The successor is the first fresh stop
+        // after the last surviving predecessor: the
+        // next arrow where the previous stood, the
+        // transport play where the next arrow stood,
+        // fullscreen where the mute stood, and the
+        // door the fresh paint inserted there where
+        // a disc and a transport swap.
+        let rc = |ids: &[&str]| -> Vec<FocusEntry> {
+            ids.iter()
+                .enumerate()
+                .map(|(order, id)| FocusEntry::new(*id, *id, FocusGroup::Dialog, order as i32))
+                .collect()
+        };
+        let registry_of = |entries: &[FocusEntry]| {
+            let mut registry = FocusRegistry::new();
+            for entry in entries {
+                registry.register(entry.clone()).expect("valid focus entry");
+            }
+            registry
+        };
+        let handoff = |ring: Option<&str>, previous: &[FocusEntry], fresh: &[FocusEntry]| {
+            viewer_door_handoff(ring, &registry_of(previous), &registry_of(fresh))
+        };
+        let gallery = rc(&[
+            "media-viewer",
+            "media-viewer-close",
+            "media-viewer-stage",
+            "media-viewer-previous",
+            "media-viewer-next",
+            "video-transport-play",
+            "video-transport-seek",
+            "video-transport-mute",
+            "video-transport-fullscreen",
+            "media-viewer-zoom-in",
+        ]);
+        let without = |dead: &str| {
+            gallery
+                .iter()
+                .filter(|entry| &*entry.id != dead)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            handoff(
+                Some("media-viewer-previous"),
+                &gallery,
+                &without("media-viewer-previous"),
+            )
+            .as_deref(),
+            Some("media-viewer-next")
+        );
+        assert_eq!(
+            handoff(
+                Some("media-viewer-next"),
+                &gallery,
+                &without("media-viewer-next"),
+            )
+            .as_deref(),
+            Some("video-transport-play")
+        );
+        assert_eq!(
+            handoff(
+                Some("video-transport-mute"),
+                &gallery,
+                &without("video-transport-mute"),
+            )
+            .as_deref(),
+            Some("video-transport-fullscreen")
+        );
+        // A seek successor takes the ring by id
+        // alone, so Enter dispatches the position
+        // its fresh registration carries.
+        assert_eq!(
+            handoff(
+                Some("video-transport-play"),
+                &gallery,
+                &without("video-transport-play"),
+            )
+            .as_deref(),
+            Some("video-transport-seek")
+        );
+        let disc = rc(&[
+            "media-viewer",
+            "media-viewer-close",
+            "media-viewer-stage",
+            "media-viewer-previous",
+            "media-viewer-next",
+            "media-viewer-play-disc",
+            "media-viewer-zoom-in",
+        ]);
+        assert_eq!(
+            handoff(Some("media-viewer-play-disc"), &disc, &gallery).as_deref(),
+            Some("video-transport-play"),
+            "the landed transport's play toggle succeeds the disc"
+        );
+        assert_eq!(
+            handoff(Some("video-transport-seek"), &gallery, &disc).as_deref(),
+            Some("media-viewer-play-disc"),
+            "the landed disc succeeds a dropped transport"
+        );
+        // The status transport hands over in its own
+        // painted order, tap zones ahead of it.
+        let status = rc(&[
+            "status-viewer-close",
+            "status-viewer-tap-back",
+            "status-viewer-tap-forward",
+            "video-transport-play",
+            "video-transport-seek",
+            "video-transport-mute",
+            "video-transport-fullscreen",
+        ]);
+        let status_fresh = status
+            .iter()
+            .filter(|entry| &*entry.id != "video-transport-mute")
+            .cloned()
+            .collect::<Vec<_>>();
+        assert_eq!(
+            handoff(Some("video-transport-mute"), &status, &status_fresh).as_deref(),
+            Some("video-transport-fullscreen")
+        );
+        // A slot past the fresh end wraps to the
+        // trap's first stop, the Tab successor.
+        assert_eq!(
+            handoff(
+                Some("media-viewer-next"),
+                &rc(&[
+                    "media-viewer",
+                    "media-viewer-stage",
+                    "media-viewer-previous",
+                    "media-viewer-next",
+                ]),
+                &rc(&["media-viewer", "media-viewer-stage", "media-viewer-previous"]),
+            )
+            .as_deref(),
+            Some("media-viewer")
+        );
+        // No handoff while the ring is live, names
+        // no stage door, stood in no previous walk,
+        // or no previous stop survives: the viewer
+        // closed whole, or a sheet stands over it.
+        assert_eq!(
+            handoff(Some("media-viewer-next"), &gallery, &gallery),
+            None
+        );
+        assert_eq!(
+            handoff(
+                Some("media-viewer-close"),
+                &gallery,
+                &without("media-viewer-close"),
+            ),
+            None,
+            "chrome doors keep their park rule"
+        );
+        assert_eq!(
+            handoff(
+                Some("media-viewer-next"),
+                &rc(&["media-gallery"]),
+                &without("media-viewer-next"),
+            ),
+            None
+        );
+        assert_eq!(
+            handoff(
+                Some("media-viewer-next"),
+                &gallery,
+                &rc(&["nav-chats", "media-gallery"]),
+            ),
+            None,
+            "a closed viewer parks as before"
+        );
+        assert_eq!(
+            handoff(
+                Some("video-transport-mute"),
+                &status,
+                &rc(&["status-viewers-close", "status-viewers-row-0"]),
+            ),
+            None,
+            "a sheet over the stage keeps the ring resting"
+        );
+        assert_eq!(handoff(None, &gallery, &gallery), None);
+        // Tab order, not registration order, names the
+        // predecessor and the successor: the next arrow
+        // registers first here and still hands to the
+        // stop after the previous arrow in Tab order.
+        let shuffled = |stops: &[(&str, i32)]| -> Vec<FocusEntry> {
+            stops
+                .iter()
+                .map(|(id, order)| FocusEntry::new(*id, *id, FocusGroup::Dialog, *order))
+                .collect()
+        };
+        assert_eq!(
+            handoff(
+                Some("media-viewer-next"),
+                &shuffled(&[
+                    ("media-viewer-next", 2),
+                    ("media-viewer", 0),
+                    ("media-viewer-previous", 1),
+                ]),
+                &shuffled(&[
+                    ("video-transport-play", 2),
+                    ("media-viewer-previous", 1),
+                    ("media-viewer", 0),
+                ]),
+            )
+            .as_deref(),
+            Some("video-transport-play"),
+            "the handoff reads Tab order off the borrowed entries"
+        );
+        // Stops the fresh paint inserted ahead of
+        // the last surviving predecessor never borrow
+        // the ring backwards: the successor is the
+        // first fresh stop after that survivor, not
+        // the stop standing at a counted slot.
+        assert_eq!(
+            handoff(
+                Some("media-viewer-next"),
+                &rc(&[
+                    "media-viewer",
+                    "media-viewer-stage",
+                    "media-viewer-previous",
+                    "media-viewer-next",
+                    "video-transport-play",
+                ]),
+                &rc(&[
+                    "media-viewer-close",
+                    "media-viewer",
+                    "media-viewer-stage",
+                    "media-viewer-previous",
+                    "video-transport-play",
+                ]),
+            )
+            .as_deref(),
+            Some("video-transport-play")
+        );
+        // The status poster disc and failure note
+        // are stage doors too: a player landing
+        // under the disc hands its ring to the
+        // transport play after the tap zones, and a
+        // failure line clearing hands its ring to
+        // the door after the zones, wrapping to the
+        // trap's first stop when none stands there.
+        assert_eq!(
+            handoff(
+                Some("status-viewer-play-disc"),
+                &rc(&[
+                    "status-viewer-close",
+                    "status-viewer-tap-back",
+                    "status-viewer-tap-forward",
+                    "status-viewer-play-disc",
+                ]),
+                &rc(&[
+                    "status-viewer-close",
+                    "status-viewer-tap-back",
+                    "status-viewer-tap-forward",
+                    "video-transport-play",
+                    "video-transport-seek",
+                ]),
+            )
+            .as_deref(),
+            Some("video-transport-play")
+        );
+        assert_eq!(
+            handoff(
+                Some("status-viewer-failure-note"),
+                &rc(&[
+                    "status-viewer-close",
+                    "status-viewer-tap-back",
+                    "status-viewer-tap-forward",
+                    "status-viewer-failure-note",
+                ]),
+                &rc(&[
+                    "status-viewer-close",
+                    "status-viewer-tap-back",
+                    "status-viewer-tap-forward",
+                ]),
+            )
+            .as_deref(),
+            Some("status-viewer-close"),
+            "no fresh stop after the last survivor wraps"
+        );
+    }
+
+    #[test]
+    fn status_disc_play_intent_stands_only_for_its_item() {
+        // The intent a no-stage disc gesture arms
+        // stands across the sync ticks that wait for
+        // its source, filed whole until the stage
+        // lands and spends it.
+        let mut intent = Some("7".to_owned());
+        assert!(status_play_intent_stands(&mut intent, Some("7")));
+        assert_eq!(intent.as_deref(), Some("7"));
+        assert!(status_play_intent_stands(&mut intent, Some("7")));
+        // Stepping to another item clears it, so
+        // that item never inherits the gesture, and
+        // closing clears it the same way.
+        assert!(!status_play_intent_stands(&mut intent, Some("8")));
+        assert_eq!(intent, None);
+        let mut intent = Some("7".to_owned());
+        assert!(!status_play_intent_stands(&mut intent, None));
+        assert_eq!(intent, None);
+        // No intent stands for any shown item, the
+        // paused-on-landing rule untouched.
+        let mut intent = None;
+        assert!(!status_play_intent_stands(&mut intent, Some("7")));
+        assert_eq!(intent, None);
+    }
+
+    /// The rebuild hands a ring on an unpainted
+    /// gallery arrow to the transport successor
+    /// after its last surviving predecessor and
+    /// owes the repaint, instead of parking it on
+    /// the whole viewer.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn rebuild_hands_an_unpainted_arrow_ring_to_its_successor() {
+        with_headless_shell(|shell, _cx| {
+            let stop = |id: &str, action: MediaAction| {
+                let id: Rc<str> = id.into();
+                media::FocusStop { id: id.clone(), label: id, action }
+            };
+            shell.destination = Destination::Surface(Surface::Media);
+            shell.platform.mode = LayoutMode::TwoPane;
+            shell.platform.drawer_open = false;
+            shell.gate = None;
+            shell.gallery_state.viewer = Some(media::ViewerState::open(media::MediaId(1)));
+            shell.gallery_viewer_focus_stops = vec![
+                stop("media-viewer-stage", MediaAction::ViewerToggleChrome),
+                stop("media-viewer-previous", MediaAction::ViewerPrevious),
+                stop("media-viewer-next", MediaAction::ViewerNext),
+                stop(
+                    "video-transport-play",
+                    MediaAction::ViewerTransport(video_stage::TransportAction::TogglePlay),
+                ),
+                stop(
+                    "video-transport-seek",
+                    MediaAction::ViewerTransport(video_stage::TransportAction::Seek(12.5)),
+                ),
+            ];
+            shell.focus_stop = Some("media-viewer-next".into());
+            shell.focus_return = Some("media-gallery".into());
+            shell.rebuild_focus_registry();
+            assert_eq!(
+                shell.focus_stop.as_deref(),
+                Some("media-viewer-next"),
+                "the standing arrow keeps its ring"
+            );
+            // The step to the last item unpaints the
+            // next arrow; the fresh registration
+            // carries the seek at its standing
+            // position, and the ring lands on the
+            // transport play at the arrow's slot.
+            shell
+                .gallery_viewer_focus_stops
+                .retain(|stop| &*stop.id != "media-viewer-next");
+            assert!(shell.rebuild_focus_registry(), "the handoff owes one repaint");
+            assert_eq!(shell.focus_stop.as_deref(), Some("video-transport-play"));
+            assert_eq!(
+                shell.focus_return.as_deref(),
+                Some("media-gallery"),
+                "the captured return stands"
+            );
+            assert!(
+                !shell.rebuild_focus_registry(),
+                "the successor stands live, so no repaint loops"
+            );
+            assert_eq!(shell.focus_stop.as_deref(), Some("video-transport-play"));
+        });
+    }
+
+    /// A conversation picker pick hands typing and
+    /// the ring to the composer on every door: a glyph
+    /// beside the standing picker, a refused sticker
+    /// or GIF beside it too, and a send closing onto
+    /// it with no stale return. Navigation clicks keep
+    /// the trap, and a create-page glyph still closes
+    /// back to its opener.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn picker_picks_land_typing_and_ring_on_the_composer() {
+        with_headless_shell(|shell, cx| {
+            let (chat, _other) = two_chat_ids(shell);
+            let stop = |id: &str, action: MediaAction| {
+                let id: Rc<str> = id.into();
+                media::FocusStop { id: id.clone(), label: id, action }
+            };
+            let arm = |shell: &mut Shell| {
+                shell.open_chat = Some(chat);
+                shell.destination = Destination::Chats;
+                shell.platform.mode = LayoutMode::TwoPane;
+                shell.platform.drawer_open = false;
+                shell.gate = None;
+                shell.emoji_open = true;
+                shell.channels_emoji_open = false;
+                shell.lists_emoji_open = false;
+                shell.focus_return = Some("conversation".into());
+                shell.focus_stop = Some("media-picker-search".into());
+                shell.pending_focus = PendingFocus::Shell;
+                shell.text_target = TextTarget::PickerSearch;
+                shell.media_focused = Some(media::FieldId::PickerSearch);
+                shell.picker_focus_stops = vec![
+                    stop(
+                        "media-picker-tab-0",
+                        MediaAction::SelectPickerTab(PickerTab::Emoji),
+                    ),
+                    stop("media-emoji-cell-0", MediaAction::PickEmoji("x".to_owned())),
+                    stop("media-sticker-cell-0", MediaAction::PickSticker(999_999)),
+                    stop("media-gif-cell-0", MediaAction::PickGif(999_999)),
+                ];
+            };
+            let landed = |shell: &Shell| {
+                shell.focus_stop.as_deref() == Some("composer")
+                    && shell.pending_focus == PendingFocus::Composer
+                    && shell.text_target == TextTarget::None
+                    && shell.media_focused.is_none()
+            };
+            arm(shell);
+            shell.on_media_action(MediaAction::PickEmoji("x".to_owned()), cx);
+            assert!(shell.emoji_open, "a glyph pick leaves the picker standing");
+            assert_eq!(shell.pending_emoji.as_deref(), Some("x"));
+            assert!(landed(shell), "a glyph pick lands typing on the composer");
+            assert_eq!(
+                shell.focus_return.as_deref(),
+                Some("conversation"),
+                "Escape still owns the captured opener"
+            );
+            arm(shell);
+            shell.on_media_action(MediaAction::PickSticker(999_999), cx);
+            assert!(shell.emoji_open, "a refused sticker leaves the picker standing");
+            assert!(landed(shell), "a refused sticker lands typing on the composer");
+            arm(shell);
+            shell.on_media_action(MediaAction::PickGif(999_999), cx);
+            assert!(shell.emoji_open, "a refused GIF leaves the picker standing");
+            assert!(landed(shell), "a refused GIF lands typing on the composer");
+            arm(shell);
+            shell.close_emoji_panel_to_composer();
+            assert!(!shell.emoji_open, "a send closes the picker");
+            assert!(shell.picker_focus_stops.is_empty(), "the picker stops clear");
+            assert!(shell.focus_return.is_none(), "no stale return stands");
+            assert!(landed(shell), "a send lands typing on the composer");
+            arm(shell);
+            shell.focus_stop = Some("composer".into());
+            shell.pending_focus = PendingFocus::Composer;
+            shell.text_target = TextTarget::None;
+            shell.media_focused = None;
+            shell.on_media_action(MediaAction::SelectPickerTab(PickerTab::Emoji), cx);
+            assert_eq!(
+                shell.focus_stop.as_deref(),
+                Some("media-picker-tab-0"),
+                "a navigation click takes the ring"
+            );
+            assert_eq!(
+                shell.pending_focus,
+                PendingFocus::Shell,
+                "a navigation click takes trap focus"
+            );
+            arm(shell);
+            shell.destination = Destination::Surface(Surface::Channels);
+            shell.emoji_open = false;
+            shell.channels_emoji_open = true;
+            shell.channels_state.create.name.clear();
+            shell.focus_return = Some("channels-panel".into());
+            shell.focus_stop = Some("media-emoji-cell-0".into());
+            shell.on_media_action(MediaAction::PickEmoji("x".to_owned()), cx);
+            assert_eq!(shell.channels_state.create.name, "x");
+            assert!(!shell.channels_emoji_open, "a create pick closes its picker");
+            assert_eq!(
+                shell.focus_stop.as_deref(),
+                Some("channels-panel"),
+                "a create pick returns to its opener"
+            );
+            assert_eq!(shell.pending_focus, PendingFocus::Shell);
+        });
+    }
+
+    #[test]
+    fn modal_trap_answers_only_its_own_layer_with_stops() {
+        use EscapeLayer::*;
+        assert!(modal_trap_answers(Some(UpdateDialog), true, false, false, false, false));
+        assert!(modal_trap_answers(Some(BugCenter), false, true, false, false, false));
+        assert!(modal_trap_answers(Some(Camera), false, false, true, false, false));
+        assert!(modal_trap_answers(Some(MediaPicker), false, false, false, true, false));
+        assert!(modal_trap_answers(Some(EmojiPanel), false, false, false, false, true));
+        assert!(modal_trap_answers(Some(ChannelsEmoji), false, false, false, false, true));
+        // The stage traps whole with no painted stop:
+        // every control pending still covers the shell,
+        // so Tab holds on the stage instead of walking
+        // the panel behind it.
+        assert!(modal_trap_answers(Some(ActiveCall), false, false, false, false, false));
+        // No painted stops, no trap, the stage aside:
+        // a hidden update presentation holds Tab
+        // instead of walking the surface behind it.
+        for top in [
+            UpdateDialog,
+            BugCenter,
+            Camera,
+            MediaPicker,
+            EmojiPanel,
+            ChannelsEmoji,
+        ] {
+            assert!(!modal_trap_answers(Some(top), false, false, false, false, false));
+        }
+        // Another modal's stops never answer for the
+        // standing layer.
+        assert!(!modal_trap_answers(Some(UpdateDialog), false, true, true, true, true));
+        assert!(!modal_trap_answers(Some(BugCenter), true, false, true, true, true));
+        assert!(!modal_trap_answers(Some(Camera), true, true, false, true, true));
+        assert!(!modal_trap_answers(Some(MediaPicker), true, true, true, false, true));
+        assert!(!modal_trap_answers(Some(EmojiPanel), true, true, true, true, false));
+        assert!(!modal_trap_answers(Some(Menu), true, true, true, true, true));
+        assert!(!modal_trap_answers(Some(AttachMenu), true, true, true, true, true));
+        assert!(!modal_trap_answers(None, true, true, true, true, true));
+        assert!(!modal_trap_answers(Some(Dialog), true, true, true, true, true));
     }
 
     #[test]
@@ -45352,14 +54490,19 @@ mod tests {
         use EscapeLayer::*;
         // Tab walks the registry only with no deferred
         // layer standing; the dialog, choice, reaction,
-        // menu and attach handlers walk their own rows
-        // before the registry is reached. The debug
-        // inspector and export dialog walk the registry
-        // themselves, their stops scoped to the debug
-        // surfaces at rebuild.
+        // menu and attach handlers trap their own rows
+        // before the registry is reached, pointer-opened
+        // included. The debug inspector and export
+        // dialog walk the registry themselves, their
+        // stops scoped to the debug surfaces at rebuild,
+        // and the status overlay and channels sheet walk
+        // it trapped on their own painted controls over
+        // the panel.
         assert!(tab_registry_answers(None, false));
         assert!(tab_registry_answers(Some(DebugInspector), false));
         assert!(tab_registry_answers(Some(DebugExport), false));
+        assert!(tab_registry_answers(Some(StatusOverlay), false));
+        assert!(tab_registry_answers(Some(ChannelsSheet), false));
         for top in [
             AboutDialog,
             MessageInfo,
@@ -45373,8 +54516,6 @@ mod tests {
             MediaPicker,
             ActiveCall,
             PhotoEditor,
-            ChannelsSheet,
-            StatusOverlay,
             Menu,
             AccountMenu,
             AttachMenu,
@@ -45382,16 +54523,34 @@ mod tests {
             EmojiPanel,
         ] {
             assert!(!tab_registry_answers(Some(top), false), "tab must hold under {top:?}");
-            // A menu fallthrough opens the registry
-            // under the menu layer alone, never under
-            // any other covering layer.
-            assert_eq!(
+        }
+        // A standing surface trap walks the registry
+        // inside its own painted stops, and only under
+        // its own layer: the trap flag never opens Tab
+        // under a dialog, menu or attach menu, whose
+        // handlers trap their own rows. The call stage
+        // walks it on the stage stops the trap names,
+        // the invite sheet's while that sheet stands.
+        for top in [
+            UpdateDialog,
+            BugCenter,
+            Camera,
+            MediaPicker,
+            EmojiPanel,
+            ChannelsEmoji,
+            ActiveCall,
+        ] {
+            assert!(
                 tab_registry_answers(Some(top), true),
-                top == Menu,
-                "menu fallthrough must stay narrow under {top:?}"
+                "tab must walk the surface trap under {top:?}"
             );
         }
-        assert!(tab_registry_answers(None, true));
+        for top in [Dialog, Menu, AttachMenu, AboutDialog] {
+            assert!(
+                !tab_registry_answers(Some(top), true),
+                "surface trap must not open tab under {top:?}"
+            );
+        }
         // The composer answers uncovered and under its
         // own emoji panel and attach menu, and holds
         // under every other layer, a call stage or an
@@ -45431,6 +54590,172 @@ mod tests {
     }
 
     #[test]
+    fn modal_surface_stops_trap_tab_in_painted_order() {
+        // The status viewer and composer controls and
+        // the channels sheet rows register in the dialog
+        // group in painted order, so the registry trap
+        // scopes Tab to the modal over the panel and the
+        // walk wraps inside it, never landing on the
+        // panel, rail or composer behind its backdrop.
+        let mut registry = FocusRegistry::new();
+        for entry in [
+            FocusEntry::new("status-panel", "Status", FocusGroup::ChatList, 0),
+            FocusEntry::new("composer", "Message", FocusGroup::Composer, 0),
+        ] {
+            registry.register(entry).expect("body stop");
+        }
+        for entry in modal_surface_focus_entries([
+            ("status-viewer-close", "Close"),
+            ("status-viewer-reply", "Reply"),
+            ("status-viewer-heart", "Like"),
+        ]) {
+            registry.register(entry).expect("modal stop");
+        }
+        assert_eq!(
+            registry.ordered_ids(),
+            ["status-viewer-close", "status-viewer-reply", "status-viewer-heart"]
+        );
+        assert_eq!(
+            registry.next(Some("status-panel")).map(|entry| &*entry.id),
+            Some("status-viewer-close"),
+            "entering the trap lands on its first painted control"
+        );
+        assert_eq!(
+            registry.next(Some("status-viewer-heart")).map(|entry| &*entry.id),
+            Some("status-viewer-close"),
+            "the walk wraps inside the modal"
+        );
+        assert_eq!(
+            registry.previous(Some("status-viewer-close")).map(|entry| &*entry.id),
+            Some("status-viewer-heart")
+        );
+        assert!(modal_surface_focus_entries::<&str, &str>([]).is_empty());
+        // A sub-layer over the overlay scopes the trap
+        // to its own controls, the order status Escape
+        // peels: the delete confirm answers its pair
+        // alone, never the viewer heart behind it, and
+        // the emoji sheet its grid and search alone,
+        // never the composer send behind it.
+        assert!(status_overlay_stop_answers("status-viewer-heart", None));
+        assert!(status_overlay_stop_answers(
+            "status-delete-cancel",
+            Some(StatusSublayer::DeleteConfirm)
+        ));
+        assert!(!status_overlay_stop_answers(
+            "status-viewer-heart",
+            Some(StatusSublayer::DeleteConfirm)
+        ));
+        assert!(status_overlay_stop_answers(
+            "status-emoji-search",
+            Some(StatusSublayer::Emoji)
+        ));
+        assert!(!status_overlay_stop_answers(
+            "status-composer-send",
+            Some(StatusSublayer::Emoji)
+        ));
+        assert!(status_overlay_stop_answers(
+            "status-audience-row-1",
+            Some(StatusSublayer::Privacy)
+        ));
+        assert!(!status_overlay_stop_answers(
+            "status-composer-send",
+            Some(StatusSublayer::Privacy)
+        ));
+        // The viewers sheet answers its close and every
+        // recorded viewer row, never the viewers opener
+        // or another viewer control behind the sheet.
+        assert!(status_overlay_stop_answers(
+            "status-viewers-close",
+            Some(StatusSublayer::Viewers)
+        ));
+        assert!(status_overlay_stop_answers(
+            "status-viewers-row-0",
+            Some(StatusSublayer::Viewers)
+        ));
+        assert!(status_overlay_stop_answers(
+            "status-viewers-row-12",
+            Some(StatusSublayer::Viewers)
+        ));
+        assert!(!status_overlay_stop_answers(
+            "status-viewer-viewers",
+            Some(StatusSublayer::Viewers)
+        ));
+        assert!(!status_overlay_stop_answers(
+            "status-viewer-heart",
+            Some(StatusSublayer::Viewers)
+        ));
+        // The poster disc and the note lines answer
+        // with no sub-layer standing and under none of
+        // the sheets over the viewer, the transport
+        // stops' rule.
+        for id in [
+            "status-viewer-play-disc",
+            "video-audio-note",
+            "status-viewer-failure-note",
+        ] {
+            assert!(status_overlay_stop_answers(id, None), "{id} answers");
+            assert!(
+                !status_overlay_stop_answers(id, Some(StatusSublayer::Viewers)),
+                "{id} rests under the viewers sheet"
+            );
+            assert!(
+                !status_overlay_stop_answers(id, Some(StatusSublayer::ViewerMenu)),
+                "{id} rests under the viewer menu"
+            );
+        }
+    }
+
+    #[test]
+    fn panel_sheets_trap_tab_only_where_they_paint() {
+        use EscapeLayer::*;
+        // The communities and calls sheets trap Tab on
+        // their painted controls while either stands
+        // over its painted panel with no deferred layer
+        // over it, the order Escape peels them in the
+        // body layers, and the invite sheet traps it
+        // over the call stage while the stage stands
+        // top. A covering layer, an unpainted panel, or
+        // a sheet painting no stops traps nothing, so
+        // Tab never lands behind a backdrop or on a
+        // sheet already gone.
+        assert_eq!(
+            panel_sheet_trap(None, true, true, false, false, false),
+            Some(PanelSheetTrap::Communities)
+        );
+        assert_eq!(
+            panel_sheet_trap(None, false, false, true, false, true),
+            Some(PanelSheetTrap::Calls)
+        );
+        assert_eq!(
+            panel_sheet_trap(Some(ActiveCall), false, false, false, true, true),
+            Some(PanelSheetTrap::Calls)
+        );
+        for top in [Menu, Dialog, StatusOverlay, ChannelsSheet, ActiveCall] {
+            assert_eq!(
+                panel_sheet_trap(Some(top), true, true, true, false, true),
+                None,
+                "a covering layer holds the panel trap under {top:?}"
+            );
+        }
+        assert_eq!(panel_sheet_trap(None, false, true, false, false, false), None);
+        assert_eq!(panel_sheet_trap(None, true, false, false, false, false), None);
+        assert_eq!(panel_sheet_trap(None, false, false, false, false, true), None);
+        assert_eq!(panel_sheet_trap(None, false, false, true, false, false), None);
+        // The invite sheet under a dialog over the
+        // stage, or with no stops painted, traps
+        // nothing either.
+        assert_eq!(panel_sheet_trap(Some(Dialog), false, false, false, true, true), None);
+        assert_eq!(
+            panel_sheet_trap(Some(ActiveCall), false, false, false, true, false),
+            None
+        );
+        assert_eq!(
+            panel_sheet_trap(Some(ActiveCall), false, false, true, false, true),
+            None
+        );
+    }
+
+    #[test]
     fn menu_presses_answer_every_button() {
         // Outside dismisses and inside swallows, for
         // left, right and middle alike.
@@ -45441,28 +54766,141 @@ mod tests {
     }
 
     #[test]
+    fn wide_counted_label_builds_whole_on_the_stack() {
+        // A counted name wider than the old stack
+        // spelling builds its label whole on the
+        // stack, the separator and count standing
+        // behind the name exact, and a second wide
+        // build at a moved count answers its own
+        // words whole beside the first.
+        let name = "Wide counted chip name ".repeat(12);
+        assert!(name.len() > 192);
+        let words = ControlWords::Counted { name: &name, separator: ", ", count: 7 };
+        let built = words.build();
+        assert_eq!(&*built, format!("{name}, 7"));
+        assert!(words.matches(&built));
+        let moved = ControlWords::Counted { name: &name, separator: ", ", count: 8 };
+        assert!(!moved.matches(&built));
+        assert_eq!(&*moved.build(), format!("{name}, 8"));
+        assert_eq!(&*built, format!("{name}, 7"), "the first label stands whole");
+    }
+
+    #[test]
+    fn huge_counted_label_builds_whole_past_the_stack() {
+        // A counted name wider than the stack
+        // spelling builds its label whole past it,
+        // and a wide label under the stack width
+        // builds whole behind it, neither leaving
+        // a standing scratch holding its words.
+        let name = "Huge counted chip name ".repeat(64);
+        assert!(name.len() > COUNTED_LABEL_STACK_BYTES);
+        let words = ControlWords::Counted { name: &name, separator: ", ", count: 3 };
+        let built = words.build();
+        assert_eq!(&*built, format!("{name}, 3"));
+        let wide_name = "Wide counted chip name ".repeat(12);
+        let wide = ControlWords::Counted { name: &wide_name, separator: ", ", count: 4 };
+        assert_eq!(&*wide.build(), format!("{wide_name}, 4"));
+        assert_eq!(&*built, format!("{name}, 3"), "the huge label stands whole");
+    }
+
+    #[test]
+    fn mobile_list_chips_tab_behind_groups() {
+        // The mobile strip's custom-list chips tab in
+        // painted order behind Groups and before the
+        // Archived entry, with no standing label chip
+        // and no lists chevron; a list stop answers
+        // only on the mobile plain list.
+        let list_chips = vec![
+            (chat_list::list_chip_stop("demo-label-family"), "Family".to_owned()),
+            (chat_list::list_chip_stop("demo-label-family"), "Work".to_owned()),
+        ];
+        let controls = Some(ChatListControls {
+            archived: false,
+            mobile_panel: true,
+            selection_count: None,
+            all_archived: false,
+            delete_armed: false,
+            chip_labels: [
+                ControlWords::Text("All"),
+                ControlWords::Text("Unread"),
+                ControlWords::Text("Favorites"),
+                ControlWords::Text("Groups"),
+            ],
+            label_chip: Some("Work"),
+            list_chips: &list_chips,
+            archived_entry: Some(ControlWords::Text("Archived")),
+            search_clear: false,
+            empty_link: None,
+        });
+        let entries = focus_entries(
+            Destination::Chats,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            false,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            controls,
+            &[],
+        );
+        let painted: Vec<&str> = entries
+            .iter()
+            .map(|entry| &*entry.id)
+            .filter(|id| id.starts_with("chat-list-chip") || id.starts_with("chat-list-list") || *id == chat_list::FOCUS_ARCHIVED_ENTRY)
+            .collect();
+        assert_eq!(
+            painted,
+            [
+                chat_list::chip_focus_stop(ChatFilter::All).unwrap(),
+                chat_list::chip_focus_stop(ChatFilter::Unread).unwrap(),
+                chat_list::chip_focus_stop(ChatFilter::Favorites).unwrap(),
+                chat_list::chip_focus_stop(ChatFilter::Groups).unwrap(),
+                "chat-list-list-chip-demo-label-family",
+                "chat-list-list-chip-demo-label-family",
+                chat_list::FOCUS_ARCHIVED_ENTRY,
+            ]
+        );
+        assert!(!entries.iter().any(|entry| &*entry.id == chat_list::FOCUS_LABEL_CHIP));
+        assert!(!entries.iter().any(|entry| &*entry.id == chat_list::FOCUS_FILTER_CHEVRON));
+        let stop = chat_list::list_chip_stop("demo-label-family");
+        assert!(chat_list_control_answers(&stop, false, true));
+        assert!(!chat_list_control_answers(&stop, false, false));
+        assert!(!chat_list_control_answers(&stop, true, true));
+    }
+
+    #[test]
     fn chat_list_controls_tab_before_the_row_list() {
         let ids = |entries: Vec<FocusEntry>| {
-            entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>()
+            entries.iter().map(|entry| entry.id.to_string()).collect::<Vec<_>>()
         };
-        let controls = |archived, selection_count| {
+        let controls = |archived, selection_count, mobile_panel| {
             Some(ChatListControls {
                 archived,
+                mobile_panel,
                 selection_count,
                 all_archived: false,
                 delete_armed: false,
                 chip_labels: [
-                    "All".to_owned(),
-                    "Unread 2".to_owned(),
-                    "Favorites".to_owned(),
-                    "Groups 1".to_owned(),
+                    ControlWords::Text("All"),
+                    ControlWords::Counted { name: "Unread", separator: " ", count: 2 },
+                    ControlWords::Text("Favorites"),
+                    ControlWords::Counted { name: "Groups", separator: " ", count: 1 },
                 ],
-                label_chip: Some("Work".to_owned()),
-                archived_entry: Some("Archived, 1".to_owned()),
+                label_chip: Some("Work"),
+                list_chips: &[],
+                archived_entry: Some(ControlWords::Counted {
+                    name: "Archived",
+                    separator: ", ",
+                    count: 1,
+                }),
                 search_clear: !archived,
                 // The empty link helper answers none in
                 // Archived, as the real construction does.
-                empty_link: (!archived).then(|| "Clear search".to_owned()),
+                empty_link: (!archived).then_some("Clear search"),
             })
         };
         let entries = |chat_controls| {
@@ -45479,6 +54917,7 @@ mod tests {
                 false,
                 false,
                 chat_controls,
+                &[],
             ))
         };
         // The header, search pill and clear disc, chips,
@@ -45486,7 +54925,7 @@ mod tests {
         // empty-state link tab in painted order before
         // the list, so searching and filtering run
         // keyboard-only.
-        let plain = entries(controls(false, None));
+        let plain = entries(controls(false, None, false));
         let painted: Vec<&str> =
             plain.iter().map(String::as_str).filter(|id| id.starts_with("chat-list")).collect();
         assert_eq!(
@@ -45509,10 +54948,50 @@ mod tests {
         );
         assert!(!plain.iter().any(|id| id == chat_list::FOCUS_SELECTION_CLOSE));
         assert!(!plain.iter().any(|id| id == chat_list::FOCUS_BACK));
+        // A narrow non-portrait panel paints the mobile
+        // header, the plain camera left of the kebab, so
+        // the registry tabs that order off the mobile
+        // flag alone, the layout mode here still
+        // two-pane. New chat stands on no mobile header
+        // seat: its stop rides the floating button
+        // behind the row list it floats over, once.
+        let narrow = entries(controls(false, None, true));
+        let header: Vec<&str> = narrow
+            .iter()
+            .map(String::as_str)
+            .filter(|id| *id == chat_list::FOCUS_KEBAB || *id == chat_list::FOCUS_CAMERA)
+            .collect();
+        assert_eq!(header, [chat_list::FOCUS_CAMERA, chat_list::FOCUS_KEBAB]);
+        let painted: Vec<&str> =
+            narrow.iter().map(String::as_str).filter(|id| id.starts_with("chat-list")).collect();
+        assert_eq!(
+            painted.last(),
+            Some(&chat_list::FOCUS_NEW_CHAT),
+            "the floating button tabs behind the row list"
+        );
+        assert_eq!(
+            narrow.iter().filter(|id| *id == chat_list::FOCUS_NEW_CHAT).count(),
+            1,
+            "one new-chat stop stands on the mobile home"
+        );
+        // The mobile chip row paints no lists chevron
+        // disc, so its stop never tabs on mobile; the
+        // desktop list above keeps it in painted order.
+        assert!(
+            !narrow.iter().any(|id| id == chat_list::FOCUS_FILTER_CHEVRON),
+            "no lists chevron stop stands on the mobile home"
+        );
+        // Select chats owns the picks and Archived owns
+        // its back row: neither paints the floating
+        // button, so neither registers its stop.
+        let selecting_mobile = entries(controls(false, Some(2), true));
+        assert!(!selecting_mobile.iter().any(|id| id == chat_list::FOCUS_NEW_CHAT));
+        let archived_mobile = entries(controls(true, None, true));
+        assert!(!archived_mobile.iter().any(|id| id == chat_list::FOCUS_NEW_CHAT));
         // Select chats with picks: close and the four
         // bulk buttons tab in painted order before the
         // list, so the mode runs keyboard-only.
-        let selecting = entries(controls(false, Some(2)));
+        let selecting = entries(controls(false, Some(2), false));
         let bar: Vec<&str> = selecting
             .iter()
             .map(String::as_str)
@@ -45531,17 +55010,303 @@ mod tests {
         // Nothing picked: only the close stands, as
         // painted. Archived: no kebab, the back chevron
         // stands instead.
-        let empty = entries(controls(false, Some(0)));
+        let empty = entries(controls(false, Some(0), false));
         assert!(empty.iter().any(|id| id == chat_list::FOCUS_SELECTION_CLOSE));
         assert!(!empty.iter().any(|id| id == chat_list::FOCUS_SELECTION_DELETE));
         // Archived paints the back chevron alone over
         // the list: no kebab, new-chat disc, search pill,
         // chip row, entry or empty-link stop registers
         // for controls the destination does not paint.
-        let archived = entries(controls(true, None));
+        let archived = entries(controls(true, None, false));
         let painted: Vec<&str> =
             archived.iter().map(String::as_str).filter(|id| id.starts_with("chat-list")).collect();
         assert_eq!(painted, [chat_list::FOCUS_BACK, "chat-list"]);
+    }
+
+    #[test]
+    fn chat_list_selection_bar_shares_the_standing_pair() {
+        // A replay over the standing registry shares
+        // each bar stop's interned id and label pair
+        // whole instead of interning the literal pair
+        // fresh every frame, the Select messages bar
+        // rule; moved words keep the shared id alone.
+        let controls = |selection_count, all_archived, delete_armed| {
+            Some(ChatListControls {
+                archived: false,
+                mobile_panel: false,
+                selection_count,
+                all_archived,
+                delete_armed,
+                chip_labels: [
+                    ControlWords::Text("All"),
+                    ControlWords::Text("Unread"),
+                    ControlWords::Text("Favorites"),
+                    ControlWords::Text("Groups"),
+                ],
+                label_chip: None,
+                list_chips: &[],
+                archived_entry: None,
+                search_clear: false,
+                empty_link: None,
+            })
+        };
+        let entries = |chat_controls, standing: &[FocusEntry]| {
+            focus_entries(
+                Destination::Chats,
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                false,
+                Locale::En,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                chat_controls,
+                standing,
+            )
+        };
+        let bar_entry = |list: &[FocusEntry], id: &str| {
+            list.iter().find(|entry| &*entry.id == id).expect("the bar stop stands").clone()
+        };
+        let first = entries(controls(Some(2), false, false), &[]);
+        let replay = entries(controls(Some(2), false, false), &first);
+        for id in [
+            chat_list::FOCUS_SELECTION_CLOSE,
+            chat_list::FOCUS_SELECTION_ARCHIVE,
+            chat_list::FOCUS_SELECTION_MUTE,
+            chat_list::FOCUS_SELECTION_READ,
+            chat_list::FOCUS_SELECTION_DELETE,
+        ] {
+            assert!(
+                Rc::ptr_eq(&bar_entry(&replay, id).id, &bar_entry(&first, id).id),
+                "a standing bar stop shares its id allocation across frames"
+            );
+            assert!(
+                Rc::ptr_eq(&bar_entry(&replay, id).label, &bar_entry(&first, id).label),
+                "an unchanged bar label shares its allocation across frames"
+            );
+        }
+        // The archive wording and the delete arming move
+        // their words alone: both stops keep the shared
+        // id and pay only the new label.
+        let moved = entries(controls(Some(2), true, true), &first);
+        for id in [chat_list::FOCUS_SELECTION_ARCHIVE, chat_list::FOCUS_SELECTION_DELETE] {
+            assert!(
+                Rc::ptr_eq(&bar_entry(&moved, id).id, &bar_entry(&first, id).id),
+                "a moved bar label still shares the standing bar id"
+            );
+            assert!(
+                !Rc::ptr_eq(&bar_entry(&moved, id).label, &bar_entry(&first, id).label),
+                "a moved bar label pays its new words"
+            );
+        }
+        // The frame the first pick lands, the bulk stops
+        // stand nowhere yet and intern fresh, while the
+        // standing close shares across the landing.
+        let empty = entries(controls(Some(0), false, false), &[]);
+        let landed = entries(controls(Some(2), false, false), &empty);
+        assert!(
+            Rc::ptr_eq(
+                &bar_entry(&landed, chat_list::FOCUS_SELECTION_CLOSE).id,
+                &bar_entry(&empty, chat_list::FOCUS_SELECTION_CLOSE).id
+            ),
+            "the standing close shares across the first pick landing"
+        );
+        assert!(
+            landed.iter().any(|entry| &*entry.id == chat_list::FOCUS_SELECTION_DELETE),
+            "the bulk stops stand on the landing frame"
+        );
+        // The scan stops at the search seat behind the
+        // landing bulk stops instead of spending itself
+        // to the standing end, so the stops behind the
+        // bar share on the landing frame itself.
+        assert!(
+            Rc::ptr_eq(
+                &bar_entry(&landed, chat_list::FOCUS_SEARCH).id,
+                &bar_entry(&empty, chat_list::FOCUS_SEARCH).id
+            ),
+            "the search stop shares across the first pick landing"
+        );
+    }
+
+    #[test]
+    fn literal_focus_stops_share_the_standing_pair() {
+        // A replay over the standing registry shares
+        // every literal base stop's interned id and
+        // label pair whole, the rail, header, bar,
+        // search, chips, panel, conversation, composer,
+        // drawer and overlay stops alike, on the one
+        // forward scan that reaches the selection bar
+        // already standing at the bar; a locale change
+        // moves the words under the shared ids alone.
+        let controls = || {
+            Some(ChatListControls {
+                archived: false,
+                mobile_panel: false,
+                selection_count: Some(2),
+                all_archived: false,
+                delete_armed: false,
+                chip_labels: [
+                    ControlWords::Text("All"),
+                    ControlWords::Text("Unread"),
+                    ControlWords::Text("Favorites"),
+                    ControlWords::Text("Groups"),
+                ],
+                label_chip: Some("Family"),
+                list_chips: &[],
+                archived_entry: Some(ControlWords::Counted {
+                    name: "Archived",
+                    separator: ", ",
+                    count: 1,
+                }),
+                search_clear: true,
+                empty_link: Some("Start a chat"),
+            })
+        };
+        let entries = |locale, standing: &[FocusEntry]| {
+            focus_entries(
+                Destination::Chats,
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                true,
+                locale,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                controls(),
+                standing,
+            )
+        };
+        let first = entries(Locale::En, &[]);
+        let replay = entries(Locale::En, &first);
+        assert_eq!(replay.len(), first.len(), "the replay stands the same stops");
+        for (standing, shared) in first.iter().zip(&replay) {
+            assert_eq!(shared.id, standing.id, "the replay stands the same stop in turn");
+            assert!(
+                Rc::ptr_eq(&shared.id, &standing.id),
+                "a standing literal stop shares its id allocation across frames"
+            );
+            assert!(
+                Rc::ptr_eq(&shared.label, &standing.label),
+                "an unchanged literal label shares its allocation across frames"
+            );
+        }
+        let moved = entries(Locale::Id, &first);
+        for (standing, shared) in first.iter().zip(&moved) {
+            assert!(
+                Rc::ptr_eq(&shared.id, &standing.id),
+                "a moved literal label still shares the standing id"
+            );
+        }
+        // A fold removed the conversation stop from the
+        // standing registry, the Select messages frame:
+        // the scan stops at the composer seat behind it
+        // instead of spending itself through the picks
+        // the fold appended, so the composer and the
+        // stops behind it share on that frame itself.
+        let folded: Vec<FocusEntry> =
+            first.iter().filter(|entry| &*entry.id != "conversation").cloned().collect();
+        let behind = entries(Locale::En, &folded);
+        let stop = |list: &[FocusEntry], id: &str| {
+            list.iter().find(|entry| &*entry.id == id).expect("the stop stands").clone()
+        };
+        for id in ["composer", "info-drawer", "shell-dialog"] {
+            assert!(
+                Rc::ptr_eq(&stop(&behind, id).id, &stop(&first, id).id),
+                "a stop behind a fold-removed seat shares across the fold frame"
+            );
+        }
+    }
+
+    #[test]
+    fn control_words_build_only_when_moved() {
+        // The chip and archived words read borrowed
+        // against the standing label part by part: a
+        // replay shares the pair whole, a moved count
+        // builds its exact joined words under the
+        // shared id, and the label chip and empty
+        // link slices share the same way.
+        let controls = |unread, archived| {
+            Some(ChatListControls {
+                archived: false,
+                mobile_panel: false,
+                selection_count: None,
+                all_archived: false,
+                delete_armed: false,
+                chip_labels: [
+                    ControlWords::Text("All"),
+                    ControlWords::Counted { name: "Unread", separator: " ", count: unread },
+                    ControlWords::Text("Favorites"),
+                    ControlWords::Text("Groups"),
+                ],
+                label_chip: Some("Family"),
+                list_chips: &[],
+                archived_entry: Some(ControlWords::Counted {
+                    name: "Archived",
+                    separator: ", ",
+                    count: archived,
+                }),
+                search_clear: false,
+                empty_link: Some("Start a chat"),
+            })
+        };
+        let entries = |chat_controls, standing: &[FocusEntry]| {
+            focus_entries(
+                Destination::Chats,
+                LayoutMode::TwoPane,
+                MobilePage::Panel,
+                false,
+                Locale::En,
+                false,
+                false,
+                false,
+                false,
+                false,
+                false,
+                chat_controls,
+                standing,
+            )
+        };
+        let stop = |list: &[FocusEntry], id: &str| {
+            list.iter().find(|entry| &*entry.id == id).expect("the stop stands").clone()
+        };
+        let unread = chat_list::chip_focus_stop(ChatFilter::Unread).expect("chip stop");
+        let first = entries(controls(2_075, 1), &[]);
+        assert_eq!(&*stop(&first, unread).label, "Unread 2K+");
+        assert_eq!(&*stop(&first, chat_list::FOCUS_ARCHIVED_ENTRY).label, "Archived, 1");
+        let replay = entries(controls(2_075, 1), &first);
+        for id in [
+            unread,
+            chat_list::FOCUS_LABEL_CHIP,
+            chat_list::FOCUS_ARCHIVED_ENTRY,
+            chat_list::FOCUS_EMPTY_LINK,
+        ] {
+            assert!(
+                Rc::ptr_eq(&stop(&replay, id).label, &stop(&first, id).label),
+                "unchanged control words share the standing label"
+            );
+        }
+        let moved = entries(controls(3, 2_400_000), &first);
+        assert_eq!(&*stop(&moved, unread).label, "Unread 3");
+        assert_eq!(
+            &*stop(&moved, chat_list::FOCUS_ARCHIVED_ENTRY).label,
+            "Archived, 2M+"
+        );
+        for id in [unread, chat_list::FOCUS_ARCHIVED_ENTRY] {
+            assert!(
+                Rc::ptr_eq(&stop(&moved, id).id, &stop(&first, id).id),
+                "a moved count still shares the standing id"
+            );
+            assert!(
+                !Rc::ptr_eq(&stop(&moved, id).label, &stop(&first, id).label),
+                "a moved count pays its new words"
+            );
+        }
     }
 
     #[test]
@@ -45559,6 +55324,7 @@ mod tests {
             false,
             false,
             None,
+            &[],
         );
         let controls = MessageSelectionControls {
             count: 1,
@@ -45571,6 +55337,7 @@ mod tests {
         let entries = fold_message_focus_entries(
             base.clone(),
             Some(&controls),
+            &[],
             ConversationPillControls::default(),
             false,
             Locale::En,
@@ -45598,6 +55365,172 @@ mod tests {
         );
         assert!(at(&conversation::selection_pick_focus_stop(MessageId(9))) < at("composer"));
         assert!(!ordered.contains(&"conversation"));
+        // A replay over the standing registry shares
+        // each pick's interned id and label whole
+        // instead of formatting the stop id per frame.
+        let pick_entry = |list: &[FocusEntry], id: MessageId| {
+            list.iter()
+                .find(|entry| conversation::selection_pick_id(&entry.id) == Some(id))
+                .expect("the pick stands")
+                .clone()
+        };
+        let replay = fold_message_focus_entries(
+            base.clone(),
+            Some(&controls),
+            registry.entries(),
+            ConversationPillControls::default(),
+            false,
+            Locale::En,
+        );
+        for id in [MessageId(7), MessageId(9)] {
+            assert!(
+                Rc::ptr_eq(&pick_entry(&replay, id).id, &pick_entry(&entries, id).id),
+                "a standing pick shares its id allocation across frames"
+            );
+            assert!(
+                Rc::ptr_eq(&pick_entry(&replay, id).label, &pick_entry(&entries, id).label),
+                "an unchanged pick label shares its allocation across frames"
+            );
+        }
+        // The bar stops share the same way: a replay
+        // keeps each standing bar stop's interned id
+        // and label pair whole instead of interning
+        // the literal pair fresh every frame.
+        let bar_entry = |list: &[FocusEntry], id: &str| {
+            list.iter().find(|entry| &*entry.id == id).expect("the bar stop stands").clone()
+        };
+        for id in [
+            conversation::FOCUS_SELECTION_CLOSE,
+            conversation::FOCUS_SELECTION_COPY,
+            conversation::FOCUS_SELECTION_STAR,
+            conversation::FOCUS_SELECTION_DELETE,
+        ] {
+            assert!(
+                Rc::ptr_eq(&bar_entry(&replay, id).id, &bar_entry(&entries, id).id),
+                "a standing bar stop shares its id allocation across frames"
+            );
+            assert!(
+                Rc::ptr_eq(&bar_entry(&replay, id).label, &bar_entry(&entries, id).label),
+                "an unchanged bar label shares its allocation across frames"
+            );
+        }
+        // Arming the delete moves its words alone:
+        // the stop keeps the shared id and pays only
+        // the armed label.
+        let armed = MessageSelectionControls {
+            count: 1,
+            delete_armed: true,
+            picks: controls.picks.clone(),
+        };
+        let armed_entries = fold_message_focus_entries(
+            base.clone(),
+            Some(&armed),
+            registry.entries(),
+            ConversationPillControls::default(),
+            false,
+            Locale::En,
+        );
+        let armed_delete = bar_entry(&armed_entries, conversation::FOCUS_SELECTION_DELETE);
+        assert!(
+            Rc::ptr_eq(
+                &armed_delete.id,
+                &bar_entry(&entries, conversation::FOCUS_SELECTION_DELETE).id
+            ),
+            "an armed delete still shares the standing bar id"
+        );
+        assert!(
+            !Rc::ptr_eq(
+                &armed_delete.label,
+                &bar_entry(&entries, conversation::FOCUS_SELECTION_DELETE).label
+            ),
+            "an armed delete pays its new label words"
+        );
+        // The frame the first pick lands, the bulk
+        // stops stand nowhere yet and intern fresh,
+        // and looking for them must not spend the
+        // picks' sharing: the picks behind the bar
+        // still share their standing allocations.
+        let empty_controls = MessageSelectionControls {
+            count: 0,
+            delete_armed: false,
+            picks: controls.picks.clone(),
+        };
+        let empty_entries = fold_message_focus_entries(
+            base.clone(),
+            Some(&empty_controls),
+            &[],
+            ConversationPillControls::default(),
+            false,
+            Locale::En,
+        );
+        let mut empty_registry = FocusRegistry::new();
+        for entry in &empty_entries {
+            empty_registry.register(entry.clone()).expect("valid focus entry");
+        }
+        let landed = fold_message_focus_entries(
+            base.clone(),
+            Some(&controls),
+            empty_registry.entries(),
+            ConversationPillControls::default(),
+            false,
+            Locale::En,
+        );
+        assert!(
+            Rc::ptr_eq(
+                &bar_entry(&landed, conversation::FOCUS_SELECTION_CLOSE).id,
+                &bar_entry(&empty_entries, conversation::FOCUS_SELECTION_CLOSE).id
+            ),
+            "the standing close shares across the first pick landing"
+        );
+        for id in [MessageId(7), MessageId(9)] {
+            assert!(
+                Rc::ptr_eq(&pick_entry(&landed, id).id, &pick_entry(&empty_entries, id).id),
+                "a pick still shares on the frame the bulk stops first stand"
+            );
+        }
+        // A changed label keeps the shared id and pays
+        // only its new words; a duplicate pick shares
+        // the first entry's id, so no formatted copy is
+        // built for the registry to discard, while its
+        // label and order still stand for re-register;
+        // a pick standing nowhere formats its id once.
+        let changed = MessageSelectionControls {
+            count: 1,
+            delete_armed: false,
+            picks: vec![
+                (MessageId(7), "Select messages: edited".to_owned()),
+                (MessageId(7), "Select messages: duplicate".to_owned()),
+                (MessageId(11), "Select messages: arrived".to_owned()),
+            ],
+        };
+        let changed_entries = fold_message_focus_entries(
+            base.clone(),
+            Some(&changed),
+            registry.entries(),
+            ConversationPillControls::default(),
+            false,
+            Locale::En,
+        );
+        let duplicates: Vec<&FocusEntry> = changed_entries
+            .iter()
+            .filter(|entry| conversation::selection_pick_id(&entry.id) == Some(MessageId(7)))
+            .collect();
+        assert_eq!(duplicates.len(), 2, "both duplicate picks stand for re-register");
+        assert!(
+            Rc::ptr_eq(&duplicates[0].id, &pick_entry(&entries, MessageId(7)).id),
+            "a changed label still shares the standing pick id"
+        );
+        assert_eq!(&*duplicates[0].label, "Select messages: edited");
+        assert!(
+            Rc::ptr_eq(&duplicates[1].id, &duplicates[0].id),
+            "a duplicate pick shares the first entry allocation"
+        );
+        assert_eq!(&*duplicates[1].label, "Select messages: duplicate");
+        assert_eq!(
+            &*pick_entry(&changed_entries, MessageId(11)).id,
+            "message-selection-pick-11",
+            "a pick standing nowhere formats its id whole"
+        );
         // An empty pick paints the bulk buttons
         // disabled, so only the close and the picks tab.
         let empty =
@@ -45605,40 +55538,43 @@ mod tests {
         let entries = fold_message_focus_entries(
             base,
             Some(&empty),
+            &[],
             ConversationPillControls::default(),
             false,
             Locale::En,
         );
-        assert!(entries.iter().any(|entry| entry.id == conversation::FOCUS_SELECTION_CLOSE));
-        assert!(!entries.iter().any(|entry| entry.id == conversation::FOCUS_SELECTION_COPY));
-        assert!(!entries.iter().any(|entry| entry.id == conversation::FOCUS_SELECTION_DELETE));
+        assert!(entries.iter().any(|entry| &*entry.id == conversation::FOCUS_SELECTION_CLOSE));
+        assert!(!entries.iter().any(|entry| &*entry.id == conversation::FOCUS_SELECTION_COPY));
+        assert!(!entries.iter().any(|entry| &*entry.id == conversation::FOCUS_SELECTION_DELETE));
         // A stranded bulk or pick ring resolves onto
         // the bar close while the mode stands, and back
         // to the conversation once it ends. The resolve
         // reads the registry in Tab order, the shape
         // the shell hands it.
-        let ordered_ids = |entries: Vec<FocusEntry>| {
+        let registry_of = |entries: Vec<FocusEntry>| {
             let mut registry = FocusRegistry::new();
             for entry in entries {
                 registry.register(entry).expect("valid focus entry");
             }
-            registry.ordered_ids().into_iter().map(str::to_owned).collect::<Vec<_>>()
+            registry
         };
-        let standing = ordered_ids(entries);
-        let standing: Vec<&str> = standing.iter().map(String::as_str).collect();
+        let standing = registry_of(entries);
         assert_eq!(
-            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_DELETE), &standing),
-            SelectionFocus::Move(conversation::FOCUS_SELECTION_CLOSE.to_owned())
+            resolve_selection_focus(
+                Some(conversation::FOCUS_SELECTION_DELETE),
+                &standing,
+            ),
+            SelectionFocus::Move(conversation::FOCUS_SELECTION_CLOSE.into())
         );
         // A pick that still stands keeps its ring.
         assert_eq!(
             resolve_selection_focus(
                 Some(&conversation::selection_pick_focus_stop(MessageId(7))),
-                &standing
+                &standing,
             ),
             SelectionFocus::Keep
         );
-        let gone = ordered_ids(focus_entries(
+        let gone = registry_of(focus_entries(
             Destination::Chats,
             LayoutMode::TwoPane,
             MobilePage::Panel,
@@ -45651,16 +55587,19 @@ mod tests {
             false,
             false,
             None,
+            &[],
         ));
-        let gone: Vec<&str> = gone.iter().map(String::as_str).collect();
         assert_eq!(
             resolve_selection_focus(
                 Some(&conversation::selection_pick_focus_stop(MessageId(7))),
-                &gone
+                &gone,
             ),
-            SelectionFocus::Move("conversation".to_owned())
+            SelectionFocus::Move("conversation".into())
         );
-        assert_eq!(resolve_selection_focus(Some("composer"), &gone), SelectionFocus::Keep);
+        assert_eq!(
+            resolve_selection_focus(Some("composer"), &gone),
+            SelectionFocus::Keep
+        );
         assert_eq!(resolve_selection_focus(None, &gone), SelectionFocus::Keep);
         // The pane does not paint at all (the panel
         // page, Status, a full screen drawer): neither
@@ -45668,16 +55607,23 @@ mod tests {
         // so the ring lands on the first standing stop
         // instead of stranding invisible until the next
         // Tab, and clears when no stop stands.
-        let unpainted = ["nav-chats", "chat-list"];
+        let unpainted: Vec<FocusEntry> = ["nav-chats", "chat-list"]
+            .iter()
+            .enumerate()
+            .map(|(order, id)| FocusEntry::new(*id, *id, FocusGroup::ChatList, order as i32))
+            .collect();
         assert_eq!(
             resolve_selection_focus(
                 Some(&conversation::selection_pick_focus_stop(MessageId(7))),
-                &unpainted
+                &registry_of(unpainted),
             ),
-            SelectionFocus::Move("nav-chats".to_owned())
+            SelectionFocus::Move("nav-chats".into())
         );
         assert_eq!(
-            resolve_selection_focus(Some(conversation::FOCUS_SELECTION_CLOSE), &[]),
+            resolve_selection_focus(
+                Some(conversation::FOCUS_SELECTION_CLOSE),
+                &FocusRegistry::new(),
+            ),
             SelectionFocus::Clear
         );
     }
@@ -45697,9 +55643,10 @@ mod tests {
             false,
             false,
             None,
+            &[],
         );
         let pills = ConversationPillControls { blocked: true, safety: true };
-        let entries = fold_message_focus_entries(base.clone(), None, pills, false, Locale::En);
+        let entries = fold_message_focus_entries(base.clone(), None, &[], pills, false, Locale::En);
         let mut registry = FocusRegistry::new();
         for entry in &entries {
             registry.register(entry.clone()).expect("valid focus entry");
@@ -45718,6 +55665,7 @@ mod tests {
         let plain = fold_message_focus_entries(
             base.clone(),
             None,
+            &[],
             ConversationPillControls::default(),
             false,
             Locale::En,
@@ -45728,6 +55676,7 @@ mod tests {
         let unpainted = fold_message_focus_entries(
             vec![FocusEntry::new("chat-list", "Chats", FocusGroup::ChatList, 0)],
             None,
+            &[],
             pills,
             false,
             Locale::En,
@@ -45735,6 +55684,79 @@ mod tests {
         assert!(!unpainted
             .iter()
             .any(|entry| conversation::pill_control_action(&entry.id).is_some()));
+    }
+
+    #[test]
+    fn accessory_stops_tab_in_painted_order_before_the_composer() {
+        let base = focus_entries(
+            Destination::Chats,
+            LayoutMode::TwoPane,
+            MobilePage::Panel,
+            true,
+            Locale::En,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+            None,
+            &[],
+        );
+        let controls = ConversationAccessoryControls {
+            pinned_label: Some("Pinned: hello".to_owned()),
+            recording_paused: Some(true),
+            edit_cancel: true,
+            reply_cancel: true,
+            comment_cancel: true,
+        };
+        assert_eq!(controls.composer_count(), 6);
+        let entries = fold_accessory_focus_entries(base.clone(), &controls, Locale::En);
+        let mut registry = FocusRegistry::new();
+        for entry in &entries {
+            registry.register(entry.clone()).expect("valid focus entry");
+        }
+        let ordered = registry.ordered_ids();
+        let at = |id: &str| ordered.iter().position(|held| *held == id).unwrap();
+        // Banner under the header, then the stream,
+        // then the bars in painted order over the
+        // composer: no accessory control stays
+        // pointer-only.
+        assert!(at("pinned-banner") < at("conversation"));
+        assert!(at("conversation") < at("recording-pause"));
+        assert!(at("recording-pause") < at("recording-cancel"));
+        assert!(at("recording-cancel") < at("recording-send"));
+        assert!(at("recording-send") < at("edit-cancel"));
+        assert!(at("edit-cancel") < at("reply-cancel"));
+        assert!(at("reply-cancel") < at("comment-cancel"));
+        assert!(at("comment-cancel") < at("composer"));
+        // The labels are the painted controls' own:
+        // a paused take offers resume, never pause.
+        let label = |id: &str| {
+            entries.iter().find(|entry| &*entry.id == id).map(|entry| &*entry.label)
+        };
+        assert_eq!(label("pinned-banner"), Some("Pinned: hello"));
+        assert_eq!(label("recording-pause"), Some("Resume recording"));
+        assert_eq!(label("recording-send"), Some("Send voice message"));
+        assert_eq!(label("reply-cancel"), Some("Cancel"));
+        // Nothing standing, no accessory stop.
+        let plain = fold_accessory_focus_entries(
+            base,
+            &ConversationAccessoryControls::default(),
+            Locale::En,
+        );
+        assert!(!plain.iter().any(|entry| is_conversation_stop(&entry.id)
+            && &*entry.id != "conversation"
+            && &*entry.id != "composer"));
+        // A column that does not paint registers no
+        // accessory stop either, however the flags
+        // stand.
+        let unpainted = fold_accessory_focus_entries(
+            vec![FocusEntry::new("chat-list", "Chats", FocusGroup::ChatList, 0)],
+            &controls,
+            Locale::En,
+        );
+        assert_eq!(unpainted.len(), 1);
     }
 
     #[test]
@@ -45752,10 +55774,12 @@ mod tests {
             false,
             false,
             None,
+            &[],
         );
         let entries = fold_message_focus_entries(
             base,
             None,
+            &[],
             ConversationPillControls::default(),
             true,
             Locale::En,
@@ -45769,7 +55793,7 @@ mod tests {
         assert!(registry.is_trapped());
         assert_eq!(registry.ordered_ids(), [FOCUS_MESSAGE_INFO_CLOSE]);
         assert_eq!(
-            registry.next(Some(FOCUS_MESSAGE_INFO_CLOSE)).map(|e| e.id.as_str()),
+            registry.next(Some(FOCUS_MESSAGE_INFO_CLOSE)).map(|e| &*e.id),
             Some(FOCUS_MESSAGE_INFO_CLOSE)
         );
         // Enter closes only on the focused X; Tab and
@@ -45972,6 +55996,192 @@ mod tests {
     }
 
     #[test]
+    fn bottom_tab_tap_targets_meet_the_touch_floor() {
+        // Each tab answers on its whole quarter of
+        // the bar, not the painted pill: over the
+        // 48 pt Android touch floor on both axes at
+        // the phone framing and at a narrow 320 pt
+        // panel alike. The paint path shares the
+        // one bottom_bar construction, flex_1 across
+        // and full height down, routing each tap
+        // through pick_nav.
+        assert_eq!(bottom_tab_tap_target(405.0), (101.25, 86.0));
+        for width in [320.0, 360.0, 405.0, 439.0] {
+            let (tab_w, tab_h) = bottom_tab_tap_target(width);
+            assert!(tab_w >= 48.0 && tab_h >= 48.0, "{width} tab {tab_w}x{tab_h}");
+        }
+        let source = include_str!("shell.rs");
+        let start = source.find("fn bottom_bar").expect("bottom bar paints");
+        let end = source[start..]
+            .find("fn settings_element")
+            .map(|offset| start + offset)
+            .expect("settings element follows the bottom bar");
+        let bar = &source[start..end];
+        assert!(bar.contains(".flex_1()"), "{bar}");
+        assert!(bar.contains(".h_full()"), "{bar}");
+        assert!(bar.contains("shell.pick_nav(item.target, cx)"), "{bar}");
+    }
+
+    #[test]
+    fn bottom_bar_stands_at_the_measured_phone_anatomy() {
+        // Batch 99 anatomy, width-normalised pt against
+        // the frozen phone frame: the bar stood 65 pt
+        // against 86.63, the pill 64 by 32 at a 6 pt top
+        // offset against 67.72 by 34.3 at 13.19, the
+        // label glyph 9.62 against 12.64, the Chats disc
+        // 20 against 14.95 centred 17 pt left of the pill
+        // edge and 6 under its top against 22.43 and
+        // 8.79, and the Updates dot 9 against 12.31. The
+        // nominal seats land each measure inside the
+        // anatomy's 2 pt tolerance.
+        assert_eq!(BOTTOM_BAR_H, 87.0);
+        assert_eq!((BOTTOM_PILL_W, BOTTOM_PILL_H, BOTTOM_PILL_TOP), (68.0, 34.0, 13.0));
+        assert_eq!((BOTTOM_LABEL_SIZE, BOTTOM_LABEL_LEADING), (16.0, 20.0));
+        // The stack under the divider: pill top, pill,
+        // the 6 pt gap and the label line leave the
+        // frame's bottom breathing room inside the row.
+        let stack = BOTTOM_PILL_TOP + BOTTOM_PILL_H + 6.0 + BOTTOM_LABEL_LEADING;
+        assert_eq!(stack, 73.0);
+        assert_eq!(BOTTOM_BAR_H - 1.0 - stack, 13.0);
+        // Each glyph box scales its mark's capture ink
+        // ratio to the frame ink, inside tolerance.
+        for (icon, capture_w, frame_w) in [
+            (Icon::ChatLines, 21.5, 25.07),
+            (Icon::Status, 20.0, 21.99),
+            (Icon::Communities, 24.0, 29.46),
+            (Icon::Phone, 19.5, 19.35),
+        ] {
+            let ink = capture_w * bottom_icon_size(icon) / 24.0;
+            assert!((ink - frame_w).abs() < 2.0, "{icon:?} ink {ink} vs {frame_w}");
+        }
+        // Each glyph seat stands at its ink-correlation
+        // measure against both frozen frames, off the
+        // pill centre the design grid alone would keep.
+        assert_eq!(bottom_glyph_seat(Icon::ChatLines), (0.0, -0.5));
+        assert_eq!(bottom_glyph_seat(Icon::Status), (0.0, 0.5));
+        assert_eq!(bottom_glyph_seat(Icon::Communities), (-0.5, 1.0));
+        assert_eq!(bottom_glyph_seat(Icon::Phone), (-1.5, 0.0));
+        // The phone disc is its own 15 pt seat; the rail
+        // disc keeps the shared 20 pt family whole, and
+        // the rail glyph keeps the 20 pt tab step.
+        let source = include_str!("shell.rs");
+        let start = source.find("fn bottom_badge_disc").expect("phone disc paints");
+        let end = source[start..]
+            .find("#[cfg(test)]")
+            .map(|offset| start + offset)
+            .expect("tests follow the phone disc");
+        let disc = &source[start..end];
+        assert!(disc.contains(".min_w(px(15.0))"), "{disc}");
+        assert!(disc.contains(".h(px(15.0))"), "{disc}");
+        assert!(disc.contains(".text_size(px(11.0))"), "{disc}");
+        assert!(disc.contains(".line_height(px(13.0))"), "{disc}");
+        let start = source.find("fn nav_button").expect("rail button paints");
+        let end = source[start..]
+            .find("fn bottom_bar")
+            .map(|offset| start + offset)
+            .expect("bottom bar follows the rail button");
+        let button = &source[start..end];
+        assert!(button.contains("badge_disc(theme, count)"), "{button}");
+        assert!(button.contains("icons::SIZE_TAB"), "{button}");
+        assert!(!button.contains("bottom_badge_disc"), "{button}");
+        assert!(!button.contains("bottom_icon_size"), "{button}");
+    }
+
+    #[test]
+    fn bottom_bar_active_pill_is_filled_and_rings_only_when_focus_visible() {
+        // The ring truth table: the seeded or clicked
+        // stop paints no ring at rest, so the active pill
+        // is the filled indicator alone, and keyboard
+        // focus rings its tab active or not, distinct
+        // from the fill.
+        assert!(!focus_ring_visible(true, false), "seeded stop at rest");
+        assert!(!focus_ring_visible(false, true), "unfocused tab");
+        assert!(!focus_ring_visible(false, false), "resting tab");
+        assert!(focus_ring_visible(true, true), "keyboard focus rings");
+        // Tab and the arrows make focus visible; typing
+        // and activation do not.
+        for key in ["tab", "up", "down", "left", "right"] {
+            assert!(focus_visible_key(key), "{key}");
+        }
+        for key in ["enter", "space", "escape", "a"] {
+            assert!(!focus_visible_key(key), "{key}");
+        }
+        // Every tab shares the one bottom_bar paint path,
+        // so pinning its source pins Chats, Updates,
+        // Communities and Calls alike: the active pill is
+        // the filled chip_active indicator with the glyph
+        // in nav_selected_glyph, the ring gated on the
+        // focus-visible flag, and the badge and dot after
+        // the glyph in paint order, over the pill edge.
+        let source = include_str!("shell.rs");
+        let start = source.find("fn bottom_bar").expect("bottom bar paints");
+        let end = source[start..]
+            .find("fn settings_element")
+            .map(|offset| start + offset)
+            .expect("settings element follows the bottom bar");
+        let bar = &source[start..end];
+        assert!(bar.contains("pill.bg(colors.chip_active.gpui())"), "{bar}");
+        assert!(bar.contains("colors.nav_selected_glyph"), "{bar}");
+        // The unselected ink, the divider hairline and the
+        // badge and dot fill are the mobile bottom bar
+        // tokens measured on the frozen frame, never the
+        // desktop secondary, border and badge rungs.
+        assert!(bar.contains("colors.nav_inactive_ink"), "{bar}");
+        assert!(bar.contains("colors.nav_divider.gpui()"), "{bar}");
+        assert!(bar.contains("colors.nav_badge_bg.gpui()"), "{bar}");
+        assert!(!bar.contains("colors.text_secondary"), "{bar}");
+        assert!(
+            bar.contains("focus_ring_visible(focused, focus_visible)"),
+            "{bar}"
+        );
+        assert!(
+            bar.contains(".when(ring, |pill| {")
+                && !bar.contains("pill.border_2()")
+                && bar.contains(".border_color(colors.focus_ring.gpui())"),
+            "ring stroke only under the flag, never the pill border: {bar}"
+        );
+        assert!(bar.contains("shell.focus_visible = false;"), "{bar}");
+        // The ring is the pill's first child overlay, under
+        // the glyph, the badge and its digit: GPUI paints an
+        // element border after its children, so the bordered
+        // pill laid the ring band over the digit where it
+        // crosses the pill edge while focus is visible. The
+        // borderless pill also keeps the badge and dot
+        // anchors at their named seats, ring or not.
+        let ring_at = bar
+            .find(".border_color(colors.focus_ring.gpui())")
+            .expect("focus ring paints");
+        let glyph = bar.find("item.icon,").expect("tab glyph paints");
+        let badge = bar.find("bottom_badge_disc(theme, count)").expect("tab badge paints");
+        assert!(ring_at < glyph && glyph < badge, "ring under glyph and badge: {bar}");
+        assert!(bar.contains(".size_full()"), "{bar}");
+        assert!(bar.contains(".top(px(1.5))"), "{bar}");
+        assert!(bar.contains(".right(px(15.0))"), "{bar}");
+        assert!(bar.contains(".top(px(0.0))"), "{bar}");
+        assert!(bar.contains(".right(px(12.0))"), "{bar}");
+        assert!(bar.contains(".size(px(12.5))"), "{bar}");
+        // The desktop rail answers the same rule: its
+        // stop and profile rings gate on the flag, so the
+        // seeded Chats stop at rest paints no ring for
+        // the count badge to cut across.
+        let rail_start = source.find("fn rail(").expect("rail paints");
+        let rail_end = source[rail_start..]
+            .find("fn bottom_bar")
+            .map(|offset| rail_start + offset)
+            .expect("bottom bar follows the rail");
+        let rail = &source[rail_start..rail_end];
+        assert_eq!(
+            rail.matches("focus_ring_visible(").count(),
+            2,
+            "rail stop and profile rings gate on focus visible: {rail}"
+        );
+        assert!(
+            rail.contains("badge_disc(theme, count).absolute().top(px(-6.0)).right(px(-6.0))"),
+            "the badge anchor keeps its named seat: {rail}"
+        );
+    }
+
+    #[test]
     fn single_pane_back_chevron_registers_before_the_conversation() {
         let ids = |mode: LayoutMode, page: MobilePage| -> Vec<String> {
             focus_entries(
@@ -45987,9 +56197,10 @@ mod tests {
                 false,
                 false,
                 None,
+                &[],
             )
             .iter()
-            .map(|entry| entry.id.clone())
+            .map(|entry| entry.id.to_string())
             .collect()
         };
         // The header chevron is a Tab stop in both
@@ -46064,13 +56275,25 @@ mod tests {
     #[test]
     fn meta_ai_stop_opens_the_roster_bot_and_no_ops_without_one() {
         let model = DemoModel::demo();
-        let bot = meta_ai_chat_id(model.chats()).expect("demo roster carries the bot");
+        let bot = meta_ai_chat_id(&model).expect("demo roster carries the bot");
         assert!(model.chat(bot).is_some_and(|chat| chat.meta_ai));
-        // A roster with no bot chat: no id, so the click is
-        // a no-op and no chat is invented.
-        let plain: Vec<_> = model.chats().iter().filter(|chat| !chat.meta_ai).cloned().collect();
-        assert_eq!(meta_ai_chat_id(&plain), None);
-        assert_eq!(meta_ai_chat_id(&[]), None);
+        // No offer and no roster bot: no id, so the click
+        // is a no-op and no chat is invented.
+        assert_eq!(meta_ai_chat_id(&DemoModel::empty()), None);
+        // An offered chat standing in the detached slot
+        // alone, off the roster whole, is the entry's
+        // chat and opens through the slot lookup.
+        let mut offered = DemoModel::empty();
+        let mut detached = model.chat(bot).expect("demo bot").clone();
+        detached.id = ChatId(41);
+        offered.set_detached_chat(Some(detached));
+        offered.set_meta_ai_chat_id(Some(ChatId(41)));
+        assert_eq!(meta_ai_chat_id(&offered), Some(ChatId(41)));
+        assert!(offered.chats().is_empty(), "the slot never joins the roster");
+        assert!(
+            offered.chat(ChatId(41)).is_some_and(|chat| chat.meta_ai),
+            "the conversation lookup reads the slot"
+        );
         // Selected only while the bot chat stands open on
         // the chats destination.
         assert!(meta_ai_selected(Destination::Chats, Some(bot), Some(bot)));
@@ -46106,6 +56329,127 @@ mod tests {
     }
 
     #[test]
+    fn chats_badge_names_one_total_on_rail_and_bottom_bar() {
+        // The demo shell opens its first visible chat and
+        // marks it read, so the standing demo frame is the
+        // seed behind that one transition.
+        let mut model = DemoModel::demo();
+        let first = model.visible_chats().first().map(|chat| chat.id);
+        assert_eq!(first, Some(ChatId(1)), "Emma stands first");
+        assert!(model.mark_read(ChatId(1)));
+        // The tab badge counts unread messages outside
+        // the muted rows: Weekend Hikers 5 + Sofia 1.
+        assert_eq!(model.unread_badge_count(), 6);
+        // The Unread chip counts unread chats instead,
+        // muted rows included: Weekend Hikers, Sofia,
+        // Family and Ava. Different unit, different
+        // number, neither one stale.
+        assert_eq!(model.roster_counts().0[1], 4);
+        // The row badges the badge sums are the unmuted
+        // rows standing in the list.
+        let row_sum: u32 = model
+            .chats()
+            .iter()
+            .filter(|chat| !chat.archived && !chat.muted && !chat.locked && !chat.is_channel())
+            .map(|chat| chat.unread_count)
+            .sum();
+        assert_eq!(row_sum, model.unread_badge_count());
+        // Rail and bottom bar paint the one snapshot
+        // total, so the two bars cannot disagree.
+        let chats = NavTarget::Destination(Destination::Chats);
+        let badge = model.unread_badge_count();
+        assert_eq!(nav_marker(chats, false, badge, 0, 0, 0, false), NavMarker::Count(6));
+        assert_eq!(nav_marker(chats, true, badge, 0, 0, 0, false), NavMarker::Count(6));
+    }
+
+    #[test]
+    fn nav_badge_disc_keeps_the_digit_whole() {
+        // The badge family seat: 20 pt tall and at least as
+        // wide, 6 pt side padding, and the caption line
+        // height inside the pill, so the digit's line box
+        // is never shrunk by the flex seat and clipped.
+        let theme = Theme::dark();
+        assert_eq!(theme.type_scale.caption, 12.0);
+        assert_eq!(theme.type_scale.leading_caption, 16.0);
+        assert!(theme.type_scale.leading_caption < 20.0);
+        assert_eq!(theme.spacing.s1_5, 6.0);
+        let source = include_str!("shell.rs");
+        let start = source.find("fn badge_disc").expect("badge disc paints");
+        let end = source[start..]
+            .find("#[cfg(test)]")
+            .map(|offset| start + offset)
+            .expect("tests follow the badge disc");
+        let disc = &source[start..end];
+        assert!(disc.contains(".min_w(px(20.0))"), "{disc}");
+        assert!(disc.contains(".h(px(20.0))"), "{disc}");
+        assert!(disc.contains(".px(px(theme.spacing.s1_5))"), "{disc}");
+        assert!(
+            disc.contains(".line_height(px(theme.type_scale.leading_caption))"),
+            "{disc}"
+        );
+        assert!(!disc.contains("18.0"), "no 18 pt seat: {disc}");
+        // Two digits and the capped form grow past the
+        // minimum width on the padding alone; the rail
+        // anchor hangs the pill 6 pt past the 40 pt seat
+        // centred in the 64 pt rail, so even the capped
+        // form ends inside the rail.
+        assert!(disc.contains("\"99+\""), "{disc}");
+        let rail_right = (theme.layout.rail - 40.0) / 2.0 + 40.0 + 6.0;
+        assert_eq!(rail_right, 58.0);
+        assert!(rail_right < theme.layout.rail);
+        // The dot carries no digit and keeps its seat:
+        // 10 pt flush with the rail button's corner.
+        let start = source.find("fn nav_button").expect("rail button paints");
+        let end = source[start..]
+            .find("fn bottom_bar")
+            .map(|offset| start + offset)
+            .expect("bottom bar follows the rail button");
+        let button = &source[start..end];
+        assert!(button.contains(".size(px(10.0))"), "{button}");
+        assert!(button.contains(".top(px(-6.0)).right(px(-6.0))"), "{button}");
+        // The focus ring is a child overlay painted before
+        // the pill, never the button border: GPUI paints an
+        // element border after its children, so the ring
+        // band covered the digit where it crosses the seat
+        // edge and the count stood in fragments on the
+        // focused stop. The borderless seat also keeps the
+        // pill anchor at its named 6 pt overhang instead
+        // of shifting in by the border width while focused.
+        assert!(
+            !button.contains("button.border_2()"),
+            "no border on the seat itself: {button}"
+        );
+        let ring = button
+            .find(".border_color(colors.focus_ring.gpui())")
+            .expect("focus ring paints");
+        let pill = button.find("badge_disc(theme, count)").expect("count pill paints");
+        assert!(ring < pill, "ring under the pill: {button}");
+        assert!(button.contains(".size_full()"), "{button}");
+        // The profile disc at the rail foot carries the same
+        // construction: the ring is its first child overlay
+        // under the avatar, never the disc border, so the
+        // ring band never paints over the avatar and the
+        // tooltip anchor keeps its named seat, focused or
+        // not, instead of shifting in by the border width.
+        let start = source.find("fn rail(").expect("rail paints");
+        let end = source[start..]
+            .find("fn nav_button")
+            .map(|offset| start + offset)
+            .expect("nav button follows the rail");
+        let rail = &source[start..end];
+        assert!(
+            !rail.contains("disc.border_2()"),
+            "no border on the profile disc itself: {rail}"
+        );
+        let ring = rail
+            .find(".border_color(colors.focus_ring.gpui())")
+            .expect("profile focus ring paints");
+        let avatar = rail.find("crate::avatar::element(").expect("avatar paints");
+        assert!(ring < avatar, "ring under the avatar: {rail}");
+        assert!(rail.contains(".size_full()"), "{rail}");
+    }
+
+    #[test]
     fn picture_preparation_crops_square_and_caps_the_size() {
         let png = |width: u32, height: u32| {
             let img = image::RgbaImage::from_pixel(width, height, image::Rgba([1, 2, 3, 255]));
@@ -46131,6 +56475,44 @@ mod tests {
     }
 
     #[test]
+    fn jpeg_exif_orientation_reads_both_byte_orders_and_refuses_torn_bytes() {
+        // One APP1 Exif segment, IFD0 with the single
+        // orientation entry, built in each byte order.
+        let jpeg = |little: bool, value: u16| {
+            let u16b = |v: u16| if little { v.to_le_bytes() } else { v.to_be_bytes() };
+            let u32b = |v: u32| if little { v.to_le_bytes() } else { v.to_be_bytes() };
+            let mut tiff = Vec::new();
+            tiff.extend_from_slice(if little { b"II" } else { b"MM" });
+            tiff.extend_from_slice(&u16b(42));
+            tiff.extend_from_slice(&u32b(8));
+            tiff.extend_from_slice(&u16b(1));
+            tiff.extend_from_slice(&u16b(0x0112));
+            tiff.extend_from_slice(&u16b(3));
+            tiff.extend_from_slice(&u32b(1));
+            tiff.extend_from_slice(&u16b(value));
+            tiff.extend_from_slice(&[0, 0]);
+            tiff.extend_from_slice(&u32b(0));
+            let mut out = vec![0xff, 0xd8, 0xff, 0xe1];
+            let len = u16::try_from(tiff.len() + 8).unwrap();
+            out.extend_from_slice(&len.to_be_bytes());
+            out.extend_from_slice(b"Exif\0\0");
+            out.extend_from_slice(&tiff);
+            out.extend_from_slice(&[0xff, 0xd9]);
+            out
+        };
+        assert_eq!(jpeg_exif_orientation(&jpeg(true, 6)), Some(6));
+        assert_eq!(jpeg_exif_orientation(&jpeg(false, 8)), Some(8));
+        assert_eq!(jpeg_exif_orientation(&jpeg(true, 9)), None, "outside 1..=8");
+        assert_eq!(jpeg_exif_orientation(b"not a jpeg"), None);
+        assert_eq!(jpeg_exif_orientation(&jpeg(true, 6)[..10]), None, "torn segment");
+        // A sideways pick stands upright before the crop:
+        // orientation 6 swaps the axes.
+        let img = image::DynamicImage::new_rgb8(900, 300);
+        let stood = upright(img, Some(6));
+        assert_eq!((stood.width(), stood.height()), (300, 900));
+    }
+
+    #[test]
     fn rail_disc_lands_on_the_native_values() {
         assert_eq!(rail_disc(Theme::dark()).hex, 0x34_3535);
         assert_eq!(rail_disc(Theme::light()).hex, 0xef_edea);
@@ -46140,7 +56522,21 @@ mod tests {
         let root = std::env::temp_dir().join(format!("whatnext-gpui-gifs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("saved")).unwrap();
-        std::fs::write(root.join("loop.gif"), b"GIF89a").unwrap();
+        // A whole GIF, frame and trailer included: the
+        // thumbnail source stands only behind frames
+        // inside the animated decode bound, so a bare
+        // header earns no thumbnail.
+        {
+            let file = std::fs::File::create(root.join("loop.gif")).unwrap();
+            let mut encoder = image::codecs::gif::GifEncoder::new(file);
+            let frame = image::Frame::from_parts(
+                image::RgbaImage::new(2, 2),
+                0,
+                0,
+                image::Delay::from_numer_denom_ms(100, 1),
+            );
+            encoder.encode_frame(frame).unwrap();
+        }
         std::fs::write(root.join("clip.mp4"), b"clip").unwrap();
         std::fs::write(root.join("still.png"), b"still").unwrap();
         std::fs::write(root.join("saved").join("deep.webm"), b"deep").unwrap();
@@ -46504,6 +56900,224 @@ mod tests {
         assert_eq!(snapshot.hybrid_qr, None);
     }
 
+    #[test]
+    fn list_sheet_geometry_reads_the_egui_sheet() {
+        // Width: the window less 32, capped at 520,
+        // never negative, a stray measure rests at 0.
+        assert_eq!(list_sheet_width(1200.0), 520.0);
+        assert_eq!(list_sheet_width(400.0), 368.0);
+        assert_eq!(list_sheet_width(20.0), 0.0);
+        assert_eq!(list_sheet_width(f32::NAN), 0.0);
+        // Scroll cap: 60 percent of the height, at
+        // least 160, never past the window less 96.
+        assert!((list_sheet_scroll_max_height(1000.0) - 600.0).abs() < 0.01);
+        assert!((list_sheet_scroll_max_height(800.0) - 480.0).abs() < 0.01);
+        assert_eq!(list_sheet_scroll_max_height(200.0), 104.0);
+        assert_eq!(list_sheet_scroll_max_height(f32::NAN), 0.0);
+    }
+
+    #[test]
+    fn list_sheet_phase_fades_on_the_egui_springs_and_interrupts() {
+        // The entrance starts faded, rises on the
+        // snappy spring and settles open.
+        let enter = ListSheetPhase::enter(10.0);
+        assert_eq!(enter.progress(10.0), 0.0);
+        let mid = enter.progress(10.08);
+        assert!(mid > 0.3 && mid < 1.0, "mid-entrance {mid}");
+        assert!(!enter.done(10.08));
+        assert!(enter.done(10.6), "the entrance settles");
+        assert!(enter.progress(10.6) > 0.999);
+        // Closing mid-entrance retargets to the exit
+        // spring from the standing value and velocity:
+        // no jump at the flip, then the fade falls and
+        // settles closed.
+        let exit = enter.retarget(10.08, 0.0);
+        assert!((exit.state_at(10.08).0 - enter.state_at(10.08).0).abs() < 1e-9);
+        assert!((exit.state_at(10.08).1 - enter.state_at(10.08).1).abs() < 1e-9);
+        assert!(exit.progress(10.16) < exit.progress(10.08));
+        assert!(exit.done(10.6), "the exit settles");
+        assert!(exit.progress(10.6) < 0.001);
+        // Reopening mid-exit retargets back the same
+        // way, momentum kept, and settles open again.
+        let reopened = exit.retarget(10.16, 1.0);
+        assert!((reopened.state_at(10.16).0 - exit.state_at(10.16).0).abs() < 1e-9);
+        assert!((reopened.state_at(10.16).1 - exit.state_at(10.16).1).abs() < 1e-9);
+        assert!(reopened.progress(10.24) > reopened.progress(10.16));
+        assert!(reopened.done(10.9), "the reopen settles");
+        assert!(reopened.progress(10.9) > 0.999);
+        // A close from rest exits on the exit spring:
+        // still fading at the WA 0.15 s exit span,
+        // settled shortly after, never a cut.
+        let resting_exit = enter.retarget(11.0, 0.0);
+        assert_eq!(resting_exit.progress(11.0), 1.0);
+        let at_span = resting_exit.progress(11.15);
+        assert!(at_span > 0.0 && at_span < 0.2, "exit span {at_span}");
+        assert!(resting_exit.done(11.6));
+        // The backdrop alpha rides the phase with the
+        // egui truncation, clamped at both ends.
+        assert_eq!(list_sheet_backdrop_alpha(217, 1.0), 217);
+        assert_eq!(list_sheet_backdrop_alpha(217, 0.5), 108);
+        assert_eq!(list_sheet_backdrop_alpha(128, 0.0), 0);
+        assert_eq!(list_sheet_backdrop_alpha(128, f32::NAN), 0);
+        assert_eq!(list_sheet_backdrop_alpha(128, 2.0), 128);
+    }
+
+    /// Batch 130 list sheet: the demo list message's
+    /// opener opens the selection sheet and answers
+    /// nothing, cancel answers nothing, a pick inside
+    /// the sheet answers with that row, and a pick
+    /// after a chat switch or past the rows answers
+    /// nothing. Buttons still answer on the tap.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn list_opener_opens_the_sheet_and_only_a_pick_answers() {
+        with_headless_shell(|shell, cx| {
+            shell.destination = Destination::Chats;
+            shell.open_chat = Some(ChatId(2));
+            let standing = shell.model().messages_for(ChatId(2)).len();
+            // The opener opens the sheet bound to the
+            // chat and dispatches nothing.
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(17)),
+                cx,
+            );
+            assert_eq!(
+                shell.msg_choice,
+                Some(MsgChoice::ListPick { chat_id: ChatId(2), message_id: MessageId(17) })
+            );
+            assert_eq!(shell.model().messages_for(ChatId(2)).len(), standing);
+            // Cancel closes and dispatches nothing.
+            shell.close_msg_choice(cx);
+            assert_eq!(shell.msg_choice, None);
+            assert_eq!(shell.model().messages_for(ChatId(2)).len(), standing);
+            // A stale direct choice for the list lands
+            // on the sheet too, never on the wire.
+            shell.on_conversation_action(
+                ConversationAction::InteractiveChoice(MessageId(17), 0),
+                cx,
+            );
+            assert_eq!(
+                shell.msg_choice,
+                Some(MsgChoice::ListPick { chat_id: ChatId(2), message_id: MessageId(17) })
+            );
+            assert_eq!(shell.model().messages_for(ChatId(2)).len(), standing);
+            // The pick answers with the second row,
+            // quoted on the list message.
+            shell.on_msg_choice_pick(1, cx);
+            assert_eq!(shell.msg_choice, None);
+            {
+                let messages = shell.model().messages_for(ChatId(2));
+                let echo = messages.last().expect("the pick files its echo");
+                assert_eq!(echo.body, "Lake loop");
+                assert_eq!(echo.reply_to, Some(MessageId(17)));
+            }
+            // A pick after a chat switch dispatches
+            // nothing and closes the sheet.
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(17)),
+                cx,
+            );
+            assert!(shell.msg_choice.is_some());
+            shell.open_chat = Some(ChatId(1));
+            shell.on_msg_choice_pick(0, cx);
+            assert_eq!(shell.msg_choice, None);
+            assert_eq!(shell.model().messages_for(ChatId(2)).len(), standing + 1);
+            // A pick past the rows dispatches nothing.
+            shell.open_chat = Some(ChatId(2));
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(17)),
+                cx,
+            );
+            shell.on_msg_choice_pick(9, cx);
+            assert_eq!(shell.msg_choice, None);
+            assert_eq!(shell.model().messages_for(ChatId(2)).len(), standing + 1);
+            // A buttons message and a missing message
+            // open no sheet.
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(16)),
+                cx,
+            );
+            assert_eq!(shell.msg_choice, None);
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(999_999)),
+                cx,
+            );
+            assert_eq!(shell.msg_choice, None);
+            // Buttons still answer on the tap itself.
+            shell.on_conversation_action(
+                ConversationAction::InteractiveChoice(MessageId(16), 0),
+                cx,
+            );
+            {
+                let messages = shell.model().messages_for(ChatId(2));
+                let echo = messages.last().expect("the button files its echo");
+                assert_eq!(echo.body, "Book it");
+                assert_eq!(echo.reply_to, Some(MessageId(16)));
+            }
+        });
+    }
+
+    /// Batch 131 list sheet exit: closing fades the
+    /// sheet out from its snapshot after the choice
+    /// clears, reopening mid-exit retargets the phase
+    /// back to open, a settled exit paints nothing,
+    /// and with animation off the sheet cuts whole.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn list_sheet_exit_fades_from_the_snapshot_and_reopens() {
+        with_headless_shell(|shell, cx| {
+            shell.destination = Destination::Chats;
+            shell.open_chat = Some(ChatId(2));
+            let theme = Theme::dark();
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(17)),
+                cx,
+            );
+            assert!(shell.msg_choice_overlay(theme, cx).is_some());
+            assert!(shell.list_sheet_snapshot.is_some());
+            let enter = shell.list_sheet_phase.expect("the entrance stands");
+            assert_eq!(enter.target, 1.0);
+            // Dismissal clears the choice at once and
+            // the snapshot keeps painting the exit.
+            shell.close_msg_choice(cx);
+            assert_eq!(shell.msg_choice, None);
+            assert!(shell.msg_choice_overlay(theme, cx).is_some());
+            let exit = shell.list_sheet_phase.expect("the exit stands");
+            assert_eq!(exit.target, 0.0);
+            // Reopening mid-exit retargets back to
+            // open instead of restarting the fade.
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(17)),
+                cx,
+            );
+            assert!(shell.msg_choice_overlay(theme, cx).is_some());
+            let reopened = shell.list_sheet_phase.expect("the reopen stands");
+            assert_eq!(reopened.target, 1.0);
+            // A settled exit clears the snapshot and
+            // paints nothing.
+            shell.close_msg_choice(cx);
+            assert!(shell.msg_choice_overlay(theme, cx).is_some());
+            let settled = shell.list_sheet_now() - 10.0;
+            shell.list_sheet_phase =
+                Some(ListSheetPhase::spring_to(settled, 1.0, 0.0, 0.0));
+            assert!(shell.msg_choice_overlay(theme, cx).is_none());
+            assert!(shell.list_sheet_snapshot.is_none());
+            assert!(shell.list_sheet_phase.is_none());
+            // Animation off: the sheet lands in its
+            // end state on the same frame, no fade.
+            shell.settings_state.animations = false;
+            shell.on_conversation_action(
+                ConversationAction::OpenListSheet(MessageId(17)),
+                cx,
+            );
+            assert!(shell.msg_choice_overlay(theme, cx).is_some());
+            assert!(shell.list_sheet_phase.is_none());
+            shell.close_msg_choice(cx);
+            assert!(shell.msg_choice_overlay(theme, cx).is_none());
+            assert!(shell.list_sheet_snapshot.is_none());
+        });
+    }
+
     /// Batch 41 media lane: the gallery item delete
     /// opens the delete forms dialog instead of deleting
     /// on the menu tap, bound to the item's own chat
@@ -46576,6 +57190,62 @@ mod tests {
             assert!(
                 picked.iter().all(|id| !shell.media_items().iter().any(|item| item.id == *id)),
                 "the armed tap deletes the pick"
+            );
+        });
+    }
+
+    /// A tombstone pick clears locally: Delete for
+    /// everyone stays refused on a message already
+    /// deleted for everyone, while Delete for me
+    /// still deletes it through the port.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn tombstone_delete_for_me_clears_and_everyone_refuses() {
+        with_headless_shell(|shell, cx| {
+            let (chat_id, message_id) = shell
+                .model()
+                .chats()
+                .iter()
+                .filter(|chat| !chat.is_channel())
+                .find_map(|chat| {
+                    shell
+                        .model()
+                        .messages_for(chat.id)
+                        .into_iter()
+                        .find(|message| message.sender == Sender::Me && !message.deleted)
+                        .map(|message| (chat.id, message.id))
+                })
+                .expect("demo carries an own message outside a channel");
+            shell.backend.delete_message_for_everyone(message_id).unwrap();
+            shell.drain_backend_events();
+            assert!(
+                shell
+                    .model()
+                    .messages_for(chat_id)
+                    .iter()
+                    .any(|message| message.id == message_id && message.deleted),
+                "the tombstone stands"
+            );
+            // A stale dialog stacking both forms: the
+            // everyone pick dispatches nothing.
+            shell.msg_choice =
+                Some(MsgChoice::DeleteForms { chat_id, message_id, everyone: true, for_me: true });
+            shell.on_msg_choice_pick(0, cx);
+            assert!(
+                shell
+                    .model()
+                    .messages_for(chat_id)
+                    .iter()
+                    .any(|message| message.id == message_id && message.deleted),
+                "everyone stays refused on the tombstone"
+            );
+            // The for-me pick deletes it for real.
+            shell.msg_choice =
+                Some(MsgChoice::DeleteForms { chat_id, message_id, everyone: true, for_me: true });
+            shell.on_msg_choice_pick(1, cx);
+            assert!(
+                !shell.model().messages_for(chat_id).iter().any(|message| message.id == message_id),
+                "delete for me clears the tombstone"
             );
         });
     }

@@ -30,6 +30,8 @@
 //! | [`StatusUpdate`] | `LiveStatus` (own updates apart from the feed, `own_statuses`) |
 //! | draft | parked per-chat composer text, the egui `chat_drafts` map; no wire command |
 //! | star / reaction write | wire `StarMessage` / `React`, optimistic with failure rollback |
+//! | keep write | wire `KeepMessage` on a disappearing message, optimistic with `KeepFailed` rollback; `MessageKept` from any device settles the model and the archive kept bit |
+//! | expiry sweep | no wire command: the shell's once-a-second drain gate asks the port to sweep disappearing messages whose timer ran out in-session; kept messages stand, due rows leave the model and the archive with their saved downloads and cached playback files, and `MessageDeleted` plus the recomputed chat row announce each removal |
 //! | clear / delete chat | wire `ClearChat` / `DeleteChat`, applied only on the confirming event |
 //! | leave group | wire `LeaveGroup`, optimistic archive with failure rollback |
 //! | status reaction | wire `React` to the status broadcast, optimistic with rollback |
@@ -41,6 +43,7 @@
 //! | status new post | wire `StatusReceived` for an id the feed does not hold yet, `live` false for catch-up stamped before this connection; a redelivery, a media landing and a seen receipt are their own events, never a new post |
 //! | status forward / download | wire `ForwardMessage` / `DownloadMedia` from the broadcast address; the forward is dispatch only, the download settles as `StatusMediaSaved` / `StatusMediaDownloadFailed` named by status; both ride the session protocol cache, so a history-synced status answers the backend's own failure notice instead of a fabricated copy or file |
 //! | channel follow | wire `FollowChannel` / `UnfollowChannel`, optimistic with rollback |
+//! | channel directory | wire `FetchChannelDirectory` (the MEX directory list, or its search while a query stands), paged by cursor and settled by its Fetched/Failed answers; entries file as guest channels so Follow runs the ordinary follow write, and the demo answers its labelled channels landed |
 //! | channel info | wire `FetchChannelInfo`, its `ChannelInfoFetched` answer filed as the admin count and follower sample beside the metadata (creation day on the channel record), the egui dock payload |
 //! | channel create / edit / picture / poll / post edit | wire `CreateChannel`, `UpdateChannelInfo`, `SetChannelPicture`, `CreateChannelPoll`, `EditChannelUpdate`; settled by their answer events, the post edit optimistic with rollback |
 //! | group create | wire `CreateGroup` over the picked direct chats, settled by the answering group upsert (the picked picture then rides `SetGroupPicture`), a wire `Error` settling it failed; the demo files the group at once |
@@ -69,15 +72,17 @@
 //! | live call | wire `StartCall` / `StartGroupCall` / `JoinCallLink` and the in-call controls, adopted on `CallChanged`, settled by their typed answer events; the demo backend refuses, the egui live-mode rule |
 //! | [`Settings`] | own profile (name, About, photo bytes) plus privacy commands |
 //! | `Chat.about` / `Chat.photo` | `FetchContactAbout` / `FetchAvatar` answers (`ContactAbout`, `AvatarBytes`) |
-//! | `Message.media_bytes` | wire media thumbnails, upgraded by the `FetchPhoto` answer (`PhotoBytes`); view-once carries none |
+//! | `Message.media_bytes` | wire media thumbnails, upgraded by the `FetchPhoto` and `FetchSticker` answers (`PhotoBytes`, `StickerBytes`); view-once carries none |
+//! | carousel card picture | wire header thumbnail, upgraded per card by `FetchCarouselCardImage` (`CarouselCardImageBytes`) for a byte-less card whose header reference stands; failure settles on the labelled placeholder |
 //! | `Chat.avatar_seed` | derived from the JID, the egui derivation; the wire carries no seed |
 //! | pairing QR | wire `QrCode` payload, encoded by `backend::qr_matrix` |
 //! | [`SearchHit`] | store `SearchHit`; the date filter narrows by the hit's day, and a blank query with a day reads that day's messages |
 //! | broadcast list | a roster chat of kind Broadcast; the contract carries no create, edit, delete or send for lists, so live writes refuse and only the demo applies them |
 //! | block / disappearing timer | wire `BlockContact` seeded by `Blocklist`, `SetDisappearingTimer` echoed by `DisappearingChanged`; optimistic with failure rollback |
-//! | channel reaction / follower mute / favorite / block | wire `ReactToChannelUpdate`, `SetChannelFollowerMuted`, the roster chat's favorite `ChatAction`, and the JID-generic `BlockContact` on the newsletter address; optimistic with failure rollback |
+//! | channel reaction / follower mute / favorite / block | wire `WatchChannel` armed on stream open with `ChannelCountersUpdated` replacing reaction and poll tallies, `ReactToChannelUpdate`, `SetChannelFollowerMuted`, the roster chat's favorite `ChatAction`, and the JID-generic `BlockContact` on the newsletter address; optimistic with failure rollback |
 //! | typing / presence | wire `SetTyping`, `SetOwnPresence`, `SetPresenceSubscription`, the egui change-only discipline |
-//! | sticker favorites | synced filehashes adopted from `StickerFavoriteChanged` and persisted in the encrypted archive where one stands; the set has no picker tile yet (queued with the sticker fetch seam); device-local pack favorites persist in the slot document and never claim to sync |
+//! | sticker favorites | synced filehashes adopted from `StickerFavoriteChanged` and persisted in the encrypted archive where one stands; the picker's synced favorites and recents tiles resolve them against the archive's by-hash reference read (the session's sticker references where no archive stands) and fetch their bytes by reference (`FetchStickerByRef`, answered by `StickerRefBytes`); device-local pack favorites persist in the slot document and never claim to sync |
+//! | older history | wire `FetchOlderMessages` anchored on the archive's oldest row once the archive stands paged in whole, settled by `HistoryPageFetched` / `HistoryBoundary` / `HistoryFetchFailed`; the fetching and boundary standings paint at the stream top, exhaustion latches in the adapter |
 //! | privacy audience | wire `SetPrivacy` / `SetPrivacyExceptions`, answered by `PrivacyState` with `{category}_exceptions` lists; dispatch first, mirror once the command left |
 //!
 //! Two deliberate differences from the real boundary. First, reads are
@@ -103,11 +108,12 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::avatar::AvatarPhotoBytes;
+use crate::i18n::{self, Locale};
 use crate::model::{
-    Call, Channel, ChannelId, ChannelInfo, ChannelPost, ChannelRole, Chat, ChatFilter, ChatId,
-    ChatKind, Community, CommunityId, DemoModel, EventMessage, EventRsvp, Label, Message,
-    MessageId, MessageReceipt, MessageStatus, PhotoBytes, PinDuration, ReceiptKind, Sender,
-    Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusUpdate,
+    same_reaction, Call, Channel, ChannelId, ChannelInfo, ChannelPost, ChannelRole, Chat,
+    ChatFilter, ChatId, ChatKind, Community, CommunityId, DemoModel, EventMessage, EventRsvp,
+    Label, Message, MessageId, MessageReceipt, MessageStatus, PhotoBytes, PinDuration, ReceiptKind,
+    Sender, Settings, StatusAudience, StatusAudienceMode, StatusId, StatusKind, StatusUpdate,
     MAX_PINNED_CHATS,
 };
 use crate::storage::{ClearOutcome, StorageClear, StorageReport};
@@ -128,7 +134,10 @@ pub enum BackendError {
     UnknownLabel(String),
     /// A send whose body is empty after trimming.
     EmptyMessage,
-    /// A draft the native form refuses, in its wording.
+    /// A draft the native form refuses. The payload is
+    /// the catalog key of the refusal line, never the
+    /// wording itself, so the shell resolves it in the
+    /// standing locale through [`BackendError::localized`].
     Invalid(&'static str),
     /// Pinning beyond [`MAX_PINNED_CHATS`], the native limit.
     PinLimitReached,
@@ -146,6 +155,56 @@ pub enum BackendError {
     StartFailed(String),
 }
 
+impl BackendError {
+    /// The refusal in `locale`, the words the shell
+    /// paints: an [`BackendError::Invalid`] key resolves
+    /// through the catalogs, the pin limit through its
+    /// counted catalog line, and every other refusal
+    /// keeps its [`fmt::Display`] words, which carry no
+    /// catalog line of their own.
+    #[must_use]
+    pub fn localized(&self, locale: Locale) -> String {
+        match self {
+            Self::Invalid(key) => refusal_text(key, locale).to_owned(),
+            Self::PinLimitReached => i18n::tf(
+                "shell.pin_limit",
+                locale,
+                &[("count", &MAX_PINNED_CHATS.to_string())],
+            ),
+            other => other.to_string(),
+        }
+    }
+}
+
+/// One refusal key in `locale`: the central catalog
+/// first, then the four module tables, English behind
+/// either, and the key itself when no table carries it
+/// (visible in development, never a panic), the same
+/// contract as [`i18n::t`]. A refusal may name a key
+/// any table carries, so the search stands here
+/// rather than in one module's facade.
+fn refusal_text(key: &'static str, locale: Locale) -> &'static str {
+    let tables = [
+        (i18n::EN, i18n::ID),
+        (crate::calls::EN, crate::calls::ID),
+        (crate::channels::EN, crate::channels::ID),
+        (crate::communities::EN, crate::communities::ID),
+        (crate::status::EN, crate::status::ID),
+    ];
+    for (en, id) in tables {
+        let table = match locale {
+            Locale::En => en,
+            Locale::Id => id,
+        };
+        for candidate in [table, en] {
+            if let Ok(index) = candidate.binary_search_by(|(name, _)| (*name).cmp(key)) {
+                return candidate[index].1;
+            }
+        }
+    }
+    key
+}
+
 impl fmt::Display for BackendError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -156,7 +215,7 @@ impl fmt::Display for BackendError {
             Self::UnknownCommunity(id) => write!(f, "unknown community {}", id.0),
             Self::UnknownLabel(id) => write!(f, "unknown label {id}"),
             Self::EmptyMessage => write!(f, "message body is empty"),
-            Self::Invalid(what) => write!(f, "{what}"),
+            Self::Invalid(key) => write!(f, "{}", refusal_text(key, Locale::En)),
             Self::PinLimitReached => {
                 write!(f, "at most {MAX_PINNED_CHATS} chats can be pinned")
             }
@@ -290,6 +349,14 @@ pub enum BackendEvent {
     /// A chat appeared or any of its rendered fields changed: flags,
     /// unread count, preview activity, archive or mute state.
     ChatUpserted(Chat),
+    /// The connect-time bot directory answer landed:
+    /// the Meta AI chat this account is offered, or
+    /// `None` when the server offers none and any
+    /// earlier offer clears, the wire `MetaAiOffered`
+    /// whole. The rail entry opens the named chat,
+    /// through the detached slot while no roster row
+    /// stands for it.
+    MetaAiOffered { chat_id: Option<ChatId> },
     /// A group sender's avatar facts moved: bytes
     /// landed, a known-absent answer settled, an
     /// unavailable answer released the loading mark, a
@@ -327,6 +394,11 @@ pub enum BackendEvent {
     /// confirmed back from the wire (`MessagePinChanged`),
     /// or rolled back (`PinFailed`).
     MessagePinChanged { chat_id: ChatId, message_id: MessageId, pinned: bool },
+    /// A disappearing message's kept standing changed,
+    /// by this shell's write, confirmed back from the
+    /// wire (`MessageKept`), or rolled back
+    /// (`KeepFailed`).
+    MessageKeepChanged { chat_id: ChatId, message_id: MessageId, kept: bool },
     /// A message was deleted for everyone: the tombstone
     /// stands (the wire `MessageRevoked`, or this shell's
     /// optimistic revoke). A refused revoke answers
@@ -393,6 +465,10 @@ pub enum BackendEvent {
     StatusChanged(StatusUpdate),
     /// A channel's unread or mute state changed.
     ChannelUpdated(Channel),
+    /// A channel directory page landed or its fetch
+    /// failed; the directory surface repaints from
+    /// [`BackendPort::channel_directory`].
+    ChannelDirectoryChanged,
     /// A community's unread state changed.
     CommunityUpdated(Community),
     /// A channel write settled on the backend: the answer
@@ -467,6 +543,23 @@ pub enum BackendEvent {
     /// optimistic half was rolled back; the message is
     /// the wire's user words for the shell's notice.
     ActionFailed(String),
+    /// One chat's older-history standing moved: a page
+    /// landed (`HistoryPageFetched`, its messages already
+    /// filed through the ordinary upserts ahead of this)
+    /// or the boundary latch moved (`HistoryBoundary`).
+    /// The shell repaints the stream top from
+    /// [`BackendPort::older_history`]; no message rides
+    /// here because the rows already stand in the model.
+    OlderHistoryChanged { chat_id: ChatId },
+    /// An older-history page request ended unanswered
+    /// (the wire `HistoryFetchFailed`): the chat is idle
+    /// again, never latched exhausted, and `message` is
+    /// the backend's user words. Named by chat so the
+    /// shell speaks only for the chat on screen, the
+    /// egui rule; it is not an
+    /// [`BackendEvent::ActionFailed`], so no unrelated
+    /// pending write retires beside it.
+    OlderHistoryFailed { chat_id: ChatId, message: String },
     /// A media download landed on disk (the wire
     /// `MediaSaved`); the path is the shell's notice.
     MediaSaved { message_id: MessageId, path: String },
@@ -553,6 +646,18 @@ pub enum BackendEvent {
     /// A lookup itself failed, in user words; never
     /// reported as not found.
     ContactLookupFailed(String),
+    /// A contact save landed (the wire `ContactSaved`,
+    /// matched to this shell's outstanding save in the
+    /// live adapter; the demo backend answers its local
+    /// save at once). `phone` is the number as dispatched,
+    /// so the shell can continue into the lookup that
+    /// opens the chat, the egui save flow.
+    ContactSaved { phone: String },
+    /// A contact save failed (the wire
+    /// `ContactSaveFailed`, matched the same way), in
+    /// user words; nothing was saved and the form keeps
+    /// its draft.
+    ContactSaveFailed { message: String },
     /// An incoming call is ringing. Accept or reject it
     /// through the port; only one call exists at a time,
     /// so a second offer waits behind the first, the
@@ -751,6 +856,43 @@ pub enum BackendEvent {
     /// [`BackendPort::synced_sticker_favorites`] and
     /// [`BackendPort::local_sticker_favorites`].
     StickerFavoritesChanged,
+    /// The picker's synced sticker tiles moved: a
+    /// by-reference fetch landed or settled failed, or
+    /// a synced recent-sticker removal landed; readers
+    /// repaint from [`BackendPort::synced_stickers`].
+    SyncedStickersChanged,
+}
+
+/// One synced sticker tile in the picker: a favorite or
+/// recent the account sync named by filehash, resolved
+/// against an archived download reference. `bytes` is
+/// the fetched sticker itself once it lands (`None`
+/// while the by-reference fetch stands in flight or
+/// waits its budget turn); a tile whose fetch settled
+/// failed leaves the read whole, the egui row rule, so
+/// no inert placeholder paints.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncedSticker {
+    /// The sticker's filehash, its sync identity.
+    pub filehash: String,
+    /// The fetched sticker bytes, once landed.
+    pub bytes: Option<std::sync::Arc<[u8]>>,
+    /// Whether the by-reference fetch stands in flight.
+    pub fetching: bool,
+}
+
+/// The picker's synced sticker sections, each in the
+/// archive scan's newest-first order: the account's
+/// favorites, and its recents minus the occurrences
+/// the synced removals cover, bounded to a strip. A
+/// sticker both favorite and recent stands in both
+/// sections, the egui sections whole.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SyncedStickers {
+    /// Favorite tiles.
+    pub favorites: Vec<SyncedSticker>,
+    /// Recent tiles.
+    pub recents: Vec<SyncedSticker>,
 }
 
 /// Lifecycle of the one live call, in the terms the
@@ -1042,6 +1184,14 @@ pub struct InvitePreview {
     /// The target is a community rather than a plain
     /// group: the tile wears the rounded square.
     pub community: bool,
+    /// The target's avatar tint seed, derived from its
+    /// wire identity so the preview tile wears the tint
+    /// its roster chat will wear once joined.
+    pub avatar_seed: u8,
+    /// The target's wire address, so the shell can ask
+    /// the sender-avatar funnel for its picture; never
+    /// painted.
+    pub target_jid: String,
 }
 
 /// One global-search hit: the matched message plus the chat context
@@ -1278,8 +1428,8 @@ fn demo_event_standing(fields: &EventDraftFields, canceled: bool) -> EventMessag
     EventMessage {
         name: fields.name.trim().to_owned(),
         description: fields.description.trim().to_owned(),
-        start_time: fields.start_wall_minutes * 60,
-        end_time: fields.end_wall_minutes.map_or(0, |end| end * 60),
+        start_time: fields.start_wall_minutes.saturating_mul(60),
+        end_time: fields.end_wall_minutes.map_or(0, |end| end.saturating_mul(60)),
         start_wall_minutes: fields.start_wall_minutes,
         end_wall_minutes: fields.end_wall_minutes.unwrap_or(0),
         location: fields.location.trim().to_owned(),
@@ -1414,6 +1564,23 @@ pub struct BusinessCategories {
     pub landed: bool,
 }
 
+/// The channel directory as it stands: the fetched
+/// pages in directory order, the failure latch beside
+/// them. A page fetched earlier survives a failed
+/// refresh or next page, the business categories rule;
+/// `has_more` stands only while a next page cursor
+/// does.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ChannelDirectory {
+    pub entries: Vec<Channel>,
+    pub loading: bool,
+    pub failed: Option<String>,
+    /// A fetch has landed at least once.
+    pub landed: bool,
+    /// A next page stands behind the load-more row.
+    pub has_more: bool,
+}
+
 /// One catalog product. Only `id` is guaranteed; the
 /// image bytes ride once the caller-side fetch landed,
 /// and a product with none keeps the neutral tile.
@@ -1523,14 +1690,14 @@ pub(crate) fn validate_quick_reply(
     message: &str,
 ) -> BackendResult<(String, String)> {
     if message.trim().is_empty() {
-        return Err(BackendError::Invalid("Enter a message."));
+        return Err(BackendError::Invalid("business.quick_reply_message_required"));
     }
     let shortcut = shortcut.trim();
     if shortcut.is_empty() {
-        return Err(BackendError::Invalid("Enter a shortcut."));
+        return Err(BackendError::Invalid("business.quick_reply_shortcut_required"));
     }
     if shortcut.chars().any(|c| c == '/' || c.is_whitespace()) {
-        return Err(BackendError::Invalid("Shortcuts can't contain spaces or slashes."));
+        return Err(BackendError::Invalid("business.quick_reply_shortcut_invalid"));
     }
     Ok((shortcut.to_owned(), message.trim().to_owned()))
 }
@@ -1607,7 +1774,7 @@ pub fn is_gpui_slot(id: &str) -> bool {
 /// previous slot's session store by accident.
 #[must_use]
 pub fn next_gpui_slot(taken: &[String]) -> String {
-    let mut n = 2;
+    let mut n = 2usize;
     loop {
         let candidate = format!("gpui-{n}");
         // On a folding file system a taken `GPUI-2`
@@ -1617,7 +1784,7 @@ pub fn next_gpui_slot(taken: &[String]) -> String {
         if !taken.iter().any(|id| same_gpui_slot(id, &candidate)) {
             return candidate;
         }
-        n += 1;
+        n = n.saturating_add(1);
     }
 }
 
@@ -1850,9 +2017,9 @@ pub fn move_stranded_gpui_slot(
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let mut backup = slot_dir.join(format!("stranded-{stamp}"));
-    let mut n = 1;
+    let mut n = 1usize;
     while backup.exists() {
-        n += 1;
+        n = n.saturating_add(1);
         backup = slot_dir.join(format!("stranded-{stamp}-{n}"));
     }
     std::fs::create_dir_all(&backup)?;
@@ -1887,7 +2054,7 @@ pub fn live_key_decision(
         Ok(key) => Ok(key),
         Err(_) if fake => Ok([0; 32]),
         Err(error) => Err(format!(
-            "whatNext could not unlock your saved chats, so it did not connect. \
+            "WhatNext could not unlock your saved chats, so it did not connect. \
              The unlock key stored on this device could not be read ({error}). \
              Nothing was changed. Make the key available again (the key file \
              in the app data folder, or unlock your keyring) and try connecting again."
@@ -1910,13 +2077,37 @@ pub fn live_launch_decision(whatsapp_feature: bool) -> Result<(), String> {
     if whatsapp_feature {
         Ok(())
     } else {
-        Err("This build of whatNext does not include a real WhatsApp session, \
+        Err("This build of WhatNext does not include a real WhatsApp session, \
              so it did not connect and no demo data stands in for your account. \
              Build with the whatsapp feature for a live session, or run with \
              --demo for the demo shell."
             .to_owned())
     }
 }
+
+/// One chat's older-history standing as the stream top
+/// paints it, the egui history latch read whole.
+/// `fetching` stands only while a page request is
+/// outstanding with the phone, so the loading row never
+/// paints without a fetch behind it; `boundary` stands
+/// while the phone holds messages older than the loaded
+/// window and the history is not exhausted, so the
+/// native boundary pill paints. Exhaustion itself is
+/// adapter state, not paint: it clears `boundary` and
+/// refuses later requests.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct OlderHistoryState {
+    /// A page request is outstanding with the phone.
+    pub fetching: bool,
+    /// Older messages remain on the phone.
+    pub boundary: bool,
+}
+
+/// How many carousel card pictures one shown-row ask
+/// dispatches at most: one full painted carousel, so
+/// a rebuild over a long carousel history queues a
+/// bounded batch and the next ask takes the rest.
+pub const CAROUSEL_CARD_FETCH_BUDGET: usize = 10;
 
 /// The contract every GPUI surface is sliced against.
 ///
@@ -1957,6 +2148,40 @@ pub trait BackendPort {
     /// JIDs), the live adapter answers from its roster.
     fn chat_id_for_jid(&self, _jid: &str) -> Option<ChatId> {
         None
+    }
+
+    /// The detached slot standing, when one does: a
+    /// chat the conversation opens while the roster
+    /// never renders it, the egui `detached_chat`. The
+    /// live adapter files the offered Meta AI chat
+    /// here on its first rail open; a backend with no
+    /// offer stands none.
+    fn detached_chat(&self) -> Option<Chat> {
+        None
+    }
+
+    /// The Meta AI chat the rail entry opens and reads
+    /// selected against, the egui `meta_ai_chat_id`:
+    /// the bot the directory offered this account, or
+    /// a bot chat already standing in the roster. The
+    /// default answers the roster half alone, which
+    /// is the whole answer for a backend no directory
+    /// ever offers a bot to; the live adapter answers
+    /// the offer first.
+    fn meta_ai_chat_id(&self) -> Option<ChatId> {
+        self.roster_chats().iter().find(|chat| chat.meta_ai).map(|chat| chat.id)
+    }
+
+    /// Opens the Meta AI chat from the rail entry and
+    /// answers its id, the egui `open_meta_ai_chat`:
+    /// a roster bot opens in place, an offered chat
+    /// never opened takes the detached slot until its
+    /// first messages land it in the roster, and no
+    /// offer beside no roster bot answers `None` so
+    /// the click is an honest no-op. The default is
+    /// the roster answer whole.
+    fn open_meta_ai_chat(&mut self) -> Option<ChatId> {
+        self.meta_ai_chat_id()
     }
 
     /// Rail badge count: unread outside the archive, muted excluded.
@@ -2033,6 +2258,28 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("remove contact"))
     }
 
+    /// Saves one contact under a name, the new-contact
+    /// form's Save: the live adapter dispatches the wire
+    /// `SaveContact` (the contact app-state mutation the
+    /// official clients write, `save_on_primary` also
+    /// landing it in the phone's address book) and only
+    /// its matching answer settles the form, through
+    /// [`BackendEvent::ContactSaved`] or
+    /// [`BackendEvent::ContactSaveFailed`], the removal's
+    /// pending rule. The demo backend keeps the save in
+    /// its local saved set and answers at once; it
+    /// invents no chat and no lookup answer behind it.
+    /// The default refuses.
+    fn save_contact(
+        &mut self,
+        _phone: &str,
+        _full_name: &str,
+        _first_name: &str,
+        _save_on_primary: bool,
+    ) -> BackendResult<()> {
+        Err(BackendError::Unsupported("save contact"))
+    }
+
     /// Sets a chat's disappearing-messages timer in
     /// seconds (0 off). The live adapter sends the wire
     /// `SetDisappearingTimer` first, applies optimistically,
@@ -2088,6 +2335,34 @@ pub trait BackendPort {
         Vec::new()
     }
 
+    /// The picker's synced sticker tiles as they stand:
+    /// favorites and recents resolved against the
+    /// archived references, landed bytes aboard, failed
+    /// fetches left out. A pure read of the standing
+    /// resolution; [`BackendPort::request_synced_stickers`]
+    /// refreshes it and asks for the missing bytes. The
+    /// demo backend syncs no stickers, so the default
+    /// is empty.
+    fn synced_stickers(&self) -> SyncedStickers {
+        SyncedStickers::default()
+    }
+
+    /// Resolves the synced sticker tiles and asks for
+    /// the bytes they still miss, the egui synced
+    /// sections' fetch plan: `refresh` re-reads the
+    /// by-hash reference scan (the picker opening rule,
+    /// once per opening, never per frame), and the
+    /// by-reference fetches (`FetchStickerByRef`) plan
+    /// under a small in-flight budget the settle of
+    /// each fetch refills through a later call with
+    /// `refresh` false. A landed, in-flight or failed
+    /// tile is never re-asked this session. The demo
+    /// backend has no synced stickers, so the default
+    /// is a no-op.
+    fn request_synced_stickers(&mut self, _refresh: bool) -> BackendResult<()> {
+        Ok(())
+    }
+
     /// This device's local sticker-pack favorites, by
     /// the picker's stable path-hash id. Device-local by
     /// construction and persisted in the slot document;
@@ -2138,6 +2413,22 @@ pub trait BackendPort {
 
     /// Messages of one chat, oldest first.
     fn messages(&self, chat_id: ChatId) -> BackendResult<Vec<Message>>;
+
+    /// Every cached message of the roster chats, the
+    /// snapshot assembly read: grouped by roster
+    /// order, oldest first inside a chat, messages
+    /// of a chat off the roster left out. The
+    /// default asks chat by chat; a backend whose
+    /// per-chat read scans its whole cache answers
+    /// in one cache pass instead, or assembly pays
+    /// roster-times-cache before the clone it
+    /// feeds even starts.
+    fn all_messages(&self, chats: &[Chat]) -> Vec<Message> {
+        chats
+            .iter()
+            .flat_map(|chat| self.messages(chat.id).unwrap_or_default())
+            .collect()
+    }
 
     /// Pages one chat's whole archived history into the
     /// cache, the egui `page_chat_fully`: a jump target
@@ -2312,6 +2603,34 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("vote poll"))
     }
 
+    /// Answers a received buttons, list or carousel
+    /// message with the choice at flat index `choice`
+    /// (buttons in wire order, list rows in section
+    /// order, carousel labels card by card). Live
+    /// dispatches the wire `SendInteractiveResponse`
+    /// naming the choice's wire id, the message's
+    /// flavor and the button's wire index, and files
+    /// the minted `Sending` echo as text carrying the
+    /// label and quoting the original, the egui
+    /// answer whole; `MessageSent` settles it and
+    /// `MessageSendFailed` marks it Failed, its retry
+    /// re-dispatching the answer from the retained
+    /// record. A choice carrying no wire id (a
+    /// carousel label, an id-less button or row)
+    /// falls back to a plain text send of the label
+    /// quoting the original, never an invented id.
+    /// An action button (link, call, copy) is the
+    /// shell's to perform and refuses here. The
+    /// demo files the same echo at once. Returns the
+    /// echo's id. The default refuses.
+    fn answer_interactive(
+        &mut self,
+        _id: MessageId,
+        _choice: usize,
+    ) -> BackendResult<MessageId> {
+        Err(BackendError::Unsupported("answer interactive"))
+    }
+
     /// Answers an event, or updates my extra-guest
     /// count with a Going answer (the wire carries the
     /// count with the response; there is no separate
@@ -2352,8 +2671,7 @@ pub trait BackendPort {
     /// files the `Sending` echo under that id; the demo
     /// backend files the kind the model carries (photo,
     /// video, GIF and sticker as image, document and
-    /// audio file as document, the model having no video,
-    /// sticker or audio-file kind yet) with the caption
+    /// audio file as their own kinds) with the caption
     /// or file name as its body. An empty payload
     /// refuses. The default refuses.
     fn send_media(&mut self, _chat_id: ChatId, _media: &OutgoingMedia) -> BackendResult<MessageId> {
@@ -2554,6 +2872,22 @@ pub trait BackendPort {
         Err(BackendError::Unsupported("star write"))
     }
 
+    /// Keeps or un-keeps a disappearing message. The
+    /// live adapter sends the wire `KeepMessage`
+    /// command exactly as the egui app builds it (the
+    /// group author named, my own and direct-chat
+    /// targets unnamed) and applies the write
+    /// optimistically; a wire `KeepFailed` rolls it
+    /// back to the last confirmed value and speaks
+    /// through `ActionFailed`. A message carrying no
+    /// expiry, or view-once media, refuses: there is
+    /// nothing for a keep to exempt. Setting the
+    /// standing value is a no-op. The default refuses;
+    /// both shipped backends implement it.
+    fn set_message_kept(&mut self, _id: MessageId, _kept: bool) -> BackendResult<()> {
+        Err(BackendError::Unsupported("keep write"))
+    }
+
     /// Sets or clears (`None`) my reaction on a message.
     /// The live adapter sends the wire `React` command
     /// exactly as the egui app builds it (empty emoji
@@ -2629,6 +2963,19 @@ pub trait BackendPort {
     /// honest empty page.
     fn broadcast_lists(&self) -> Vec<BroadcastListInfo> {
         Vec::new()
+    }
+
+    /// Whether broadcast list writes can land at all.
+    /// The linked-device contract carries no create,
+    /// edit, delete or send for lists, so live stands
+    /// false and the shell states that at the door
+    /// instead of walking the recipient picker to a
+    /// refusal at Save; the demo applies writes
+    /// locally and stands true. The default is false:
+    /// a port that cannot write must not offer the
+    /// flow.
+    fn broadcast_write_available(&self) -> bool {
+        false
     }
 
     /// Creates a broadcast list from picked recipient
@@ -2770,7 +3117,8 @@ pub trait BackendPort {
     /// The standing status-privacy record, or `None`
     /// while no audience has been observed yet, which is
     /// not an all-contacts answer: the surface paints
-    /// the contacts default and the fetch below asks.
+    /// unavailable, offers no write, and the fetch below
+    /// asks.
     /// The demo record stands from the start.
     fn status_audience(&self) -> Option<StatusAudience> {
         None
@@ -3965,6 +4313,38 @@ pub trait BackendPort {
     /// flight is refused, never queued over it.
     fn update_settings(&mut self, settings: Settings) -> BackendResult<()>;
 
+    /// Sweeps disappearing messages whose timer has
+    /// run out at `now` (unix seconds) out of the
+    /// standing model, in-session and without a
+    /// restart, the egui expiry pass: a kept message
+    /// stands past its timer, a due unkept message
+    /// leaves the model (and the archive, where one
+    /// stands) with its saved download and cached
+    /// playback file, and each removal queues the ordinary
+    /// [`BackendEvent::MessageDeleted`] beside the
+    /// recomputed chat row, so the shell's deletion
+    /// routing closes whatever named the message.
+    /// Answers whether anything was swept. The shell
+    /// asks at most once a second from its drain, and
+    /// an implementation whose next deadline stands
+    /// in the future answers from that deadline
+    /// alone, never a scan per frame. The default
+    /// holds no disappearing messages and sweeps
+    /// nothing.
+    fn sweep_expired_messages(&mut self, _now: i64) -> bool {
+        false
+    }
+
+    /// The next second an unkept message expires, when
+    /// the backend knows one stands: the shell's
+    /// idle wake arms against it instead of waking
+    /// every second to ask. `None` names no known
+    /// deadline, never a promise that none can land;
+    /// the sweep itself stays the authority.
+    fn next_expiry_at(&self) -> Option<i64> {
+        None
+    }
+
     /// Takes every queued event, oldest first. The shell drains once
     /// per frame and routes each event to the surfaces it touches.
     fn drain_events(&mut self) -> Vec<BackendEvent>;
@@ -4105,8 +4485,9 @@ pub trait BackendPort {
     /// an answered or in-flight chat is skipped, and the
     /// answers land on the chat rows themselves (`about`,
     /// `photo`) with a [`BackendEvent::ChatUpserted`]. The
-    /// demo backend carries its demo About and photo in
-    /// the model already, so the default is a no-op; the
+    /// demo backend carries its demo About in the model
+    /// already and no profile photo fixture, so the
+    /// default is a no-op; the
     /// live adapter sends `FetchContactAbout` and
     /// `FetchAvatar` per chat, never a bulk roster fetch
     /// (the egui picker's rule: only rows actually shown
@@ -4157,9 +4538,11 @@ pub trait BackendPort {
     /// landed, or failed fetch is skipped, never re-asked
     /// per paint (the egui `ensure_photo_fetch` rule), and
     /// view-once photos are never fetched at all. The
-    /// demo backend carries its labelled demo bytes in
-    /// the model already, so the default is a no-op; the
-    /// live adapter sends the wire `FetchPhoto` per
+    /// demo photo carries its labelled thumbnail
+    /// fixture in that same field and no fuller bytes
+    /// stand behind it, so the default is a no-op; the
+    /// live adapter sends the wire
+    /// `FetchPhoto` per
     /// message, never a bulk history fetch.
     fn request_photo_bytes(&mut self, _ids: &[MessageId]) -> BackendResult<()> {
         Ok(())
@@ -4175,16 +4558,95 @@ pub trait BackendPort {
         Ok(())
     }
 
+    /// Asks the backend for the full display bytes of the
+    /// named sticker messages, the rows a conversation is
+    /// about to paint. The wire still frame already rides
+    /// on [`Message::media_bytes`], so this fetch upgrades
+    /// it to the sticker itself; the answer replaces
+    /// `media_bytes` on the message. Fetch-once per
+    /// message, the egui `ensure_sticker_fetch` rule: an
+    /// in-flight, landed, or failed fetch is skipped, a
+    /// Lottie sticker is never fetched (its bytes are
+    /// animation JSON and the still frame stands), and
+    /// view-once stickers are never fetched at all. The
+    /// demo sticker carries its labelled fixture already,
+    /// so the default is a no-op; the live adapter sends
+    /// the wire `FetchSticker` per message.
+    fn request_sticker_bytes(&mut self, _ids: &[MessageId]) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Warms the backend's send caches for one chat, the
+    /// egui open rule: a later send then skips the
+    /// preparatory queries it would otherwise pay inline.
+    /// Fire and forget, no answer event stands. The demo
+    /// backend has no send caches, so the default is a
+    /// no-op; the live adapter sends the wire
+    /// `WarmChatCache`.
+    fn warm_chat_cache(&mut self, _chat_id: ChatId) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Asks the phone for the next older page of one
+    /// chat's history, the egui scroll-to-top trigger:
+    /// the archive pages in whole first (the open rule
+    /// already did), so the wire anchor is the archive's
+    /// oldest row, never a cache window edge the archive
+    /// stands behind. Answers whether a request actually
+    /// left: a chat already fetching, latched exhausted,
+    /// holding no message to anchor on, or standing as a
+    /// channel (its history pages on server ids through
+    /// its own command) asks nothing and answers false,
+    /// so resting at the top never spams the phone. The
+    /// page lands as ordinary message upserts ahead of
+    /// [`BackendEvent::OlderHistoryChanged`]; a request
+    /// the phone never answers settles as
+    /// [`BackendEvent::OlderHistoryFailed`]. The demo
+    /// holds its whole history already and asks nothing.
+    fn request_older_history(&mut self, _chat_id: ChatId) -> BackendResult<bool> {
+        Ok(false)
+    }
+
+    /// One chat's older-history standing for the stream
+    /// top. The demo never fetches and holds no boundary,
+    /// so the default stands idle.
+    fn older_history(&self, _chat_id: ChatId) -> OlderHistoryState {
+        OlderHistoryState::default()
+    }
+
     /// Asks the backend for the hosted poster frame of
     /// the named video messages whose payload carried
     /// no embedded thumbnail, the rows a conversation
     /// is about to paint. Fetch-once per message, the
     /// egui `ensure_poster_fetch` rule; the answer
     /// lands as the message's poster bytes. View-once
-    /// video never asks. The demo backend's posters
-    /// ride the model already, so the default is a
-    /// no-op.
+    /// video never asks. The demo video carries its
+    /// labelled poster fixture already, so the default
+    /// is a no-op.
     fn request_video_posters(&mut self, _ids: &[MessageId]) -> BackendResult<()> {
+        Ok(())
+    }
+
+    /// Asks the backend for the header pictures of
+    /// the named carousel messages' cards that carry
+    /// no embedded thumbnail, the rows a conversation
+    /// is about to paint. Fetch-once per card, the
+    /// poster rule card by card: an in-flight, landed
+    /// or failed card is skipped, a card with bytes
+    /// or with no fetchable reference is never asked
+    /// about, and one call dispatches at most
+    /// [`CAROUSEL_CARD_FETCH_BUDGET`] cards so a long
+    /// history of carousels never queues unbounded
+    /// downloads behind one rebuild; the rest stand
+    /// idle for the next shown-row ask. The answer
+    /// lands as the card's thumbnail bytes, upgrading
+    /// its labelled placeholder; a failure settles
+    /// the card failed and the placeholder stands.
+    /// The demo answers its fetchable cards with its
+    /// labelled fixture picture; the live adapter
+    /// sends the wire `FetchCarouselCardImage` per
+    /// card.
+    fn request_carousel_card_images(&mut self, _ids: &[MessageId]) -> BackendResult<()> {
         Ok(())
     }
 
@@ -4235,6 +4697,28 @@ pub trait BackendPort {
         None
     }
 
+    /// The channel directory as it stands.
+    fn channel_directory(&self) -> ChannelDirectory {
+        ChannelDirectory::default()
+    }
+
+    /// Asks for one channel directory page: the first
+    /// page (or its retry, or a fresh search) with
+    /// `more` false, the page behind the load-more
+    /// cursor with `more` true. `query` is the directory
+    /// search text; blank asks for the unfiltered list.
+    /// A page already in flight for the same ask is not
+    /// asked twice. The demo answers its labelled
+    /// channels at once, so its request is a no-op over
+    /// the landed directory it already carries.
+    fn request_channel_directory(
+        &mut self,
+        _query: Option<&str>,
+        _more: bool,
+    ) -> BackendResult<()> {
+        Ok(())
+    }
+
     /// The own identity for the Message yourself row,
     /// `(name, phone)`, when the backend knows it. The
     /// demo account has no number and invents none.
@@ -4270,8 +4754,18 @@ pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(
     now: Option<i64>,
 ) -> DemoModel {
     let chats = backend.roster_chats();
-    let messages: Vec<Message> =
-        chats.iter().flat_map(|chat| backend.messages(chat.id).unwrap_or_default()).collect();
+    let detached_chat = backend.detached_chat();
+    let mut messages: Vec<Message> = backend.all_messages(&chats);
+    // The detached slot's messages ride the snapshot
+    // beside the roster's: `all_messages` answers the
+    // roster alone, so a send filed into the slot
+    // before its first wire landing would otherwise
+    // vanish from the conversation it was typed in.
+    if let Some(detached) = &detached_chat {
+        if !chats.iter().any(|chat| chat.id == detached.id) {
+            messages.extend(backend.messages(detached.id).unwrap_or_default());
+        }
+    }
     let statuses = backend.statuses();
     let channels = backend.channels();
     let communities = backend.communities();
@@ -4286,7 +4780,7 @@ pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(
             .max()
             .unwrap_or(0)
     });
-    DemoModel::from_parts(
+    let mut model = DemoModel::from_parts(
         chats,
         messages,
         statuses,
@@ -4298,7 +4792,10 @@ pub(crate) fn assemble_snapshot<B: BackendPort + ?Sized>(
         backend.settings(),
         backend.drafts(),
         now,
-    )
+    );
+    model.set_detached_chat(detached_chat);
+    model.set_meta_ai_chat_id(backend.meta_ai_chat_id());
+    model
 }
 
 /// The label editor's name rule, shared by both shipped
@@ -4312,14 +4809,14 @@ pub(crate) fn validate_label_name(
 ) -> BackendResult<String> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(BackendError::Invalid("Choose a name for your label."));
+        return Err(BackendError::Invalid("labels.name_required"));
     }
     let folded = name.to_lowercase();
     let taken = labels.iter().any(|label| {
         Some(label.id.as_str()) != draft_id && label.name.trim().to_lowercase() == folded
     });
     if taken {
-        return Err(BackendError::Invalid("This name is in use. Choose a different name."));
+        return Err(BackendError::Invalid("labels.name_in_use"));
     }
     Ok(name.to_owned())
 }
@@ -4359,6 +4856,25 @@ struct DemoBusiness {
 }
 
 impl DemoBusiness {
+    /// No business data at all: both profiles stand
+    /// unasked (Loading, never a fetched answer), so
+    /// a default backend paints no demo shop, catalog
+    /// or quick reply as if it were the account's.
+    fn empty() -> Self {
+        Self {
+            own_profile: BusinessProfileState::Loading,
+            categories: BusinessCategories::default(),
+            catalog: BusinessCatalog::default(),
+            chat_id: None,
+            chat_profile: BusinessProfileState::Loading,
+            chat_catalog: BusinessCatalog::default(),
+            quick_replies: Vec::new(),
+            orders: Vec::new(),
+            order_loads: BTreeMap::new(),
+            next_quick_reply_id: 1,
+        }
+    }
+
     fn demo() -> Self {
         let day = |day: &str, mode: &str, open: Option<u32>, close: Option<u32>| BusinessDayHours {
             day: day.to_owned(),
@@ -4522,6 +5038,17 @@ impl DemoBusiness {
 pub struct DemoBackend {
     model: DemoModel,
     events: Vec<BackendEvent>,
+    /// The next unkept expiry second standing, the
+    /// sweep gate: `0` before the first sweep has
+    /// read the model, `i64::MAX` when no timer
+    /// stands, so a sweep ahead of the deadline is
+    /// one comparison and never a model scan. A
+    /// stale early deadline (a message kept or
+    /// deleted since) costs one scan that recomputes
+    /// it; an unkeep and a send into a disappearing
+    /// chat pull it earlier at once, so it never
+    /// stands late.
+    next_expiry_at: i64,
     /// Minted label ids stay deterministic in demo.
     next_label_id: u64,
     business: DemoBusiness,
@@ -4538,6 +5065,16 @@ pub struct DemoBackend {
     /// stream's one standing post carries no reaction
     /// field of its own.
     channel_reactions: BTreeMap<String, String>,
+    /// The conversation message standing as each owned
+    /// channel's one demo stream post, by channel. The
+    /// stream itself is the channel row's `last_post`
+    /// words; this identity is what lets a conversation
+    /// edit or delete move that post only when it edits
+    /// or deletes the post itself, never an older one.
+    /// A channel-side poll clears it: that post stands
+    /// in the stream with no conversation message behind
+    /// it.
+    channel_stream_posts: BTreeMap<ChannelId, MessageId>,
     /// Demo local sticker favorites; the synced set
     /// stands empty in demo, no account syncs behind it.
     local_sticker_favorites: Vec<u64>,
@@ -4546,11 +5083,38 @@ pub struct DemoBackend {
     /// answers, so Message info paints its sections in
     /// demo through the one port read.
     receipts: BTreeMap<MessageId, Vec<MessageReceipt>>,
+    /// Demo contacts saved through the new-contact form,
+    /// by dispatched number; the save stands locally and
+    /// answers at once, never as a synced account fact.
+    saved_contacts: BTreeMap<String, String>,
 }
 
 impl Default for DemoBackend {
+    /// The empty backend, never the demo dataset: a
+    /// default taken on the live path (the respawn
+    /// stand-in, a reset) must paint no sample chats
+    /// and claim no connection. Demo data stands
+    /// only behind the explicit [`DemoBackend::demo`],
+    /// and `from_model` seeds its demo records only
+    /// for that labelled path, so the default builds
+    /// its empty parts directly instead of routing
+    /// through it.
     fn default() -> Self {
-        Self::demo()
+        Self {
+            model: DemoModel::empty(),
+            events: Vec::new(),
+            next_expiry_at: 0,
+            next_label_id: 1,
+            business: DemoBusiness::empty(),
+            broadcasts: Vec::new(),
+            privacy: BTreeMap::new(),
+            groups: BTreeMap::new(),
+            channel_reactions: BTreeMap::new(),
+            channel_stream_posts: BTreeMap::new(),
+            local_sticker_favorites: Vec::new(),
+            receipts: BTreeMap::new(),
+            saved_contacts: BTreeMap::new(),
+        }
     }
 }
 
@@ -4705,12 +5269,12 @@ impl DemoBackend {
                     MessageReceipt { kind: ReceiptKind::Sent, at_minutes: sent_at, actor: None },
                     MessageReceipt {
                         kind: ReceiptKind::Delivered,
-                        at_minutes: sent_at + 1,
+                        at_minutes: sent_at.saturating_add(1),
                         actor: None,
                     },
                     MessageReceipt {
                         kind: ReceiptKind::Read,
-                        at_minutes: sent_at + 2,
+                        at_minutes: sent_at.saturating_add(2),
                         actor: None,
                     },
                 ],
@@ -4719,14 +5283,17 @@ impl DemoBackend {
         Self {
             model,
             events: vec![BackendEvent::Connected],
+            next_expiry_at: 0,
             next_label_id: 1,
             business,
             broadcasts: Vec::new(),
             privacy,
             groups,
             channel_reactions: BTreeMap::new(),
+            channel_stream_posts: BTreeMap::new(),
             local_sticker_favorites: Vec::new(),
             receipts,
+            saved_contacts: BTreeMap::new(),
         }
     }
 
@@ -4760,6 +5327,7 @@ impl DemoBackend {
         }
         let id =
             self.model.receive_message(chat_id, sender, body).ok_or(BackendError::EmptyMessage)?;
+        self.stamp_send_expiry(chat_id, id);
         if let Some(message) = self.model.last_message(chat_id) {
             self.events.push(BackendEvent::MessageReceived {
                 message: Box::new(message.clone()),
@@ -4784,6 +5352,156 @@ impl DemoBackend {
         }
     }
 
+    /// The words one conversation message stands as in
+    /// a channel stream: its own body or caption when
+    /// it carries one, else its preview label, so a
+    /// caption-less photo, sticker, document or voice
+    /// post still stands in the stream instead of
+    /// blanking it. A view-once post stands by its
+    /// sealed preview label alone; its caption never
+    /// rides the channel row.
+    fn channel_stream_body(message: &crate::model::Message) -> String {
+        if message.view_once || message.body.trim().is_empty() {
+            message.preview()
+        } else {
+            message.body.trim().to_owned()
+        }
+    }
+
+    /// A post the owner sent from the channel roster
+    /// chat's composer lands in the channel stream too:
+    /// the demo stream is the one standing post, so the
+    /// sent message takes that place and the channel
+    /// row repaints, the live snapshot's preview merge
+    /// in demo form. A chat no channel links moves
+    /// nothing.
+    fn note_channel_post(&mut self, chat_id: ChatId, message_id: MessageId) {
+        let Some(body) = self.model.message(message_id).map(Self::channel_stream_body) else {
+            return;
+        };
+        let last_activity = self.model.chat(chat_id).map(|chat| chat.last_activity);
+        let Some(channel) =
+            self.model.channels_mut().iter_mut().find(|channel| channel.chat_id == Some(chat_id))
+        else {
+            return;
+        };
+        channel.last_post = body;
+        if let Some(at) = last_activity {
+            channel.last_activity = at;
+        }
+        let channel_id = channel.id;
+        let snapshot = channel.clone();
+        self.channel_stream_posts.insert(channel_id, message_id);
+        self.events.push(BackendEvent::ChannelUpdated(snapshot));
+    }
+
+    /// A conversation edit moves the stream only when
+    /// the edited message is the post standing in it;
+    /// editing an older post leaves the standing post
+    /// whole, the way the live preview merge reads the
+    /// roster's last message alone.
+    fn note_channel_post_edit(&mut self, chat_id: ChatId, message_id: MessageId) {
+        let Some(channel_id) = self
+            .model
+            .channels()
+            .iter()
+            .find(|channel| channel.chat_id == Some(chat_id))
+            .map(|channel| channel.id)
+        else {
+            return;
+        };
+        if self.channel_stream_posts.get(&channel_id) != Some(&message_id) {
+            return;
+        }
+        self.note_channel_post(chat_id, message_id);
+    }
+
+    /// Deleting the message standing in the stream
+    /// moves the stream back to the owner's previous
+    /// post still standing in the roster chat, or
+    /// clears it when none remains, the live preview
+    /// recompute in demo form. Deleting any other
+    /// message moves nothing.
+    fn note_channel_post_delete(&mut self, chat_id: ChatId, message_id: MessageId) {
+        let Some(channel_id) = self
+            .model
+            .channels()
+            .iter()
+            .find(|channel| channel.chat_id == Some(chat_id))
+            .map(|channel| channel.id)
+        else {
+            return;
+        };
+        if self.channel_stream_posts.get(&channel_id) != Some(&message_id) {
+            return;
+        }
+        let fallback = self
+            .model
+            .messages_for(chat_id)
+            .into_iter()
+            .rev()
+            .find(|message| message.sender == Sender::Me && !message.deleted)
+            .map(|message| (message.id, Self::channel_stream_body(message)));
+        let last_activity = self.model.chat(chat_id).map(|chat| chat.last_activity);
+        let Some(channel) =
+            self.model.channels_mut().iter_mut().find(|channel| channel.id == channel_id)
+        else {
+            return;
+        };
+        match fallback {
+            Some((fallback_id, body)) => {
+                channel.last_post = body;
+                self.channel_stream_posts.insert(channel_id, fallback_id);
+            }
+            None => {
+                channel.last_post.clear();
+                self.channel_stream_posts.remove(&channel_id);
+            }
+        }
+        if let Some(at) = last_activity {
+            channel.last_activity = at;
+        }
+        let snapshot = channel.clone();
+        self.events.push(BackendEvent::ChannelUpdated(snapshot));
+    }
+
+    /// Pulls the sweep deadline earlier to one
+    /// message's expiry: the gate never stands late
+    /// behind a timer that just landed or re-armed.
+    /// A kept message and a message with no timer
+    /// name no deadline.
+    fn note_expiry_candidate(&mut self, expires_at: i64, kept: bool) {
+        if !kept && expires_at > 0 && (self.next_expiry_at == 0 || expires_at < self.next_expiry_at)
+        {
+            self.next_expiry_at = expires_at;
+        }
+    }
+
+    /// Stamps a just-filed demo message with its
+    /// chat's disappearing timer on the wall clock,
+    /// the live echo rule: the demo model's own
+    /// clock is the fixture's, so the stamp reads
+    /// real time here or the sweep would take a
+    /// fresh send at once. A chat with no timer and
+    /// a view-once message stamp nothing.
+    fn stamp_send_expiry(&mut self, chat_id: ChatId, message_id: MessageId) {
+        let secs = self.model.chat(chat_id).map_or(0, |chat| chat.disappearing_secs);
+        if secs == 0 {
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX));
+        if let Some(message) = self.model.message_mut(message_id) {
+            if message.view_once {
+                return;
+            }
+            message.expires_at = now.saturating_add(i64::from(secs));
+            let expires_at = message.expires_at;
+            self.note_expiry_candidate(expires_at, false);
+        }
+    }
+
     /// The demo post gate: the audience the record
     /// computes from the demo contacts must name
     /// somebody, the composer's no-recipients refusal.
@@ -4791,9 +5509,7 @@ impl DemoBackend {
         let contacts: Vec<String> =
             self.status_contacts().into_iter().map(|contact| contact.id).collect();
         if self.model.status_audience().recipients(&contacts).is_empty() {
-            return Err(BackendError::Invalid(
-                "Nobody to post to yet. Your status goes to your saved contacts.",
-            ));
+            return Err(BackendError::Invalid("updates.no_recipients"));
         }
         Ok(())
     }
@@ -4808,13 +5524,28 @@ impl BackendPort for DemoBackend {
         // ride the model's own matcher, so the port and
         // the painted list cannot disagree.
         let tokens = crate::model::search_tokens(query);
+        // One pass over the cache answers the phantom
+        // gate and the body half of the search for the
+        // whole roster, the painted list's own rule.
+        let phantom_messaged = self.model.phantom_messaged_ids();
+        let masked = (!tokens.is_empty() && tokens.len() <= 64).then(|| {
+            (self.model.body_token_masks(&tokens), self.model.last_messages_by_chat())
+        });
         let mut visible: Vec<Chat> = self
             .model
             .chats()
             .iter()
-            .filter(|chat| !self.model.is_phantom_chat(chat))
+            .filter(|chat| !chat.is_phantom() || phantom_messaged.contains(&chat.id))
             .filter(|chat| filter.matches_search(chat, !tokens.is_empty()))
-            .filter(|chat| tokens.is_empty() || self.model.chat_matches_search(chat, &tokens))
+            .filter(|chat| match &masked {
+                Some((masks, lasts)) => crate::model::chat_matches_search_masked(
+                    chat,
+                    &tokens,
+                    lasts.get(&chat.id).copied(),
+                    masks.get(&chat.id).copied().unwrap_or(0),
+                ),
+                None => tokens.is_empty() || self.model.chat_matches_search(chat, &tokens),
+            })
             .cloned()
             .collect();
         visible.sort_by(|a, b| {
@@ -4949,6 +5680,23 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn save_contact(
+        &mut self,
+        phone: &str,
+        full_name: &str,
+        _first_name: &str,
+        _save_on_primary: bool,
+    ) -> BackendResult<()> {
+        // The demo save stands in the local saved set
+        // under the dispatched number and answers at
+        // once. No roster chat is invented behind it and
+        // the lookup after it still refuses, the demo
+        // directory rule.
+        self.saved_contacts.insert(phone.to_owned(), full_name.to_owned());
+        self.events.push(BackendEvent::ContactSaved { phone: phone.to_owned() });
+        Ok(())
+    }
+
     fn set_disappearing_timer(&mut self, id: ChatId, secs: u32) -> BackendResult<()> {
         if self.require_chat(id)?.disappearing_secs == secs {
             return Ok(());
@@ -5051,6 +5799,7 @@ impl BackendPort for DemoBackend {
         let had_draft = !self.model.draft(chat_id).is_empty();
         let id =
             self.model.send_reply_to(chat_id, body, reply_to).ok_or(BackendError::EmptyMessage)?;
+        self.stamp_send_expiry(chat_id, id);
         if !mentions.is_empty() {
             // The demo echo paints the picked spans as
             // mentions, the live echo's display rule: each
@@ -5099,6 +5848,7 @@ impl BackendPort for DemoBackend {
         }
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post(chat_id, id);
         Ok(id)
     }
 
@@ -5117,9 +5867,7 @@ impl BackendPort for DemoBackend {
         // direct chat refuses by name instead of
         // filing an ordinary message.
         if !self.model.is_announcement_chat(chat_id) {
-            return Err(BackendError::Invalid(
-                "Comments belong to a community announcement group.",
-            ));
+            return Err(BackendError::Invalid("backend.comments_community_announcement"));
         }
         match self.model.message(parent) {
             Some(post) if post.chat_id == chat_id => {}
@@ -5128,6 +5876,7 @@ impl BackendPort for DemoBackend {
         let had_draft = !self.model.draft(chat_id).is_empty();
         let id =
             self.model.send_comment_to(chat_id, parent, body).ok_or(BackendError::EmptyMessage)?;
+        self.stamp_send_expiry(chat_id, id);
         if had_draft {
             self.events.push(BackendEvent::DraftChanged { chat_id, draft: String::new() });
         }
@@ -5152,7 +5901,7 @@ impl BackendPort for DemoBackend {
                     | crate::model::MessageKind::Contact
             )
         {
-            return Err(BackendError::Invalid("This message cannot be resent."));
+            return Err(BackendError::Invalid("backend.message_not_resendable"));
         }
         let chat_id = message.chat_id;
         if let Some(message) = self.model.message_mut(id) {
@@ -5179,18 +5928,20 @@ impl BackendPort for DemoBackend {
         self.model.delete_message(id);
         self.events.push(BackendEvent::MessageDeleted { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post_delete(chat_id, id);
         Ok(())
     }
 
     fn delete_message_for_everyone(&mut self, id: MessageId) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if message.deleted {
-            return Err(BackendError::Invalid("This message was already deleted."));
+            return Err(BackendError::Invalid("backend.message_already_deleted"));
         }
         let chat_id = message.chat_id;
         self.model.delete_for_everyone(id);
         self.events.push(BackendEvent::MessageRevoked { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post_delete(chat_id, id);
         Ok(())
     }
 
@@ -5202,7 +5953,7 @@ impl BackendPort for DemoBackend {
     ) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if pinned && message.deleted {
-            return Err(BackendError::Invalid("A deleted message cannot be pinned."));
+            return Err(BackendError::Invalid("backend.deleted_message_not_pinnable"));
         }
         if message.pinned == pinned {
             return Ok(());
@@ -5227,32 +5978,36 @@ impl BackendPort for DemoBackend {
             .filter(|option| !option.is_empty())
             .collect();
         if question.trim().is_empty() || filled.len() < 2 {
-            return Err(BackendError::Invalid("A poll needs a question and at least two options."));
+            return Err(BackendError::Invalid("poll.error_needs_question_and_options"));
         }
         let labels: Vec<String> = filled.iter().map(|label| (*label).to_owned()).collect();
         let id = self
             .model
             .send_poll_to(chat_id, question, &labels, _multiple)
             .ok_or(BackendError::EmptyMessage)?;
+        self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post(chat_id, id);
         Ok(())
     }
 
     fn create_event(&mut self, chat_id: ChatId, fields: &EventDraftFields) -> BackendResult<()> {
         self.require_chat(chat_id)?;
         if fields.name.trim().is_empty() {
-            return Err(BackendError::Invalid("An event needs a name."));
+            return Err(BackendError::Invalid("event.error_name"));
         }
         if fields.end_wall_minutes.is_some_and(|end| end <= fields.start_wall_minutes) {
-            return Err(BackendError::Invalid("The end time must be after the start time."));
+            return Err(BackendError::Invalid("event.error_end"));
         }
         let id = self
             .model
             .send_event_to(chat_id, demo_event_standing(fields, false))
             .ok_or(BackendError::EmptyMessage)?;
+        self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post(chat_id, id);
         Ok(())
     }
 
@@ -5260,10 +6015,57 @@ impl BackendPort for DemoBackend {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         let chat_id = message.chat_id;
         if message.deleted || !self.model.vote_poll(id, option) {
-            return Err(BackendError::Invalid("That poll cannot be voted on."));
+            return Err(BackendError::Invalid("backend.poll_not_votable"));
         }
         self.events.push(BackendEvent::MessageChanged { chat_id, message_id: id });
         Ok(())
+    }
+
+    fn answer_interactive(&mut self, id: MessageId, choice: usize) -> BackendResult<MessageId> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        let chat_id = message.chat_id;
+        if message.deleted || message.is_outgoing() {
+            return Err(BackendError::Invalid("backend.interactive_not_answerable"));
+        }
+        // The label the echo carries: the chosen
+        // button or row, or a carousel card label,
+        // which has no wire id to answer with and so
+        // rides the text fallback in demo as live.
+        let label = match &message.interactive {
+            Some(crate::model::InteractiveMessage::Buttons { buttons, .. }) => {
+                let button = buttons
+                    .get(choice)
+                    .ok_or(BackendError::Invalid("backend.interactive_not_answerable"))?;
+                if button.action.is_some() {
+                    return Err(BackendError::Invalid("backend.interactive_not_answerable"));
+                }
+                button.text.clone()
+            }
+            Some(interactive) => match interactive.choice(choice) {
+                Some((_, _, label, _, _)) => label.to_owned(),
+                None => match interactive {
+                    crate::model::InteractiveMessage::Carousel { cards } => cards
+                        .iter()
+                        .flat_map(|card| &card.buttons)
+                        .nth(choice)
+                        .cloned()
+                        .ok_or(BackendError::Invalid("backend.interactive_not_answerable"))?,
+                    _ => return Err(BackendError::Invalid("backend.interactive_not_answerable")),
+                },
+            },
+            None => return Err(BackendError::Invalid("backend.interactive_not_answerable")),
+        };
+        if label.trim().is_empty() {
+            return Err(BackendError::Invalid("backend.interactive_not_answerable"));
+        }
+        let echo = self
+            .model
+            .send_reply_to(chat_id, &label, Some(id))
+            .ok_or(BackendError::Invalid("backend.interactive_not_answerable"))?;
+        self.stamp_send_expiry(chat_id, echo);
+        self.events.push(BackendEvent::MessageSent { chat_id, message_id: echo });
+        self.push_chat_upsert(chat_id);
+        Ok(echo)
     }
 
     fn respond_event(
@@ -5275,7 +6077,7 @@ impl BackendPort for DemoBackend {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         let chat_id = message.chat_id;
         if message.deleted || !self.model.respond_event(id, response, guests) {
-            return Err(BackendError::Invalid("That event cannot be answered."));
+            return Err(BackendError::Invalid("backend.event_not_answerable"));
         }
         self.events.push(BackendEvent::MessageChanged { chat_id, message_id: id });
         Ok(())
@@ -5290,23 +6092,24 @@ impl BackendPort for DemoBackend {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         let chat_id = message.chat_id;
         if fields.name.trim().is_empty() {
-            return Err(BackendError::Invalid("An event needs a name."));
+            return Err(BackendError::Invalid("event.error_name"));
         }
         if fields.end_wall_minutes.is_some_and(|end| end <= fields.start_wall_minutes) {
-            return Err(BackendError::Invalid("The end time must be after the start time."));
+            return Err(BackendError::Invalid("event.error_end"));
         }
         if message.deleted || !self.model.edit_event(id, demo_event_standing(fields, canceled)) {
-            return Err(BackendError::Invalid("That event cannot be edited."));
+            return Err(BackendError::Invalid("backend.event_not_editable"));
         }
         self.events.push(BackendEvent::MessageChanged { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post_edit(chat_id, id);
         Ok(())
     }
 
     fn send_media(&mut self, chat_id: ChatId, media: &OutgoingMedia) -> BackendResult<MessageId> {
         self.require_chat(chat_id)?;
         if media.data.is_empty() {
-            return Err(BackendError::Invalid("That attachment is empty."));
+            return Err(BackendError::Invalid("backend.attachment_empty"));
         }
         if media.kind == OutgoingMediaKind::Voice {
             // The demo voice bubble with the recorded
@@ -5318,14 +6121,19 @@ impl BackendPort for DemoBackend {
                 .model
                 .send_voice_to(chat_id, media.seconds, waveform)
                 .ok_or(BackendError::UnknownChat(chat_id))?;
+            self.stamp_send_expiry(chat_id, id);
             self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
             self.push_chat_upsert(chat_id);
+            self.note_channel_post(chat_id, id);
             return Ok(id);
         }
         let (kind, body) = match media.kind {
-            OutgoingMediaKind::Photo | OutgoingMediaKind::Sticker => {
+            OutgoingMediaKind::Photo => {
                 (crate::model::MessageKind::Image, media.caption.trim().to_owned())
             }
+            // A sent sticker files as a sticker, no
+            // caption, the live echo's split whole.
+            OutgoingMediaKind::Sticker => (crate::model::MessageKind::Sticker, String::new()),
             OutgoingMediaKind::Video | OutgoingMediaKind::Gif => {
                 (crate::model::MessageKind::Video, media.caption.trim().to_owned())
             }
@@ -5333,8 +6141,11 @@ impl BackendPort for DemoBackend {
             // The caption is the body and the file name
             // rides `document_name` below, the received
             // message's split.
-            OutgoingMediaKind::Document | OutgoingMediaKind::Audio => {
+            OutgoingMediaKind::Document => {
                 (crate::model::MessageKind::Document, media.caption.trim().to_owned())
+            }
+            OutgoingMediaKind::Audio => {
+                (crate::model::MessageKind::Audio, media.caption.trim().to_owned())
             }
         };
         // The sent pixels paint the demo bubble at once,
@@ -5360,19 +6171,25 @@ impl BackendPort for DemoBackend {
                 message.document_name =
                     media.file_name.clone().filter(|name| !name.trim().is_empty());
                 message.document_size_bytes = media.data.len() as u64;
+                if media.kind == OutgoingMediaKind::Audio {
+                    message.voice_secs = media.seconds;
+                }
             }
         }
         if is_video && !media.view_once {
             if let Some(message) = self.model.message_mut(id) {
                 message.video_secs = media.seconds;
+                message.video_size_bytes = media.data.len() as u64;
                 message.gif_playback = media.kind == OutgoingMediaKind::Gif;
                 message.video_source = Some(crate::model::FetchedVideoSource::Bytes(
                     std::sync::Arc::from(media.data.as_slice()),
                 ));
             }
         }
+        self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post(chat_id, id);
         Ok(id)
     }
 
@@ -5389,16 +6206,16 @@ impl BackendPort for DemoBackend {
             || !(-90.0..=90.0).contains(&latitude)
             || !(-180.0..=180.0).contains(&longitude)
         {
-            return Err(BackendError::Invalid(
-                "Latitude and longitude must be decimal numbers within range.",
-            ));
+            return Err(BackendError::Invalid("attach.location_needs_numbers"));
         }
         let id = self
             .model
             .send_typed_to(chat_id, crate::model::MessageKind::Location, name.trim(), None, false)
             .ok_or(BackendError::UnknownChat(chat_id))?;
+        self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post(chat_id, id);
         Ok(id)
     }
 
@@ -5410,38 +6227,93 @@ impl BackendPort for DemoBackend {
     ) -> BackendResult<MessageId> {
         self.require_chat(chat_id)?;
         if name.trim().is_empty() || !phone.chars().any(|ch| ch.is_ascii_digit()) {
-            return Err(BackendError::Invalid("A contact needs a name and a phone number."));
+            return Err(BackendError::Invalid("backend.contact_name_phone_required"));
         }
         let id =
             self.model.send_contact_to(chat_id, name, phone).ok_or(BackendError::EmptyMessage)?;
+        self.stamp_send_expiry(chat_id, id);
         self.events.push(BackendEvent::MessageSent { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post(chat_id, id);
         Ok(id)
     }
 
     fn forward_message(&mut self, id: MessageId, to: ChatId) -> BackendResult<()> {
         let original = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if original.view_once {
-            return Err(BackendError::Invalid("View-once media cannot be forwarded."));
+            return Err(BackendError::Invalid("backend.view_once_not_forwardable"));
         }
         if original.deleted {
-            return Err(BackendError::Invalid("This message was deleted."));
+            return Err(BackendError::Invalid("backend.message_deleted"));
         }
         self.require_chat(to)?;
         let copy = self.model.forward_message_to(id, to).ok_or(BackendError::UnknownMessage(id))?;
+        self.stamp_send_expiry(to, copy);
         self.events.push(BackendEvent::MessageSent { chat_id: to, message_id: copy });
         self.push_chat_upsert(to);
+        self.note_channel_post(to, copy);
         Ok(())
     }
 
     fn download_media(&mut self, id: MessageId) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if message.view_once {
-            return Err(BackendError::Invalid("View-once media cannot be saved."));
+            return Err(BackendError::Invalid("backend.view_once_not_savable"));
         }
         // The demo session holds no media file to save,
         // the egui demo download's own refusal.
-        Err(BackendError::Invalid("That media is not available in this session."))
+        Err(BackendError::Invalid("backend.media_unavailable_session"))
+    }
+
+    fn request_carousel_card_images(&mut self, ids: &[MessageId]) -> BackendResult<()> {
+        // The demo fetch answers at once with its
+        // labelled fixture pictures, the same bytes
+        // the seeded first row carries embedded, so a
+        // byte-less fetchable card upgrades from its
+        // placeholder exactly as a live answer lands.
+        // Fetch-once falls out of the bytes standing:
+        // a landed card is never asked about again,
+        // and the shared budget bounds one ask.
+        let mut budget = CAROUSEL_CARD_FETCH_BUDGET;
+        for id in ids {
+            if budget == 0 {
+                break;
+            }
+            let Some(message) = self.model.message_mut(*id) else {
+                continue;
+            };
+            if message.deleted || message.view_once {
+                continue;
+            }
+            let chat_id = message.chat_id;
+            let Some(crate::model::InteractiveMessage::Carousel { cards }) =
+                &mut message.interactive
+            else {
+                continue;
+            };
+            let mut landed = false;
+            for (index, card) in cards.iter_mut().take(10).enumerate() {
+                if budget == 0 {
+                    break;
+                }
+                if card.thumbnail.is_none() && card.image_fetchable {
+                    card.thumbnail = Some(std::sync::Arc::from(
+                        if index % 2 == 0 {
+                            crate::model::DEMO_MEDIA_PHOTO_JPEG
+                        } else {
+                            crate::model::DEMO_MEDIA_VIDEO_POSTER_JPEG
+                        },
+                    ));
+                    budget -= 1;
+                    landed = true;
+                }
+            }
+            if landed {
+                self.events.push(BackendEvent::MessageChanged { chat_id, message_id: *id });
+                self.push_chat_upsert(chat_id);
+            }
+        }
+        Ok(())
     }
 
     fn edit_message(&mut self, id: MessageId, new_body: &str) -> BackendResult<()> {
@@ -5453,6 +6325,7 @@ impl BackendPort for DemoBackend {
         self.model.edit_message(id, new_body.trim());
         self.events.push(BackendEvent::MessageEdited { chat_id, message_id: id });
         self.push_chat_upsert(chat_id);
+        self.note_channel_post_edit(chat_id, id);
         Ok(())
     }
 
@@ -5475,9 +6348,7 @@ impl BackendPort for DemoBackend {
     fn fetch_voice(&mut self, id: MessageId) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if message.view_once {
-            return Err(BackendError::Invalid(
-                "View once voice message. For your privacy, it opens only on your phone.",
-            ));
+            return Err(BackendError::Invalid("view_once.voice"));
         }
         // Demo notes are scripted fixtures with no audio
         // behind them; that is said plainly instead of
@@ -5485,18 +6356,16 @@ impl BackendPort for DemoBackend {
         // demo rule. A note recorded in this session
         // plays from the shell's own byte cache and
         // never reaches this fetch.
-        Err(BackendError::Invalid("Voice messages cannot be played in test mode."))
+        Err(BackendError::Invalid("voice.demo_unavailable"))
     }
 
     fn fetch_video(&mut self, id: MessageId) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if message.kind != crate::model::MessageKind::Video {
-            return Err(BackendError::Invalid("That message is not a video."));
+            return Err(BackendError::Invalid("backend.message_not_video"));
         }
         if message.view_once {
-            return Err(BackendError::Invalid(
-                "View once video. For your privacy, it opens only on your phone.",
-            ));
+            return Err(BackendError::Invalid("view_once.video"));
         }
         if message.video_source.is_some() {
             // Already here (sent in this session): the
@@ -5507,7 +6376,7 @@ impl BackendPort for DemoBackend {
         // Demo fixtures carry no video bytes behind the
         // poster; said plainly instead of animating a
         // transport over nothing, the voice rule.
-        Err(BackendError::Invalid("Videos cannot be played in test mode."))
+        Err(BackendError::Invalid("video.demo_unavailable"))
     }
 
     fn set_message_starred(&mut self, id: MessageId, starred: bool) -> BackendResult<()> {
@@ -5521,12 +6390,34 @@ impl BackendPort for DemoBackend {
         Ok(())
     }
 
+    fn set_message_kept(&mut self, id: MessageId, kept: bool) -> BackendResult<()> {
+        let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
+        if message.expires_at == 0 || message.view_once {
+            return Err(BackendError::Invalid("backend.message_not_disappearing"));
+        }
+        if message.kept == kept {
+            return Ok(());
+        }
+        let chat_id = message.chat_id;
+        let expires_at = message.expires_at;
+        self.model.set_kept(id, kept);
+        // Unkeeping re-arms the timer the kept
+        // standing exempted: the sweep gate pulls
+        // earlier at once, never late.
+        self.note_expiry_candidate(expires_at, kept);
+        self.events.push(BackendEvent::MessageKeepChanged { chat_id, message_id: id, kept });
+        Ok(())
+    }
+
     fn set_message_reaction(&mut self, id: MessageId, reaction: Option<&str>) -> BackendResult<()> {
         let message = self.model.message(id).ok_or(BackendError::UnknownMessage(id))?;
         if message.deleted {
-            return Err(BackendError::Invalid("A deleted message cannot be reacted to."));
+            return Err(BackendError::Invalid("backend.deleted_message_not_reactable"));
         }
-        if message.my_reaction.as_deref() == reaction {
+        if match (message.my_reaction.as_deref(), reaction) {
+            (Some(mine), Some(next)) => same_reaction(mine, next),
+            (mine, next) => mine == next,
+        } {
             return Ok(());
         }
         let chat_id = message.chat_id;
@@ -5628,21 +6519,27 @@ impl BackendPort for DemoBackend {
         lists
     }
 
+    fn broadcast_write_available(&self) -> bool {
+        // Demo writes apply locally, so the picker flow
+        // the live door refuses stands whole here.
+        true
+    }
+
     fn create_broadcast_list(
         &mut self,
         name: &str,
         recipients: &[String],
     ) -> BackendResult<String> {
         if recipients.is_empty() {
-            return Err(BackendError::Invalid("Pick at least one recipient"));
+            return Err(BackendError::Invalid("backend.recipient_required"));
         }
         if recipients.len() > 256 {
-            return Err(BackendError::Invalid("A broadcast list can have up to 256 recipients"));
+            return Err(BackendError::Invalid("backend.broadcast_recipient_limit"));
         }
         let chat_id = self
             .model
             .add_broadcast_chat(name)
-            .ok_or(BackendError::Invalid("Pick at least one recipient"))?;
+            .ok_or(BackendError::Invalid("backend.recipient_required"))?;
         let id = format!("demo-broadcast-{}", chat_id.0);
         self.broadcasts.push(BroadcastListInfo {
             id: id.clone(),
@@ -5665,10 +6562,10 @@ impl BackendPort for DemoBackend {
         recipients: &[String],
     ) -> BackendResult<()> {
         if recipients.is_empty() {
-            return Err(BackendError::Invalid("Pick at least one recipient"));
+            return Err(BackendError::Invalid("backend.recipient_required"));
         }
         if recipients.len() > 256 {
-            return Err(BackendError::Invalid("A broadcast list can have up to 256 recipients"));
+            return Err(BackendError::Invalid("backend.broadcast_recipient_limit"));
         }
         let list = self.broadcasts.iter_mut().find(|list| list.id == id).ok_or_else(|| {
             BackendError::Unavailable("that broadcast list no longer exists".into())
@@ -5701,7 +6598,7 @@ impl BackendPort for DemoBackend {
     fn send_broadcast_message(&mut self, chat_id: ChatId, body: &str) -> BackendResult<MessageId> {
         let chat = self.require_chat(chat_id)?;
         if chat.kind != ChatKind::Broadcast {
-            return Err(BackendError::Invalid("that chat is not a broadcast list"));
+            return Err(BackendError::Invalid("backend.chat_not_broadcast_list"));
         }
         self.send_message(chat_id, body, None, &[])
     }
@@ -5720,7 +6617,7 @@ impl BackendPort for DemoBackend {
             _ => &["all", "contacts", "none"],
         };
         if !allowed.contains(&value) {
-            return Err(BackendError::Invalid("that audience is not available for this setting"));
+            return Err(BackendError::Invalid("backend.privacy_audience_unavailable"));
         }
         let record = self.privacy.entry(category.wire().to_owned()).or_insert_with(|| {
             PrivacyRecord { category, value: "all".to_owned(), exceptions: Vec::new() }
@@ -5736,7 +6633,7 @@ impl BackendPort for DemoBackend {
         exceptions: &[String],
     ) -> BackendResult<()> {
         if !category.has_exceptions() {
-            return Err(BackendError::Invalid("that setting has no exception list"));
+            return Err(BackendError::Invalid("backend.privacy_no_exceptions"));
         }
         let record = self.privacy.entry(category.wire().to_owned()).or_insert_with(|| {
             PrivacyRecord { category, value: "all".to_owned(), exceptions: Vec::new() }
@@ -5834,7 +6731,7 @@ impl BackendPort for DemoBackend {
     ) -> BackendResult<()> {
         let text = text.trim();
         if text.is_empty() {
-            return Err(BackendError::Invalid("Type a status first."));
+            return Err(BackendError::Invalid("updates.empty_error"));
         }
         self.require_status_audience()?;
         let status = self.model.post_own_status(
@@ -5849,7 +6746,7 @@ impl BackendPort for DemoBackend {
 
     fn post_media_status(&mut self, media: &OutgoingStatusMedia) -> BackendResult<()> {
         if media.data.is_empty() {
-            return Err(BackendError::Invalid("That file could not be read."));
+            return Err(BackendError::Invalid("shell.file_unreadable"));
         }
         self.require_status_audience()?;
         let kind = if media.video {
@@ -5880,7 +6777,7 @@ impl BackendPort for DemoBackend {
 
     fn set_status_author_muted(&mut self, author_address: &str, muted: bool) -> BackendResult<()> {
         if !self.model.set_status_author_muted(author_address, muted) {
-            return Err(BackendError::Invalid("That author has no status updates here."));
+            return Err(BackendError::Invalid("backend.status_author_no_updates"));
         }
         self.events.push(BackendEvent::StatusAuthorMuteChanged {
             author_address: author_address.to_owned(),
@@ -5903,9 +6800,11 @@ impl BackendPort for DemoBackend {
         let copy = self
             .model
             .forward_status_to(id, to)
-            .ok_or(BackendError::Invalid("That status cannot be forwarded."))?;
+            .ok_or(BackendError::Invalid("backend.status_not_forwardable"))?;
+        self.stamp_send_expiry(to, copy);
         self.events.push(BackendEvent::MessageSent { chat_id: to, message_id: copy });
         self.push_chat_upsert(to);
+        self.note_channel_post(to, copy);
         Ok(())
     }
 
@@ -5918,15 +6817,31 @@ impl BackendPort for DemoBackend {
             .find(|status| status.id == id)
             .ok_or(BackendError::UnknownStatus(id))?;
         if !matches!(status.kind, StatusKind::Photo | StatusKind::Video { .. }) {
-            return Err(BackendError::Invalid("That status has no photo or video to save."));
+            return Err(BackendError::Invalid("backend.status_no_media_to_save"));
         }
         // The demo session holds no media file to save,
         // the egui demo download's own refusal.
-        Err(BackendError::Invalid("That media is not available in this session."))
+        Err(BackendError::Invalid("backend.media_unavailable_session"))
     }
 
     fn channels(&self) -> Vec<Channel> {
         self.model.channels().to_vec()
+    }
+
+    fn channel_directory(&self) -> ChannelDirectory {
+        // The demo directory is the labelled demo
+        // dataset itself, landed: the followed channels
+        // paint their Following pill and the guest
+        // channel its Follow pill, and search narrows
+        // the rows the surface already filters. No page
+        // stands behind it, so load-more never paints.
+        ChannelDirectory {
+            entries: self.model.channels().to_vec(),
+            loading: false,
+            failed: None,
+            landed: true,
+            has_more: false,
+        }
     }
 
     fn channel_unread_count(&self) -> u32 {
@@ -5979,7 +6894,7 @@ impl BackendPort for DemoBackend {
     ) -> BackendResult<()> {
         self.require_channel(id)?;
         if !self.model.channel_posts(id).iter().any(|post| post.id == post_id) {
-            return Err(BackendError::Invalid("That post is no longer available."));
+            return Err(BackendError::Invalid("channels.post_unavailable"));
         }
         if emoji.is_empty() {
             self.channel_reactions.remove(post_id);
@@ -6034,8 +6949,12 @@ impl BackendPort for DemoBackend {
             // reactor; my reaction folds into it instead
             // of replacing it, the live accounting.
             if let Some(mine) = &post.my_reaction {
-                match post.reactions.iter_mut().find(|(emoji, _)| emoji == mine) {
-                    Some((_, count)) => *count += 1,
+                match post
+                    .reactions
+                    .iter_mut()
+                    .find(|(emoji, _)| same_reaction(emoji, mine))
+                {
+                    Some((_, count)) => *count = count.saturating_add(1),
                     None => post.reactions.push((mine.clone(), 1)),
                 }
             }
@@ -6046,10 +6965,10 @@ impl BackendPort for DemoBackend {
     fn demote_channel_admin(&mut self, id: ChannelId, user_jid: &str) -> BackendResult<()> {
         let channel = self.require_channel(id)?;
         if channel.role != ChannelRole::Owner {
-            return Err(BackendError::Invalid("Only the channel owner can demote an admin."));
+            return Err(BackendError::Invalid("backend.channel_owner_demote"));
         }
         if !valid_user_jid(user_jid) {
-            return Err(BackendError::Invalid("Enter a valid phone number or address."));
+            return Err(BackendError::Invalid("backend.valid_phone_or_address"));
         }
         // The demo model keeps no admin roster, so the
         // confirmed demotion changes no local row; the
@@ -6061,10 +6980,10 @@ impl BackendPort for DemoBackend {
     fn transfer_channel_ownership(&mut self, id: ChannelId, user_jid: &str) -> BackendResult<()> {
         let channel = self.require_channel(id)?;
         if channel.role != ChannelRole::Owner {
-            return Err(BackendError::Invalid("Only the channel owner can transfer ownership."));
+            return Err(BackendError::Invalid("backend.channel_owner_transfer"));
         }
         if !valid_user_jid(user_jid) {
-            return Err(BackendError::Invalid("Enter a valid phone number or address."));
+            return Err(BackendError::Invalid("backend.valid_phone_or_address"));
         }
         // The previous owner stays on as an admin, the
         // wire rule the confirming event states.
@@ -6079,7 +6998,7 @@ impl BackendPort for DemoBackend {
     fn remove_channel_picture(&mut self, id: ChannelId) -> BackendResult<()> {
         let channel = self.require_channel(id)?;
         if !channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can remove the channel photo."));
+            return Err(BackendError::Invalid("backend.channel_admin_photo_remove"));
         }
         // The demo model carries no channel photo bytes;
         // the removal confirms against the standing
@@ -6089,9 +7008,20 @@ impl BackendPort for DemoBackend {
     }
 
     fn delete_channel_post(&mut self, id: ChannelId, post_id: &str) -> BackendResult<()> {
-        self.require_channel(id)?;
+        let roster = self.require_channel(id)?.chat_id;
         if !self.model.delete_channel_post(id, post_id) {
-            return Err(BackendError::Invalid("That post is no longer available."));
+            return Err(BackendError::Invalid("channels.post_unavailable"));
+        }
+        // The stream post and the roster message are
+        // one post: deleting it from the channel view
+        // removes the conversation message too, never a
+        // ghost the next conversation edit resurrects
+        // into the stream.
+        if let Some(message_id) = self.channel_stream_posts.remove(&id) {
+            self.model.delete_message(message_id);
+            if let Some(roster) = roster {
+                self.push_chat_upsert(roster);
+            }
         }
         self.push_channel_update(id);
         Ok(())
@@ -6114,7 +7044,20 @@ impl BackendPort for DemoBackend {
         let id = self
             .model
             .create_channel(name, description)
-            .ok_or(BackendError::Invalid("Channel name is required."))?;
+            .ok_or(BackendError::Invalid("backend.channel_name_required"))?;
+        // The roster chat lands before the channel row,
+        // the live create's ChatUpsert then ChannelCreated
+        // order, so the shell view holds the conversation
+        // the composer door opens.
+        if let Some(chat_id) = self
+            .model
+            .channels()
+            .iter()
+            .find(|channel| channel.id == id)
+            .and_then(|channel| channel.chat_id)
+        {
+            self.push_chat_upsert(chat_id);
+        }
         self.push_channel_update(id);
         self.settle_channel(Some(id), ChannelActionKind::Create, true, None);
         Ok(())
@@ -6128,11 +7071,12 @@ impl BackendPort for DemoBackend {
     ) -> BackendResult<()> {
         let channel = self.require_channel(id)?;
         if !channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can edit the channel."));
+            return Err(BackendError::Invalid("backend.channel_admin_edit"));
         }
         if name.is_some_and(|name| name.trim().is_empty()) {
-            return Err(BackendError::Invalid("Channel name is required."));
+            return Err(BackendError::Invalid("backend.channel_name_required"));
         }
+        let roster = channel.chat_id;
         if let Some(channel) = self.model.channels_mut().iter_mut().find(|channel| channel.id == id)
         {
             if let Some(name) = name {
@@ -6140,6 +7084,15 @@ impl BackendPort for DemoBackend {
             }
             if let Some(description) = description {
                 channel.description = description.trim().to_owned();
+            }
+        }
+        // A rename renames the roster chat with the
+        // channel, the one title both rows carry live;
+        // the roster upsert lands before the channel
+        // update, the create order.
+        if let (Some(name), Some(roster)) = (name, roster) {
+            if self.model.rename_chat(roster, name) {
+                self.push_chat_upsert(roster);
             }
         }
         self.push_channel_update(id);
@@ -6150,10 +7103,10 @@ impl BackendPort for DemoBackend {
     fn set_channel_picture(&mut self, id: ChannelId, image: Vec<u8>) -> BackendResult<()> {
         let channel = self.require_channel(id)?;
         if !channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can change the channel photo."));
+            return Err(BackendError::Invalid("backend.channel_admin_photo_change"));
         }
         if image.is_empty() {
-            return Err(BackendError::Invalid("That image cannot be used."));
+            return Err(BackendError::Invalid("shell.image_unusable"));
         }
         // The demo model carries no channel photo bytes;
         // the write confirms against the standing glyph
@@ -6172,7 +7125,7 @@ impl BackendPort for DemoBackend {
     ) -> BackendResult<()> {
         let channel = self.require_channel(id)?;
         if !channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can post to the channel."));
+            return Err(BackendError::Invalid("backend.channel_admin_post"));
         }
         let options: Vec<&str> = options
             .iter()
@@ -6180,7 +7133,7 @@ impl BackendPort for DemoBackend {
             .filter(|option| !option.is_empty())
             .collect();
         if question.trim().is_empty() || options.len() < 2 {
-            return Err(BackendError::Invalid("A poll needs a question and at least two options."));
+            return Err(BackendError::Invalid("poll.error_needs_question_and_options"));
         }
         // The demo stream is the one standing post; the
         // poll question takes that place, never an
@@ -6189,6 +7142,7 @@ impl BackendPort for DemoBackend {
         {
             channel.last_post = question.trim().to_owned();
         }
+        self.channel_stream_posts.remove(&id);
         self.push_channel_update(id);
         self.settle_channel(Some(id), ChannelActionKind::CreatePoll, true, None);
         Ok(())
@@ -6197,13 +7151,24 @@ impl BackendPort for DemoBackend {
     fn edit_channel_post(&mut self, id: ChannelId, post_id: &str, text: &str) -> BackendResult<()> {
         let channel = self.require_channel(id)?;
         if !channel.role.can_post() {
-            return Err(BackendError::Invalid("Only channel admins can edit channel updates."));
+            return Err(BackendError::Invalid("backend.channel_admin_edit_updates"));
         }
         if text.trim().is_empty() {
-            return Err(BackendError::Invalid("The update cannot be empty."));
+            return Err(BackendError::Invalid("backend.channel_update_empty"));
         }
+        let roster = channel.chat_id;
         if !self.model.edit_channel_post(id, post_id, text.trim()) {
-            return Err(BackendError::Invalid("That post is no longer available."));
+            return Err(BackendError::Invalid("channels.post_unavailable"));
+        }
+        // The stream post and the roster message are
+        // one post: a channel-side edit rewrites the
+        // conversation message with it, so the two
+        // views never carry different words for it.
+        if let Some(message_id) = self.channel_stream_posts.get(&id).copied() {
+            self.model.edit_message(message_id, text.trim());
+            if let Some(roster) = roster {
+                self.push_chat_upsert(roster);
+            }
         }
         self.push_channel_update(id);
         self.settle_channel(Some(id), ChannelActionKind::EditPost, true, None);
@@ -6212,15 +7177,15 @@ impl BackendPort for DemoBackend {
 
     fn create_group(&mut self, name: &str, participants: &[ChatId]) -> BackendResult<()> {
         if name.trim().is_empty() {
-            return Err(BackendError::Invalid("Group name is required."));
+            return Err(BackendError::Invalid("backend.group_name_required"));
         }
         if participants.is_empty() {
-            return Err(BackendError::Invalid("Add at least one participant."));
+            return Err(BackendError::Invalid("backend.participant_required"));
         }
         let id = self
             .model
             .create_group(name, participants)
-            .ok_or(BackendError::Invalid("A participant is not a contact chat."))?;
+            .ok_or(BackendError::Invalid("backend.participant_not_contact_chat"))?;
         // The created group's record names the picks and
         // You the admin, like the seeded groups.
         let mut members: Vec<GroupMember> = participants
@@ -6317,7 +7282,7 @@ impl BackendPort for DemoBackend {
         description: Option<&str>,
     ) -> BackendResult<()> {
         if subject.is_some_and(|subject| subject.trim().is_empty()) {
-            return Err(BackendError::Invalid("Group name is required."));
+            return Err(BackendError::Invalid("backend.group_name_required"));
         }
         self.demo_group(chat_id)?;
         if let Some(subject) = subject {
@@ -6339,13 +7304,13 @@ impl BackendPort for DemoBackend {
         participants: &[ChatId],
     ) -> BackendResult<()> {
         if participants.is_empty() {
-            return Err(BackendError::Invalid("Add at least one participant."));
+            return Err(BackendError::Invalid("backend.participant_required"));
         }
         let mut added = Vec::new();
         for pick in participants {
             let chat = self.require_chat(*pick)?;
             if chat.kind != crate::model::ChatKind::Direct {
-                return Err(BackendError::Invalid("A participant is not a contact chat."));
+                return Err(BackendError::Invalid("backend.participant_not_contact_chat"));
             }
             added.push(GroupMember {
                 address: format!("demo:{}", chat.name),
@@ -6371,7 +7336,7 @@ impl BackendPort for DemoBackend {
         let before = info.members.len();
         info.members.retain(|member| member.address != address || member.is_self);
         if info.members.len() == before {
-            return Err(BackendError::Invalid("That member is not in this group."));
+            return Err(BackendError::Invalid("backend.member_not_in_group"));
         }
         self.settle_group(Some(chat_id), GroupActionKind::RemoveMember, true, None);
         Ok(())
@@ -6387,7 +7352,7 @@ impl BackendPort for DemoBackend {
         let Some(member) =
             info.members.iter_mut().find(|member| member.address == address && !member.is_self)
         else {
-            return Err(BackendError::Invalid("That member is not in this group."));
+            return Err(BackendError::Invalid("backend.member_not_in_group"));
         };
         member.admin = admin;
         self.settle_group(Some(chat_id), GroupActionKind::MemberAdmin, true, None);
@@ -6402,7 +7367,7 @@ impl BackendPort for DemoBackend {
                 .as_deref()
                 .and_then(|link| link.rsplit('-').next())
                 .and_then(|tail| tail.parse::<u32>().ok())
-                .map_or(1, |generation| generation + 1);
+                .map_or(1, |generation| generation.saturating_add(1));
             info.invite_link =
                 Some(format!("https://chat.whatsapp.com/demo-group-{}-{generation}", chat_id.0));
         }
@@ -6492,9 +7457,7 @@ impl BackendPort for DemoBackend {
     fn retry_group_history_share(&mut self, chat_id: ChatId) -> BackendResult<()> {
         let info = self.demo_group(chat_id)?;
         if !info.history_retry {
-            return Err(BackendError::Invalid(
-                "No history share is waiting to be retried in this group.",
-            ));
+            return Err(BackendError::Invalid("backend.history_share_none"));
         }
         info.history_retry = false;
         self.settle_group(Some(chat_id), GroupActionKind::RetryHistory, true, None);
@@ -6531,7 +7494,7 @@ impl BackendPort for DemoBackend {
         let info = self.demo_group(chat_id)?;
         let requests = info.join_requests.get_or_insert_with(Vec::new);
         let Some(at) = requests.iter().position(|request| request.address == address) else {
-            return Err(BackendError::Invalid("That request is no longer pending."));
+            return Err(BackendError::Invalid("backend.request_not_pending"));
         };
         let request = requests.remove(at);
         if approve && !info.members.iter().any(|member| member.address == request.address) {
@@ -6563,7 +7526,7 @@ impl BackendPort for DemoBackend {
         message_id: crate::model::MessageId,
     ) -> BackendResult<()> {
         if !self.require_chat(chat_id)?.is_group() {
-            return Err(BackendError::Invalid("Only a group carries admins to report to."));
+            return Err(BackendError::Invalid("backend.group_admins_report_only_group"));
         }
         let snippet = self
             .model
@@ -6595,10 +7558,10 @@ impl BackendPort for DemoBackend {
     fn set_group_picture(&mut self, chat_id: ChatId, image: Vec<u8>) -> BackendResult<()> {
         let chat = self.require_chat(chat_id)?;
         if !chat.is_group() {
-            return Err(BackendError::Invalid("Only a group can carry a group photo."));
+            return Err(BackendError::Invalid("backend.group_photo_only_group"));
         }
         if image.is_empty() {
-            return Err(BackendError::Invalid("That image cannot be used."));
+            return Err(BackendError::Invalid("shell.image_unusable"));
         }
         self.model.set_chat_photo(chat_id, std::sync::Arc::from(image));
         self.push_chat_upsert(chat_id);
@@ -6607,7 +7570,7 @@ impl BackendPort for DemoBackend {
 
     fn remove_group_picture(&mut self, chat_id: ChatId) -> BackendResult<()> {
         if !self.require_chat(chat_id)?.is_group() {
-            return Err(BackendError::Invalid("Only a group can carry a group photo."));
+            return Err(BackendError::Invalid("backend.group_photo_only_group"));
         }
         self.model.clear_chat_photo(chat_id);
         self.push_chat_upsert(chat_id);
@@ -6622,9 +7585,7 @@ impl BackendPort for DemoBackend {
             .iter()
             .any(|message| message.sender != crate::model::Sender::Me);
         if !reportable {
-            return Err(BackendError::Invalid(
-                "That message is not in the archive, so it cannot be reported.",
-            ));
+            return Err(BackendError::Invalid("notice.report_unavailable"));
         }
         self.events.push(BackendEvent::ChatReported { chat_id });
         Ok(())
@@ -6654,7 +7615,7 @@ impl BackendPort for DemoBackend {
         let id = self
             .model
             .create_community(name, description)
-            .ok_or(BackendError::Invalid("community name is required"))?;
+            .ok_or(BackendError::Invalid("backend.community_name_required"))?;
         self.push_community_update(id);
         self.settle_community(Some(id), CommunityActionKind::Create, true, None);
         Ok(())
@@ -6662,7 +7623,7 @@ impl BackendPort for DemoBackend {
 
     fn create_community_subgroup(&mut self, id: CommunityId, name: &str) -> BackendResult<()> {
         if name.trim().is_empty() {
-            return Err(BackendError::Invalid("group name is required"));
+            return Err(BackendError::Invalid("backend.subgroup_name_required"));
         }
         let group = self
             .model
@@ -6868,7 +7829,7 @@ impl BackendPort for DemoBackend {
             }
             None => {
                 let minted = format!("demo-label-{}", self.next_label_id);
-                self.next_label_id += 1;
+                self.next_label_id = self.next_label_id.saturating_add(1);
                 minted
             }
         };
@@ -7042,7 +8003,7 @@ impl BackendPort for DemoBackend {
                 let Some(reply) =
                     self.business.quick_replies.iter_mut().find(|reply| reply.id == id)
                 else {
-                    return Err(BackendError::Invalid("That quick reply is no longer available."));
+                    return Err(BackendError::Invalid("backend.quick_reply_unavailable"));
                 };
                 reply.shortcut = shortcut;
                 reply.message = message;
@@ -7051,7 +8012,7 @@ impl BackendPort for DemoBackend {
             }
             None => {
                 let minted = format!("demo-quick-{}", self.business.next_quick_reply_id);
-                self.business.next_quick_reply_id += 1;
+                self.business.next_quick_reply_id = self.business.next_quick_reply_id.saturating_add(1);
                 self.business.quick_replies.push(QuickReply {
                     id: minted.clone(),
                     shortcut,
@@ -7070,7 +8031,7 @@ impl BackendPort for DemoBackend {
         let before = self.business.quick_replies.len();
         self.business.quick_replies.retain(|reply| reply.id != id);
         if self.business.quick_replies.len() == before {
-            return Err(BackendError::Invalid("That quick reply is no longer available."));
+            return Err(BackendError::Invalid("backend.quick_reply_unavailable"));
         }
         self.events.push(BackendEvent::BusinessChanged);
         self.events.push(BackendEvent::BusinessSaveSettled { success: true, message: None });
@@ -7087,7 +8048,7 @@ impl BackendPort for DemoBackend {
 
     fn request_business_order(&mut self, _chat_id: ChatId, order_id: &str) -> BackendResult<()> {
         if !self.business.orders.iter().any(|order| order.order_id == order_id) {
-            return Err(BackendError::Invalid("That order is no longer available."));
+            return Err(BackendError::Invalid("backend.order_unavailable"));
         }
         let item = |name: &str, price: i64, quantity: i64| BusinessOrderItem {
             name: Some(name.to_owned()),
@@ -7143,6 +8104,38 @@ impl BackendPort for DemoBackend {
             self.events.push(BackendEvent::OwnProfileSaveSettled { success: true, message: None });
         }
         Ok(())
+    }
+
+    fn sweep_expired_messages(&mut self, now: i64) -> bool {
+        // Ahead of the deadline the answer is the
+        // deadline alone; the model scan stands only
+        // once a timer falls due (or before the first
+        // sweep has read the model at all).
+        if self.next_expiry_at != 0 && now < self.next_expiry_at {
+            return false;
+        }
+        let swept = self.model.expire_messages(now);
+        self.next_expiry_at = self.model.next_message_expiry().unwrap_or(i64::MAX);
+        if swept.is_empty() {
+            return false;
+        }
+        let mut touched: Vec<ChatId> = Vec::new();
+        for (chat_id, message_id) in swept {
+            self.receipts.remove(&message_id);
+            self.events.push(BackendEvent::MessageDeleted { chat_id, message_id });
+            if !touched.contains(&chat_id) {
+                touched.push(chat_id);
+            }
+        }
+        for chat_id in touched {
+            self.push_chat_upsert(chat_id);
+        }
+        true
+    }
+
+    fn next_expiry_at(&self) -> Option<i64> {
+        (self.next_expiry_at != 0 && self.next_expiry_at != i64::MAX)
+            .then_some(self.next_expiry_at)
     }
 
     fn drain_events(&mut self) -> Vec<BackendEvent> {
@@ -7218,7 +8211,7 @@ impl DemoBackend {
     /// group created after the backend stood up.
     fn demo_group(&mut self, chat_id: ChatId) -> BackendResult<&mut GroupInfo> {
         if !self.require_chat(chat_id)?.is_group() {
-            return Err(BackendError::Invalid("Only a group carries group settings."));
+            return Err(BackendError::Invalid("backend.group_settings_only_group"));
         }
         Ok(self.groups.entry(chat_id).or_insert_with(|| GroupInfo {
             members_loaded: true,
@@ -7284,13 +8277,20 @@ mod tests {
         let mut backend = DemoBackend::demo();
         assert_eq!(backend.drain_events(), vec![BackendEvent::Connected]);
         assert!(backend.drain_events().is_empty());
-        assert_eq!(DemoBackend::default().model(), &DemoModel::demo());
+        // The default is empty and claims no
+        // connection, never the demo dataset, so a
+        // stand-in taken on the live path paints no
+        // sample chats as the account.
+        let mut empty = DemoBackend::default();
+        assert_eq!(empty.model(), &DemoModel::empty());
+        assert!(empty.drain_events().is_empty());
+        assert_eq!(empty.own_business_profile(), BusinessProfileState::Loading);
     }
 
     #[test]
     fn demo_common_groups_read_the_seeded_member_records() {
         let mut backend = DemoBackend::demo();
-        // Emma stands in Studio Slicing by the seeded
+        // Emma stands in Weekend Hikers by the seeded
         // first-name record, with its member line whole.
         assert_eq!(
             backend.common_groups(ChatId(1)),
@@ -7326,6 +8326,27 @@ mod tests {
     }
 
     #[test]
+    fn demo_save_contact_answers_locally_and_invents_no_lookup() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        backend.save_contact("6281200000099", "Alex Rivera", "Alex", true).unwrap();
+        assert_eq!(
+            backend.drain_events(),
+            vec![BackendEvent::ContactSaved { phone: "6281200000099".to_owned() }]
+        );
+        assert_eq!(
+            backend.saved_contacts.get("6281200000099").map(String::as_str),
+            Some("Alex Rivera")
+        );
+        // The save invents no directory answer: the
+        // lookup after it still refuses, the demo rule.
+        assert!(matches!(
+            backend.lookup_contact(&ContactLookup::Phone("6281200000099".to_owned())),
+            Err(BackendError::Unsupported(_))
+        ));
+    }
+
+    #[test]
     fn demo_labels_save_delete_and_associate() {
         let mut backend = DemoBackend::demo();
         backend.drain_events();
@@ -7334,7 +8355,9 @@ mod tests {
         // Duplicate and empty names refuse before any change.
         assert!(matches!(backend.save_label(None, " work ", 1), Err(BackendError::Invalid(_))));
         assert!(matches!(backend.save_label(None, "  ", 1), Err(BackendError::Invalid(_))));
+        backend.next_label_id = u64::MAX;
         let id = backend.save_label(None, "Travel", 4).unwrap();
+        assert_eq!(id, format!("demo-label-{}", u64::MAX));
         assert_eq!(backend.drain_events(), vec![BackendEvent::LabelsChanged]);
         backend.set_chat_label(&id, ChatId(3), true).unwrap();
         // Standing value is a no-op with no event.
@@ -7402,7 +8425,7 @@ mod tests {
         assert_eq!(chat_ids(&backend.chats(ChatFilter::Groups, "")), vec![2, 5]);
         // Name search and message-body search, case-insensitive.
         assert_eq!(chat_ids(&backend.chats(ChatFilter::All, " EMMA ")), vec![1]);
-        assert_eq!(chat_ids(&backend.chats(ChatFilter::All, "virtual list")), vec![2]);
+        assert_eq!(chat_ids(&backend.chats(ChatFilter::All, "shaded route")), vec![2]);
         assert!(backend.chats(ChatFilter::All, "no such text").is_empty());
         // A read never disturbs the model's own filter or query.
         assert_eq!(backend.model().filter(), ChatFilter::All);
@@ -7445,19 +8468,21 @@ mod tests {
     }
 
     #[test]
-    fn demo_photo_bytes_ride_the_port_and_fetch_is_a_no_op() {
+    fn demo_media_carries_its_thumbnail_and_fetch_is_a_no_op() {
         let mut backend = DemoBackend::demo();
         let messages = backend.messages(ChatId(1)).unwrap();
         let photo = messages
             .iter()
             .find(|message| message.kind == crate::model::MessageKind::Image)
             .expect("demo dataset carries a photo");
-        // The labelled demo bytes are already on the
-        // message, so asking for full bytes changes
-        // nothing and queues nothing.
+        // The labelled thumbnail fixture stands on the
+        // message, so the tile paints a scenic preview
+        // the native way, and asking for full bytes
+        // changes nothing and queues nothing: no fuller
+        // demo bytes stand behind the thumbnail.
         assert_eq!(
             photo.paintable_media_bytes().map(|bytes| &bytes[..]),
-            Some(crate::model::DEMO_PHOTO_PNG)
+            Some(crate::model::DEMO_MEDIA_PHOTO_JPEG)
         );
         backend.drain_events();
         backend.request_photo_bytes(&[photo.id]).unwrap();
@@ -7465,7 +8490,7 @@ mod tests {
         assert!(backend.drain_events().is_empty());
         let after = backend.messages(ChatId(1)).unwrap();
         let after = after.iter().find(|message| message.id == photo.id).unwrap();
-        assert_eq!(after.media_bytes, photo.media_bytes, "demo bytes stand");
+        assert_eq!(after.media_bytes, photo.media_bytes, "thumbnail stands");
         // fetch_video refuses a photo by kind, and the
         // demo video fixture by test mode, queueing
         // nothing either way.
@@ -7475,6 +8500,10 @@ mod tests {
             .iter()
             .find(|message| message.kind == crate::model::MessageKind::Video)
             .expect("demo dataset carries a video");
+        assert_eq!(
+            video.paintable_media_bytes().map(|bytes| &bytes[..]),
+            Some(crate::model::DEMO_MEDIA_VIDEO_POSTER_JPEG)
+        );
         let refused = backend.fetch_video(video.id).unwrap_err();
         assert!(refused.to_string().contains("test mode"), "{refused}");
         assert!(backend.drain_events().is_empty());
@@ -7566,7 +8595,7 @@ mod tests {
         for (chat_id, parent) in [(ChatId(2), MessageId(6)), (ChatId(1), MessageId(1))] {
             assert_eq!(
                 backend.send_comment(chat_id, parent, "first"),
-                Err(BackendError::Invalid("Comments belong to a community announcement group."))
+                Err(BackendError::Invalid("backend.comments_community_announcement"))
             );
         }
         assert_eq!(
@@ -7671,6 +8700,79 @@ mod tests {
         assert_eq!(post.reactions, vec![("\u{2764}".to_owned(), 1)]);
         backend.set_channel_reaction(channel_id, &post_id, "").unwrap();
         assert_eq!(backend.channel_posts(channel_id)[0].my_reaction, None);
+    }
+
+    #[test]
+    fn keep_write_mutates_the_disappearing_demo_message_only() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // Message 5 is the demo disappearing message.
+        backend.set_message_kept(MessageId(5), true).unwrap();
+        assert_eq!(
+            backend.drain_events(),
+            vec![BackendEvent::MessageKeepChanged {
+                chat_id: ChatId(1),
+                message_id: MessageId(5),
+                kept: true,
+            }]
+        );
+        let kept = backend
+            .messages(ChatId(1))
+            .unwrap()
+            .into_iter()
+            .find(|message| message.id == MessageId(5))
+            .unwrap();
+        assert!(kept.kept && kept.expires_at != 0);
+        // Same value again: no mutation, no event.
+        backend.set_message_kept(MessageId(5), true).unwrap();
+        assert!(backend.drain_events().is_empty());
+        backend.set_message_kept(MessageId(5), false).unwrap();
+        // A message with no expiry refuses honestly.
+        assert_eq!(
+            backend.set_message_kept(MessageId(1), true),
+            Err(BackendError::Invalid("backend.message_not_disappearing"))
+        );
+        assert_eq!(
+            backend.set_message_kept(MessageId(99), true),
+            Err(BackendError::UnknownMessage(MessageId(99)))
+        );
+    }
+
+    #[test]
+    fn expiry_sweep_removes_due_demo_message_and_spares_kept() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // Message 5 expires at the demo stamp; ahead
+        // of it the sweep answers from the deadline
+        // and queues nothing.
+        assert!(!backend.sweep_expired_messages(4_102_444_799));
+        assert!(backend.drain_events().is_empty());
+        assert_eq!(backend.next_expiry_at(), Some(4_102_444_800));
+        // Kept, it stands past the stamp whole.
+        backend.set_message_kept(MessageId(5), true).unwrap();
+        backend.drain_events();
+        assert!(!backend.sweep_expired_messages(4_102_444_800));
+        assert!(backend.messages(ChatId(1)).unwrap().iter().any(|m| m.id == MessageId(5)));
+        // Unkept, the same second sweeps it in-session
+        // and announces the deletion plus the chat row.
+        backend.set_message_kept(MessageId(5), false).unwrap();
+        backend.drain_events();
+        assert!(backend.sweep_expired_messages(4_102_444_800));
+        let events = backend.drain_events();
+        assert_eq!(
+            events[0],
+            BackendEvent::MessageDeleted { chat_id: ChatId(1), message_id: MessageId(5) }
+        );
+        assert!(matches!(events[1], BackendEvent::ChatUpserted(_)));
+        assert!(backend.messages(ChatId(1)).unwrap().iter().all(|m| m.id != MessageId(5)));
+        assert_eq!(backend.next_expiry_at(), None);
+        // A send into a disappearing chat stamps the
+        // timer, so it joins the sweep standing.
+        backend.set_disappearing_timer(ChatId(1), 86_400).unwrap();
+        let id = backend.send_message(ChatId(1), "gone tomorrow", None, &[]).unwrap();
+        let sent = backend.model.message(id).unwrap();
+        assert!(sent.expires_at > 1_700_000_000, "the demo send carries a real expiry");
+        assert_eq!(backend.next_expiry_at(), Some(sent.expires_at));
     }
 
     #[test]
@@ -7842,7 +8944,7 @@ mod tests {
         assert_eq!(backend.messages(ChatId(1)).unwrap().last().unwrap().body, "Lunch?");
         assert_eq!(
             backend.send_poll(ChatId(1), "Q", &["only".to_owned()], false),
-            Err(BackendError::Invalid("A poll needs a question and at least two options."))
+            Err(BackendError::Invalid("poll.error_needs_question_and_options"))
         );
         let fields = EventDraftFields {
             name: "Demo day".to_owned(),
@@ -7855,7 +8957,7 @@ mod tests {
         };
         assert_eq!(
             backend.create_event(ChatId(1), &fields),
-            Err(BackendError::Invalid("The end time must be after the start time."))
+            Err(BackendError::Invalid("event.error_end"))
         );
         let fields = EventDraftFields { end_wall_minutes: Some(160), ..fields };
         backend.create_event(ChatId(1), &fields).unwrap();
@@ -7893,7 +8995,7 @@ mod tests {
         assert!(backend.set_recording(ChatId(999), true).is_err());
         assert_eq!(
             backend.fetch_voice(id),
-            Err(BackendError::Invalid("Voice messages cannot be played in test mode."))
+            Err(BackendError::Invalid("voice.demo_unavailable"))
         );
         // Prefetch is a no-op in demo, never a dispatch
         // mark: the tap still reaches the test-mode
@@ -7964,6 +9066,19 @@ mod tests {
         assert_eq!(sent.kind, crate::model::MessageKind::Image);
         assert_eq!(sent.body, "look");
         assert_eq!(sent.media_bytes.as_deref(), Some([1, 2, 3].as_slice()));
+        // A sent sticker files as a sticker with no
+        // caption, its pixels standing for the bubble.
+        let sticker = OutgoingMedia {
+            kind: OutgoingMediaKind::Sticker,
+            caption: "never a caption".to_owned(),
+            ..photo.clone()
+        };
+        backend.send_media(ChatId(1), &sticker).unwrap();
+        let sent = backend.messages(ChatId(1)).unwrap().pop().unwrap();
+        assert_eq!(sent.kind, crate::model::MessageKind::Sticker);
+        assert_eq!(sent.body, "");
+        assert_eq!(sent.preview(), "Sticker");
+        assert_eq!(sent.media_bytes.as_deref(), Some([1, 2, 3].as_slice()));
         let empty = OutgoingMedia { data: Vec::new(), ..photo.clone() };
         assert!(backend.send_media(ChatId(1), &empty).is_err());
         // View-once stores no bytes.
@@ -8000,14 +9115,14 @@ mod tests {
         // Demo download refuses in the session wording.
         assert_eq!(
             backend.download_media(id),
-            Err(BackendError::Invalid("That media is not available in this session."))
+            Err(BackendError::Invalid("backend.media_unavailable_session"))
         );
     }
 
     #[test]
     fn search_hits_carry_chat_context() {
         let backend = DemoBackend::demo();
-        let hits = backend.search_messages("studio");
+        let hits = backend.search_messages("market");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].chat_id, ChatId(6));
         assert_eq!(hits[0].chat_name, "Noah Brooks");
@@ -8158,6 +9273,95 @@ mod tests {
     }
 
     #[test]
+    fn owned_channel_stream_follows_media_edit_delete_and_rename() {
+        let mut backend = DemoBackend::demo();
+        backend.create_channel("Morning Class", "Class info").unwrap();
+        let created = backend.channels()[0].clone();
+        let roster = created.chat_id.expect("the roster chat files at create");
+        let stream = |backend: &DemoBackend| {
+            backend
+                .channel_posts(created.id)
+                .first()
+                .map(|post| post.body.clone())
+        };
+
+        // A caption-less media post stands in the stream
+        // by its preview label, and a captioned one by
+        // its caption, never blanking the stream.
+        let text = backend.send_message(roster, "First update", None, &[]).unwrap();
+        assert_eq!(stream(&backend).as_deref(), Some("First update"));
+        let photo = OutgoingMedia {
+            kind: OutgoingMediaKind::Photo,
+            data: vec![1, 2, 3],
+            mime: "image/png".to_owned(),
+            caption: String::new(),
+            file_name: None,
+            seconds: 0,
+            view_once: false,
+            waveform: None,
+        };
+        let bare = backend.send_media(roster, &photo).unwrap();
+        assert_eq!(stream(&backend).as_deref(), Some("Photo"));
+        let captioned = backend
+            .send_media(
+                roster,
+                &OutgoingMedia { caption: "Sunset".to_owned(), ..photo.clone() },
+            )
+            .unwrap();
+        assert_eq!(stream(&backend).as_deref(), Some("Sunset"));
+
+        // Editing the standing post moves the stream;
+        // editing an older post leaves it whole.
+        backend.edit_message(captioned, "Sunset over campus").unwrap();
+        assert_eq!(stream(&backend).as_deref(), Some("Sunset over campus"));
+        backend.edit_message(text, "First update, revised").unwrap();
+        assert_eq!(
+            stream(&backend).as_deref(),
+            Some("Sunset over campus"),
+            "an older post's edit never moves the standing post"
+        );
+
+        // A rename renames the roster chat with the
+        // channel, the one title both rows carry.
+        backend
+            .update_channel_info(created.id, Some("Morning Class Renamed"), None)
+            .unwrap();
+        assert_eq!(backend.channels()[0].name, "Morning Class Renamed");
+        assert_eq!(backend.chat(roster).unwrap().name, "Morning Class Renamed");
+
+        // Deleting the standing post falls back to the
+        // previous post still standing, with its edited
+        // words; deleting the last one clears the stream.
+        backend.delete_message(captioned).unwrap();
+        assert_eq!(stream(&backend).as_deref(), Some("Photo"));
+        backend.delete_message_for_everyone(bare).unwrap();
+        assert_eq!(stream(&backend).as_deref(), Some("First update, revised"));
+        backend.delete_message(text).unwrap();
+        assert_eq!(stream(&backend), None);
+        assert!(backend.channel_posts(created.id).is_empty());
+
+        // The channel-side edit and delete write the
+        // same post the conversation carries, never a
+        // second copy that drifts from it.
+        let again = backend.send_message(roster, "Again", None, &[]).unwrap();
+        let post_id = backend.channel_posts(created.id)[0].id.clone();
+        backend.edit_channel_post(created.id, &post_id, "Again, edited").unwrap();
+        let carried = backend
+            .messages(roster)
+            .unwrap()
+            .into_iter()
+            .find(|message| message.id == again)
+            .expect("the roster message stands");
+        assert_eq!(carried.body, "Again, edited");
+        backend.delete_channel_post(created.id, &post_id).unwrap();
+        assert_eq!(stream(&backend), None);
+        assert!(
+            backend.messages(roster).unwrap().iter().all(|message| message.id != again),
+            "the channel-side delete removes the roster message"
+        );
+    }
+
+    #[test]
     fn channel_create_edit_picture_poll_post_and_report() {
         let mut backend = DemoBackend::demo();
         backend.drain_events();
@@ -8168,6 +9372,31 @@ mod tests {
         let created = backend.channels()[0].clone();
         assert_eq!(created.name, "Morning Class");
         assert_eq!(created.role, ChannelRole::Owner);
+        // The roster chat files at create, the live
+        // create's order, so the owner posts from the
+        // channel view through its composer; the row
+        // itself stays off the chat lists, channels
+        // living in their own list.
+        let roster = created.chat_id.expect("the roster chat files at create");
+        assert_eq!(backend.chat(roster).unwrap().kind, ChatKind::Channel);
+        assert!(
+            !chat_ids(&backend.chats(ChatFilter::All, "")).contains(&roster.0),
+            "the roster row never rides the chat list"
+        );
+        backend.send_message(roster, "First update", None, &[]).unwrap();
+        assert_eq!(
+            backend.channel_posts(created.id)[0].body,
+            "First update",
+            "the sent post stands in the channel stream"
+        );
+        backend
+            .send_poll(roster, "Lunch?", &["Yes".into(), "No".into()], false)
+            .unwrap();
+        assert_eq!(
+            backend.channel_posts(created.id)[0].body,
+            "Lunch?",
+            "the composer poll stands in the stream too"
+        );
         assert!(backend.drain_events().iter().any(|event| matches!(
             event,
             BackendEvent::ChannelActionSettled {
@@ -8456,6 +9685,10 @@ mod tests {
     fn demo_broadcast_privacy_and_date_search_apply_locally() {
         let mut backend = DemoBackend::demo();
         backend.drain_events();
+        // Demo writes land locally, so the door stands
+        // open; the trait default a live port inherits
+        // stands shut.
+        assert!(backend.broadcast_write_available());
         // Broadcast create, edit, send, delete.
         assert!(backend.create_broadcast_list("Emma", &[]).is_err());
         let id =
@@ -8496,8 +9729,8 @@ mod tests {
         assert!(day_hits.iter().all(|hit| hit.message.sent_at.div_euclid(24 * 60) == today));
         assert!(backend.search_messages_on("", Some(today - 30)).is_empty());
         assert!(backend.search_messages_on("", None).is_empty());
-        let all = backend.search_messages("slice");
-        let narrowed = backend.search_messages_on("slice", Some(today));
+        let all = backend.search_messages("garden");
+        let narrowed = backend.search_messages_on("garden", Some(today));
         assert!(narrowed.len() <= all.len());
         assert!(narrowed.iter().all(|hit| hit.message.sent_at.div_euclid(24 * 60) == today));
     }
@@ -8527,15 +9760,13 @@ mod tests {
         // Empty text and an empty audience refuse.
         assert!(matches!(
             backend.post_text_status("   ", 0, 0),
-            Err(BackendError::Invalid("Type a status first."))
+            Err(BackendError::Invalid("updates.empty_error"))
         ));
         backend.set_status_privacy(StatusAudienceMode::ShareWith, &[], None, Some(true)).unwrap();
         assert!(backend.drain_events().contains(&BackendEvent::StatusAudienceChanged));
         assert!(matches!(
             backend.post_text_status("Hello", 0, 0),
-            Err(BackendError::Invalid(
-                "Nobody to post to yet. Your status goes to your saved contacts."
-            ))
+            Err(BackendError::Invalid("updates.no_recipients"))
         ));
         // Naming one contact reopens the post; the
         // cross-post flag named earlier survives.
@@ -8622,7 +9853,7 @@ mod tests {
         // as my sent copy carrying its words.
         backend.forward_status(StatusId(1), ChatId(2)).unwrap();
         let landed = backend.messages(ChatId(2)).unwrap();
-        assert_eq!(landed.last().unwrap().body, "Studio light, no filter");
+        assert_eq!(landed.last().unwrap().body, "Morning light, no filter");
         assert!(backend
             .drain_events()
             .iter()
@@ -8640,7 +9871,7 @@ mod tests {
         // photo status reaches the demo session refusal.
         assert_eq!(
             backend.download_status_media(StatusId(1)),
-            Err(BackendError::Invalid("That status has no photo or video to save."))
+            Err(BackendError::Invalid("backend.status_no_media_to_save"))
         );
         backend
             .post_media_status(&OutgoingStatusMedia {
@@ -8655,7 +9886,7 @@ mod tests {
         let posted = backend.own_statuses()[0].id;
         assert_eq!(
             backend.download_status_media(posted),
-            Err(BackendError::Invalid("That media is not available in this session."))
+            Err(BackendError::Invalid("backend.media_unavailable_session"))
         );
         assert_eq!(
             backend.download_status_media(StatusId(99)),
@@ -8810,10 +10041,21 @@ mod tests {
         assert_eq!(snapshot.archived_count(), 1);
         assert_eq!(snapshot.messages_for(ChatId(1)).len(), 6);
         assert_eq!(snapshot.statuses().len(), 4);
-        assert_eq!(snapshot.channels().len(), 2);
+        assert_eq!(snapshot.channels().len(), 3);
         assert_eq!(snapshot.communities().len(), 2);
         assert_eq!(snapshot.calls().len(), 3);
-        assert_eq!(snapshot.settings, Settings::default());
+        // The demo snapshot carries the labelled demo
+        // identity over the otherwise default settings;
+        // the default itself stands unnamed.
+        assert_eq!(
+            snapshot.settings,
+            Settings {
+                profile_name: "You".to_owned(),
+                about: "Hey there! I am using WhatNext.".to_owned(),
+                username: Some("whatnext".to_owned()),
+                ..Settings::default()
+            }
+        );
         // The assembled clock is the newest row, never invented.
         let newest = snapshot.chats().iter().map(|chat| chat.last_activity).max().unwrap();
         assert_eq!(snapshot.now_minutes(), newest);
@@ -9171,6 +10413,102 @@ mod tests {
         backend.set_local_sticker_favorite(3, true).unwrap();
         assert_eq!(backend.local_sticker_favorites(), vec![3]);
         assert!(backend.synced_sticker_favorites().is_empty());
+    }
+
+    #[test]
+    fn demo_interactive_choices_answer_with_quoted_echo() {
+        let mut backend = DemoBackend::demo();
+        backend.drain_events();
+        // The seeded buttons, list and carousel stand
+        // in chat 2 with their choice ids whole.
+        let messages = backend.model().messages_for(ChatId(2));
+        let find = |kind| {
+            messages
+                .iter()
+                .find(|message| message.kind == kind)
+                .map(|message| message.id)
+                .unwrap()
+        };
+        let buttons = find(crate::model::MessageKind::Buttons);
+        let list = find(crate::model::MessageKind::ListMsg);
+        let carousel = find(crate::model::MessageKind::Carousel);
+        // Every seeded carousel card carries an
+        // English image label, so each card paints
+        // its image tile in the demo; the first row
+        // carries thumbnail bytes too, so its tiles
+        // paint the picture, and the second row
+        // stands byte-less and fetchable on the
+        // placeholder until the card picture fetch
+        // lands its picture.
+        let carousel_message = backend.model().message(carousel).unwrap();
+        let Some(crate::model::InteractiveMessage::Carousel { cards }) =
+            &carousel_message.interactive
+        else {
+            panic!("the seeded carousel carries its cards");
+        };
+        let labels: Vec<Option<&str>> = cards.iter().map(|card| card.image.as_deref()).collect();
+        assert_eq!(
+            labels,
+            [
+                Some("Ridge at sunrise"),
+                Some("Lake in shade"),
+                Some("Pines by the stream"),
+                Some("Summit above the clouds"),
+            ]
+        );
+        let thumbnails: Vec<Option<&[u8]>> =
+            cards.iter().map(|card| card.thumbnail.as_deref()).collect();
+        assert_eq!(
+            thumbnails,
+            [
+                Some(crate::model::DEMO_MEDIA_PHOTO_JPEG),
+                Some(crate::model::DEMO_MEDIA_VIDEO_POSTER_JPEG),
+                None,
+                None,
+            ]
+        );
+        let fetchable: Vec<bool> = cards.iter().map(|card| card.image_fetchable).collect();
+        assert_eq!(fetchable, [false, false, true, true]);
+        // The shown-row fetch lands the second row's
+        // pictures whole, fetch-once: a second ask
+        // changes nothing and queues no event.
+        backend.request_carousel_card_images(&[carousel]).unwrap();
+        let landed = backend.model().message(carousel).unwrap();
+        let Some(crate::model::InteractiveMessage::Carousel { cards }) = &landed.interactive
+        else {
+            panic!("the seeded carousel carries its cards");
+        };
+        assert!(cards.iter().all(|card| card.thumbnail.is_some()));
+        assert!(backend
+            .drain_events()
+            .iter()
+            .any(|event| matches!(event, BackendEvent::MessageChanged { message_id, .. } if *message_id == carousel)));
+        backend.request_carousel_card_images(&[carousel]).unwrap();
+        assert!(backend.drain_events().is_empty(), "a landed card is never asked again");
+        let echo = backend.answer_interactive(buttons, 0).unwrap();
+        let echo_row = backend.model().message(echo).unwrap();
+        assert_eq!(echo_row.body, "Book it");
+        assert_eq!(echo_row.reply_to, Some(buttons));
+        let echo = backend.answer_interactive(list, 1).unwrap();
+        assert_eq!(backend.model().message(echo).unwrap().body, "Lake loop");
+        let echo = backend.answer_interactive(carousel, 0).unwrap();
+        assert_eq!(backend.model().message(echo).unwrap().body, "Ridge loop");
+        // The seeded carousel stands two cards per
+        // row, so the second row's labels answer at
+        // flat indices 2 and 3, card by card.
+        let echo = backend.answer_interactive(carousel, 2).unwrap();
+        assert_eq!(backend.model().message(echo).unwrap().body, "Forest loop");
+        assert_eq!(backend.model().message(echo).unwrap().reply_to, Some(carousel));
+        let echo = backend.answer_interactive(carousel, 3).unwrap();
+        assert_eq!(backend.model().message(echo).unwrap().body, "Summit loop");
+        assert!(matches!(
+            backend.answer_interactive(carousel, 4),
+            Err(BackendError::Invalid(_))
+        ));
+        assert!(matches!(
+            backend.answer_interactive(buttons, 9),
+            Err(BackendError::Invalid(_))
+        ));
     }
 
     #[test]

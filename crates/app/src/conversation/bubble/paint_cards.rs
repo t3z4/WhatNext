@@ -856,6 +856,35 @@ pub(super) fn paint_cards(
             );
             painter.galley(Pos2::new(x + 36.0, y + 22.0), g, secondary);
         }
+        MessageKind::Product { title, .. } => {
+            let cy = y + 21.0;
+            painter.circle_filled(Pos2::new(x + 15.0, cy), 13.0, inner_card_fill(t, mine));
+            crate::icons::draw(
+                painter,
+                crate::icons::Icon::Storefront,
+                Pos2::new(x + 15.0, cy),
+                14.0,
+                text_color,
+                inner_card_fill(t, mine),
+            );
+            let title = if title.trim().is_empty() {
+                crate::i18n::t("business.product")
+            } else {
+                title.clone()
+            };
+            let g = layout_text(ui, &title, body_font.clone(), text_color, inner_w - 40.0);
+            let title_h = g.size().y;
+            painter.galley(Pos2::new(x + 36.0, y + 2.0), g, text_color);
+            let summary = frame.derived.order_summary.as_deref().unwrap_or("");
+            let g = layout_text(
+                ui,
+                summary,
+                FontId::proportional(TEXT_CAPTION),
+                secondary,
+                inner_w - 40.0,
+            );
+            painter.galley(Pos2::new(x + 36.0, y + 2.0 + title_h), g, secondary);
+        }
         _ => {}
     }
     chip_action

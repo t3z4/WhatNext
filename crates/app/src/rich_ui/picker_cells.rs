@@ -429,7 +429,7 @@ pub(super) fn picker_emoji_tab(app: &mut App, ui: &mut egui::Ui, t: core::theme:
 /// Whether a contact-picker row answers `query`: the name
 /// contains it (case-insensitively), or the number
 /// contains its digits, so a query typed the way numbers
-/// are written ("+62 851-9651") still finds the bare
+/// are written ("+44 20 7946") still finds the bare
 /// digits the roster stores. A query with no digits never
 /// matches on the number.
 pub(super) fn contact_picker_matches(name: &str, phone: &str, query: &str) -> bool {
@@ -447,12 +447,12 @@ mod contact_picker_match_tests {
 
     #[test]
     fn contact_search_matches_name_and_formatted_number() {
-        assert!(contact_picker_matches("Rifan", "6285196519731", ""));
-        assert!(contact_picker_matches("Rifan", "6285196519731", "rif"));
-        assert!(contact_picker_matches("Rifan", "6285196519731", "+62 851-9651"));
-        assert!(contact_picker_matches("Rifan", "6285196519731", "851 9651"));
-        assert!(!contact_picker_matches("Rifan", "6285196519731", "zzz"));
-        assert!(!contact_picker_matches("Rifan", "6285196519731", "+"));
+        assert!(contact_picker_matches("Alex", "442079460958", ""));
+        assert!(contact_picker_matches("Alex", "442079460958", "ale"));
+        assert!(contact_picker_matches("Alex", "442079460958", "+44 20 7946"));
+        assert!(contact_picker_matches("Alex", "442079460958", "20 7946"));
+        assert!(!contact_picker_matches("Alex", "442079460958", "zzz"));
+        assert!(!contact_picker_matches("Alex", "442079460958", "+"));
     }
 }
 

@@ -153,6 +153,8 @@ impl TrayState {
 
 impl ksni::Tray for TrayState {
     fn id(&self) -> String {
+        // The tray item identity existing desktops already
+        // carry; it keeps the legacy spelling.
         "whatNext".to_owned()
     }
 
@@ -162,7 +164,8 @@ impl ksni::Tray for TrayState {
 
     fn icon_name(&self) -> String {
         // The themed icon the desktop integration installs
-        // (desktop_install.rs), resolved by the tray host.
+        // as whatNext.png (desktop_install.rs), resolved by
+        // the tray host under that installed name.
         "whatNext".to_owned()
     }
 
@@ -409,7 +412,7 @@ mod tests {
         assert!(!genuinely_hosted(true, false), "a watcher with no host displays nothing");
         assert!(
             !genuinely_hosted(false, true),
-            "a host without the item's registration shows no whatNext icon"
+            "a host without the item's registration shows no WhatNext icon"
         );
         assert!(!genuinely_hosted(false, false), "neither half, no tray");
     }
@@ -433,6 +436,10 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(labels, ["Open whatNext", "Quit"]);
+        assert_eq!(labels, ["Open WhatNext", "Quit"]);
+        // The item identity and the installed themed icon
+        // name keep the legacy whatNext spelling.
+        assert_eq!(ksni::Tray::id(&state), "whatNext");
+        assert_eq!(ksni::Tray::icon_name(&state), "whatNext");
     }
 }

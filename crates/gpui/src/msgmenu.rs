@@ -7,7 +7,8 @@
 //! Reply, Comment (an announcement post alone), React,
 //! Copy text, Edit, Edit event, Cancel event,
 //! Forward, Star, Pin
-//! message, Message info, Report, Report to admins,
+//! message, Keep (a disappearing message alone),
+//! Message info, Report, Report to admins,
 //! Download, and the Delete form last. Report to admins
 //! is the one row the egui menu does not carry; it
 //! stands in the Report position the group surface
@@ -51,6 +52,11 @@ pub enum MessageMenuRow {
     Unstar,
     Pin,
     Unpin,
+    /// Keep a disappearing message in the chat, the
+    /// native row on a message carrying an expiry.
+    Keep,
+    /// Stop keeping it: it rejoins the timer.
+    Unkeep,
     /// The receipt panel for one of my own messages,
     /// the egui row after Pin.
     MessageInfo,
@@ -89,6 +95,8 @@ impl MessageMenuRow {
             Self::Unstar => "menu.unstar",
             Self::Pin => "menu.pin_message",
             Self::Unpin => "menu.unpin_message",
+            Self::Keep => "menu.keep",
+            Self::Unkeep => "menu.unkeep",
             Self::MessageInfo => "menu.message_info",
             Self::Report => "menu.report",
             Self::ReportToAdmins => "menu.report_to_admins",
@@ -143,13 +151,36 @@ pub struct MessageMenuContext {
 }
 
 /// A system row, never a participant bubble: an
-/// official notice or the unsupported line. The egui
+/// official notice, the unsupported line or a typed
+/// summary (pin, album, channel comment). The egui
 /// stream paints both as centered rows and continues
 /// before the bubble path, so neither carries a menu,
 /// a reaction strip or a delete form, the native
 /// treatment whole.
 fn system_row(message: &Message) -> bool {
-    matches!(message.kind, MessageKind::Notice | MessageKind::Unsupported)
+    matches!(message.kind, MessageKind::Notice | MessageKind::Unsupported | MessageKind::System)
+}
+
+/// Whether Delete for everyone may stand on one
+/// message: a settled own message, or a group member's
+/// message under an admin. An own echo still Sending
+/// has not landed on the server and a Failed one never
+/// did, so revoking either would name a message the
+/// server does not hold yet (or race the queued send),
+/// the same settled gate the Edit row carries and the
+/// failed disc menu states for its for-me-only Delete.
+/// A tombstone is already deleted for everyone, so the
+/// form never stands on it again; only clearing it
+/// locally remains.
+fn delete_everyone_allowed(message: &Message, context: MessageMenuContext) -> bool {
+    if message.deleted {
+        return false;
+    }
+    if message.sender == Sender::Me {
+        !matches!(message.status, MessageStatus::Sending | MessageStatus::Failed)
+    } else {
+        context.admin_can_delete
+    }
 }
 
 /// The rows for one message, top to bottom, the egui
@@ -165,22 +196,25 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
     let is_text = message.kind == MessageKind::Text;
     let is_media = matches!(
         message.kind,
-        MessageKind::Image | MessageKind::Video | MessageKind::Voice | MessageKind::Document
+        MessageKind::Image
+            | MessageKind::Video
+            | MessageKind::Voice
+            | MessageKind::Audio
+            | MessageKind::Document
+            | MessageKind::Sticker
     );
     let mut rows = Vec::new();
     if system_row(message) {
         return rows;
     }
     if message.deleted {
-        // The tombstone: delete-for-me clears it locally;
-        // an admin may still clear a member's tombstone
-        // for everyone. Nothing else stands.
+        // The tombstone: it already stands deleted for
+        // everyone, whoever deleted it, so the one row
+        // left clears it locally. A channel tombstone
+        // carries no row: the channel contract has no
+        // delete-for-me form behind it.
         if !context.in_channel {
-            if context.admin_can_delete && !mine {
-                rows.push(MessageMenuRow::Delete);
-            } else {
-                rows.push(MessageMenuRow::DeleteForMe);
-            }
+            rows.push(MessageMenuRow::DeleteForMe);
         }
         return rows;
     }
@@ -227,6 +261,16 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
     if !context.in_channel {
         rows.push(if message.starred { MessageMenuRow::Unstar } else { MessageMenuRow::Star });
         rows.push(if message.pinned { MessageMenuRow::Unpin } else { MessageMenuRow::Pin });
+        // Keep stands on a disappearing message alone:
+        // the expiry the message itself carries gates
+        // it, not the chat's standing timer, so a
+        // message sent before the timer started offers
+        // nothing and one still expiring after the
+        // timer stopped keeps its row. View-once media
+        // is never kept, the forward gate's reason.
+        if message.expires_at != 0 && !message.view_once {
+            rows.push(if message.kept { MessageMenuRow::Unkeep } else { MessageMenuRow::Keep });
+        }
     }
     // Message info reads my own message's receipts:
     // a received message has none of mine to show, and
@@ -244,7 +288,12 @@ pub fn message_menu_rows(message: &Message, context: MessageMenuContext) -> Vec<
     if is_media && !message.view_once && context.live {
         rows.push(MessageMenuRow::Download);
     }
-    let can_delete_everyone = mine || context.admin_can_delete;
+    // An unsettled own echo collapses to the for-me
+    // form alone outside a channel; inside one it
+    // carries no delete row until it settles, and a
+    // failed post keeps the failed disc menu's
+    // for-me Delete as its door.
+    let can_delete_everyone = delete_everyone_allowed(message, context);
     let can_delete_for_me = !context.in_channel;
     if can_delete_everyone && can_delete_for_me {
         rows.push(MessageMenuRow::Delete);
@@ -298,6 +347,17 @@ pub fn menu_anchor_origin(
     size: (f32, f32),
     viewport: (f32, f32),
 ) -> (f32, f32) {
+    // A stray non-finite read rests at the margin instead
+    // of painting the menu at NaN geometry.
+    let clean = |value: f32, fallback: f32| {
+        if value.is_finite() { value.clamp(-16_384.0, 16_384.0) } else { fallback }
+    };
+    let size = (clean(size.0, 0.0).max(0.0), clean(size.1, 0.0).max(0.0));
+    let viewport = (
+        clean(viewport.0, size.0 + 16.0).max(16.0),
+        clean(viewport.1, size.1 + 16.0).max(16.0),
+    );
+    let point = (clean(point.0, 40.0), clean(point.1, 0.0));
     let x = if outgoing { point.0 - size.0 + 32.0 } else { point.0 - 32.0 };
     let mut y = point.1 + 8.0;
     if y + size.1 > viewport.1 - 8.0 {
@@ -319,7 +379,14 @@ pub fn stepped_highlight(current: Option<usize>, delta: i32, len: usize) -> Opti
         return None;
     }
     Some(match current {
-        Some(index) => (index as i32 + delta).rem_euclid(len as i32) as usize,
+        Some(index) => {
+            // Reduce the seat into the list first, so
+            // a stray huge index wraps inside instead
+            // of saturating at the i64 ceiling.
+            let index = i64::try_from(index % len).unwrap_or(0);
+            let len = i64::try_from(len).unwrap_or(i64::MAX);
+            usize::try_from(index.saturating_add(i64::from(delta)).rem_euclid(len)).unwrap_or(0)
+        }
         None if delta < 0 => len - 1,
         None => 0,
     })
@@ -327,16 +394,20 @@ pub fn stepped_highlight(current: Option<usize>, delta: i32, len: usize) -> Opti
 
 /// The delete forms the follow-up dialog stacks for one
 /// message, in dialog order: everyone first, then for
-/// me, the egui alert. Empty when neither form stands
-/// (a channel post that is not mine, or a system row,
-/// which no delete form names).
+/// me, the egui alert. The everyone form reads the
+/// same gate the menu row does, so the dialog never
+/// stacks a form the row did not name: an unsettled
+/// own echo and a tombstone stack for-me alone.
+/// Empty when neither form stands (a channel post
+/// that is not mine, an unsettled or tombstoned
+/// channel post, or a system row, which no delete
+/// form names).
 #[must_use]
 pub fn delete_forms(message: &Message, context: MessageMenuContext) -> (bool, bool) {
     if system_row(message) {
         return (false, false);
     }
-    let mine = message.sender == Sender::Me;
-    (mine || context.admin_can_delete, !context.in_channel)
+    (delete_everyone_allowed(message, context), !context.in_channel)
 }
 
 #[cfg(test)]
@@ -355,6 +426,8 @@ mod tests {
             sent_at: 0,
             status: MessageStatus::Read,
             starred: false,
+            kept: false,
+            expires_at: 0,
             pinned: false,
             forwarded: false,
             forwarding_score: 0,
@@ -373,6 +446,7 @@ mod tests {
             voice_waveform: None,
             voice_played: false,
             video_secs: 0,
+            video_size_bytes: 0,
             gif_playback: false,
             video_note: false,
             video_source: None,
@@ -386,7 +460,9 @@ mod tests {
             document_page_count: None,
             event: None,
             order: None,
+            product: None,
             link_preview: None,
+            interactive: None,
             notice: None,
         }
     }
@@ -428,7 +504,12 @@ mod tests {
         let mut tombstone = message(false, MessageKind::Text);
         tombstone.deleted = true;
         assert!(!message_menu_rows(&tombstone, announcement).contains(&MessageMenuRow::Comment));
-        for kind in [MessageKind::Notice, MessageKind::Unsupported, MessageKind::Unavailable] {
+        for kind in [
+            MessageKind::Notice,
+            MessageKind::Unsupported,
+            MessageKind::Unavailable,
+            MessageKind::System,
+        ] {
             assert!(
                 !message_menu_rows(&message(false, kind), announcement)
                     .contains(&MessageMenuRow::Comment),
@@ -547,6 +628,34 @@ mod tests {
     }
 
     #[test]
+    fn keep_row_gates_on_the_message_expiry() {
+        // No expiry, no row, whatever the chat timer
+        // stands at; the expiry the message carries
+        // is the gate.
+        let rows = message_menu_rows(&message(false, MessageKind::Text), Default::default());
+        assert!(!rows.contains(&MessageMenuRow::Keep));
+        let mut disappearing = message(false, MessageKind::Text);
+        disappearing.expires_at = 1_700_086_400;
+        let rows = message_menu_rows(&disappearing, Default::default());
+        let pin = rows.iter().position(|row| *row == MessageMenuRow::Pin).unwrap();
+        assert_eq!(rows.get(pin + 1), Some(&MessageMenuRow::Keep), "Keep follows Pin");
+        disappearing.kept = true;
+        let rows = message_menu_rows(&disappearing, Default::default());
+        assert!(rows.contains(&MessageMenuRow::Unkeep));
+        assert!(!rows.contains(&MessageMenuRow::Keep));
+        // View-once media is never kept, and a channel
+        // post carries no keep row.
+        disappearing.kept = false;
+        disappearing.view_once = true;
+        let rows = message_menu_rows(&disappearing, Default::default());
+        assert!(!rows.contains(&MessageMenuRow::Keep));
+        disappearing.view_once = false;
+        let channel = MessageMenuContext { in_channel: true, ..Default::default() };
+        let rows = message_menu_rows(&disappearing, channel);
+        assert!(!rows.contains(&MessageMenuRow::Keep));
+    }
+
+    #[test]
     fn undecryptable_placeholder_offers_no_content_rows() {
         // The egui menu over the placeholder: the strip
         // and React, Star, Pin, Report and Delete stand,
@@ -569,12 +678,77 @@ mod tests {
     }
 
     #[test]
-    fn tombstone_keeps_only_delete_forms() {
-        let mut message = message(false, MessageKind::Text);
-        message.deleted = true;
-        assert_eq!(message_menu_rows(&message, Default::default()), [MessageMenuRow::DeleteForMe]);
+    fn tombstone_keeps_only_delete_for_me() {
+        // Already deleted for everyone, whoever deleted
+        // it: the one row left clears it locally, and
+        // the dialog behind it stacks that form alone,
+        // for a member's tombstone under an admin and
+        // for my own alike. A channel tombstone carries
+        // no row and no form.
         let admin = MessageMenuContext { admin_can_delete: true, ..Default::default() };
-        assert_eq!(message_menu_rows(&message, admin), [MessageMenuRow::Delete]);
+        for mine in [false, true] {
+            let mut message = message(mine, MessageKind::Text);
+            message.deleted = true;
+            assert_eq!(
+                message_menu_rows(&message, admin),
+                [MessageMenuRow::DeleteForMe],
+                "mine={mine}"
+            );
+            assert_eq!(delete_forms(&message, admin), (false, true), "mine={mine}");
+            let channel = MessageMenuContext { in_channel: true, ..admin };
+            assert!(message_menu_rows(&message, channel).is_empty(), "mine={mine}");
+            assert_eq!(delete_forms(&message, channel), (false, false), "mine={mine}");
+        }
+    }
+
+    #[test]
+    fn unsettled_own_message_offers_no_delete_for_everyone() {
+        // An echo still Sending has not landed and a
+        // Failed one never did: the context menu
+        // collapses to Delete for me and the dialog
+        // stacks that form alone, the failed disc
+        // menu's rule whole. Message info still stands
+        // on it; only the revoke form leaves. A settled
+        // own message keeps both forms.
+        for status in [MessageStatus::Sending, MessageStatus::Failed] {
+            let mut own = message(true, MessageKind::Text);
+            own.status = status;
+            let rows = message_menu_rows(&own, Default::default());
+            assert_eq!(rows.last(), Some(&MessageMenuRow::DeleteForMe), "{status:?}");
+            assert!(rows.contains(&MessageMenuRow::MessageInfo), "{status:?}");
+            assert_eq!(delete_forms(&own, Default::default()), (false, true), "{status:?}");
+            // Inside a channel no delete row stands
+            // until the post settles; a failed post
+            // keeps the disc menu as its door.
+            let channel = MessageMenuContext { in_channel: true, ..Default::default() };
+            let rows = message_menu_rows(&own, channel);
+            assert!(
+                !rows.iter().any(|row| matches!(
+                    row,
+                    MessageMenuRow::Delete
+                        | MessageMenuRow::DeleteForMe
+                        | MessageMenuRow::DeleteForEveryone
+                )),
+                "{status:?}: {rows:?}"
+            );
+            assert_eq!(delete_forms(&own, channel), (false, false), "{status:?}");
+        }
+        let mut failed = message(true, MessageKind::Text);
+        failed.status = MessageStatus::Failed;
+        assert_eq!(failed_menu_rows(&failed), [MessageMenuRow::Resend, MessageMenuRow::Delete]);
+        let mut settled = message(true, MessageKind::Text);
+        settled.status = MessageStatus::Sent;
+        assert_eq!(
+            message_menu_rows(&settled, Default::default()).last(),
+            Some(&MessageMenuRow::Delete)
+        );
+        assert_eq!(delete_forms(&settled, Default::default()), (true, true));
+        let channel = MessageMenuContext { in_channel: true, ..Default::default() };
+        assert_eq!(
+            message_menu_rows(&settled, channel).last(),
+            Some(&MessageMenuRow::DeleteForEveryone)
+        );
+        assert_eq!(delete_forms(&settled, channel), (true, false));
     }
     #[test]
     fn tombstone_carries_no_reaction_strip() {
@@ -603,7 +777,7 @@ mod tests {
             },
             MessageMenuContext { in_channel: true, live: true, ..Default::default() },
         ];
-        for kind in [MessageKind::Notice, MessageKind::Unsupported] {
+        for kind in [MessageKind::Notice, MessageKind::Unsupported, MessageKind::System] {
             for mine in [false, true] {
                 let mut row = message(mine, kind);
                 row.status = MessageStatus::Failed;
@@ -738,5 +912,30 @@ mod tests {
         assert!(failed_menu_rows(&received).is_empty());
         failed.deleted = true;
         assert!(failed_menu_rows(&failed).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod batch11_anchor_tests {
+    use super::*;
+
+    #[test]
+    fn stray_anchor_rests_inside_the_viewport() {
+        let origin =
+            menu_anchor_origin((f32::NAN, f32::INFINITY), false, (200.0, 100.0), (800.0, 600.0));
+        assert_eq!(origin, (8.0, 8.0));
+        let origin = menu_anchor_origin((400.0, 580.0), true, (200.0, 100.0), (800.0, 600.0));
+        assert_eq!(origin, (232.0, 472.0));
+    }
+}
+
+#[cfg(test)]
+mod batch12_highlight_tests {
+    use super::*;
+
+    #[test]
+    fn huge_highlight_step_wraps_inside() {
+        assert_eq!(stepped_highlight(Some(usize::MAX), 1, 4), Some(0));
+        assert_eq!(stepped_highlight(Some(0), -1, 4), Some(3));
     }
 }

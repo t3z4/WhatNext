@@ -194,7 +194,7 @@ pub mod connect {
     /// Primary button label (15 pt, the native page's label
     /// size, not the app button's 12 pt).
     pub const BUTTON_LABEL_SIZE: f32 = 15.0;
-    /// "whatNext" wordmark (19 pt semibold, shipped;
+    /// "WhatNext" wordmark (19 pt semibold, shipped;
     /// off-ladder).
     pub const WORDMARK_SIZE: f32 = 19.0;
     /// Step list text (16.5 pt, shipped; off-ladder).

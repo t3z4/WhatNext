@@ -98,10 +98,10 @@ fn bundle_contains_redacted_members() {
     let inputs = BundleInputs {
         timeline_json: "[{\"summary\":\"pair_code=ABCD2345\"}]".to_owned(),
         logs: vec![(
-            "whatNext.log".to_owned(),
+            "whatnext.log".to_owned(),
             "login sk-MySecretKey999 from 15550134472".to_owned(),
         )],
-        build_info: "whatNext 0.20.0".to_owned(),
+        build_info: "WhatNext 0.20.0".to_owned(),
         crash_report: Some("panic at src/lib.rs".to_owned()),
         state_summary_json: "{\"screen\":\"chats\"}".to_owned(),
     };
@@ -111,7 +111,7 @@ fn bundle_contains_redacted_members() {
         zip.file_names().map(|n| n.expect("member name").into_owned()).collect();
     assert!(names.iter().any(|n| n == "timeline.json"));
     assert!(names.iter().any(|n| n == "build-info.txt"));
-    assert!(names.iter().any(|n| n == "logs/whatNext.log"));
+    assert!(names.iter().any(|n| n == "logs/whatnext.log"));
     assert!(names.iter().any(|n| n == "crash-report.txt"));
     assert!(names.iter().any(|n| n == "README.txt"));
     for name in &names {
@@ -151,7 +151,7 @@ fn bundle_write_failure_is_returned_not_swallowed() {
     let inputs = BundleInputs {
         timeline_json: "[]".to_owned(),
         logs: Vec::new(),
-        build_info: "whatNext test".to_owned(),
+        build_info: "WhatNext test".to_owned(),
         crash_report: None,
         state_summary_json: "{}".to_owned(),
     };
@@ -173,7 +173,7 @@ fn bundle_happy_path_round_trips_as_a_readable_zip() {
     let inputs = BundleInputs {
         timeline_json: "[]".to_owned(),
         logs: vec![("app.log".to_owned(), "hello".to_owned())],
-        build_info: "whatNext test build".to_owned(),
+        build_info: "WhatNext test build".to_owned(),
         crash_report: None,
         state_summary_json: "{}".to_owned(),
     };
@@ -189,7 +189,7 @@ fn bundle_happy_path_round_trips_as_a_readable_zip() {
     let mut info = zip.by_name("build-info.txt").unwrap();
     let mut text = String::new();
     std::io::Read::read_to_string(&mut info, &mut text).unwrap();
-    assert_eq!(text, "whatNext test build");
+    assert_eq!(text, "WhatNext test build");
 }
 
 /// In-memory sink whose contents a test can inspect after
@@ -281,10 +281,10 @@ fn scrub_writer_clones_share_one_line_buffer() {
 fn scrub_writer_redacts_the_home_prefix() {
     let sink = SharedBuf::default();
     let mut w = ScrubWriter::with_home(sink.clone(), PathBuf::from("/home/rifan"));
-    w.write_all(b"open /home/rifan/whatNext/archive.db failed\n").unwrap();
+    w.write_all(b"open /home/rifan/WhatNext/archive.db failed\n").unwrap();
     let out = sink.text();
     assert!(!out.contains("/home/rifan"), "home path leaked: {out}");
-    assert!(out.contains("~/whatNext/archive.db"), "{out}");
+    assert!(out.contains("~/WhatNext/archive.db"), "{out}");
 }
 
 #[test]
@@ -295,7 +295,7 @@ fn bundle_and_rings_scrub_json_shaped_secrets() {
             "../../escape.log".to_owned(),
             "secret=zzz999888 Authorization: Basic dXNlcjpwYXNzd29yZA==".to_owned(),
         )],
-        build_info: "whatNext test".to_owned(),
+        build_info: "WhatNext test".to_owned(),
         crash_report: None,
         state_summary_json: "{}".to_owned(),
     };

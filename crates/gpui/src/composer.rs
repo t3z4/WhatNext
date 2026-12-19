@@ -17,7 +17,9 @@
 //!   on the way in.
 //!
 //! Grapheme segmentation is a small local implementation covering combining
-//! marks, variation selectors, emoji modifiers, ZWJ sequences, regional
+//! marks, variation selectors, emoji modifiers, ZWJ emoji sequences (the
+//! joiner glues only between pictographs, so a skin tone sequence stands
+//! whole and a pasted joiner welds no letters together), regional
 //! indicator pairs, keycaps, Hangul jamo runs, and CRLF. It is close to
 //! UAX #29 for chat text without pulling a segmentation crate into the spike;
 //! exotic Indic conjunct rules are approximated by the combining-mark ranges.
@@ -91,6 +93,13 @@ impl Format {
 /// active check so the two can never disagree. Empty when the
 /// selection holds whitespace alone.
 pub(crate) fn format_core_range(text: &str, selection: Range<usize>) -> Range<usize> {
+    // A stray selection rests clamped and snapped
+    // outward to grapheme boundaries, the snap_range
+    // rule, instead of panicking on a mid-character
+    // or out-of-bounds slice.
+    let start = snap_boundary_down(text, selection.start.min(text.len()));
+    let end = snap_boundary_up(text, selection.end.min(text.len()));
+    let selection = if start <= end { start..end } else { end..start };
     let inner = &text[selection.clone()];
     let start = selection.start + (inner.len() - inner.trim_start().len());
     let end = selection.end - (inner.len() - inner.trim_end().len());
@@ -452,10 +461,21 @@ impl ComposerState {
     }
 
     /// Insert an emoji (or any pictograph sequence) as its own undo step.
-    /// Returns false for empty input.
+    /// Returns false for empty input, and for a pick the
+    /// grapheme cap leaves no room for whole: the pick
+    /// never lands in part, and a refused pick leaves the
+    /// text, the selection and the history exactly as
+    /// they stood instead of deleting the selection for
+    /// an emoji that never arrived.
     pub fn insert_emoji(&mut self, emoji: &str) -> bool {
         if emoji.is_empty() {
             return false;
+        }
+        if let Some(max) = self.config.max_graphemes {
+            let kept = self.grapheme_count() - grapheme_count(self.selected_text());
+            if kept.saturating_add(grapheme_count(emoji)) > max {
+                return false;
+            }
         }
         if self.is_composing() {
             self.commit_marked();
@@ -1267,18 +1287,24 @@ fn boundaries(text: &str) -> Vec<usize> {
     let mut result = vec![0];
     let mut prev: Option<char> = None;
     let mut regional_run = 0usize;
+    // Whether the cluster standing open already carries a
+    // pictograph, the context a ZWJ sequence needs before
+    // it may glue the next pictograph on (UAX #29 GB11).
+    let mut cluster_pictographic = false;
     for (index, ch) in text.char_indices() {
         if index > 0 {
             let break_here = match prev {
-                Some(prev_ch) => is_break(prev_ch, ch, regional_run),
+                Some(prev_ch) => is_break(prev_ch, ch, regional_run, cluster_pictographic),
                 None => true,
             };
             if break_here {
                 result.push(index);
+                cluster_pictographic = false;
             }
         }
+        cluster_pictographic |= is_extended_pictographic(ch);
         if is_regional_indicator(ch) {
-            regional_run += 1;
+            regional_run = regional_run.saturating_add(1);
         } else {
             regional_run = 0;
         }
@@ -1290,7 +1316,7 @@ fn boundaries(text: &str) -> Vec<usize> {
     result
 }
 
-fn is_break(prev: char, ch: char, regional_run_before: usize) -> bool {
+fn is_break(prev: char, ch: char, regional_run_before: usize, cluster_pictographic: bool) -> bool {
     // CRLF is one cluster; a lone line break always breaks around itself.
     if prev == '\r' && ch == '\n' {
         return false;
@@ -1303,8 +1329,19 @@ fn is_break(prev: char, ch: char, regional_run_before: usize) -> bool {
     if is_extender(ch) {
         return false;
     }
-    // ZWJ glues both sides (family and profession emoji sequences).
-    if prev == '\u{200d}' || ch == '\u{200d}' {
+    // No break before a ZWJ, and a ZWJ glues the next
+    // pictograph on only inside an emoji sequence: a
+    // pictograph (with any skin tone or variation
+    // selector) before it and a pictograph after it, the
+    // family, profession and handshake forms the picker
+    // inserts. A ZWJ pasted between letters, or trailing
+    // an emoji before a letter, breaks there instead of
+    // welding the letter into the emoji, so one
+    // backspace never takes both.
+    if ch == '\u{200d}' {
+        return false;
+    }
+    if prev == '\u{200d}' && cluster_pictographic && is_extended_pictographic(ch) {
         return false;
     }
     // Regional indicators pair up into flags.
@@ -1316,6 +1353,38 @@ fn is_break(prev: char, ch: char, regional_run_before: usize) -> bool {
         return false;
     }
     true
+}
+
+/// Extended pictographic, the curated blocks chat emoji
+/// actually carry: the pictograph planes whole, plus the
+/// dingbat and symbol ranges the picker table draws its
+/// toned hands, hearts and profession marks from. Only
+/// the ZWJ rule reads it, so a mark outside the table
+/// costs a break inside its sequence, never a merge
+/// across ordinary text.
+fn is_extended_pictographic(ch: char) -> bool {
+    // Skin tone modifiers and regional indicators sit
+    // inside the pictograph planes but carry no picture
+    // of their own, so neither opens a ZWJ sequence.
+    if matches!(ch, '\u{1f1e6}'..='\u{1f1ff}' | '\u{1f3fb}'..='\u{1f3ff}') {
+        return false;
+    }
+    matches!(ch,
+        '\u{00a9}' | '\u{00ae}' | '\u{203c}' | '\u{2049}'
+        | '\u{2122}' | '\u{2139}'
+        | '\u{2194}'..='\u{2199}' | '\u{21a9}'..='\u{21aa}'
+        | '\u{231a}'..='\u{231b}' | '\u{2328}' | '\u{2388}'
+        | '\u{23cf}' | '\u{23e9}'..='\u{23f3}'
+        | '\u{23f8}'..='\u{23fa}' | '\u{24c2}'
+        | '\u{25aa}'..='\u{25ab}' | '\u{25b6}' | '\u{25c0}'
+        | '\u{25fb}'..='\u{25fe}'
+        | '\u{2600}'..='\u{27bf}' // misc symbols and dingbats
+        | '\u{2934}'..='\u{2935}'
+        | '\u{2b05}'..='\u{2b07}' | '\u{2b1b}'..='\u{2b1c}'
+        | '\u{2b50}' | '\u{2b55}' | '\u{3030}' | '\u{303d}'
+        | '\u{3297}' | '\u{3299}'
+        | '\u{1f000}'..='\u{1faff}' // pictograph planes
+    )
 }
 
 fn is_extender(ch: char) -> bool {
@@ -1457,11 +1526,14 @@ fn snap_boundary(text: &str, offset: usize) -> usize {
 // ---------------------------------------------------------------------------
 
 fn line_start(text: &str, offset: usize) -> usize {
-    text[..offset.min(text.len())].rfind('\n').map_or(0, |index| index + 1)
+    // A stray mid-character offset rests on the
+    // boundary before it instead of panicking.
+    let offset = snap_boundary_down(text, offset);
+    text[..offset].rfind('\n').map_or(0, |index| index + 1)
 }
 
 fn line_end(text: &str, offset: usize) -> usize {
-    let offset = offset.min(text.len());
+    let offset = snap_boundary_down(text, offset);
     text[offset..].find('\n').map_or(text.len(), |index| offset + index)
 }
 
@@ -1471,46 +1543,46 @@ fn is_word_char(ch: char) -> bool {
 
 /// Start of the word before `offset`, skipping separators and line breaks.
 fn word_boundary_before(text: &str, offset: usize) -> usize {
-    let mut index = offset.min(text.len());
+    let mut index = snap_boundary_down(text, offset);
     while index > 0 {
         let prev = text[..index].chars().next_back().expect("index > 0");
         if is_word_char(prev) {
             break;
         }
-        index -= prev.len_utf8();
+        index = index.saturating_sub(prev.len_utf8());
     }
     while index > 0 {
         let prev = text[..index].chars().next_back().expect("index > 0");
         if !is_word_char(prev) {
             break;
         }
-        index -= prev.len_utf8();
+        index = index.saturating_sub(prev.len_utf8());
     }
     index
 }
 
 /// End of the word after `offset`, skipping separators and line breaks.
 fn word_boundary_after(text: &str, offset: usize) -> usize {
-    let mut index = offset.min(text.len());
+    let mut index = snap_boundary_down(text, offset);
     while index < text.len() {
         let ch = text[index..].chars().next().expect("index < len");
         if is_word_char(ch) {
             break;
         }
-        index += ch.len_utf8();
+        index = index.saturating_add(ch.len_utf8());
     }
     while index < text.len() {
         let ch = text[index..].chars().next().expect("index < len");
         if !is_word_char(ch) {
             break;
         }
-        index += ch.len_utf8();
+        index = index.saturating_add(ch.len_utf8());
     }
     index
 }
 
 fn byte_to_utf16(text: &str, byte_offset: usize) -> usize {
-    let byte_offset = byte_offset.min(text.len());
+    let byte_offset = snap_boundary_down(text, byte_offset);
     text[..byte_offset].chars().map(char::len_utf16).sum()
 }
 
@@ -1522,7 +1594,7 @@ fn utf16_to_byte(text: &str, utf16_offset: usize) -> usize {
         if units >= utf16_offset {
             return index;
         }
-        units += ch.len_utf16();
+        units = units.saturating_add(ch.len_utf16());
         if units > utf16_offset {
             return index;
         }
@@ -1671,8 +1743,8 @@ fn emoticon_mapped_offset(text: &str, offset: usize) -> usize {
                 _ => new_start + inside,
             };
         }
-        old_start += chunk.len();
-        new_start += new_len;
+        old_start = old_start.saturating_add(chunk.len());
+        new_start = new_start.saturating_add(new_len);
     }
     new_start
 }
@@ -1964,6 +2036,80 @@ mod tests {
         assert!(!composer.insert_emoji(""));
         assert!(composer.undo());
         assert_eq!(composer.text(), "hi ");
+    }
+
+    #[test]
+    fn skin_tone_sequences_move_and_delete_as_one() {
+        // The forms the picker inserts under a skin tone:
+        // a toned hand, the two-tone handshake, a toned
+        // person at work and a toned couple, each one
+        // grapheme for the caret, the count and one
+        // backspace.
+        for sequence in [
+            "\u{270b}\u{1f3fd}",
+            "\u{1faf1}\u{1f3fb}\u{200d}\u{1faf2}\u{1f3ff}",
+            "\u{1f9d1}\u{1f3fd}\u{200d}\u{1f4bb}",
+            "\u{1f469}\u{1f3fb}\u{200d}\u{2764}\u{fe0f}\u{200d}\u{1f468}\u{1f3ff}",
+            "\u{1f441}\u{fe0f}\u{200d}\u{1f5e8}\u{fe0f}",
+        ] {
+            let mut composer = state(&format!("a{sequence}b"));
+            assert_eq!(composer.grapheme_count(), 3, "{sequence:?} stands whole");
+            composer.move_left(false);
+            composer.delete_backward();
+            assert_eq!(composer.text(), "ab", "one backspace takes {sequence:?} whole");
+        }
+
+        // A pick lands toned at the caret, replacing the
+        // selection, with the caret after the sequence.
+        let mut composer = state("say ok");
+        composer.set_selection(4, 6);
+        assert!(composer.insert_emoji("\u{1f44d}\u{1f3fd}"));
+        assert_eq!(composer.text(), "say \u{1f44d}\u{1f3fd}");
+        assert_eq!(composer.cursor(), composer.text().len());
+        assert!(composer.undo());
+        assert_eq!(composer.text(), "say ok");
+    }
+
+    #[test]
+    fn a_zwj_outside_an_emoji_sequence_welds_nothing() {
+        // Pasted between letters, or trailing an emoji
+        // before a letter, the joiner breaks instead of
+        // merging its neighbours into one cluster a
+        // single backspace would take whole.
+        let mut letters = state("a\u{200d}b");
+        assert_eq!(letters.grapheme_count(), 2);
+        assert!(letters.delete_backward());
+        assert_eq!(letters.text(), "a\u{200d}");
+
+        let mut trailing = state("\u{1f44d}\u{1f3fd}\u{200d}x");
+        assert_eq!(trailing.grapheme_count(), 2);
+        assert!(trailing.delete_backward());
+        assert_eq!(trailing.text(), "\u{1f44d}\u{1f3fd}\u{200d}");
+        assert!(trailing.delete_backward());
+        assert_eq!(trailing.text(), "");
+    }
+
+    #[test]
+    fn a_pick_the_cap_refuses_leaves_the_draft_whole() {
+        let config = ComposerConfig { max_graphemes: Some(3), ..Default::default() };
+        let mut composer = ComposerState::with_config(config);
+        composer.set_text("abc");
+        composer.set_selection(1, 2);
+        // Room stands once the selection goes, so the
+        // toned pick lands in its place.
+        assert!(composer.insert_emoji("\u{1f44d}\u{1f3fd}"));
+        assert_eq!(composer.text(), "a\u{1f44d}\u{1f3fd}c");
+
+        // At the cap with nothing selected the pick is
+        // refused whole: no partial emoji, no lost
+        // selection, no undo step for a pick that never
+        // landed.
+        composer.set_selection(0, 0);
+        assert!(!composer.insert_emoji("\u{1f600}"));
+        assert_eq!(composer.text(), "a\u{1f44d}\u{1f3fd}c");
+        assert_eq!(composer.selection(), 0..0);
+        assert!(composer.undo());
+        assert_eq!(composer.text(), "abc", "the refused pick recorded nothing");
     }
 
     #[test]

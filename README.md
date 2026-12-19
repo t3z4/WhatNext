@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="docs/assets/icon-white.png#gh-dark-mode-only" width="120" height="120" alt="whatNext">
-  <img src="docs/assets/icon.png#gh-light-mode-only" width="120" height="120" alt="whatNext">
+  <img src="docs/assets/icon-white.png#gh-dark-mode-only" width="120" height="120" alt="WhatNext">
+  <img src="docs/assets/icon.png#gh-light-mode-only" width="120" height="120" alt="WhatNext">
 </p>
 
-<h1 align="center">whatNext</h1>
+<h1 align="center">WhatNext</h1>
 
 <p align="center">An unofficial WhatsApp client for desktop, written in Rust.</p>
 
 <p align="center">
-  <a href="https://github.com/t3z4/whatNext/releases/latest"><img src="https://img.shields.io/github/v/release/t3z4/whatNext?style=flat-square&color=25d366&label=release" height="28" alt="Latest release"></a>
+  <a href="https://github.com/t3z4/WhatNext/releases/latest"><img src="https://img.shields.io/github/v/release/t3z4/WhatNext?style=flat-square&color=25d366&label=release" height="28" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-25d366?style=flat-square" height="28" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-25d366?style=flat-square" height="28" alt="Platform: Windows, macOS, Linux">
   <img src="https://img.shields.io/badge/built%20with-Rust-25d366?style=flat-square" height="28" alt="Built with Rust">
@@ -17,13 +17,42 @@
 
 > Your chats, groups, status, and calls, native on your desktop.
 
-whatNext is a native Rust application, not a web wrapper. No
-browser engine, no Electron, just a fast desktop binary. The
+WhatNext is a native Rust application, not a web wrapper. No
+browser engine, no Electron, just a desktop binary. The
 interface is rebuilt surface by surface to match WhatsApp
 native, so chats, status, calls,
 settings, and menus feel like the app you already know.
 
-![whatNext chats](docs/assets/showcase-home.webp)
+## WhatNext has migrated from egui to GPUI
+
+Version 0.3.0 is the migration release: the interface has
+moved from egui to [GPUI](https://www.gpui.rs/), the GPU
+accelerated UI framework from the Zed editor, and the GPUI
+app is now the WhatNext that ships. Every installer and
+release asset contains the GPUI build under the same
+lowercase `whatnext` name, on Linux, Windows, and macOS.
+
+The migration was a rewrite, not a reskin. The interface was
+rebuilt surface by surface against the native WhatsApp
+reference, behind the same backend, archive, and protocol
+contracts the egui app used, so chats, groups, communities,
+channels, status, calls, settings, and menus carry over
+while the rendering stack underneath them is new. The egui
+shell is retired: it stays in the source tree for reference,
+but it is no longer built into releases.
+
+Two things to know when upgrading. First, the GPUI app keeps
+its own account slots, so it does not adopt an egui session:
+link your account again with the QR code or pairing code on
+first launch, and the old egui archive is not read. Second,
+the migration is shipped before it is finished. Work
+continues after this release on the remaining surfaces and
+platform proof, and known limits are listed in
+[crates/gpui/RELEASE.md](crates/gpui/RELEASE.md) rather than
+hidden. Bug reports against the GPUI app are welcome and
+directly shape that work.
+
+![WhatNext chats](docs/assets/showcase-home.webp)
 
 ## Screenshots
 
@@ -104,7 +133,7 @@ settings, and menus feel like the app you already know.
       <p align="center">Archived chats</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/assets/showcase-about.webp" alt="About whatNext">
+      <img src="docs/assets/showcase-about.webp" alt="About WhatNext">
       <p align="center">About</p>
     </td>
   </tr>
@@ -118,65 +147,67 @@ settings, and menus feel like the app you already know.
 
 ## Install
 
-whatNext runs on Windows, macOS, and Linux. Pick your platform:
+WhatNext runs on Windows, macOS, and Linux. Pick your platform:
 
 | Platform | Package | Notes |
 | --- | --- | --- |
-| Windows (x86_64) | `whatNext-Setup.exe` | Per-user install, no administrator rights |
-| macOS (Apple silicon) | `whatNext-macos-arm64.dmg` | Drag whatNext into Applications; no Intel build |
+| Windows (x86_64) | `whatnext-Setup.exe` | Per-user install, no administrator rights |
+| macOS (Apple silicon) | `whatnext-macos-arm64.dmg` | Drag WhatNext into Applications; no Intel build |
 | Debian, Ubuntu (x86_64) | `whatnext_<version>_amd64.deb` | Install with your package manager |
-| Fedora, RHEL (x86_64) | `whatNext-linux-x86_64.rpm` | Or the one-line installer below |
-| Any Linux (x86_64) | `whatNext-linux-x86_64.AppImage` | No installation, no administrator rights |
+| Fedora, RHEL (x86_64) | `whatnext-linux-x86_64.rpm` | Or the one-line installer below |
+| Any Linux (x86_64) | `whatnext-linux-x86_64.AppImage` | No installation, no administrator rights |
+| Any Linux (arm64) | `whatnext-linux-arm64` | Bare binary, no installer |
 | Arch Linux | `PKGBUILD` | In `packaging/arch`, build with `makepkg -si` |
 
 Linux and macOS releases also include a bare binary
-(`whatNext-linux-x86_64` and `whatNext-macos-arm64`) for
+(`whatnext-linux-x86_64`, `whatnext-linux-arm64`, and
+`whatnext-macos-arm64`) for
 people who prefer to manage the file themselves. Every
 release includes `SHA256SUMS` and its signature
 `SHA256SUMS.sig` so downloads can be verified before
 installing.
 
 Download the package for your platform from the
-[latest release](https://github.com/t3z4/whatNext/releases/latest).
+[latest release](https://github.com/t3z4/WhatNext/releases/latest).
 Full step-by-step instructions for every platform are in
 [docs/INSTALL.md](docs/INSTALL.md).
 
 One line on Linux (RPM). It downloads the latest release, verifies
 its checksum and signature, and installs, updates, or repairs
-whatNext in place:
+WhatNext in place:
 
 ```sh
-curl -fsSL https://github.com/t3z4/whatNext/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/t3z4/WhatNext/releases/latest/download/install.sh | sh
 ```
 
 Linux (AppImage), no installation and no administrator rights:
 
 ```sh
-curl -LO https://github.com/t3z4/whatNext/releases/latest/download/whatNext-linux-x86_64.AppImage
-chmod +x whatNext-linux-x86_64.AppImage
-./whatNext-linux-x86_64.AppImage
+curl -LO https://github.com/t3z4/WhatNext/releases/latest/download/whatnext-linux-x86_64.AppImage
+chmod +x whatnext-linux-x86_64.AppImage
+./whatnext-linux-x86_64.AppImage
 ```
 
 Arch Linux:
 
 ```sh
-git clone https://github.com/t3z4/whatNext.git
-cd whatNext/packaging/arch
+git clone https://github.com/t3z4/WhatNext.git
+cd WhatNext/packaging/arch
 makepkg -si
 ```
 
 ## Getting started
 
-1. Install whatNext for your platform and open it.
+1. Install WhatNext for your platform and open it.
 2. On your phone, open WhatsApp, then Settings, then Linked
    devices, then Link a device.
-3. Scan the QR code whatNext shows, or choose the pairing
+3. Scan the QR code WhatNext shows, or choose the pairing
    code option and enter the code on your phone.
 4. Wait for the first sync to finish. Chats, groups,
    communities, channels, status, and calls then appear in
    the left panel.
 
-whatNext links as a companion device, the same way WhatsApp
+WhatNext links as a companion device, the same way WhatsApp
 Web does, so your phone stays the primary device. You can
 add another account later from the profile menu without
 unlinking the first one, and the link screen also offers a
@@ -193,7 +224,7 @@ and wallpaper choices are there. Search finds chats and
 messages, and the attach menu sends photos, videos, documents,
 voice notes, stickers, polls, and locations.
 
-whatNext is an unofficial client and is not affiliated
+WhatNext is an unofficial client and is not affiliated
 with WhatsApp or Meta. Feature coverage and known limits
 are listed in [docs/FEATURE-MATRIX.md](docs/FEATURE-MATRIX.md),
 and technical details are in
@@ -201,19 +232,26 @@ and technical details are in
 
 ## For developers and agents
 
-whatNext can be driven and verified without clicking through
+WhatNext can be driven and verified without clicking through
 the window. A headless test runner exercises the backend
 contract against a deterministic fake backend, a demo mode and
 surface flags open any screen for screenshots, and a local dev
 protocol can navigate, search, and assert state in debug
-builds. Real-device live testing is opt-in, owner-present,
-and allowlist-gated. The full guide is in
+builds. Real-device live testing is explicit opt-in,
+supervised, and restricted to approved test numbers. The
+packages above ship the GPUI desktop app (binary
+`whatnext`, crate `gpui-app` in `crates/gpui`, built with
+the `whatsapp` feature). The retired egui shell in
+`crates/app` builds as `whatnext-egui` and is not in the
+installers. The release contract and known limits are in
+[crates/gpui/RELEASE.md](crates/gpui/RELEASE.md). The full
+guide is in
 [FOR_YOUR_AGENT.md](FOR_YOUR_AGENT.md), and building from
 source is covered in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## License
 
-whatNext is released under the [MIT License](LICENSE).
+WhatNext is released under the [MIT License](LICENSE).
 
 Inspired by [ZapZap](https://github.com/rafatosta/zapzap),
 powered by

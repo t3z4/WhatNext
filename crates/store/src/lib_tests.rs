@@ -3,7 +3,7 @@ use backend::fake::{scripted_chats, scripted_messages};
 
 fn temp_db_path(tag: &str) -> std::path::PathBuf {
     let dir =
-        std::env::temp_dir().join(format!("whatNext-store-test-{tag}-{}", std::process::id()));
+        std::env::temp_dir().join(format!("whatnext-store-test-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir.join("archive.db")
 }
@@ -2061,7 +2061,7 @@ fn delete_messages_removes_the_batch_and_reports_the_count() {
 
 #[test]
 fn file_backed_store_survives_reopen() {
-    let dir = std::env::temp_dir().join(format!("whatNext-store-test-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("whatnext-store-test-{}", std::process::id()));
     let path = dir.join("archive.db");
     {
         let store = Store::open(&path, &[1u8; 32]).unwrap();

@@ -217,7 +217,7 @@ mod tests {
 
     fn temp_root(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir()
-            .join(format!("whatNext-downloads-test-{tag}-{}", std::process::id()));
+            .join(format!("whatnext-downloads-test-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

@@ -15,17 +15,28 @@
 //! The picker opens with the native action rows (New group,
 //! New contact, New community, New broadcast list, then
 //! Message yourself when the caller knows the own
-//! identity) over the contacts in
-//! alphabetical sections, the About line as the row's second
-//! line whenever the caller supplies one. The source is
+//! identity, wearing the own photo when the roster self
+//! chat carries one and the neutral own form otherwise,
+//! never repeated as an ordinary contact row under it)
+//! over the contacts in
+//! alphabetical sections (`#` first, then one section per
+//! initial, no standing contacts header over them) inside
+//! the one scroll the action rows and the self entry share,
+//! so they scroll away with the contacts as natively, the
+//! About line as the row's second line whenever the caller supplies one. The source is
 //! real now: the model chat carries `about` (the live
 //! adapter fills it from `FetchContactAbout` answers, the
 //! demo dataset carries labelled demo lines), and
 //! [`Contact::from_chat`] is the one mapping a caller
 //! builds picker rows with, so the About line paints from
 //! backend data and presence is never relabelled as About
-//! to fill it. A row whose About has not been fetched yet
-//! stands name-only until the answer lands. A query that reads as a phone number or an
+//! to fill it. The row avatar carries the chat's photo,
+//! loading flag and tint seed through the same mapping, so
+//! a contact wears the picture and disc color the chat list
+//! paints, never a name-only initial standing in for a
+//! photo that already landed. A row whose About has not
+//! been fetched yet stands name-only until the answer
+//! lands. A query that reads as a phone number or an
 //! `@username` earns the native lookup row instead of a dead
 //! end, and the lookup outcomes stay distinct in the state: in
 //! flight, a definitive not-on-WhatsApp answer, a username key
@@ -41,8 +52,15 @@
 //! accent create disc). Broadcast mirrors the participant
 //! picker because that is what WhatsApp paints: the same chips
 //! and check discs under a recipient count, capped at the
-//! native 256. Labels, starred and blocked paint the same rows
-//! `search` paints for those destinations (the data types are
+//! native 256. The account itself is never a participant or
+//! recipient row. A pick that stops resolving to an addable
+//! contact (gone, blocked, the own account, or, for a group,
+//! no roster chat to address) keeps its removable chip, the
+//! page says it cannot be added here, and the next, create
+//! and save discs stand down until it is removed, instead of
+//! the step failing only at the backend. Labels, starred
+//! and blocked paint the same rows `search` paints for
+//! those destinations (the data types are
 //! shared, so the two panels cannot drift); they live here too
 //! because the kebab entries that open them sit beside New
 //! group, and a caller wiring the kebab should not need two
@@ -108,7 +126,7 @@ use crate::business::{label_color, Label, LabelDraft};
 use crate::i18n::{self, Locale};
 use crate::icons::{self, Icon};
 use crate::model::{ChatId, MessageId};
-use crate::primitives::NavKey;
+use crate::primitives::{contains_lowercased, eq_lowercased, NavKey};
 use crate::search::{BlockedItem, LabelChat, LoadState, StarredItem};
 use crate::theme::{Color, Theme};
 
@@ -303,6 +321,28 @@ pub struct Contact {
     /// offered by the picker or the participant lists, and
     /// the block picker never offers them again.
     pub blocked: bool,
+    /// This contact is the signed-in account itself, the
+    /// roster self chat. It backs the Message yourself
+    /// row's photo and is never offered as a group
+    /// participant or broadcast recipient; the picker
+    /// repeats it as an ordinary row only while no
+    /// Message yourself row stands to reach it through.
+    pub own: bool,
+    /// Encoded profile-photo bytes when the backend
+    /// delivered a picture, shared by reference like the
+    /// model chat's. `None` with `photo_loading` standing
+    /// paints the plain loading disc; `None` settled
+    /// paints the native default form.
+    pub photo: Option<crate::model::PhotoBytes>,
+    /// A profile-photo fetch is in flight for this
+    /// contact; the row never paints the initial or
+    /// silhouette while it stands.
+    pub photo_loading: bool,
+    /// Avatar tint seed in the core model's space, when
+    /// the caller knows it (the roster chat's seed, so
+    /// the picker disc matches the chat list's). `None`
+    /// derives the seed from the name.
+    pub avatar_seed: Option<u8>,
 }
 
 impl Contact {
@@ -319,6 +359,10 @@ impl Contact {
             chat_id: None,
             saved: true,
             blocked: false,
+            own: false,
+            photo: None,
+            photo_loading: false,
+            avatar_seed: None,
         }
     }
 
@@ -338,8 +382,12 @@ impl Contact {
             username: chat.username.clone().unwrap_or_default(),
             about: chat.about.clone().unwrap_or_default(),
             chat_id: Some(chat.id),
-            saved: false,
-            blocked: false,
+            saved: chat.saved,
+            blocked: chat.blocked,
+            own: chat.own,
+            photo: chat.photo.clone(),
+            photo_loading: chat.photo_loading,
+            avatar_seed: Some(chat.avatar_seed),
         }
     }
 
@@ -370,10 +418,10 @@ impl Contact {
             return true;
         }
         let folded = query.to_lowercase();
-        if self.name.to_lowercase().contains(&folded)
-            || self.about.to_lowercase().contains(&folded)
+        if contains_lowercased(&self.name, &folded)
+            || contains_lowercased(&self.about, &folded)
             || (!self.username.is_empty()
-                && self.username.to_lowercase().contains(folded.trim_start_matches('@')))
+                && contains_lowercased(&self.username, folded.trim_start_matches('@')))
         {
             return true;
         }
@@ -403,8 +451,7 @@ impl Country {
             return true;
         }
         let folded = query.to_lowercase();
-        self.name.to_lowercase().contains(&folded)
-            || self.iso.to_lowercase() == folded
+        contains_lowercased(&self.name, &folded) || eq_lowercased(&self.iso, &folded)
             || self.dial.starts_with(query)
     }
 }
@@ -499,12 +546,9 @@ impl NewChatProps {
 // Strings
 // ----------------------------------------------------------------
 
-/// Page wording in one locale. Catalog-backed fields name
-/// their key and resolve through it in
-/// [`Strings::for_locale`]; the rest are marked "No
-/// catalog key yet" and follow WhatsApp's own wording, so
-/// the eventual catalog copy is a move, not a
-/// re-translation.
+/// Page wording in one locale. Every field names its
+/// catalog key and resolves through it in
+/// [`Strings::for_locale`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Strings {
     /// `groups.add_participants`.
@@ -567,74 +611,77 @@ pub struct Strings {
     pub block_picker_none: &'static str,
     /// `profile.block_named`.
     pub block_named: &'static str,
-    /// No catalog key yet: the broadcast entry row and the
+    /// `chats.broadcast_new`: the broadcast entry row and the
     /// lists page title, WhatsApp's wording.
     pub new_broadcast: &'static str,
-    /// No catalog key yet: the broadcast lists page title.
+    /// `chats.broadcast_lists`: the broadcast lists page title.
     pub broadcast_lists: &'static str,
-    /// No catalog key yet: the recipient picker's title.
+    /// `chats.broadcast_recipients`: the recipient picker's title.
     pub broadcast_recipients: &'static str,
-    /// No catalog key yet: the recipient counter,
+    /// `chats.broadcast_count`: the recipient counter,
     /// `{count}` of `{max}`.
     pub broadcast_count: &'static str,
-    /// No catalog key yet: the broadcast empty state.
+    /// `chats.broadcast_empty`: the broadcast empty state.
     pub broadcast_empty: &'static str,
-    /// No catalog key yet: the broadcast empty caption.
+    /// `chats.broadcast_empty_caption`: the broadcast empty caption.
     pub broadcast_empty_caption: &'static str,
-    /// No catalog key yet: editing a list's recipients.
+    /// `chats.broadcast_edit`: editing a list's recipients.
     pub broadcast_edit: &'static str,
-    /// No catalog key yet: deleting a broadcast list.
+    /// `chats.broadcast_delete_title`: deleting a broadcast list.
     pub broadcast_delete_title: &'static str,
-    /// No catalog key yet: one recipient in a count line.
+    /// `chats.recipient_one`: one recipient in a count line.
     pub recipient_one: &'static str,
-    /// No catalog key yet: counted recipients.
+    /// `chats.recipient_many`: counted recipients.
     pub recipient_many: &'static str,
-    /// No catalog key yet: the picker contacts section.
-    pub contacts_section: &'static str,
-    /// No catalog key yet: the participant counter,
+    /// `groups.participants_count`: the participant counter,
     /// `{count}` of `{max}`.
     pub participants_count: &'static str,
-    /// No catalog key yet: the group cap refusal.
+    /// `groups.full`: the group cap refusal.
     pub group_full: &'static str,
-    /// No catalog key yet: the broadcast cap refusal.
+    /// `chats.broadcast_full`: the broadcast cap refusal.
     pub broadcast_full: &'static str,
-    /// No catalog key yet: discard a standing draft.
+    /// `chats.unavailable_contact`: a picked contact the caller no
+    /// longer supplies, named honestly on its chip.
+    pub unavailable_contact: &'static str,
+    /// `chats.unavailable_picks`: a standing pick that cannot be
+    /// added here, and what unblocks the step.
+    pub unavailable_picks: &'static str,
+    /// `chats.discard_title`: discard a standing draft.
     pub discard_title: &'static str,
-    /// No catalog key yet: the discard confirmation body.
+    /// `chats.discard_body`: the discard confirmation body.
     pub discard_body: &'static str,
-    /// No catalog key yet: report alongside a block.
+    /// `profile.report_contact`: report alongside a block.
     pub report_contact: &'static str,
-    /// No catalog key yet: what blocking does, the native
+    /// `privacy.block_body`: what blocking does, the native
     /// confirmation body.
     pub block_body: &'static str,
-    /// No catalog key yet: what unblocking does.
+    /// `privacy.unblock_body`: what unblocking does.
     pub unblock_body: &'static str,
-    /// No catalog key yet: unstar a starred message.
+    /// `menu.unstar`: unstar a starred message.
     pub unstar: &'static str,
-    /// No catalog key yet: remove a chat from its label.
+    /// `labels.remove_from_label`: remove a chat from its label.
     pub remove_from_label: &'static str,
-    /// No catalog key yet: a label page with no chats.
+    /// `labels.no_chats`: a label page with no chats.
     pub label_no_chats: &'static str,
-    /// No catalog key yet: the phone the form cannot use.
+    /// `chats.phone_invalid`: the phone the form cannot use.
     pub phone_invalid: &'static str,
-    /// No catalog key yet: the next disc's accessible name.
+    /// `common.next`: the next disc's accessible name.
     pub next: &'static str,
-    /// No catalog key yet: the create disc's accessible
+    /// `groups.create`: the create disc's accessible
     /// name on the group-info page.
     pub create_group: &'static str,
-    /// No catalog key yet: loading rows' status line.
+    /// `common.loading`: loading rows' status line.
     pub loading: &'static str,
-    /// No catalog key yet: the failed load's retry verb.
+    /// `common.retry`: the failed load's retry verb.
     pub retry: &'static str,
-    /// No catalog key yet: the session-only scope caption
+    /// `starred.session_only`: the session-only scope caption
     /// over the starred page.
     pub session_only_starred: &'static str,
 }
 
 impl Strings {
-    /// The table for a locale: catalog fields resolve
-    /// through their keys, the rest pick between the
-    /// two wordings below.
+    /// The table for a locale: every field resolves
+    /// through its catalog key.
     #[must_use]
     pub fn for_locale(locale: Locale) -> Self {
         Self {
@@ -668,89 +715,36 @@ impl Strings {
             blocked_empty_caption: i18n::t("privacy.blocked_none_caption", locale),
             block_picker_none: i18n::t("privacy.block_picker_none", locale),
             block_named: i18n::t("profile.block_named", locale),
-            new_broadcast: pick(locale, "New broadcast list", "Daftar siaran baru"),
-            broadcast_lists: pick(locale, "Broadcast lists", "Daftar siaran"),
-            broadcast_recipients: pick(locale, "Add recipients", "Tambah penerima"),
-            broadcast_count: pick(
-                locale,
-                "{count} of {max} recipients",
-                "{count} dari {max} penerima",
-            ),
-            broadcast_empty: pick(locale, "No broadcast lists yet", "Belum ada daftar siaran"),
-            broadcast_empty_caption: pick(
-                locale,
-                "Send a message to many people at once. Only people who have saved your number will receive it.",
-                "Kirim pesan ke banyak orang sekaligus. Hanya orang yang menyimpan nomor Anda yang akan menerimanya.",
-            ),
-            broadcast_edit: pick(locale, "Edit broadcast list", "Edit daftar siaran"),
-            broadcast_delete_title: pick(locale, "Delete broadcast list?", "Hapus daftar siaran?"),
-            recipient_one: pick(locale, "1 recipient", "1 penerima"),
-            recipient_many: pick(locale, "{count} recipients", "{count} penerima"),
-            contacts_section: pick(locale, "Contacts on WhatsApp", "Kontak di WhatsApp"),
-            participants_count: pick(
-                locale,
-                "{count} of {max} participants",
-                "{count} dari {max} peserta",
-            ),
-            group_full: pick(
-                locale,
-                "A group can have up to {max} participants.",
-                "Grup dapat memiliki hingga {max} peserta.",
-            ),
-            broadcast_full: pick(
-                locale,
-                "A broadcast list can have up to {max} recipients.",
-                "Daftar siaran dapat memiliki hingga {max} penerima.",
-            ),
-            discard_title: pick(locale, "Discard changes?", "Buang perubahan?"),
-            discard_body: pick(
-                locale,
-                "Your picks on this page will be lost.",
-                "Pilihan Anda di halaman ini akan hilang.",
-            ),
-            report_contact: pick(locale, "Report contact", "Laporkan kontak"),
-            block_body: pick(
-                locale,
-                "Blocked contacts will no longer be able to call you or send you messages. This contact will not be notified.",
-                "Kontak yang diblokir tidak akan bisa lagi menelepon atau mengirim pesan kepada Anda. Kontak ini tidak akan diberi tahu.",
-            ),
-            unblock_body: pick(
-                locale,
-                "This contact will be able to call you and send you messages again.",
-                "Kontak ini akan bisa menelepon dan mengirim pesan kepada Anda lagi.",
-            ),
-            unstar: pick(locale, "Unstar", "Hapus bintang"),
-            remove_from_label: pick(locale, "Remove from label", "Hapus dari label"),
-            label_no_chats: pick(
-                locale,
-                "No chats with this label",
-                "Tidak ada chat dengan label ini",
-            ),
-            phone_invalid: pick(
-                locale,
-                "Enter a valid phone number.",
-                "Masukkan nomor telepon yang valid.",
-            ),
-            next: pick(locale, "Next", "Berikutnya"),
-            create_group: pick(locale, "Create group", "Buat grup"),
-            loading: pick(locale, "Loading...", "Memuat..."),
-            retry: pick(locale, "Retry", "Coba lagi"),
-            session_only_starred: pick(
-                locale,
-                "Showing this session only. Older starred messages are not included.",
-                "Hanya menampilkan sesi ini. Pesan berbintang lama tidak termasuk.",
-            ),
+            new_broadcast: i18n::t("chats.broadcast_new", locale),
+            broadcast_lists: i18n::t("chats.broadcast_lists", locale),
+            broadcast_recipients: i18n::t("chats.broadcast_recipients", locale),
+            broadcast_count: i18n::t("chats.broadcast_count", locale),
+            broadcast_empty: i18n::t("chats.broadcast_empty", locale),
+            broadcast_empty_caption: i18n::t("chats.broadcast_empty_caption", locale),
+            broadcast_edit: i18n::t("chats.broadcast_edit", locale),
+            broadcast_delete_title: i18n::t("chats.broadcast_delete_title", locale),
+            recipient_one: i18n::t("chats.recipient_one", locale),
+            recipient_many: i18n::t("chats.recipient_many", locale),
+            participants_count: i18n::t("groups.participants_count", locale),
+            group_full: i18n::t("groups.full", locale),
+            broadcast_full: i18n::t("chats.broadcast_full", locale),
+            unavailable_contact: i18n::t("chats.unavailable_contact", locale),
+            unavailable_picks: i18n::t("chats.unavailable_picks", locale),
+            discard_title: i18n::t("chats.discard_title", locale),
+            discard_body: i18n::t("chats.discard_body", locale),
+            report_contact: i18n::t("profile.report_contact", locale),
+            block_body: i18n::t("privacy.block_body", locale),
+            unblock_body: i18n::t("privacy.unblock_body", locale),
+            unstar: i18n::t("menu.unstar", locale),
+            remove_from_label: i18n::t("labels.remove_from_label", locale),
+            label_no_chats: i18n::t("labels.no_chats", locale),
+            phone_invalid: i18n::t("chats.phone_invalid", locale),
+            next: i18n::t("common.next", locale),
+            create_group: i18n::t("groups.create", locale),
+            loading: i18n::t("common.loading", locale),
+            retry: i18n::t("common.retry", locale),
+            session_only_starred: i18n::t("starred.session_only", locale),
         }
-    }
-}
-
-/// One line with no catalog key yet, in the locale
-/// asked for: WhatsApp's own wording in both, kept
-/// side by side so the pair cannot drift apart.
-fn pick(locale: Locale, en: &'static str, id: &'static str) -> &'static str {
-    match locale {
-        Locale::En => en,
-        Locale::Id => id,
     }
 }
 
@@ -797,16 +791,32 @@ pub fn section_key(name: &str) -> char {
 /// Contacts in picker order under a query: unblocked only,
 /// matching only, alphabetical case-folded with the raw
 /// name breaking fold ties, grouped into letter sections in
-/// section order (`#` last, where WhatsApp files it). The
-/// one ordering every picker-shaped page shares, so the
+/// section order (`#` first, where the native panel files
+/// digit and symbol names, then one section per initial).
+/// The one ordering every picker-shaped page shares, so the
 /// group and broadcast lists cannot drift from the picker.
 #[must_use]
 pub fn sectioned_contacts<'a>(
     contacts: &'a [Contact],
     query: &str,
 ) -> Vec<(char, Vec<&'a Contact>)> {
-    let mut hits: Vec<&Contact> =
-        contacts.iter().filter(|contact| !contact.blocked && contact.matches(query)).collect();
+    sectioned_contacts_filtered(contacts, query, false)
+}
+
+/// [`sectioned_contacts`] with the own account held out:
+/// the participant and recipient pages always, the picker
+/// while its Message yourself row stands.
+fn sectioned_contacts_filtered<'a>(
+    contacts: &'a [Contact],
+    query: &str,
+    exclude_own: bool,
+) -> Vec<(char, Vec<&'a Contact>)> {
+    let mut hits: Vec<&Contact> = contacts
+        .iter()
+        .filter(|contact| {
+            !contact.blocked && !(exclude_own && contact.own) && contact.matches(query)
+        })
+        .collect();
     hits.sort_by(|a, b| {
         a.name
             .to_lowercase()
@@ -822,7 +832,7 @@ pub fn sectioned_contacts<'a>(
             None => sections.push((key, vec![contact])),
         }
     }
-    sections.sort_by_key(|(key, _)| (*key == '#', *key));
+    sections.sort_by_key(|(key, _)| *key);
     sections
 }
 
@@ -830,7 +840,20 @@ pub fn sectioned_contacts<'a>(
 /// the keyboard highlight walks this list.
 #[must_use]
 pub fn visible_contacts<'a>(contacts: &'a [Contact], query: &str) -> Vec<&'a Contact> {
-    sectioned_contacts(contacts, query).into_iter().flat_map(|(_, rows)| rows).collect()
+    visible_contacts_filtered(contacts, query, false)
+}
+
+/// [`visible_contacts`] with the own account held out,
+/// the flat order the paint and the keyboard share.
+fn visible_contacts_filtered<'a>(
+    contacts: &'a [Contact],
+    query: &str,
+    exclude_own: bool,
+) -> Vec<&'a Contact> {
+    sectioned_contacts_filtered(contacts, query, exclude_own)
+        .into_iter()
+        .flat_map(|(_, rows)| rows)
+        .collect()
 }
 
 /// What a picker query asks to look up when it is not (only)
@@ -909,6 +932,11 @@ pub fn composed_phone(dial: &str, national: &str) -> Option<String> {
         if let Some(stripped) = digits.strip_prefix('0') {
             digits = stripped.to_owned();
         }
+    }
+    // The trunk drop cannot leave a stub: what stands
+    // after it still owes the national minimum.
+    if digits.len() < PHONE_NATIONAL_MIN {
+        return None;
     }
     let composed = format!("{dial}{digits}");
     (composed.len() <= PHONE_DIGITS_MAX).then_some(composed)
@@ -1994,20 +2022,30 @@ impl NewChatState {
                         rows.push(NewChatAction::RunLookup(query));
                     }
                 }
-                rows.extend(visible_contacts(&props.contacts, &self.picker_query).into_iter().map(
-                    |contact| match contact.chat_id {
-                        Some(chat_id) => NewChatAction::OpenChat(chat_id),
-                        None => NewChatAction::ResolveContact(contact.id.clone()),
-                    },
-                ));
+                rows.extend(
+                    visible_contacts_filtered(
+                        &props.contacts,
+                        &self.picker_query,
+                        props.self_contact.is_some(),
+                    )
+                    .into_iter()
+                    .map(
+                        |contact| match contact.chat_id {
+                            Some(chat_id) => NewChatAction::OpenChat(chat_id),
+                            None => NewChatAction::ResolveContact(contact.id.clone()),
+                        },
+                    ),
+                );
                 rows
             }
-            NewChatPage::GroupParticipants => visible_contacts(&props.contacts, &self.group_query)
-                .into_iter()
-                .map(|contact| NewChatAction::ToggleParticipant(contact.id.clone()))
-                .collect(),
+            NewChatPage::GroupParticipants => {
+                visible_contacts_filtered(&props.contacts, &self.group_query, true)
+                    .into_iter()
+                    .map(|contact| NewChatAction::ToggleParticipant(contact.id.clone()))
+                    .collect()
+            }
             NewChatPage::BroadcastRecipients => {
-                visible_contacts(&props.contacts, &self.broadcast_query)
+                visible_contacts_filtered(&props.contacts, &self.broadcast_query, true)
                     .into_iter()
                     .map(|contact| NewChatAction::ToggleRecipient(contact.id.clone()))
                     .collect()
@@ -2024,14 +2062,15 @@ impl NewChatState {
                 .filter(|list| broadcast_list_matches(list, &self.broadcast_lists_query))
                 .map(|list| NewChatAction::OpenBroadcast(list.id.clone()))
                 .collect(),
-            NewChatPage::Labels => props
-                .labels
-                .iter()
-                .filter(|label| {
-                    label.name.to_lowercase().contains(&self.labels_query.trim().to_lowercase())
-                })
-                .map(|label| NewChatAction::OpenLabel(label.id.clone()))
-                .collect(),
+            NewChatPage::Labels => {
+                let query = self.labels_query.trim().to_lowercase();
+                props
+                    .labels
+                    .iter()
+                    .filter(|label| contains_lowercased(&label.name, &query))
+                    .map(|label| NewChatAction::OpenLabel(label.id.clone()))
+                    .collect()
+            }
             NewChatPage::LabelChats(_) => {
                 props.label_chats.iter().map(|chat| NewChatAction::OpenChat(chat.chat_id)).collect()
             }
@@ -2044,17 +2083,18 @@ impl NewChatState {
                     message_id: item.message_id,
                 })
                 .collect(),
-            NewChatPage::Blocked => props
-                .blocked
-                .iter()
-                .filter(|item| {
-                    item.name.to_lowercase().contains(&self.blocked_query.trim().to_lowercase())
-                })
-                .map(|item| NewChatAction::AskUnblock {
-                    id: item.id.clone(),
-                    name: item.name.clone(),
-                })
-                .collect(),
+            NewChatPage::Blocked => {
+                let query = self.blocked_query.trim().to_lowercase();
+                props
+                    .blocked
+                    .iter()
+                    .filter(|item| contains_lowercased(&item.name, &query))
+                    .map(|item| NewChatAction::AskUnblock {
+                        id: item.id.clone(),
+                        name: item.name.clone(),
+                    })
+                    .collect()
+            }
             NewChatPage::BlockPicker => visible_contacts(&props.contacts, &self.blocked_query)
                 .into_iter()
                 .map(|contact| NewChatAction::AskBlock {
@@ -2081,14 +2121,19 @@ impl NewChatState {
             NavKey::Down | NavKey::PageDown => {
                 if !rows.is_empty() {
                     let step = if key == NavKey::PageDown { 10 } else { 1 };
-                    self.highlight = (self.highlight + step) % rows.len();
+                    // A stale highlight wraps from inside
+                    // the list instead of overflowing.
+                    self.highlight =
+                        (self.highlight % rows.len() + step) % rows.len();
                 }
                 None
             }
             NavKey::Up | NavKey::PageUp => {
                 if !rows.is_empty() {
                     let step = if key == NavKey::PageUp { 10 } else { 1 };
-                    self.highlight = (self.highlight + rows.len() - step % rows.len()) % rows.len();
+                    self.highlight = (self.highlight % rows.len() + rows.len()
+                        - step % rows.len())
+                        % rows.len();
                 }
                 None
             }
@@ -2111,7 +2156,7 @@ impl NewChatState {
 /// search: its name, case-folded, the labels page rule.
 #[must_use]
 pub fn broadcast_list_matches(list: &BroadcastList, query: &str) -> bool {
-    list.name.to_lowercase().contains(&query.trim().to_lowercase())
+    contains_lowercased(&list.name, &query.trim().to_lowercase())
 }
 
 /// Whether a starred row matches the page search: body,
@@ -2120,9 +2165,12 @@ pub fn broadcast_list_matches(list: &BroadcastList, query: &str) -> bool {
 pub fn starred_matches(item: &StarredItem, query: &str) -> bool {
     let query = query.trim().to_lowercase();
     query.is_empty()
-        || item.body.to_lowercase().contains(&query)
-        || item.chat_name.to_lowercase().contains(&query)
-        || item.sender_label.as_deref().is_some_and(|sender| sender.to_lowercase().contains(&query))
+        || contains_lowercased(&item.body, &query)
+        || contains_lowercased(&item.chat_name, &query)
+        || item
+            .sender_label
+            .as_deref()
+            .is_some_and(|sender| contains_lowercased(sender, &query))
 }
 
 // ----------------------------------------------------------------
@@ -2196,6 +2244,61 @@ fn avatar(theme: Theme, name: &str, group: bool) -> AnyElement {
     crate::avatar::element(theme, name, kind, None, theme.layout.avatar_list)
 }
 
+/// One contact row's avatar: the landed photo, the plain
+/// loading disc while its fetch stands, or the seeded
+/// default form, the chat list's dispatch whole.
+fn contact_avatar(theme: Theme, contact: &Contact) -> AnyElement {
+    contact_avatar_sized(theme, contact, theme.layout.avatar_list)
+}
+
+/// [`contact_avatar`] at a chip's smaller seat: the same
+/// photo, loading flag and seed, never a name-only initial
+/// standing in for a picture the row already paints.
+fn contact_avatar_sized(theme: Theme, contact: &Contact, size: f32) -> AnyElement {
+    crate::avatar::seeded_bytes_state(
+        theme,
+        &contact.name,
+        crate::avatar::AvatarKind::Person,
+        &crate::avatar::avatar_photo_state(contact.photo.as_ref(), contact.photo_loading),
+        size,
+        contact.avatar_seed.unwrap_or_else(|| crate::avatar::seed_for(&contact.name)),
+    )
+}
+
+/// The Message yourself row's avatar: the own photo when
+/// the roster self chat carries one, its loading disc
+/// while that fetch stands, and the neutral own form
+/// otherwise, never a tinted initial.
+fn self_avatar(theme: Theme, name: &str, props: &NewChatProps) -> AnyElement {
+    match props.contacts.iter().find(|contact| contact.own) {
+        Some(own) => crate::avatar::seeded_bytes_state(
+            theme,
+            name,
+            crate::avatar::AvatarKind::Own,
+            &crate::avatar::avatar_photo_state(own.photo.as_ref(), own.photo_loading),
+            theme.layout.avatar_list,
+            own.avatar_seed.unwrap_or_else(|| crate::avatar::seed_for(name)),
+        ),
+        None => crate::avatar::element(
+            theme,
+            name,
+            crate::avatar::AvatarKind::Own,
+            None,
+            theme.layout.avatar_list,
+        ),
+    }
+}
+
+/// The Message yourself row's title: the own name with
+/// the localized suffix, the own number standing as the
+/// base while no profile name has landed, so the row
+/// never reads as a bare suffix or a doubled placeholder.
+fn self_row_title(name: &str, phone: &str, locale: Locale) -> String {
+    let name = name.trim();
+    let base = if name.is_empty() || name == "You" { phone.trim() } else { name };
+    format!("{base} {}", i18n::t("chat.you_suffix", locale)).trim_start().to_owned()
+}
+
 /// The accent disc an action row carries where an avatar
 /// would sit: New group, New contact, New community,
 /// New broadcast.
@@ -2242,7 +2345,10 @@ fn row_text(theme: Theme, title: String, subtitle: Option<String>) -> Div {
     let colors = theme.colors;
     let mut text = div().flex_1().min_w(px(0.0)).flex().flex_col().child(
         div()
+            .min_w(px(0.0))
+            .overflow_hidden()
             .truncate()
+            .whitespace_nowrap()
             .text_size(px(theme.type_scale.body))
             .line_height(px(theme.type_scale.leading_body))
             .font_weight(FontWeight::MEDIUM)
@@ -2252,7 +2358,10 @@ fn row_text(theme: Theme, title: String, subtitle: Option<String>) -> Div {
     if let Some(subtitle) = subtitle.filter(|line| !line.is_empty()) {
         text = text.child(
             div()
+                .min_w(px(0.0))
+                .overflow_hidden()
                 .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.body2))
                 .line_height(px(theme.type_scale.leading_body2))
                 .text_color(colors.text_secondary.gpui())
@@ -2343,7 +2452,7 @@ fn search_pill<T: 'static>(
 ) -> Div {
     let colors = theme.colors;
     let shown = if query.is_empty() { placeholder.to_owned() } else { query.to_owned() };
-    let ink = if query.is_empty() { colors.text_faint } else { colors.text_primary };
+    let ink = if query.is_empty() { colors.text_secondary } else { colors.text_primary };
     let mut pill = pressable(
         theme,
         "new-chat-search",
@@ -2360,15 +2469,17 @@ fn search_pill<T: 'static>(
     .bg(colors.bg_search.gpui())
     .flex()
     .items_center()
-    .gap(px(theme.spacing.s2))
-    .px(px(theme.spacing.s3))
-    .child(icons::element_resting(Icon::Search, icons::SIZE_CONTROL, colors.text_secondary))
+    .gap(px(theme.spacing.s3))
+    .px(px(theme.spacing.s4))
+    .child(icons::element_resting(Icon::Search, icons::SIZE_MENU, colors.text_faint))
     .child(
         div()
             .flex_1()
             .min_w(px(0.0))
+            .overflow_hidden()
             .truncate()
-            .text_size(px(theme.type_scale.body2))
+            .whitespace_nowrap()
+            .text_size(px(theme.type_scale.dialog_body))
             .text_color(ink.gpui())
             .child(shown),
     );
@@ -2397,7 +2508,10 @@ fn section_id(label: &str) -> usize {
     label.bytes().fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize))
 }
 
-/// An alphabetical or named section header.
+/// An alphabetical or named section header: the native
+/// letter line, regular weight secondary ink over the
+/// rows it files, never a second standing header above
+/// the alphabet.
 fn section_header(theme: Theme, label: String) -> Stateful<Div> {
     a11y::heading(label.clone(), 2).apply(
         div()
@@ -2405,8 +2519,7 @@ fn section_header(theme: Theme, label: String) -> Stateful<Div> {
             .px(px(theme.spacing.s4))
             .pt(px(theme.spacing.s3))
             .pb(px(theme.spacing.s1))
-            .text_size(px(theme.type_scale.body2))
-            .font_weight(FontWeight::MEDIUM)
+            .text_size(px(theme.type_scale.dialog_body))
             .text_color(theme.colors.text_secondary.gpui())
             .child(label),
     )
@@ -2445,6 +2558,7 @@ fn empty_state(theme: Theme, icon: Icon, title: String, caption: Option<String>)
         .child(icons::element_resting(icon, icons::SIZE_DISPLAY, colors.text_faint))
         .child(
             div()
+                .text_center()
                 .text_size(px(theme.type_scale.heading))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(colors.text_primary.gpui())
@@ -2453,6 +2567,7 @@ fn empty_state(theme: Theme, icon: Icon, title: String, caption: Option<String>)
         .when_some(caption, |col, line| {
             col.child(
                 div()
+                    .text_center()
                     .text_size(px(theme.type_scale.body2))
                     .line_height(px(theme.type_scale.leading_body2))
                     .text_color(colors.text_secondary.gpui())
@@ -2579,17 +2694,23 @@ fn fab<T: 'static>(
 
 /// One picked chip: avatar, name, the remove disc. The
 /// whole chip is not the target; the disc is, with its own
-/// accessible name (the egui construction).
+/// accessible name (the egui construction). A pick the
+/// caller no longer supplies keeps its chip under the
+/// unavailable name, silhouette and all, so it can still
+/// be removed instead of silently vanishing while the
+/// counter keeps counting it.
 fn pick_chip<T: 'static>(
     theme: Theme,
     locale: Locale,
+    strings: &Strings,
     index: usize,
-    contact: &Contact,
+    contact: Option<&Contact>,
     remove: NewChatAction,
     cx: &mut Context<T>,
     on_action: NewChatHandler<T>,
 ) -> Div {
     let colors = theme.colors;
+    let name = contact.map_or(strings.unavailable_contact, |contact| contact.name.as_str());
     div()
         .flex()
         .items_center()
@@ -2599,26 +2720,32 @@ fn pick_chip<T: 'static>(
         .py(px(theme.spacing.s1))
         .rounded_full()
         .bg(colors.bg_panel_alt.gpui())
-        .child(crate::avatar::element(
-            theme,
-            &contact.name,
-            crate::avatar::AvatarKind::Person,
-            None,
-            CHIP_AVATAR,
-        ))
+        .child(match contact {
+            Some(contact) => contact_avatar_sized(theme, contact, CHIP_AVATAR),
+            None => crate::avatar::element(
+                theme,
+                "",
+                crate::avatar::AvatarKind::Person,
+                None,
+                CHIP_AVATAR,
+            ),
+        })
         .child(
             div()
+                .min_w(px(0.0))
                 .max_w(px(180.0))
+                .overflow_hidden()
                 .truncate()
+                .whitespace_nowrap()
                 .text_size(px(theme.type_scale.body2))
                 .text_color(colors.text_primary.gpui())
-                .child(contact.name.clone()),
+                .child(name.to_owned()),
         )
         .child(icon_button(
             theme,
             ("new-chat-chip-remove", index),
             Icon::X,
-            i18n::tf("common.remove_named", locale, &[("name", &contact.name)]),
+            i18n::tf("common.remove_named", locale, &[("name", name)]),
             colors.text_secondary,
             false,
             remove,
@@ -2631,6 +2758,7 @@ fn pick_chip<T: 'static>(
 fn chips_wrap<T: 'static>(
     theme: Theme,
     locale: Locale,
+    strings: &Strings,
     props: &NewChatProps,
     picks: &[String],
     remove: fn(String) -> NewChatAction,
@@ -2647,17 +2775,16 @@ fn chips_wrap<T: 'static>(
         .px(px(theme.spacing.s3))
         .pb(px(theme.spacing.s2));
     for (index, id) in picks.iter().enumerate() {
-        if let Some(contact) = props.contact(id) {
-            wrap = wrap.child(pick_chip(
-                theme,
-                locale,
-                index,
-                contact,
-                remove(id.clone()),
-                cx,
-                on_action,
-            ));
-        }
+        wrap = wrap.child(pick_chip(
+            theme,
+            locale,
+            strings,
+            index,
+            props.contact(id),
+            remove(id.clone()),
+            cx,
+            on_action,
+        ));
     }
     Some(wrap)
 }
@@ -2777,7 +2904,7 @@ fn contact_row_with<T: 'static>(
         .items_center()
         .gap(px(theme.spacing.s3))
         .px(px(theme.spacing.s3))
-        .child(avatar(theme, &contact.name, false))
+        .child(contact_avatar(theme, contact))
         .child(row_text(theme, contact.name.clone(), Some(contact.about.clone())));
     if mode == RowMode::Pick {
         row = row.child(check_seat(theme, picked));
@@ -2888,21 +3015,22 @@ fn contact_list<T: 'static>(
     theme: Theme,
     contacts: &[Contact],
     query: &str,
+    exclude_own: bool,
     highlight_offset: usize,
     highlight: usize,
     mut row: impl FnMut(&Contact, bool, usize, usize, &mut Context<T>) -> AnyElement,
     cx: &mut Context<T>,
 ) -> Div {
-    let sections = sectioned_contacts(contacts, query);
+    let sections = sectioned_contacts_filtered(contacts, query, exclude_own);
     let size: usize = sections.iter().map(|(_, rows)| rows.len()).sum();
     let mut list = div().id("new-chat-contact-list").flex_1().overflow_y_scroll().flex().flex_col();
     let mut position = 0usize;
     for (key, rows) in sections {
         list = list.child(section_header(theme, key.to_string()));
         for contact in rows {
-            let flat = highlight_offset + position;
-            list = list.child(row(contact, flat == highlight, position + 1, size, cx));
-            position += 1;
+            let flat = highlight_offset.saturating_add(position);
+            list = list.child(row(contact, flat == highlight, position.saturating_add(1), size, cx));
+            position = position.saturating_add(1);
         }
     }
     div().flex_1().flex().flex_col().child(list)
@@ -2919,15 +3047,43 @@ fn picker_body<T: 'static>(
     props: &NewChatProps,
     cx: &mut Context<T>,
     on_action: NewChatHandler<T>,
-) -> Div {
+) -> Stateful<Div> {
     match &props.load {
-        LoadState::Loading => return loading_rows(theme, strings),
-        LoadState::Failed(reason) => return failed_state(theme, strings, reason, cx, on_action),
+        LoadState::Loading => {
+            return div()
+                .id("new-chat-picker-scroll")
+                .flex_1()
+                .flex()
+                .flex_col()
+                .child(loading_rows(theme, strings));
+        }
+        LoadState::Failed(reason) => {
+            return div()
+                .id("new-chat-picker-scroll")
+                .flex_1()
+                .flex()
+                .flex_col()
+                .child(failed_state(theme, strings, reason, cx, on_action));
+        }
         LoadState::Ready => {}
     }
     let query = &state.picker_query;
-    let hits = visible_contacts(&props.contacts, query);
-    let mut col = div().flex_1().flex().flex_col();
+    let hits = visible_contacts_filtered(&props.contacts, query, props.self_contact.is_some());
+    // One scroll for the whole list once contacts stand:
+    // the action rows and the self entry are its first
+    // rows and scroll away with the contacts, the native
+    // construction. The empty states keep the plain
+    // column so their centred block holds the seat.
+    let mut col = if hits.is_empty() {
+        div().id("new-chat-picker-scroll").flex_1().flex().flex_col()
+    } else {
+        div()
+            .id("new-chat-picker-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+    };
     if query.trim().is_empty() {
         col = col
             .child(action_row(
@@ -2966,12 +3122,16 @@ fn picker_body<T: 'static>(
                 cx,
                 on_action,
             ));
-        if let Some((name, _phone)) = &props.self_contact {
+        if let Some((name, phone)) = &props.self_contact {
+            let title = self_row_title(name, phone, locale);
             col = col.child(
                 pressable(
                     theme,
                     "new-chat-self",
-                    a11y::button(i18n::t("chats.message_yourself", locale).to_owned()),
+                    a11y::button(format!(
+                        "{title}, {}",
+                        i18n::t("chats.message_yourself", locale)
+                    )),
                     NewChatAction::OpenSelfChat,
                     cx,
                     on_action,
@@ -2981,10 +3141,10 @@ fn picker_body<T: 'static>(
                 .items_center()
                 .gap(px(theme.spacing.s3))
                 .px(px(theme.spacing.s3))
-                .child(avatar(theme, name, false))
+                .child(self_avatar(theme, name, props))
                 .child(row_text(
                     theme,
-                    format!("{name} {}", i18n::t("chat.you_suffix", locale)),
+                    title,
                     Some(i18n::t("chats.message_yourself", locale).to_owned()),
                 )),
             );
@@ -2997,40 +3157,46 @@ fn picker_body<T: 'static>(
         if classify_query(query).is_some() || state.lookup != Lookup::Idle {
             return col;
         }
+        // A query with no hits and a picker with nobody
+        // to offer are different facts and say so: the
+        // no-match caption only under a query, the
+        // standing caption only when nobody stands.
+        let caption = if query.trim().is_empty() {
+            i18n::t("privacy.no_contacts_caption", locale).to_owned()
+        } else {
+            i18n::t("chats.no_match_caption", locale).to_owned()
+        };
         return col.child(empty_state(
             theme,
             Icon::Person,
             i18n::t("chats.no_contacts", locale).to_owned(),
-            (!query.trim().is_empty())
-                .then(|| i18n::t("chats.no_match_caption", locale).to_owned()),
+            Some(caption),
         ));
     }
-    if query.trim().is_empty() {
-        col = col.child(section_header(theme, strings.contacts_section.to_owned()));
-    }
-    let offset = state.keyboard_rows(props).len() - hits.len();
-    col.child(contact_list(
-        theme,
-        &props.contacts,
-        query,
-        offset,
-        state.highlight,
-        |contact, highlighted, position, size, cx| {
-            contact_row(
+    let offset = state.keyboard_rows(props).len().saturating_sub(hits.len());
+    let size = hits.len();
+    let mut position = 0usize;
+    for (key, rows) in
+        sectioned_contacts_filtered(&props.contacts, query, props.self_contact.is_some())
+    {
+        col = col.child(section_header(theme, key.to_string()));
+        for contact in rows {
+            let flat = offset.saturating_add(position);
+            col = col.child(contact_row(
                 theme,
                 contact,
                 RowMode::Open,
                 false,
-                highlighted,
-                position,
+                flat == state.highlight,
+                position + 1,
                 size,
                 cx,
                 on_action,
-            )
-            .into_any_element()
-        },
-        cx,
-    ))
+            ));
+            position = position.saturating_add(1);
+        }
+    }
+    col
 }
 
 // ----------------------------------------------------------------
@@ -3042,6 +3208,28 @@ fn picker_body<T: 'static>(
 enum PickKind {
     Group,
     Broadcast,
+}
+
+/// Whether one standing pick cannot be added on this
+/// page: the caller no longer supplies the contact, it
+/// is the own account or blocked, or a group pick has no
+/// roster chat behind it to address. A broadcast pick
+/// needs no roster chat; its identity is the address.
+fn pick_unavailable(props: &NewChatProps, id: &str, kind: PickKind) -> bool {
+    match props.contact(id) {
+        None => true,
+        Some(contact) => {
+            contact.own
+                || contact.blocked
+                || (kind == PickKind::Group && contact.chat_id.is_none())
+        }
+    }
+}
+
+/// Whether every standing pick can be added, the gate
+/// the next, create and save discs paint under.
+fn picks_available(props: &NewChatProps, picks: &[String], kind: PickKind) -> bool {
+    !picks.is_empty() && picks.iter().all(|id| !pick_unavailable(props, id, kind))
 }
 
 /// The shared multi-pick body: the counter line, the chips
@@ -3103,8 +3291,11 @@ fn pick_body<T: 'static>(
         PickKind::Group => NewChatAction::RemoveParticipant,
         PickKind::Broadcast => NewChatAction::RemoveRecipient,
     };
-    if let Some(chips) = chips_wrap(theme, locale, props, picks, remove, cx, on_action) {
+    if let Some(chips) = chips_wrap(theme, locale, strings, props, picks, remove, cx, on_action) {
         col = col.child(chips);
+    }
+    if picks.iter().any(|id| pick_unavailable(props, id, kind)) {
+        col = col.child(notice_line(theme, strings.unavailable_picks.to_owned(), true));
     }
     if let Some(notice) = &state.notice {
         col = col.child(notice_line(theme, notice.clone(), true));
@@ -3116,7 +3307,7 @@ fn pick_body<T: 'static>(
     if let Some(error) = error {
         col = col.child(notice_line(theme, error.clone(), true));
     }
-    if visible_contacts(&props.contacts, query).is_empty() {
+    if visible_contacts_filtered(&props.contacts, query, true).is_empty() {
         return col.child(empty_state(
             theme,
             Icon::Person,
@@ -3129,6 +3320,7 @@ fn pick_body<T: 'static>(
         theme,
         &props.contacts,
         query,
+        true,
         0,
         state.highlight,
         |contact, highlighted, position, size, cx| {
@@ -3156,14 +3348,19 @@ fn pick_body<T: 'static>(
 
 /// The group-info body: the photo circle, the subject
 /// field over its baseline rule with the remaining count,
-/// and the standing create error. Nothing else: the picks
-/// are reviewed on the participants page, and Back returns
-/// there with the draft intact.
+/// and the standing create error. A pick that stopped
+/// being addable after advancing paints the same
+/// unavailable notice as the participants page, because
+/// the create disc is absent while it stands and its
+/// absence must not go unexplained. Nothing else: the
+/// picks are reviewed on the participants page, and Back
+/// returns there with the draft intact.
 fn group_info_body<T: 'static>(
     theme: Theme,
     locale: Locale,
     strings: &Strings,
     state: &NewChatState,
+    props: &NewChatProps,
     cx: &mut Context<T>,
     on_action: NewChatHandler<T>,
 ) -> Div {
@@ -3226,7 +3423,9 @@ fn group_info_body<T: 'static>(
                 div()
                     .flex_1()
                     .min_w(px(0.0))
+                    .overflow_hidden()
                     .truncate()
+                    .whitespace_nowrap()
                     .text_size(px(theme.type_scale.body))
                     .text_color(ink.gpui())
                     .child(shown),
@@ -3242,6 +3441,14 @@ fn group_info_body<T: 'static>(
                 ),
             ),
         );
+    if state
+        .group
+        .participants
+        .iter()
+        .any(|id| pick_unavailable(props, id, PickKind::Group))
+    {
+        col = col.child(notice_line(theme, strings.unavailable_picks.to_owned(), true));
+    }
     if let Some(error) = &state.group.error {
         col = col.child(notice_line(theme, error.clone(), true));
     } else if subject.trim().is_empty() {
@@ -3597,8 +3804,12 @@ fn unread_badge(theme: Theme, unread: u32) -> Div {
 /// The broadcast lists body: the new-list row first, then
 /// each list with its recipient count, last activity and
 /// unread badge, and the edit and delete controls at the
-/// edge. An account with no lists paints the native empty
-/// state under the new-list row, never instead of it.
+/// edge. A live roster list, whose recipient count a
+/// linked device never receives, paints neither control:
+/// both could only refuse there, so the row says what it
+/// knows and offers only opening the list. An account
+/// with no lists paints the native empty state under the
+/// new-list row, never instead of it.
 fn broadcast_lists_body<T: 'static>(
     theme: Theme,
     locale: Locale,
@@ -3681,6 +3892,11 @@ fn broadcast_lists_body<T: 'static>(
             row = row.child(
                 div()
                     .flex_none()
+                    .min_w(px(0.0))
+                    .max_w(px(72.0))
+                    .overflow_hidden()
+                    .truncate()
+                    .whitespace_nowrap()
                     .text_size(px(theme.type_scale.caption))
                     .text_color(theme.colors.text_secondary.gpui())
                     .child(item.last_label.clone()),
@@ -3689,29 +3905,34 @@ fn broadcast_lists_body<T: 'static>(
         if item.unread_count > 0 {
             row = row.child(unread_badge(theme, item.unread_count));
         }
-        row = row
-            .child(icon_button(
-                theme,
-                ("new-chat-broadcast-edit", index),
-                Icon::Edit,
-                format!("{}: {}", strings.broadcast_edit, item.name),
-                theme.colors.text_secondary,
-                false,
-                NewChatAction::EditBroadcast(item.id.clone()),
-                cx,
-                on_action,
-            ))
-            .child(icon_button(
-                theme,
-                ("new-chat-broadcast-delete", index),
-                Icon::Delete,
-                format!("{}: {}", strings.broadcast_delete_title, item.name),
-                theme.colors.text_secondary,
-                false,
-                NewChatAction::AskDeleteBroadcast { id: item.id.clone(), name: item.name.clone() },
-                cx,
-                on_action,
-            ));
+        if item.recipient_count.is_some() {
+            row = row
+                .child(icon_button(
+                    theme,
+                    ("new-chat-broadcast-edit", index),
+                    Icon::Edit,
+                    format!("{}: {}", strings.broadcast_edit, item.name),
+                    theme.colors.text_secondary,
+                    false,
+                    NewChatAction::EditBroadcast(item.id.clone()),
+                    cx,
+                    on_action,
+                ))
+                .child(icon_button(
+                    theme,
+                    ("new-chat-broadcast-delete", index),
+                    Icon::Delete,
+                    format!("{}: {}", strings.broadcast_delete_title, item.name),
+                    theme.colors.text_secondary,
+                    false,
+                    NewChatAction::AskDeleteBroadcast {
+                        id: item.id.clone(),
+                        name: item.name.clone(),
+                    },
+                    cx,
+                    on_action,
+                ));
+        }
         list = list.child(row);
     }
     col.child(list)
@@ -3753,7 +3974,7 @@ fn labels_body<T: 'static>(
     }
     let query = state.labels_query.trim().to_lowercase();
     let hits: Vec<&Label> =
-        props.labels.iter().filter(|label| label.name.to_lowercase().contains(&query)).collect();
+        props.labels.iter().filter(|label| contains_lowercased(&label.name, &query)).collect();
     let col = div().flex_1().flex().flex_col().child(action_row(
         theme,
         "new-chat-label-new",
@@ -3785,19 +4006,23 @@ fn labels_body<T: 'static>(
                 "new-chat-label-list",
                 size,
                 cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
+                    // A stale list index past the snapshot
+                    // rests skipped instead of panicking.
                     range
-                        .map(|index| {
-                            label_row(
-                                theme,
-                                locale,
-                                &strings,
-                                &snapshot[index],
-                                index,
-                                size,
-                                highlight,
-                                cx,
-                                on_action,
-                            )
+                        .filter_map(|index| {
+                            snapshot.get(index).map(|label| {
+                                label_row(
+                                    theme,
+                                    locale,
+                                    &strings,
+                                    label,
+                                    index,
+                                    size,
+                                    highlight,
+                                    cx,
+                                    on_action,
+                                )
+                            })
                         })
                         .collect::<Vec<_>>()
                 }),
@@ -3903,18 +4128,20 @@ fn label_chats_body<T: 'static>(
                 size,
                 cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
                     range
-                        .map(|index| {
-                            label_chat_row(
-                                theme,
-                                &strings,
-                                &label_id,
-                                &snapshot[index],
-                                index,
-                                size,
-                                highlight,
-                                cx,
-                                on_action,
-                            )
+                        .filter_map(|index| {
+                            snapshot.get(index).map(|chat| {
+                                label_chat_row(
+                                    theme,
+                                    &strings,
+                                    &label_id,
+                                    chat,
+                                    index,
+                                    size,
+                                    highlight,
+                                    cx,
+                                    on_action,
+                                )
+                            })
                         })
                         .collect::<Vec<_>>()
                 }),
@@ -4224,7 +4451,7 @@ fn blocked_body<T: 'static>(
     }
     let query = state.blocked_query.trim().to_lowercase();
     let hits: Vec<&BlockedItem> =
-        props.blocked.iter().filter(|item| item.name.to_lowercase().contains(&query)).collect();
+        props.blocked.iter().filter(|item| contains_lowercased(&item.name, &query)).collect();
     let col = div().flex_1().flex().flex_col().child(action_row(
         theme,
         "new-chat-block-add",
@@ -4257,17 +4484,19 @@ fn blocked_body<T: 'static>(
                 size,
                 cx.processor(move |_this, range: std::ops::Range<usize>, _window, cx| {
                     range
-                        .map(|index| {
-                            blocked_row(
-                                theme,
-                                locale,
-                                &snapshot[index],
-                                index,
-                                size,
-                                highlight,
-                                cx,
-                                on_action,
-                            )
+                        .filter_map(|index| {
+                            snapshot.get(index).map(|item| {
+                                blocked_row(
+                                    theme,
+                                    locale,
+                                    item,
+                                    index,
+                                    size,
+                                    highlight,
+                                    cx,
+                                    on_action,
+                                )
+                            })
                         })
                         .collect::<Vec<_>>()
                 }),
@@ -4352,6 +4581,7 @@ fn block_picker_body<T: 'static>(
         theme,
         &props.contacts,
         &state.blocked_query,
+        false,
         0,
         state.highlight,
         |contact, highlighted, position, size, cx| {
@@ -4722,7 +4952,12 @@ pub fn render<T: 'static>(
         ));
     }
     panel = panel.child(match &state.page {
-        NewChatPage::Picker => picker_body(theme, locale, &strings, state, props, cx, on_action),
+        NewChatPage::Picker => div()
+            .flex_1()
+            .min_h(px(0.0))
+            .flex()
+            .flex_col()
+            .child(picker_body(theme, locale, &strings, state, props, cx, on_action)),
         NewChatPage::ContactForm => {
             contact_form_body(theme, locale, &strings, state, props, cx, on_action)
         }
@@ -4732,7 +4967,9 @@ pub fn render<T: 'static>(
         NewChatPage::GroupParticipants => {
             pick_body(theme, locale, &strings, state, props, PickKind::Group, cx, on_action)
         }
-        NewChatPage::GroupInfo => group_info_body(theme, locale, &strings, state, cx, on_action),
+        NewChatPage::GroupInfo => {
+            group_info_body(theme, locale, &strings, state, props, cx, on_action)
+        }
         NewChatPage::BroadcastLists => {
             broadcast_lists_body(theme, locale, &strings, state, props, cx, on_action)
         }
@@ -4754,33 +4991,49 @@ pub fn render<T: 'static>(
     });
     // The step FABs: next once a participant stands picked,
     // create once the subject stands, save once a recipient
-    // stands picked. Absent, not disabled, while the step
+    // stands picked, and only while every pick can still
+    // be added. Absent, not disabled, while the step
     // cannot run: the native construction.
     panel = match &state.page {
-        NewChatPage::GroupParticipants if state.group.can_advance() => panel.child(fab(
-            theme,
-            Icon::ArrowForward,
-            strings.next.to_owned(),
-            NewChatAction::GroupNext,
-            cx,
-            on_action,
-        )),
-        NewChatPage::GroupInfo if state.group.can_create() => panel.child(fab(
-            theme,
-            Icon::Check,
-            strings.create_group.to_owned(),
-            NewChatAction::CreateGroup,
-            cx,
-            on_action,
-        )),
-        NewChatPage::BroadcastRecipients if state.broadcast.can_save() => panel.child(fab(
-            theme,
-            Icon::Check,
-            i18n::t("common.done", locale).to_owned(),
-            NewChatAction::SaveBroadcast,
-            cx,
-            on_action,
-        )),
+        NewChatPage::GroupParticipants
+            if state.group.can_advance()
+                && picks_available(props, &state.group.participants, PickKind::Group) =>
+        {
+            panel.child(fab(
+                theme,
+                Icon::ArrowForward,
+                strings.next.to_owned(),
+                NewChatAction::GroupNext,
+                cx,
+                on_action,
+            ))
+        }
+        NewChatPage::GroupInfo
+            if state.group.can_create()
+                && picks_available(props, &state.group.participants, PickKind::Group) =>
+        {
+            panel.child(fab(
+                theme,
+                Icon::Check,
+                strings.create_group.to_owned(),
+                NewChatAction::CreateGroup,
+                cx,
+                on_action,
+            ))
+        }
+        NewChatPage::BroadcastRecipients
+            if state.broadcast.can_save()
+                && picks_available(props, &state.broadcast.recipients, PickKind::Broadcast) =>
+        {
+            panel.child(fab(
+                theme,
+                Icon::Check,
+                i18n::t("common.done", locale).to_owned(),
+                NewChatAction::SaveBroadcast,
+                cx,
+                on_action,
+            ))
+        }
         _ => panel,
     };
     if let Some(confirm) = &state.confirm {
@@ -4806,21 +5059,38 @@ mod tests {
         NewChatProps { contacts, ..NewChatProps::default() }
     }
 
-    /// Sections file alphabetically case-folded, `#` last,
-    /// and a blocked contact is never offered.
     #[test]
     fn from_chat_carries_the_backend_about_line() {
         let model = crate::model::DemoModel::demo();
         let emma = model.chat(crate::model::ChatId(1)).unwrap();
         let contact = Contact::from_chat(emma);
         assert_eq!(contact.name, "Emma Wilson");
-        assert_eq!(contact.about, "Slicing interfaces, one panel at a time.");
+        assert_eq!(contact.about, "Coffee first, then the garden.");
         assert_eq!(contact.chat_id, Some(crate::model::ChatId(1)));
+        // The avatar facts ride the same mapping: photo,
+        // loading flag and tint seed, never dropped to a
+        // name-only initial.
+        assert_eq!(contact.photo, emma.photo);
+        assert_eq!(contact.photo_loading, emma.photo_loading);
+        assert_eq!(contact.avatar_seed, Some(emma.avatar_seed));
         // A chat with no About answer stands name-only.
         let noah = model.chat(crate::model::ChatId(6)).unwrap();
         assert_eq!(Contact::from_chat(noah).about, "");
+        // The standing flags ride the same mapping: a
+        // blocked chat is never offered by a caller that
+        // builds its contacts here, and a saved chat
+        // keeps its saved standing.
+        let mut blocked = emma.clone();
+        blocked.blocked = true;
+        blocked.saved = true;
+        let contact = Contact::from_chat(&blocked);
+        assert!(contact.blocked);
+        assert!(contact.saved);
+        assert!(sectioned_contacts(&[contact], "").is_empty());
     }
 
+    /// Sections file alphabetically case-folded, `#`
+    /// first, and a blocked contact is never offered.
     #[test]
     fn sections_order_and_hide_blocked() {
         let mut blocked = contact("3", "Bella");
@@ -4834,8 +5104,8 @@ mod tests {
         ];
         let sections = sectioned_contacts(&contacts, "");
         let keys: Vec<char> = sections.iter().map(|(key, _)| *key).collect();
-        assert_eq!(keys, vec!['A', 'Z', '#']);
-        let names: Vec<&str> = sections[0].1.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(keys, vec!['#', 'A', 'Z']);
+        let names: Vec<&str> = sections[1].1.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, vec!["Andy", "andy"]);
         assert!(visible_contacts(&contacts, "bella").is_empty());
     }
@@ -4887,12 +5157,12 @@ mod tests {
     fn classify_query_splits_lookups_from_search() {
         assert_eq!(classify_query("@Alex.Dev"), Some(LookupQuery::Username("alex.dev".to_owned())));
         assert_eq!(
-            classify_query("+62 851-9651-9731"),
-            Some(LookupQuery::Phone("6285196519731".to_owned()))
+            classify_query("+44 20 7946 0958"),
+            Some(LookupQuery::Phone("442079460958".to_owned()))
         );
         assert_eq!(
-            classify_query("0062 851 9651"),
-            Some(LookupQuery::Phone("628519651".to_owned()))
+            classify_query("0044 20 7946 095"),
+            Some(LookupQuery::Phone("44207946095".to_owned()))
         );
         assert_eq!(classify_query("alex"), None);
         assert_eq!(classify_query("@ab"), None);
@@ -4915,11 +5185,12 @@ mod tests {
     /// NANP, keep it inside, and refuse the unusable.
     #[test]
     fn composed_phone_rules() {
-        assert_eq!(composed_phone("62", "0851-9651-9731").as_deref(), Some("6285196519731"));
+        assert_eq!(composed_phone("44", "020 7946 0958").as_deref(), Some("442079460958"));
         assert_eq!(composed_phone("1", "415-555-0132").as_deref(), Some("14155550132"));
-        assert_eq!(composed_phone("62", "123"), None);
-        assert_eq!(composed_phone("", "85196519731"), None);
-        assert_eq!(composed_phone("62", "851965197312345"), None);
+        assert_eq!(composed_phone("44", "123"), None);
+        assert_eq!(composed_phone("44", "0123"), None);
+        assert_eq!(composed_phone("", "2079460958"), None);
+        assert_eq!(composed_phone("44", "20794609580000"), None);
     }
 
     /// The contact form validates name before phone and
@@ -4927,11 +5198,11 @@ mod tests {
     #[test]
     fn contact_draft_validation() {
         let mut draft = ContactDraft::default();
-        assert_eq!(draft.validation_error(Some("62")), Some(ContactError::NameRequired));
+        assert_eq!(draft.validation_error(Some("44")), Some(ContactError::NameRequired));
         draft.first_name = "Alex".to_owned();
-        assert_eq!(draft.validation_error(Some("62")), Some(ContactError::PhoneInvalid));
-        draft.phone_national = "85196519731".to_owned();
-        assert_eq!(draft.validation_error(Some("62")), None);
+        assert_eq!(draft.validation_error(Some("44")), Some(ContactError::PhoneInvalid));
+        draft.phone_national = "2079460958".to_owned();
+        assert_eq!(draft.validation_error(Some("44")), None);
         assert_eq!(draft.validation_error(None), Some(ContactError::PhoneInvalid));
         draft.last_name = "R".to_owned();
         assert_eq!(draft.display_name(), "Alex R");
@@ -5044,6 +5315,71 @@ mod tests {
         assert!(state.broadcast.recipients.is_empty());
     }
 
+    /// The own account is never a participant or
+    /// recipient row, and the picker does not repeat it
+    /// under the Message yourself row; without that row
+    /// the self chat stays reachable as a contact.
+    #[test]
+    fn own_contact_held_out_of_pick_rows() {
+        let mut own = contact("self", "Alex T");
+        own.own = true;
+        own.chat_id = Some(ChatId(9));
+        let mut andy = contact("a", "Andy");
+        andy.chat_id = Some(ChatId(7));
+        let mut props = props_with(vec![own, andy]);
+        props.self_contact = Some(("Alex T".to_owned(), "15550101010".to_owned()));
+        let mut state = NewChatState::new();
+        let rows = state.keyboard_rows(&props);
+        assert!(rows.contains(&NewChatAction::OpenSelfChat));
+        assert!(!rows.contains(&NewChatAction::OpenChat(ChatId(9))));
+        assert!(rows.contains(&NewChatAction::OpenChat(ChatId(7))));
+        for page in [NewChatPage::GroupParticipants, NewChatPage::BroadcastRecipients] {
+            state.page = page;
+            let rows = state.keyboard_rows(&props);
+            assert_eq!(rows.len(), 1, "only Andy stands pickable");
+        }
+        props.self_contact = None;
+        state.page = NewChatPage::Picker;
+        assert!(state.keyboard_rows(&props).contains(&NewChatAction::OpenChat(ChatId(9))));
+        // The mapping carries the standing from the chat.
+        let model = crate::model::DemoModel::demo();
+        let mut chat = model.chat(ChatId(1)).unwrap().clone();
+        chat.own = true;
+        assert!(Contact::from_chat(&chat).own);
+    }
+
+    /// A pick that stops resolving to an addable contact
+    /// blocks the step instead of failing at the backend;
+    /// a broadcast pick needs no roster chat, a group
+    /// pick does.
+    #[test]
+    fn unavailable_picks_block_the_step() {
+        let mut andy = contact("a", "Andy");
+        andy.chat_id = Some(ChatId(7));
+        let mut blocked = contact("b", "Bella");
+        blocked.blocked = true;
+        blocked.chat_id = Some(ChatId(8));
+        let saved_only = contact("c", "Cory");
+        let props = props_with(vec![andy, blocked, saved_only]);
+        let pick = |id: &str| vec![id.to_owned()];
+        assert!(picks_available(&props, &pick("a"), PickKind::Group));
+        assert!(!picks_available(&props, &pick("gone"), PickKind::Group));
+        assert!(!picks_available(&props, &pick("b"), PickKind::Broadcast));
+        assert!(!picks_available(&props, &pick("c"), PickKind::Group));
+        assert!(picks_available(&props, &pick("c"), PickKind::Broadcast));
+        assert!(!picks_available(&props, &[], PickKind::Group));
+    }
+
+    /// The Message yourself title falls back to the own
+    /// number until a profile name lands.
+    #[test]
+    fn self_row_title_falls_back_to_the_number() {
+        assert_eq!(self_row_title("Alex T", "15550101010", Locale::En), "Alex T (You)");
+        assert_eq!(self_row_title("", "15550101010", Locale::En), "15550101010 (You)");
+        assert_eq!(self_row_title("You", "15550101010", Locale::En), "15550101010 (You)");
+        assert_eq!(self_row_title("Alex T", "15550101010", Locale::Id), "Alex T (Anda)");
+    }
+
     /// The broadcast lists page paints a search pill, so
     /// its query stands in the pill and filters the lists
     /// the keyboard walks, like every other list page.
@@ -5075,12 +5411,12 @@ mod tests {
     #[test]
     fn lookup_outcomes_key_to_input() {
         let mut state = NewChatState::new();
-        state.begin_lookup(&LookupQuery::Phone("62851".to_owned()));
+        state.begin_lookup(&LookupQuery::Phone("44207".to_owned()));
         assert!(state.lookup.is_checking());
         state.settle_phone_not_found("999");
         assert!(state.lookup.is_checking(), "stale answer dropped");
-        state.settle_phone_not_found("62851");
-        assert_eq!(state.lookup, Lookup::PhoneNotFound("62851".to_owned()));
+        state.settle_phone_not_found("44207");
+        assert_eq!(state.lookup, Lookup::PhoneNotFound("44207".to_owned()));
         state.set_query("other");
         assert_eq!(state.lookup, Lookup::Idle);
         state.begin_lookup(&LookupQuery::Username("rifan".to_owned()));
@@ -5145,14 +5481,14 @@ mod tests {
     fn country_pick_returns_to_form() {
         let strings = Strings::for_locale(Locale::En);
         let mut state = NewChatState::new();
-        state.begin_contact_form("85196519731");
+        state.begin_contact_form("2079460958");
         state.set_first_name("Alex");
         assert!(state.apply(&NewChatAction::OpenPage(NewChatPage::CountryPicker), &strings));
-        assert!(state.apply(&NewChatAction::PickCountry("ID".to_owned()), &strings));
+        assert!(state.apply(&NewChatAction::PickCountry("GB".to_owned()), &strings));
         assert_eq!(state.page, NewChatPage::ContactForm);
-        assert_eq!(state.contact.country_iso, "ID");
+        assert_eq!(state.contact.country_iso, "GB");
         assert_eq!(state.contact.first_name, "Alex");
-        assert_eq!(state.contact.phone_national, "85196519731");
+        assert_eq!(state.contact.phone_national, "2079460958");
     }
 
     /// A shared card seeds the form split: name whole,
@@ -5317,8 +5653,8 @@ mod tests {
     fn participant_address_order() {
         let mut c = contact("123@lid", "Andy");
         assert_eq!(c.address(), "123@lid");
-        c.phone = "62851".to_owned();
-        assert_eq!(c.address(), "62851");
+        c.phone = "44207".to_owned();
+        assert_eq!(c.address(), "44207");
         c.phone.clear();
         c.id.clear();
         assert_eq!(c.address(), "Andy");

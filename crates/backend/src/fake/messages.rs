@@ -642,7 +642,7 @@ pub fn scripted_friend_messages() -> Vec<LiveMessage> {
             "fake-liam-9",
             FAKE_LIAM_JID,
             Some("Liam Walker".to_owned()),
-            "btw sending this from whatNext on the laptop, that new client. \
+            "btw sending this from WhatNext on the laptop, that new client. \
              Actually fast, my old one used to take forever to open",
             1_796_265_600,
             false,
@@ -1090,6 +1090,8 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
                     outer walls; includes detergent tank and two nozzles."
                     .to_owned(),
                 image: None,
+                thumbnail: None,
+                image_ref: None,
                 buttons: vec!["Reserve this item for next weekend".to_owned()],
             },
             crate::LiveCard {
@@ -1098,6 +1100,8 @@ pub fn scripted_stress_messages() -> Vec<LiveMessage> {
                     ropes, and a repair kit are in the bag."
                     .to_owned(),
                 image: None,
+                thumbnail: None,
+                image_ref: None,
                 buttons: vec!["Check availability".to_owned(), "See the setup guide".to_owned()],
             },
         ],
@@ -1659,7 +1663,7 @@ pub(super) fn defer_read_receipt(
     // this receipt instead of letting it land up to 1.5 s
     // after the run has ended.
     std::thread::Builder::new()
-        .name("whatNext-fake-read-receipt".to_owned())
+        .name("whatnext-fake-read-receipt".to_owned())
         .spawn(move || {
             let deadline = std::time::Instant::now() + Duration::from_millis(1_500);
             loop {
@@ -3024,6 +3028,24 @@ pub(super) fn try_handle_messages(
                 });
             }
         }
+        BackendCommand::FetchCarouselCardImage { chat_jid, message_id, card_index, .. } => {
+            if ctx.demo_script {
+                let bytes = fixture_png(&format!("{message_id}:{card_index}"));
+                ctx.events.emit(BackendEvent::CarouselCardImageBytes {
+                    chat_jid,
+                    message_id,
+                    card_index,
+                    bytes,
+                });
+            } else {
+                ctx.events.emit(BackendEvent::CarouselCardImageFetchFailed {
+                    chat_jid,
+                    message_id,
+                    card_index,
+                    message: "That card picture is not available in the demo.".to_owned(),
+                });
+            }
+        }
         BackendCommand::FetchSticker { chat_jid, message_id, .. } => {
             if ctx.demo_script {
                 let bytes = fixture_png(&message_id);
@@ -3065,7 +3087,7 @@ pub(super) fn try_handle_messages(
             let alive = ctx.call_alive.clone();
             let page_delay = ctx.history_page_delay;
             std::thread::Builder::new()
-                .name("whatNext-fake-history-page".to_owned())
+                .name("whatnext-fake-history-page".to_owned())
                 .spawn(move || {
                     std::thread::sleep(page_delay);
                     if !alive.load(std::sync::atomic::Ordering::Relaxed) {

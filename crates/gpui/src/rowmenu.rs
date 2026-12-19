@@ -15,9 +15,16 @@
 //! The shell paints these rows and runs the picks through
 //! the backend port; this module only decides, so the menu
 //! order per chat state and the bulk plan per selection are
-//! testable without a window.
+//! testable without a window. Every row either menu emits
+//! names its backing through [`Backing`]: a port dispatch,
+//! a flyout or checklist, a confirm that dispatches, a
+//! navigation, or the selection mode. No emitted row
+//! answers with a bare toast, and the retired shell rows
+//! the kebab once carried are never emitted again, so the
+//! kebab stands as the native menu alone.
 
 use std::collections::HashSet;
+use std::hash::{BuildHasherDefault, Hasher};
 
 use crate::icons::Icon;
 use crate::model::{Chat, ChatId, ChatKind};
@@ -53,8 +60,8 @@ impl MuteChoice {
     #[must_use]
     pub fn until_secs(self, now_secs: i64) -> Option<i64> {
         match self {
-            Self::Hours8 => Some(now_secs + 8 * 3_600),
-            Self::Week => Some(now_secs + 7 * 86_400),
+            Self::Hours8 => Some(now_secs.saturating_add(8 * 3_600)),
+            Self::Week => Some(now_secs.saturating_add(7 * 86_400)),
             Self::Always => None,
         }
     }
@@ -143,17 +150,83 @@ impl RowMenuRow {
     pub fn submenu(self) -> bool {
         matches!(self, Self::Mute | Self::List)
     }
+
+    /// What stands behind the row when picked, the
+    /// no-empty-toast contract: flips dispatch through
+    /// the backend port at once, Mute and List open their
+    /// backed flyout and checklist, and Clear and Delete
+    /// open the confirm whose accept dispatches.
+    #[must_use]
+    pub fn backing(self) -> Backing {
+        match self {
+            Self::Mute => Backing::Flyout,
+            Self::List => Backing::Checklist,
+            Self::ClearChat | Self::DeleteChat => Backing::Confirm,
+            Self::SetArchived(_)
+            | Self::Unmute
+            | Self::SetPinned(_)
+            | Self::MarkUnread
+            | Self::MarkRead
+            | Self::SetFavorite(_)
+            | Self::SetBlocked(_) => Backing::Port,
+        }
+    }
+}
+
+/// What a menu pick really does, named per row so a row
+/// with nothing behind it cannot stand in either menu:
+/// the shell runs every emitted row through one of these
+/// paths, and a refusal from the port speaks its own
+/// words instead of a placeholder toast.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backing {
+    /// Dispatches through the backend port at once.
+    Port,
+    /// Opens the mute duration flyout; its pick
+    /// dispatches through the port.
+    Flyout,
+    /// Opens the label checklist; each toggle
+    /// dispatches through the port.
+    Checklist,
+    /// Opens a confirm whose accept dispatches.
+    Confirm,
+    /// Lands on a real surface or page.
+    Navigate,
+    /// Enters the Select chats mode.
+    Mode,
+    /// The menu's one separator; never pickable.
+    Separator,
+    /// A retired shell row the kebab no longer emits;
+    /// its seat stays only so the shell's pick match
+    /// keeps compiling until that match drops it.
+    Retired,
 }
 
 /// The rows one chat's menu carries, in native order. A
 /// group or broadcast chat carries no Block row, exactly
-/// the egui gating (direct chats only). A channel carries
-/// no row menu at all: channels live in the Channels
-/// list, never the chat list, the egui filter rule.
+/// the egui gating (direct chats only), and neither does
+/// the account's own self chat: blocking yourself has no
+/// wire backing, so the native menu never offers it and
+/// no pick can dispatch a block at the own address. A
+/// channel standing in no state folder carries no row
+/// menu: channels live in the Channels list, never the
+/// plain chat list, the egui filter rule. An archived
+/// or locked channel stands in its state folder, off
+/// the followed list, and the archive flip is its way
+/// back out: without it an archived channel could
+/// never be unarchived from this shell. The flip
+/// stands alone, because the other menu rows dispatch
+/// chat verbs a channel answers elsewhere or refuses:
+/// mute rides the channel port, and clear and delete
+/// never name a channel.
 #[must_use]
 pub fn row_menu_rows(chat: &Chat) -> Vec<RowMenuRow> {
     if chat.is_channel() {
-        return Vec::new();
+        return if chat.archived || chat.locked {
+            vec![RowMenuRow::SetArchived(!chat.archived)]
+        } else {
+            Vec::new()
+        };
     }
     let mut rows = vec![
         RowMenuRow::SetArchived(!chat.archived),
@@ -163,7 +236,7 @@ pub fn row_menu_rows(chat: &Chat) -> Vec<RowMenuRow> {
         RowMenuRow::SetFavorite(!chat.favorite),
         RowMenuRow::List,
     ];
-    if chat.kind == ChatKind::Direct {
+    if chat.kind == ChatKind::Direct && !chat.own {
         rows.push(RowMenuRow::SetBlocked(!chat.blocked));
     }
     rows.push(RowMenuRow::ClearChat);
@@ -193,13 +266,17 @@ pub fn folder_unlock_after_open(chat: &Chat, folder_unlocked: bool) -> bool {
 }
 
 /// Whether the row menu may open for this chat: never
-/// for a channel, and for a locked chat only while the
-/// folder stands unlocked, so clear, delete and mark
-/// unread stay behind the same gate as the chat itself
-/// even when a stale focus or hover names the row.
+/// for a channel standing in no state folder, and for
+/// a locked chat only while the folder stands
+/// unlocked, so clear, delete and mark unread stay
+/// behind the same gate as the chat itself even when
+/// a stale focus or hover names the row. The archived
+/// channel's menu stands, the unarchive door its
+/// state folder owes it.
 #[must_use]
 pub fn row_menu_allowed(chat: &Chat, folder_unlocked: bool) -> bool {
-    !chat.is_channel() && !locked_gate_required(chat, folder_unlocked)
+    (!chat.is_channel() || chat.archived || chat.locked)
+        && !locked_gate_required(chat, folder_unlocked)
 }
 
 /// The menu's widest box (the measured native cap) and the
@@ -228,14 +305,27 @@ pub fn row_menu_width(longest_label_chars: usize) -> f32 {
 /// when it would spill below, the egui placement rule.
 #[must_use]
 pub fn row_menu_origin(anchor: (f32, f32), size: (f32, f32), viewport: (f32, f32)) -> (f32, f32) {
-    let mut pos = anchor;
+    // A stray non-finite read rests at the window margin
+    // instead of painting the menu at NaN geometry, and a
+    // negative anchor clamps inside like the far edge does.
+    // Huge finite reads cap beside the non-finite rest
+    // instead of placing the menu without bound.
+    let clean = |value: f32, fallback: f32| {
+        if value.is_finite() { value.clamp(-16_384.0, 16_384.0) } else { fallback }
+    };
+    let size = (clean(size.0, 0.0).max(0.0), clean(size.1, 0.0).max(0.0));
+    let viewport = (
+        clean(viewport.0, size.0 + 8.0).max(8.0),
+        clean(viewport.1, size.1 + 8.0).max(8.0),
+    );
+    let mut pos = (clean(anchor.0, 4.0), clean(anchor.1, 4.0));
     if pos.0 + size.0 > viewport.0 - 4.0 {
         pos.0 = (viewport.0 - 4.0 - size.0).max(4.0);
     }
     if pos.1 + size.1 > viewport.1 - 4.0 {
-        pos.1 = (anchor.1 - size.1).max(4.0);
+        pos.1 = (pos.1 - size.1).max(4.0);
     }
-    pos
+    (pos.0.max(4.0), pos.1.max(4.0))
 }
 
 /// Where the mute flyout stands beside the menu: right
@@ -248,13 +338,23 @@ pub fn mute_flyout_origin(
     flyout_height: f32,
     viewport: (f32, f32),
 ) -> (f32, f32) {
+    // Huge finite reads cap beside the row menu rest
+    // instead of placing the flyout without bound.
+    let clean = |value: f32, fallback: f32| {
+        if value.is_finite() { value.clamp(-16_384.0, 16_384.0) } else { fallback }
+    };
+    let menu_origin = (clean(menu_origin.0, 4.0), clean(menu_origin.1, 4.0));
+    let menu_width = clean(menu_width, 0.0).max(0.0);
+    let flyout_height = clean(flyout_height, 0.0).max(0.0);
+    let viewport = (clean(viewport.0, 8.0).max(8.0), clean(viewport.1, 8.0).max(8.0));
     let x = if menu_origin.0 + menu_width + 4.0 + MUTE_FLYOUT_W <= viewport.0 - 4.0 {
         menu_origin.0 + menu_width + 4.0
     } else {
         (menu_origin.0 - 4.0 - MUTE_FLYOUT_W).max(4.0)
     };
     let y = (menu_origin.1 + 9.0 + 41.0).min(viewport.1 - 4.0 - flyout_height).max(4.0);
-    (x, y)
+    // A huge finite menu origin clamps inside too.
+    (x.min((viewport.0 - 4.0 - MUTE_FLYOUT_W).max(4.0)), y)
 }
 
 /// The kebab menu's hug floor and cap, the egui popup
@@ -278,18 +378,22 @@ pub fn kebab_menu_width(longest_label_chars: usize) -> f32 {
     (38.0 + longest_label_chars as f32 * 6.2 + 16.0).clamp(KEBAB_MENU_MIN_W, KEBAB_MENU_MAX_W)
 }
 
-/// One row of the chat-list kebab. The native personal
-/// rows keep their native relative order (New group,
-/// Starred, Labels for a known business account, Select
-/// chats, then Log out closing the menu under its
-/// separator), the egui `list_kebab_menu` set; the
-/// shell rows this rewrite already carried stand
-/// between Select chats and that separator as the named
-/// deviation, so Log out still closes the menu exactly
-/// as it closes the egui one instead of standing
-/// mid-menu between two separators. Business tools is
-/// gated on the same known-business fact as Labels so a
-/// business row never shows on a guess.
+/// One row of the chat-list kebab: the native set alone,
+/// in native order (New group, Starred, Labels for a
+/// known business account, Select chats, Business tools
+/// for that same known business account, then Log out
+/// closing the menu under its one separator), the egui
+/// `list_kebab_menu` set plus the business tools row the
+/// native business menu carries and this shell can
+/// really open. The shell rows this rewrite once added
+/// (Media, Shortcuts, Settings, Linked devices, About)
+/// stand retired below and are never emitted: their
+/// destinations keep their native doors elsewhere
+/// (Settings on the rail, About, Shortcuts and Linked
+/// devices inside Settings, media inside each chat's
+/// info). Business rows are gated
+/// on the known-business fact so one never shows on a
+/// guess.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KebabRow {
     NewGroup,
@@ -299,6 +403,9 @@ pub enum KebabRow {
     Separator,
     LogOut,
     BusinessTools,
+    /// Retired shell rows: never emitted by
+    /// [`kebab_rows`], kept only as seats for the
+    /// shell's pick match until it drops them.
     Media,
     Shortcuts,
     Settings,
@@ -328,8 +435,8 @@ impl KebabRow {
     }
 
     /// The row's icon-gutter glyph: the egui kebab set
-    /// for the native rows, the facade glyph for the
-    /// shell rows beside them.
+    /// for the native rows; the retired shell rows keep
+    /// their facade glyphs beside their seats.
     #[must_use]
     pub fn icon(self) -> Icon {
         match self {
@@ -345,6 +452,26 @@ impl KebabRow {
             Self::Settings => Icon::Settings,
             Self::LinkedDevices => Icon::Link,
             Self::About => Icon::Info,
+        }
+    }
+
+    /// What stands behind the row when picked: every
+    /// emitted row lands on a real surface, enters the
+    /// selection mode, or opens the log out confirm; the
+    /// retired shell rows name themselves retired so the
+    /// emitted set can be pinned free of them.
+    #[must_use]
+    pub fn backing(self) -> Backing {
+        match self {
+            Self::NewGroup | Self::Starred | Self::Labels | Self::BusinessTools => {
+                Backing::Navigate
+            }
+            Self::SelectChats => Backing::Mode,
+            Self::Separator => Backing::Separator,
+            Self::LogOut => Backing::Confirm,
+            Self::Media | Self::Shortcuts | Self::Settings | Self::LinkedDevices | Self::About => {
+                Backing::Retired
+            }
         }
     }
 }
@@ -363,11 +490,6 @@ pub fn kebab_rows(is_business: bool) -> Vec<KebabRow> {
         rows.push(KebabRow::BusinessTools);
     }
     rows.extend([
-        KebabRow::Media,
-        KebabRow::Shortcuts,
-        KebabRow::Settings,
-        KebabRow::LinkedDevices,
-        KebabRow::About,
         // The one separator stands directly above Log
         // out, where the native menu breaks before the
         // account row, and Log out closes the menu.
@@ -383,8 +505,17 @@ pub fn kebab_rows(is_business: bool) -> Vec<KebabRow> {
 /// the surface instead of running off the window foot.
 #[must_use]
 pub fn checklist_height(label_count: usize, viewport_height: f32) -> f32 {
-    let content = if label_count == 0 { 200.0 } else { label_count as f32 * 41.0 + 20.0 };
-    content.min((viewport_height - 16.0).max(0.0))
+    let content = if label_count == 0 {
+        200.0
+    } else {
+        (label_count.min(400) as f32 * 41.0 + 20.0).min(16_384.0)
+    };
+    let room = if viewport_height.is_finite() {
+        (viewport_height - 16.0).clamp(0.0, 16_384.0)
+    } else {
+        0.0
+    };
+    content.min(room)
 }
 
 /// Where the label checklist stands: clamped inside the
@@ -393,6 +524,14 @@ pub fn checklist_height(label_count: usize, viewport_height: f32) -> f32 {
 /// flipped above the row like the row menu.
 #[must_use]
 pub fn checklist_origin(anchor: (f32, f32), size: (f32, f32), viewport: (f32, f32)) -> (f32, f32) {
+    // Stray origin measures rest finite instead of
+    // placing the checklist without bound.
+    let rest = |v: f32| if v.is_finite() { v.clamp(-16_384.0, 16_384.0) } else { 0.0 };
+    let (anchor, size, viewport) = (
+        (rest(anchor.0), rest(anchor.1)),
+        (rest(size.0), rest(size.1)),
+        (rest(viewport.0), rest(viewport.1)),
+    );
     (
         anchor.0.min(viewport.0 - size.0 - 32.0).max(8.0),
         anchor.1.min(viewport.1 - size.1 - 8.0).max(8.0),
@@ -406,7 +545,19 @@ pub fn checklist_origin(anchor: (f32, f32), size: (f32, f32), viewport: (f32, f3
 /// chip rows and bottom bar never inflate the step.
 #[must_use]
 pub fn page_rows(list_top: f32, list_bottom: f32, row_height: f32) -> usize {
-    (((list_bottom - list_top).max(0.0)) / row_height).floor().max(1.0) as usize
+    if !list_top.is_finite()
+        || !list_bottom.is_finite()
+        || !row_height.is_finite()
+        || row_height <= 0.0
+    {
+        return 1;
+    }
+    let rows = ((list_bottom - list_top).max(0.0) / row_height).floor();
+    if rows.is_finite() {
+        rows.clamp(1.0, 4_096.0) as usize
+    } else {
+        1
+    }
 }
 
 /// The checklist rows' checked state read live from the
@@ -476,16 +627,107 @@ impl PendingBusy {
     }
 }
 
+/// The picked set's hasher: a chat id folds
+/// by one multiply and shift instead of the
+/// default keyed hash, so a roster scan
+/// hashing each chat id into the picked set
+/// pays arithmetic alone per chat. The ids
+/// stand untrusted in no way the fold must
+/// defend: they name roster rows the account
+/// already holds, and a crafted collision
+/// slows one tally, never another account.
+#[derive(Debug, Default)]
+struct PickHasher(u64);
+
+impl Hasher for PickHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x9e37_79b1_85eb_ca87);
+        }
+    }
+
+    fn write_u32(&mut self, value: u32) {
+        self.0 = u64::from(value).wrapping_mul(0x9e37_79b1_85eb_ca87) >> 16;
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.0 = value.wrapping_mul(0x9e37_79b1_85eb_ca87) >> 16;
+    }
+
+    fn write_usize(&mut self, value: usize) {
+        self.write_u64(value as u64);
+    }
+}
+
 /// The standing Select chats mode: the picked chats and
 /// the delete arm. Transient UI state; it never outlives
 /// the list it was made in, and the arm belongs to one
 /// standing selection, cleared on enter and leave so a
 /// delete armed in an earlier selection can never fire
 /// unconfirmed on the next one.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Eq)]
 pub struct ChatSelection {
-    picked: HashSet<ChatId>,
+    picked: HashSet<ChatId, BuildHasherDefault<PickHasher>>,
     delete_armed: bool,
+    /// Which selection this is, minted fresh where
+    /// a mode stands up and where one clones, so a
+    /// standing tally keyed by instance and
+    /// revision never answers for another mode
+    /// that picked its way to the same revision.
+    instance: u64,
+    /// The pick revision, bumped where the picked
+    /// set moves, so a standing tally over the
+    /// picks answers while the revision stands
+    /// instead of reading the set again.
+    revision: u64,
+    /// The one pick the standing revision
+    /// moved, its id and whether it stands
+    /// picked behind the move, while the
+    /// revision came from that one toggle: a
+    /// tally standing under the revision
+    /// before it settles by that one chat
+    /// instead of scanning the roster whole.
+    /// A retain narrowing many picks at once
+    /// clears it, and the tally behind that
+    /// revision scans whole again.
+    last_toggle: Option<(u64, ChatId, bool)>,
+}
+
+/// The next selection instance to mint.
+static SELECTION_INSTANCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+impl Default for ChatSelection {
+    fn default() -> Self {
+        Self {
+            picked: HashSet::default(),
+            delete_armed: false,
+            instance: SELECTION_INSTANCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            revision: 0,
+            last_toggle: None,
+        }
+    }
+}
+
+impl Clone for ChatSelection {
+    fn clone(&self) -> Self {
+        Self {
+            picked: self.picked.clone(),
+            delete_armed: self.delete_armed,
+            instance: SELECTION_INSTANCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            revision: self.revision,
+            last_toggle: self.last_toggle,
+        }
+    }
+}
+
+impl PartialEq for ChatSelection {
+    fn eq(&self, other: &Self) -> bool {
+        self.picked == other.picked && self.delete_armed == other.delete_armed
+    }
 }
 
 impl ChatSelection {
@@ -497,9 +739,14 @@ impl ChatSelection {
 
     /// Toggle one chat in or out of the selection.
     pub fn toggle(&mut self, id: ChatId) {
-        if !self.picked.remove(&id) {
+        self.revision = self.revision.wrapping_add(1);
+        let picked = if self.picked.remove(&id) {
+            false
+        } else {
             self.picked.insert(id);
-        }
+            true
+        };
+        self.last_toggle = Some((self.revision, id, picked));
         if self.picked.is_empty() {
             // An emptied selection disarms delete: re-picking
             // is a new decision and earns its own
@@ -518,6 +765,28 @@ impl ChatSelection {
     #[must_use]
     pub fn count(&self) -> usize {
         self.picked.len()
+    }
+
+    /// The pick revision standing, bumped where
+    /// the picked set moves.
+    #[must_use]
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Which selection this is, for a standing
+    /// tally keyed beside the revision.
+    #[must_use]
+    pub fn instance(&self) -> u64 {
+        self.instance
+    }
+
+    /// The one pick the standing revision
+    /// moved, while that revision came from
+    /// one toggle alone.
+    #[must_use]
+    pub(crate) fn last_toggle(&self) -> Option<(u64, ChatId, bool)> {
+        self.last_toggle
     }
 
     /// Whether the delete button stands armed for its
@@ -544,7 +813,12 @@ impl ChatSelection {
         if self.picked.is_empty() {
             self.delete_armed = false;
         }
-        self.picked.len() != before
+        let moved = self.picked.len() != before;
+        if moved {
+            self.revision = self.revision.wrapping_add(1);
+            self.last_toggle = None;
+        }
+        moved
     }
 
     /// The picked chats in roster order, so bulk commands
@@ -583,11 +857,39 @@ pub struct BulkPlan {
 /// label says unarchive then.
 #[must_use]
 pub fn selection_all_archived(selection: &ChatSelection, roster: &[Chat]) -> bool {
-    let picked: Vec<&Chat> = roster
-        .iter()
-        .filter(|chat| selection.contains(chat.id) && !chat.is_channel() && !chat.locked)
-        .collect();
-    !picked.is_empty() && picked.iter().all(|chat| chat.archived)
+    let mut picked = 0usize;
+    for chat in roster {
+        if selection.contains(chat.id) && !chat.is_channel() && !chat.locked {
+            if !chat.archived {
+                return false;
+            }
+            picked += 1;
+        }
+    }
+    picked > 0
+}
+
+/// The selection tally whole over the
+/// roster: the eligible picked rows and the
+/// archived among them, the
+/// [`selection_all_archived`] gate counted
+/// instead of answered early, so a tally
+/// standing under one revision settles by
+/// the one pick the next revision toggled
+/// instead of scanning the roster again.
+#[must_use]
+pub fn selection_archived_tally(selection: &ChatSelection, roster: &[Chat]) -> (usize, usize) {
+    let mut picked = 0usize;
+    let mut archived = 0usize;
+    for chat in roster {
+        if selection.contains(chat.id) && !chat.is_channel() && !chat.locked {
+            picked += 1;
+            if chat.archived {
+                archived += 1;
+            }
+        }
+    }
+    (picked, archived)
 }
 
 /// The bar's archive label key for the standing selection.
@@ -659,8 +961,15 @@ pub fn focus_target(
         None if delta > 0 => 0,
         None => return None,
         Some(index) => {
-            let step = if delta.abs() > 1 { delta.signum() * page.max(1) as isize } else { delta };
-            (index as isize + step).clamp(0, last as isize) as usize
+            let page = isize::try_from(page.max(1)).unwrap_or(isize::MAX);
+            let step = if delta.unsigned_abs() > 1 {
+                delta.signum().saturating_mul(page)
+            } else {
+                delta
+            };
+            let index = isize::try_from(index).unwrap_or(isize::MAX);
+            let last = isize::try_from(last).unwrap_or(isize::MAX);
+            usize::try_from(index.saturating_add(step).clamp(0, last)).unwrap_or(0)
         }
     })
 }
@@ -717,6 +1026,45 @@ mod tests {
     }
 
     #[test]
+    fn self_chat_carries_no_block_row_and_every_row_is_backed() {
+        // The account's own chat keeps the native rows
+        // minus Block: blocking yourself has no wire
+        // backing, so the row never stands to answer
+        // with a refusal toast.
+        let mut own = demo_chat(1);
+        own.own = true;
+        let rows = row_menu_rows(&own);
+        assert_eq!(rows.len(), 8);
+        assert!(!rows.iter().any(|row| matches!(row, RowMenuRow::SetBlocked(_))));
+        assert_eq!(rows.last(), Some(&RowMenuRow::DeleteChat));
+        // Every row either menu emits names a real
+        // backing: a port dispatch, the flyout, the
+        // checklist, a dispatching confirm, a navigation
+        // or the selection mode. Nothing emitted answers
+        // with a bare toast, and only the kebab's one
+        // separator is unpickable.
+        for chat in [demo_chat(1), demo_chat(2), own] {
+            for row in row_menu_rows(&chat) {
+                assert_ne!(row.backing(), Backing::Retired, "{row:?} stands retired");
+                assert_ne!(row.backing(), Backing::Separator, "{row:?} stands unpickable");
+            }
+        }
+        assert_eq!(RowMenuRow::Mute.backing(), Backing::Flyout);
+        assert_eq!(RowMenuRow::List.backing(), Backing::Checklist);
+        assert_eq!(RowMenuRow::ClearChat.backing(), Backing::Confirm);
+        assert_eq!(RowMenuRow::DeleteChat.backing(), Backing::Confirm);
+        assert_eq!(RowMenuRow::SetBlocked(true).backing(), Backing::Port);
+        for is_business in [false, true] {
+            for row in kebab_rows(is_business) {
+                assert_ne!(row.backing(), Backing::Retired, "{row:?} stands retired");
+            }
+        }
+        assert_eq!(KebabRow::SelectChats.backing(), Backing::Mode);
+        assert_eq!(KebabRow::LogOut.backing(), Backing::Confirm);
+        assert_eq!(KebabRow::Separator.backing(), Backing::Separator);
+    }
+
+    #[test]
     fn row_labels_flip_with_the_standing_state() {
         let mut chat = demo_chat(1);
         chat.archived = true;
@@ -767,10 +1115,16 @@ mod tests {
         selection.toggle(ChatId(7));
         selection.toggle(ChatId(9));
         assert_eq!(selection.count(), 2);
+        assert_eq!(
+            selection.last_toggle(),
+            Some((selection.revision(), ChatId(9), true)),
+            "the standing revision names its one pick"
+        );
         selection.arm_delete();
         assert!(selection.delete_armed());
         assert!(selection.retain_visible(&[ChatId(9), ChatId(11)]));
         assert_eq!(selection.count(), 1);
+        assert_eq!(selection.last_toggle(), None, "a retain names no one pick");
         assert!(selection.delete_armed());
         selection.toggle(ChatId(9));
         assert_eq!(selection.count(), 0);
@@ -807,6 +1161,8 @@ mod tests {
         let mut archived_only = ChatSelection::new();
         archived_only.toggle(ChatId(6));
         assert!(selection_all_archived(&archived_only, &roster));
+        assert_eq!(selection_archived_tally(&selection, &roster), (2, 1));
+        assert_eq!(selection_archived_tally(&archived_only, &roster), (1, 1));
         assert_eq!(archive_label_key(true), "chats.unarchive_selected");
         assert!(!bulk_plan(BulkAction::Archive, &archived_only, &roster).archive_target);
         let mute = bulk_plan(BulkAction::Mute, &selection, &roster);
@@ -881,6 +1237,24 @@ mod tests {
         let mut channel = demo_chat(1);
         channel.kind = ChatKind::Channel;
         assert!(row_menu_rows(&channel).is_empty());
+        assert!(!row_menu_allowed(&channel, false));
+        // In its state folder the channel carries the
+        // archive flip alone, reading unarchive: the
+        // archived channel stands off the followed
+        // list, so this menu is its only way back out,
+        // and no row dispatching a chat verb a channel
+        // answers elsewhere or refuses stands beside it.
+        let mut archived = channel.clone();
+        archived.archived = true;
+        assert_eq!(row_menu_rows(&archived), vec![RowMenuRow::SetArchived(false)]);
+        assert!(row_menu_allowed(&archived, false));
+        // A locked channel's menu stands behind the
+        // folder gate like every locked chat's.
+        let mut locked = channel.clone();
+        locked.locked = true;
+        assert_eq!(row_menu_rows(&locked).first(), Some(&RowMenuRow::SetArchived(true)));
+        assert!(!row_menu_allowed(&locked, false));
+        assert!(row_menu_allowed(&locked, true));
         let roster = vec![channel, demo_chat(3)];
         let mut selection = ChatSelection::new();
         selection.toggle(ChatId(1));
@@ -897,11 +1271,11 @@ mod tests {
     #[test]
     fn kebab_rows_carry_the_native_set_and_business_gating() {
         // The whole order stands pinned: the native rows
-        // in their relative order, the shell rows between
-        // Select chats and the separator, and Log out
-        // closing the menu under that one separator, the
-        // egui menu's closing shape. Log out never stands
-        // mid-menu between two separators again.
+        // alone, in their native order, and Log out
+        // closing the menu under its one separator, the
+        // egui menu's closing shape. The retired shell
+        // rows never stand in either set again; their
+        // destinations keep their native doors elsewhere.
         let personal = kebab_rows(false);
         assert_eq!(
             personal,
@@ -909,11 +1283,6 @@ mod tests {
                 KebabRow::NewGroup,
                 KebabRow::Starred,
                 KebabRow::SelectChats,
-                KebabRow::Media,
-                KebabRow::Shortcuts,
-                KebabRow::Settings,
-                KebabRow::LinkedDevices,
-                KebabRow::About,
                 KebabRow::Separator,
                 KebabRow::LogOut,
             ]
@@ -929,16 +1298,23 @@ mod tests {
                 KebabRow::Labels,
                 KebabRow::SelectChats,
                 KebabRow::BusinessTools,
-                KebabRow::Media,
-                KebabRow::Shortcuts,
-                KebabRow::Settings,
-                KebabRow::LinkedDevices,
-                KebabRow::About,
                 KebabRow::Separator,
                 KebabRow::LogOut,
             ],
             "Labels after Starred, the native slot, Log out still closing"
         );
+        for rows in [&personal, &business] {
+            assert!(
+                rows.iter().all(|row| row.backing() != Backing::Retired),
+                "no retired shell row stands in the kebab"
+            );
+            assert_eq!(
+                rows.iter().filter(|row| **row == KebabRow::Separator).count(),
+                1,
+                "one separator, directly above Log out"
+            );
+            assert_eq!(rows.last(), Some(&KebabRow::LogOut));
+        }
         // The kebab hugs its longest label inside the
         // egui popup range, never the fixed 220 slab:
         // short labels rest on the floor, a long locale
@@ -997,10 +1373,42 @@ mod tests {
             (100.0, 100.0)
         );
         assert_eq!(page_rows(168.0, 900.0, 72.0), 10);
-        // Portrait: the viewport ends above the 65 pt
-        // bottom bar, so the page steps one row less
+        // Portrait: the viewport ends above the 87 pt
+        // bottom bar, so the page steps two rows less
         // than the window height would give.
-        assert_eq!(page_rows(168.0, 900.0 - 65.0, 72.0), 9);
+        assert_eq!(page_rows(168.0, 900.0 - 87.0, 72.0), 8);
         assert_eq!(page_rows(880.0, 900.0, 72.0), 1, "never below one row");
+        assert_eq!(page_rows(168.0, 900.0, 0.0), 1);
+        assert_eq!(page_rows(168.0, 900.0, f32::NAN), 1);
+        assert_eq!(page_rows(f32::NAN, 900.0, 72.0), 1);
+        assert_eq!(page_rows(0.0, f32::MAX, f32::MIN_POSITIVE), 1);
+    }
+}
+
+#[cfg(test)]
+mod batch11_origin_tests {
+    use super::*;
+
+    #[test]
+    fn stray_geometry_rests_inside_the_window() {
+        let origin = row_menu_origin((f32::NAN, -20.0), (100.0, 50.0), (800.0, 600.0));
+        assert_eq!(origin, (4.0, 4.0));
+        let origin = row_menu_origin((700.0, 550.0), (200.0, 100.0), (800.0, 600.0));
+        assert_eq!(origin, (596.0, 450.0));
+        let flyout =
+            mute_flyout_origin((f32::INFINITY, f32::NAN), f32::NAN, f32::NAN, (800.0, 600.0));
+        assert!(flyout.0.is_finite() && flyout.1.is_finite());
+        let flyout = mute_flyout_origin((1.0e9, 10.0), 200.0, 100.0, (800.0, 600.0));
+        assert!(flyout.0 <= 800.0 && flyout.1.is_finite());
+    }
+}
+
+#[cfg(test)]
+mod batch12_page_step_tests {
+    use super::*;
+
+    #[test]
+    fn huge_page_step_rests_at_last_row() {
+        assert_eq!(focus_target(Some(0), 4, 2, usize::MAX), Some(3));
     }
 }

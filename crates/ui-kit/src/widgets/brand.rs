@@ -14,9 +14,9 @@
 /// on light tokens, the white mark on dark tokens.
 fn brand_bytes(tokens: core::theme::Tokens) -> &'static [u8] {
     if tokens.is_light() {
-        include_bytes!("../../../../packaging/icons/whatNext-256.png")
+        include_bytes!("../../../../packaging/icons/whatnext-256.png")
     } else {
-        include_bytes!("../../../../packaging/icons/whatNext-white-256.png")
+        include_bytes!("../../../../packaging/icons/whatnext-white-256.png")
     }
 }
 

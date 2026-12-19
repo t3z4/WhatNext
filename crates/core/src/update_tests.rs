@@ -7,17 +7,17 @@ use super::*;
 /// the checksum file as distractors for asset selection.
 const RELEASE_FIXTURE: &str = r###"{
     "tag_name": "v0.2.0",
-    "name": "whatNext v0.2.0",
+    "name": "WhatNext v0.2.0",
     "body": "## feat:\n- One-click updates from inside the app.\n",
     "assets": [
-        { "name": "whatNext-linux-x86_64", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-linux-x86_64", "size": 45952768 },
-        { "name": "whatNext-linux-arm64", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-linux-arm64", "size": 44201088 },
-        { "name": "whatNext-Setup.exe", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-Setup.exe", "size": 39752704 },
-        { "name": "whatNext-macos-arm64", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-macos-arm64", "size": 36900272 },
-        { "name": "whatnext_0.2.0_amd64.deb", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatnext_0.2.0_amd64.deb", "size": 21000000 },
-        { "name": "whatNext-linux-x86_64.rpm", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-linux-x86_64.rpm", "size": 21000001 },
-        { "name": "whatNext-linux-x86_64.AppImage", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/whatNext-linux-x86_64.AppImage", "size": 51000000 },
-        { "name": "SHA256SUMS", "browser_download_url": "https://github.com/t3z4/whatNext/releases/download/v0.2.0/SHA256SUMS", "size": 700 }
+        { "name": "whatnext-linux-x86_64", "browser_download_url": "https://github.com/t3z4/WhatNext/releases/download/v0.2.0/whatnext-linux-x86_64", "size": 45952768 },
+        { "name": "whatnext-linux-arm64", "browser_download_url": "https://github.com/t3z4/WhatNext/releases/download/v0.2.0/whatnext-linux-arm64", "size": 44201088 },
+        { "name": "whatnext-Setup.exe", "browser_download_url": "https://github.com/t3z4/WhatNext/releases/download/v0.2.0/whatnext-Setup.exe", "size": 39752704 },
+        { "name": "whatnext-macos-arm64", "browser_download_url": "https://github.com/t3z4/WhatNext/releases/download/v0.2.0/whatnext-macos-arm64", "size": 36900272 },
+        { "name": "whatnext_0.2.0_amd64.deb", "browser_download_url": "https://github.com/t3z4/WhatNext/releases/download/v0.2.0/whatnext_0.2.0_amd64.deb", "size": 21000000 },
+        { "name": "whatnext-linux-x86_64.rpm", "browser_download_url": "https://github.com/t3z4/WhatNext/releases/download/v0.2.0/whatnext-linux-x86_64.rpm", "size": 21000001 },
+        { "name": "whatnext-linux-x86_64.AppImage", "browser_download_url": "https://github.com/t3z4/WhatNext/releases/download/v0.2.0/whatnext-linux-x86_64.AppImage", "size": 51000000 },
+        { "name": "SHA256SUMS", "browser_download_url": "https://github.com/t3z4/WhatNext/releases/download/v0.2.0/SHA256SUMS", "size": 700 }
     ]
 }"###;
 
@@ -127,15 +127,15 @@ fn version_eq_agrees_with_cmp() {
 fn swap_binary_keeps_a_0600_staged_file_from_becoming_world_readable() {
     use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join(format!(
-        "whatNext-update-mode-test-{}-{}",
+        "whatnext-update-mode-test-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos())
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    let current = dir.join("whatNext");
-    let staged = dir.join("download").join("whatNext-linux-x86_64");
+    let current = dir.join("whatnext");
+    let staged = dir.join("download").join("whatnext-linux-x86_64");
     std::fs::create_dir_all(staged.parent().unwrap()).unwrap();
     std::fs::write(&current, b"old binary").unwrap();
     std::fs::write(&staged, b"new binary").unwrap();
@@ -157,11 +157,11 @@ fn sums_parser_skips_lines_that_would_split_mid_character() {
     assert!(mid_char.len() >= 66);
     assert!(parse_sha256sums(&mid_char).is_empty());
     // Short and garbage lines are skipped; a valid line parses.
-    let good = format!("{}  whatNext-linux-x86_64", "b".repeat(64));
+    let good = format!("{}  whatnext-linux-x86_64", "b".repeat(64));
     let parsed = parse_sha256sums(&format!("short\n{mid_char}\n{good}\n"));
     assert_eq!(parsed.len(), 1);
     assert_eq!(parsed[0].0, "b".repeat(64));
-    assert_eq!(parsed[0].1, "whatNext-linux-x86_64");
+    assert_eq!(parsed[0].1, "whatnext-linux-x86_64");
 }
 
 #[test]
@@ -174,24 +174,24 @@ fn release_fixture_parses_and_selects_assets() {
     // never a package file where a raw binary is wanted.
     assert_eq!(
         rel.asset_for("linux", "x86_64").map(|a| a.name.as_str()),
-        Some("whatNext-linux-x86_64")
+        Some("whatnext-linux-x86_64")
     );
     assert_eq!(
         rel.asset_for("linux", "aarch64").map(|a| a.name.as_str()),
-        Some("whatNext-linux-arm64")
+        Some("whatnext-linux-arm64")
     );
     assert_eq!(
         rel.asset_for("windows", "x86_64").map(|a| a.name.as_str()),
-        Some("whatNext-Setup.exe")
+        Some("whatnext-Setup.exe")
     );
     // No Windows ARM build is published, so there is no asset
     // to offer there, and the x86_64 asset is the installer.
     assert!(rel.asset_for("windows", "aarch64").is_none());
-    assert!(is_installer_asset("whatNext-Setup.exe"));
-    assert!(!is_installer_asset("whatNext-linux-x86_64"));
+    assert!(is_installer_asset("whatnext-Setup.exe"));
+    assert!(!is_installer_asset("whatnext-linux-x86_64"));
     assert_eq!(
         rel.asset_for("macos", "aarch64").map(|a| a.name.as_str()),
-        Some("whatNext-macos-arm64")
+        Some("whatnext-macos-arm64")
     );
     assert!(rel.asset_for("macos", "x86_64").is_none());
     assert!(rel.asset(SHA256SUMS_ASSET).is_some());
@@ -203,15 +203,15 @@ fn release_fixture_parses_and_selects_assets() {
 #[test]
 fn asset_url_trust_rules() {
     // The hosts GitHub actually serves releases and assets from.
-    assert!(is_trusted_download_url("https://github.com/t3z4/whatNext/releases"));
-    assert!(is_trusted_download_url("https://api.github.com/repos/t3z4/whatNext"));
+    assert!(is_trusted_download_url("https://github.com/t3z4/WhatNext/releases"));
+    assert!(is_trusted_download_url("https://api.github.com/repos/t3z4/WhatNext"));
     assert!(is_trusted_download_url("https://objects.githubusercontent.com/x"));
     assert!(is_trusted_download_url("https://release-assets.githubusercontent.com/x"));
-    assert!(is_trusted_download_url("https://github.com:443/t3z4/whatNext"));
+    assert!(is_trusted_download_url("https://github.com:443/t3z4/WhatNext"));
     // Plain HTTP, foreign hosts, and lookalikes are all refused.
-    assert!(!is_trusted_download_url("http://github.com/t3z4/whatNext"));
-    assert!(!is_trusted_download_url("https://example.com/whatNext"));
-    assert!(!is_trusted_download_url("https://github.com.evil.example/whatNext"));
+    assert!(!is_trusted_download_url("http://github.com/t3z4/WhatNext"));
+    assert!(!is_trusted_download_url("https://example.com/whatnext"));
+    assert!(!is_trusted_download_url("https://github.com.evil.example/whatnext"));
     assert!(!is_trusted_download_url("https://evilgithubusercontent.com/x"));
     assert!(!is_trusted_download_url("https://githubusercontent.com.evil.example/x"));
     assert!(!is_trusted_download_url("https://user@evil.example/x"));
@@ -226,7 +226,7 @@ fn asset_url_trust_rules() {
     // fetch validator in `crate::net`, shared helper included.
     assert!(!is_trusted_download_url("https://evil.example\\@objects.githubusercontent.com/x"));
     assert!(!is_trusted_download_url("https://github.com\\@evil.example/x"));
-    assert!(!is_trusted_download_url("https://github.com/t3z4\\whatNext"));
+    assert!(!is_trusted_download_url("https://github.com/t3z4\\whatnext"));
     // A backslash inside the fragment is never sent to a
     // server and cannot move the authority; the shared rule
     // exempts it, exactly as in `crate::net`.
@@ -236,7 +236,7 @@ fn asset_url_trust_rules() {
 #[test]
 fn release_with_untrusted_asset_url_is_rejected() {
     let poisoned = RELEASE_FIXTURE.replace(
-        "https://github.com/t3z4/whatNext/releases/download/v0.2.0/SHA256SUMS",
+        "https://github.com/t3z4/WhatNext/releases/download/v0.2.0/SHA256SUMS",
         "http://attacker.example/SHA256SUMS",
     );
     assert!(matches!(ReleaseInfo::parse(&poisoned), Err(UpdateError::UntrustedAssetUrl)));
@@ -245,22 +245,25 @@ fn release_with_untrusted_asset_url_is_rejected() {
 #[test]
 fn sums_signature_verifies_against_a_real_key() {
     // A test-only Ed25519 keypair generated for this
-    // fixture; the signature below is real and verifies
+    // fixture (rotated when the lowercase rename changed
+    // the signed SUMS bytes below, which invalidated the
+    // previous fixture signature); the signature below
+    // is real and verifies
     // over these exact bytes through the same ring code
     // the release path uses, with the test key standing in
     // for the embedded release key.
     const TEST_PUBKEY: [u8; 32] = [
-        44, 87, 136, 251, 215, 53, 177, 232, 169, 55, 172, 0, 244, 5, 150, 1, 69, 173, 19, 30, 95,
-        191, 216, 86, 107, 129, 194, 136, 216, 98, 53, 68,
+        129, 54, 198, 219, 87, 169, 3, 74, 254, 49, 182, 109, 110, 51, 160, 204, 230, 200, 77,
+        177, 237, 57, 232, 28, 45, 100, 132, 30, 132, 136, 167, 124,
     ];
     const SUMS: &[u8] =
-        b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  whatNext-linux-x86_64\n";
+        b"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  whatnext-linux-x86_64\n";
     const SIG: &str =
-        "MZrRMhdpwNW6i3tPzwH2Kw0HpcoZTQk1Twj1UygS2gCNqDyv+/SeHYgLtwSDwtl2v02vvEpu5Dig++vLK1BtBw==";
+        "RvF4qBjyaiNHDaG0pJH4898L+qMjQNrREUtu9NoIxFCivrEn62DM9/hKMaGUsOWjkWMpEwN04Z6tMZ6tZBsPDQ==";
     assert!(verify_sums_signature_with_key(SUMS, SIG, &TEST_PUBKEY));
     // Any change to the signed bytes, or a malformed signature,
     // fails closed.
-    assert!(!verify_sums_signature_with_key(b"e3b0  whatNext-linux-x86_64\n", SIG, &TEST_PUBKEY));
+    assert!(!verify_sums_signature_with_key(b"e3b0  whatnext-linux-x86_64\n", SIG, &TEST_PUBKEY));
     assert!(!verify_sums_signature_with_key(SUMS, "not base64", &TEST_PUBKEY));
     assert!(!verify_sums_signature_with_key(SUMS, "", &TEST_PUBKEY));
     // The embedded release key is a different key: the test
@@ -277,52 +280,52 @@ fn sha256sums_parse_and_verify() {
     assert!(verify_sha256(b"abc", &ABC_HASH.to_uppercase()));
     assert!(!verify_sha256(b"abd", ABC_HASH));
     let sums = format!(
-        "{ABC_HASH}  whatNext-linux-x86_64\n\
-         e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *whatNext-Setup.exe\n\
+        "{ABC_HASH}  whatnext-linux-x86_64\n\
+         e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *whatnext-Setup.exe\n\
          garbage line\n"
     );
     let parsed = parse_sha256sums(&sums);
     assert_eq!(parsed.len(), 2);
-    assert_eq!(expected_hash(&parsed, "whatNext-linux-x86_64"), Some(ABC_HASH));
+    assert_eq!(expected_hash(&parsed, "whatnext-linux-x86_64"), Some(ABC_HASH));
     assert_eq!(
-        expected_hash(&parsed, "whatNext-Setup.exe"),
+        expected_hash(&parsed, "whatnext-Setup.exe"),
         Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
     );
-    assert!(expected_hash(&parsed, "whatNext-macos-arm64").is_none());
+    assert!(expected_hash(&parsed, "whatnext-macos-arm64").is_none());
 }
 
 #[test]
 fn classify_install_paths() {
     // System package locations: the app must not swap these.
-    assert_eq!(classify_install_path(Path::new("/usr/bin/whatNext")), InstallKind::SystemPackage);
+    assert_eq!(classify_install_path(Path::new("/usr/bin/whatnext")), InstallKind::SystemPackage);
     assert_eq!(
-        classify_install_path(Path::new("/usr/local/bin/whatNext")),
+        classify_install_path(Path::new("/usr/local/bin/whatnext")),
         InstallKind::SystemPackage
     );
     assert_eq!(
-        classify_install_path(Path::new("/opt/whatNext/whatNext")),
+        classify_install_path(Path::new("/opt/WhatNext/whatnext")),
         InstallKind::SystemPackage
     );
     assert_eq!(
-        classify_install_path(Path::new("/Applications/whatNext.app/Contents/MacOS/whatNext")),
+        classify_install_path(Path::new("/Applications/WhatNext.app/Contents/MacOS/whatnext")),
         InstallKind::SystemPackage
     );
     assert_eq!(
-        classify_install_path(Path::new(r"C:\Program Files\whatNext\whatNext.exe")),
+        classify_install_path(Path::new(r"C:\Program Files\WhatNext\whatnext.exe")),
         InstallKind::SystemPackage
     );
     // User space: portable copies and AppImages keep one-click.
-    assert_eq!(classify_install_path(Path::new("/home/user/whatNext")), InstallKind::Portable);
+    assert_eq!(classify_install_path(Path::new("/home/user/whatnext")), InstallKind::Portable);
     assert_eq!(
-        classify_install_path(Path::new("/home/user/.local/bin/whatNext")),
+        classify_install_path(Path::new("/home/user/.local/bin/whatnext")),
         InstallKind::Portable
     );
     assert_eq!(
-        classify_install_path(Path::new("/home/user/Apps/whatNext.AppImage")),
+        classify_install_path(Path::new("/home/user/Apps/whatnext.AppImage")),
         InstallKind::Portable
     );
     assert_eq!(
-        classify_install_path(Path::new(r"C:\Users\user\Downloads\whatNext.exe")),
+        classify_install_path(Path::new(r"C:\Users\user\Downloads\whatnext.exe")),
         InstallKind::Portable
     );
 }
@@ -330,15 +333,15 @@ fn classify_install_paths() {
 #[test]
 fn swap_binary_in_temp_dir() {
     let dir = std::env::temp_dir().join(format!(
-        "whatNext-update-test-{}-{}",
+        "whatnext-update-test-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos())
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    let current = dir.join("whatNext");
-    let staged = dir.join("download").join("whatNext-linux-x86_64");
+    let current = dir.join("whatnext");
+    let staged = dir.join("download").join("whatnext-linux-x86_64");
     std::fs::create_dir_all(staged.parent().unwrap()).unwrap();
     std::fs::write(&current, b"old binary").unwrap();
     std::fs::write(&staged, b"new binary").unwrap();
@@ -399,10 +402,10 @@ fn classify_install_paths_covers_system_roots() {
     // A user folder that merely contains a system-sounding
     // component deeper in the path stays portable.
     assert_eq!(
-        classify_install_path(Path::new("/home/user/usr/bin/whatNext")),
+        classify_install_path(Path::new("/home/user/usr/bin/whatnext")),
         InstallKind::Portable
     );
-    assert_eq!(classify_install_path(Path::new("/home/user/opt/whatNext")), InstallKind::Portable);
+    assert_eq!(classify_install_path(Path::new("/home/user/opt/whatnext")), InstallKind::Portable);
 }
 
 #[test]
@@ -410,18 +413,18 @@ fn sha256sums_handles_crlf_spaces_and_duplicates() {
     let first = "a".repeat(64);
     let second = "B".repeat(64);
     let text = format!(
-        "{first}  whatNext linux x86_64\r\n{second}\t*whatNext-Setup.exe\r\n{first}  whatNext linux x86_64\n"
+        "{first}  WhatNext linux x86_64\r\n{second}\t*whatnext-Setup.exe\r\n{first}  WhatNext linux x86_64\n"
     );
     let parsed = parse_sha256sums(&text);
     assert_eq!(parsed.len(), 3);
     // File names may contain spaces, hashes normalize to
     // lowercase, and a duplicate entry does not shadow the
     // first match a caller looks up.
-    assert_eq!(expected_hash(&parsed, "whatNext linux x86_64"), Some(first.as_str()));
-    assert_eq!(expected_hash(&parsed, "whatNext-Setup.exe"), Some("b".repeat(64).as_str()));
+    assert_eq!(expected_hash(&parsed, "WhatNext linux x86_64"), Some(first.as_str()));
+    assert_eq!(expected_hash(&parsed, "whatnext-Setup.exe"), Some("b".repeat(64).as_str()));
     // A hash with no file name, and a name with no hash, are
     // skipped rather than producing an empty lookup key.
-    assert!(parse_sha256sums(&format!("{first}  \nwhatNext-linux-x86_64\n")).is_empty());
+    assert!(parse_sha256sums(&format!("{first}  \nwhatnext-linux-x86_64\n")).is_empty());
 }
 
 #[test]
@@ -463,11 +466,11 @@ fn release_parse_rejects_unusable_tags_and_assets() {
 #[test]
 fn backup_path_appends_old_to_the_file_name() {
     assert_eq!(
-        backup_path_for(Path::new("/home/user/whatNext")),
-        PathBuf::from("/home/user/whatNext.old")
+        backup_path_for(Path::new("/home/user/whatnext")),
+        PathBuf::from("/home/user/whatnext.old")
     );
     assert_eq!(
-        backup_path_for(Path::new("/home/user/whatNext.exe")),
-        PathBuf::from("/home/user/whatNext.exe.old")
+        backup_path_for(Path::new("/home/user/whatnext.exe")),
+        PathBuf::from("/home/user/whatnext.exe.old")
     );
 }

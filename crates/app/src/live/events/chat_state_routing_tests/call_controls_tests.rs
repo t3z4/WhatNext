@@ -127,7 +127,7 @@ pub(super) fn a_call_live_at_logout_is_recorded_in_the_archive() {
     seed_chat(&mut app, &tx, &ctx);
     let chat_id = jid_id(CHAT_JID);
     let dir =
-        std::env::temp_dir().join(format!("whatNext-call-logout-record-{}", std::process::id()));
+        std::env::temp_dir().join(format!("whatnext-call-logout-record-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("archive.db");
     let _ = std::fs::remove_file(&path);

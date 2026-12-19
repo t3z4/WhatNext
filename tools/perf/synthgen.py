@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seeded synthetic dataset generator for whatNext stress tests.
+"""Seeded synthetic dataset generator for WhatNext stress tests.
 
 Produces fake chat archives at escalating scale tiers (10k / 100k /
 1M messages, up to 10k chats) for the performance tooling in
@@ -598,7 +598,7 @@ def verify(out_dir):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Seeded synthetic dataset generator for whatNext stress tests."
+        description="Seeded synthetic dataset generator for WhatNext stress tests."
     )
     parser.add_argument("--tier", choices=sorted(TIERS), required=True)
     parser.add_argument("--seed", type=int, default=7)

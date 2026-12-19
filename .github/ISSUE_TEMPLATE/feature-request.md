@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest something whatNext should do
+about: Suggest something WhatNext should do
 labels: enhancement
 ---
 

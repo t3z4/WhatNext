@@ -180,6 +180,26 @@ pub(crate) fn to_kind(kind: &backend::LiveMessageKind) -> MessageKind {
             currency: currency.clone(),
             status: status.clone(),
         },
+        backend::LiveMessageKind::Product {
+            title,
+            description,
+            price_amount_1000,
+            currency,
+            retailer_id,
+            url,
+            catalog_title,
+            footer,
+            ..
+        } => MessageKind::Product {
+            title: title.clone(),
+            description: description.clone(),
+            price_amount_1000: *price_amount_1000,
+            currency: currency.clone(),
+            retailer_id: retailer_id.clone(),
+            url: url.clone(),
+            catalog_title: catalog_title.clone(),
+            footer: footer.clone(),
+        },
         backend::LiveMessageKind::Carousel { body, cards } => MessageKind::Carousel {
             body: body.clone(),
             cards: cards
@@ -385,10 +405,24 @@ pub(crate) fn to_message_with_flags(live: &LiveMessage, flags: i64) -> Message {
         }
     }
     let forwarded = live.forwarded;
+    // A labelled summary states its kind beside the
+    // words it carries (an invite's name and caption, a
+    // live location share's caption), the backend
+    // composition whole, so the line never reads as a
+    // bare group or channel name or a sentence with no
+    // share behind it.
+    let body = match &live.kind {
+        backend::LiveMessageKind::Other(label)
+        | backend::LiveMessageKind::Unsupported(label) => {
+            backend::labelled_summary_body(label, &live.body)
+                .unwrap_or_else(|| live.body.clone())
+        }
+        _ => live.body.clone(),
+    };
     Message {
         id: message_id(&live.chat_jid, &live.id),
         sender: live.sender.clone(),
-        body: live.body.clone(),
+        body,
         kind,
         time: fmt_time(live.timestamp),
         // Stored labels are canonical (see fmt_day_canonical):

@@ -82,7 +82,7 @@ for name in sorted(member_names):
 for rel, pattern in (
         ("packaging/arch/PKGBUILD", r"^pkgver=(\S+)$"),
         ("packaging/arch/.SRCINFO", r"^\s*pkgver = (\S+)$"),
-        ("packaging/windows/whatNext.iss",
+        ("packaging/windows/whatnext.iss",
          r'#define AppVersion "([^"]+)"')):
     m = re.search(pattern, read(rel), re.M)
     if not m:
