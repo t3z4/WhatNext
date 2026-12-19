@@ -19,8 +19,8 @@ proof covers only the code at that entry. Later hardening
 entries marked UNVERIFIED, and the hardening commits after
 the last ledger entry (recorded at the end of the log), have
 no gate or capture proof in this ledger. "Coded" is not a
-1:1 verdict. Checked parity stands at 61 of 110 items after
-batch 150: a core surface passing the adopted
+1:1 verdict. Checked parity stands at 94 of 110 items after
+batch 152: a core surface passing the adopted
 anatomy gate plus existing test or live proof of its
 behaviour. That recount does not claim a real GPU window, a
 desktop or light pair, or a linked account path where the
@@ -47614,6 +47614,39 @@ account switcher, the crash dialog, the bug
 center, the update dialog and the floating
 primitives with their native shadow layers.
 
+## Batch 152 lane A: settings items 43 to 45 and 101
+
+Items 43, 44, 45 and 101 audited on base
+b42491577. Two real defects stood in the audit.
+The mobile root Accessibility door promises
+increase contrast and animations in its subtitle
+and opens Advanced, but Advanced carried only
+the animations switch: the high contrast theme
+strengthening stood in the accessibility module
+with no control, no persistence and no paint
+path, so the first half of the promise settled
+nothing. Advanced now carries an Increase
+contrast switch beside Animations, off at rest
+so the native tokens paint byte for byte until
+asked, persisted in the slot settings document
+under its own key and read back by the restart
+round trip beside every other preference, and
+the shell paints the strengthened ink, borders
+and focus ring over the composed theme while it
+stands on. The second defect stood in the
+accessibility audit itself: the tab constructor
+clamps a past-the-end position into its set, the
+same clamp the heading level already proved, but
+the validation test expected the constructor to
+carry the out-of-set position into the audit, so
+the test failed on the standing tree. The test
+now proves the clamp and names the out-of-set
+issue on the hand-built node, the heading
+pattern. The batch 150 capture set also never
+stood the chat theme page item 44 names, and no
+desktop panel framing stood beside the mobile
+one; the settings152 set stands both.
+
 Proof on the worker box adequate-dodo-14135
 only, no VM build: a fresh clone at b42491577,
 the lane patch sha256 verified identical before
@@ -47708,3 +47741,70 @@ statistics stand 110/110 touched, 6 VERIFIED,
 Desktop, light, GPU, touch, live pairing, tray
 residence and the Windows and macOS runtimes
 stay the recorded separate gaps.
+The targeted settings, accessibility, i18n,
+storage, blocked, privacy and preference round
+trip filters pass 126 of 130 on the first run,
+the four failures being the three i18n pins the
+two new catalog rows move and the stale
+validation expectation above; with the pins
+recounted and the test corrected, the six
+named tests pass 6 of 6 on the rerun. The
+batch 152 capture set passes 1 of 1 ignored
+with all nineteen frames painted in English
+dark, no missing tiles, no black and no
+translucent pixels: account, privacy, blocked,
+notifications, appearance, chat theme, storage
+and help at 810x1440 mobile and 880x1800
+desktop panel, the shortcuts dialog at
+2000x1800, and Advanced with increase contrast
+standing at both framings.
+
+Verdicts per item. Item 43 stays unchecked:
+privacy and blocked stand wired, paint whole
+at both framings in the capture set and their
+preferences round-trip, but the account doors
+(security notifications, two-step, change
+number, account info, delete account) still
+end at their specific unavailable lines, and
+that missing backing is the item itself, not a
+variant gap. Item 44 rises: notifications,
+appearance and the chat theme page paint whole
+at the mobile and desktop framings, their
+mobile anatomy already stood in the batch 145
+to 147 verdicts, chat settings stands PASS,
+and every lever they paint persists through
+the restart round trip proven in batch 150 and
+again here. Item 45 rises: storage measures
+and clears real bytes with its auto-download
+choices in the same round trip, and storage,
+help and the shortcuts dialog paint whole in
+the capture set. Item 101 stays unchecked:
+role, label and state constructors, the focus
+registry, the animations gate and now the
+increase contrast switch all stand wired and
+tested, but no OS preference detection feeds
+the resolution and no screen reader run or
+full focus order audit proves the item end to
+end, so the gap narrows without closing.
+Lane-local checked parity stands at 83 of 110
+items, 75.5 percent, up from 81 of 110 after
+batch 151 on items 44 and 45, before the other
+batch 152 lanes merge. The pipeline statistics
+stand 110/110 touched, 6 VERIFIED, 77 REVIEWED,
+27 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop light,
+GPU, touch and the paired frozen frames stay
+the recorded separate gaps.
+
+
+## Batch 152 integration reconciliation
+
+Three lanes merged over batch 151 at 81/110: settings
+checked items 44 and 45, platform checked items 87, 88,
+89, 93, 94, 98 and 99, and live checked items 28, 103,
+105 and 106. That is thirteen new checked items, so
+checked parity stands at 94/110, 85.5 percent. The
+sixteen items still open are 18, 30, 35, 43, 58, 65, 83,
+86, 90, 91, 92, 96, 97, 101, 109 and 110, each for the
+core reason named in its lane section above, with
+desktop, light, GPU and touch variants recorded beside
+checked core items.

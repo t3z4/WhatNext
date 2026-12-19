@@ -7,10 +7,10 @@
 //! keys each and complete against each other), keeping the
 //! exact dotted keys the egui shell already looks up, so a
 //! surface migrates by key and never re-translates. Between
-//! this central catalog (2094 keys) and the module tables in
+//! this central catalog (2096 keys) and the module tables in
 //! `calls`, `channels`, `communities` and `status` (236
 //! keys, no key in two tables), every one of the 1483 egui
-//! keys resolves in both locales, plus 847 keys only
+//! keys resolves in both locales, plus 849 keys only
 //! GPUI carries. Extend this table
 //! by copying a key and both of its values from those files,
 //! never by inventing wording here: the parity tests below
@@ -539,6 +539,8 @@ pub const EN: &[(&str, &str)] = &[
     ("advanced_page.debug_caption", "Verbose local logs for bug reports. Applies when WhatNext restarts."),
     ("advanced_page.frame_cap", "Frame rate cap"),
     ("advanced_page.frame_cap_unlimited", "Unlimited"),
+    ("advanced_page.high_contrast", "Increase contrast"),
+    ("advanced_page.high_contrast_caption", "Stronger text, borders and focus ring"),
     ("advanced_page.intro", "These settings belong to WhatNext itself, not to your WhatsApp account."),
     ("advanced_page.language", "App language"),
     ("advanced_page.language_en", "English"),
@@ -2657,6 +2659,8 @@ pub const ID: &[(&str, &str)] = &[
     ("advanced_page.debug_caption", "Log lokal detail untuk laporan bug. Berlaku saat WhatNext dimulai ulang."),
     ("advanced_page.frame_cap", "Batas frame rate"),
     ("advanced_page.frame_cap_unlimited", "Tanpa batas"),
+    ("advanced_page.high_contrast", "Tingkatkan kontras"),
+    ("advanced_page.high_contrast_caption", "Teks, garis tepi, dan cincin fokus lebih kuat"),
     ("advanced_page.intro", "Pengaturan ini milik WhatNext sendiri, bukan akun WhatsApp Anda."),
     ("advanced_page.language", "Bahasa aplikasi"),
     ("advanced_page.language_en", "English"),
@@ -4684,7 +4688,7 @@ mod tests {
         // only one table would render English (or a raw key)
         // on an Indonesian surface.
         for table in [EN, ID] {
-            assert_eq!(table.len(), 2094, "central catalog key count");
+            assert_eq!(table.len(), 2096, "central catalog key count");
             for pair in table.windows(2) {
                 assert!(pair[0].0 < pair[1].0, "unsorted or duplicate key {}", pair[1].0);
             }
@@ -4726,7 +4730,7 @@ mod tests {
     fn module_tables_are_disjoint_and_complete_the_catalog() {
         // The central catalog plus the four module tables
         // carry every egui key (1483) and the GPUI-only keys
-        // (847), with no key in two tables: a duplicate would
+        // (849), with no key in two tables: a duplicate would
         // let the copies drift apart, which is how the status
         // table kept English values on its Indonesian side.
         type Table = &'static [(&'static str, &'static str)];
@@ -4746,7 +4750,7 @@ mod tests {
                 seen.push(key);
             }
         }
-        assert_eq!(seen.len(), 2330, "1483 egui keys plus 847 GPUI-only");
+        assert_eq!(seen.len(), 2332, "1483 egui keys plus 849 GPUI-only");
     }
 
     #[test]
@@ -6053,8 +6057,11 @@ mod tests {
         // at the batch 146 audit lane: the mobile
         // Appearance rows name their standing keys
         // (+12 sites), no catalog row added or removed,
-        // and the enumeration reads 3558.
-        assert_eq!(checked, 3558, "statically named lookup keys scanned");
+        // and the enumeration reads 3558. 3560 at
+        // batch 152: the increase contrast row names
+        // its two keys through the label lookup (+2),
+        // two catalog rows added.
+        assert_eq!(checked, 3560, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18735,8 +18742,11 @@ mod tests {
         // preference round-trip test names its settings
         // document and wallpaper photo files (+2), no
         // catalog row added or removed, and the
-        // combined scan reads 8778.
-        assert_eq!(checked, 8778, "key-shaped literal sites scanned");
+        // combined scan reads 8778. 8784 at batch 152:
+        // the increase contrast row names its two keys
+        // at the paint site and both catalog rows stand
+        // in both tables (+6).
+        assert_eq!(checked, 8784, "key-shaped literal sites scanned");
     }
 
     #[test]
@@ -19351,7 +19361,7 @@ mod tests {
     #[test]
     fn table_values_match_the_pinned_snapshot() {
         // The locale-file lock above covers the 1483 copied
-        // keys; the 847 GPUI-only keys have no file to lock
+        // keys; the 849 GPUI-only keys have no file to lock
         // against, so every value in all five tables also
         // folds into one pinned FNV-1a hash. Any one-sided
         // edit, swap, emptying or placeholder drop anywhere
@@ -19375,6 +19385,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x9790_d22f_5a28_6ddc, "a table value changed; see the test note");
+        assert_eq!(hash, 0x6835_5af0_041d_782d, "a table value changed; see the test note");
     }
 }

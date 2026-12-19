@@ -4356,6 +4356,9 @@ pub enum SettingToggle {
     OutgoingSound,
     /// Advanced: animations.
     Animations,
+    /// Advanced: increase contrast, the Accessibility
+    /// door's standing control beside animations.
+    HighContrast,
     /// Advanced: debug logging.
     DebugLogging,
     /// Custom theme: use custom theme.
@@ -4870,6 +4873,9 @@ pub struct SettingsDeepState {
     pub frame_cap: u32,
     /// Advanced: animations switch.
     pub animations: bool,
+    /// Advanced: increase contrast switch, off at rest
+    /// so the native tokens paint unchanged.
+    pub high_contrast: bool,
     /// Advanced: debug logging switch.
     pub debug_logging: bool,
     /// Advanced: media quality ceiling in pixels.
@@ -4953,6 +4959,7 @@ impl Default for SettingsDeepState {
             render_scale: 100,
             frame_cap: 0,
             animations: true,
+            high_contrast: false,
             debug_logging: false,
             media_quality_px: 1024,
             cache_scale: 100,
@@ -5031,6 +5038,7 @@ impl SettingsDeepState {
             SettingToggle::NotificationPreview => self.notification_preview,
             SettingToggle::OutgoingSound => self.outgoing_sound,
             SettingToggle::Animations => self.animations,
+            SettingToggle::HighContrast => self.high_contrast,
             SettingToggle::DebugLogging => self.debug_logging,
             SettingToggle::CustomThemeEnabled => self.custom_theme_enabled,
             SettingToggle::GradientEnabled => self.gradient_enabled,
@@ -5061,6 +5069,7 @@ impl SettingsDeepState {
             SettingToggle::NotificationPreview => &mut self.notification_preview,
             SettingToggle::OutgoingSound => &mut self.outgoing_sound,
             SettingToggle::Animations => &mut self.animations,
+            SettingToggle::HighContrast => &mut self.high_contrast,
             SettingToggle::DebugLogging => &mut self.debug_logging,
             SettingToggle::CustomThemeEnabled => &mut self.custom_theme_enabled,
             SettingToggle::GradientEnabled => &mut self.gradient_enabled,
@@ -12276,6 +12285,19 @@ fn advanced_body<T: 'static>(
         ),
         switch_row(
             props,
+            "settings-advanced-high-contrast",
+            label("advanced_page.high_contrast", "Increase contrast", props.locale),
+            label(
+                "advanced_page.high_contrast_caption",
+                "Stronger text, borders and focus ring",
+                props.locale,
+            ),
+            SettingToggle::HighContrast,
+            cx,
+            on_action,
+        ),
+        switch_row(
+            props,
             "settings-advanced-debug",
             label("advanced_page.debug", "Debug logging", props.locale),
             label(
@@ -14705,7 +14727,8 @@ mod tests {
     #[test]
     fn whatnext_rows_stay_off_whatsapp_pages_and_version_has_one_source() {
         // The WhatNext controls (renderer statement,
-        // render scale, frame cap, animations, debug
+        // render scale, frame cap, animations, increase
+        // contrast, debug
         // logging, media quality, cache size, language)
         // paint on Advanced alone; no WhatsApp page
         // body names one, and Advanced names no
@@ -14723,6 +14746,7 @@ mod tests {
             "settings-advanced-render-scale",
             "settings-advanced-frame-cap",
             "settings-advanced-animations",
+            "settings-advanced-high-contrast",
             "settings-advanced-debug",
             "settings-advanced-media-quality",
             "settings-advanced-cache",
@@ -17454,6 +17478,7 @@ mod tests {
             "settings-advanced-render-scale",
             "settings-advanced-frame-cap",
             "settings-advanced-animations",
+            "settings-advanced-high-contrast",
             "settings-advanced-debug",
             "settings-advanced-media-quality",
             "settings-advanced-cache",
@@ -18039,6 +18064,12 @@ mod tests {
         assert!(state.animations);
         assert!(state.apply(SettingsAction::Toggle(SettingToggle::Animations)));
         assert!(!state.animations);
+        // Increase contrast rests off, so the native
+        // tokens paint until the user asks for more.
+        assert!(!state.high_contrast);
+        assert!(state.apply(SettingsAction::Toggle(SettingToggle::HighContrast)));
+        assert!(state.high_contrast);
+        assert!(state.toggle_value(SettingToggle::HighContrast));
         // A radius drag settles snapped to the step grid.
         assert!(state.apply(SettingsAction::RadiusDrag(137)));
         assert!((state.radius_slider.value - 1.35).abs() < 0.001);

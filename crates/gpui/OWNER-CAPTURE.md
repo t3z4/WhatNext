@@ -2,9 +2,15 @@
 
 One sitting, owner device only. These native frames unlock the
 anatomy gate for surfaces that have no frozen reference pair yet.
-Checked parity stands at 81/110 after batch 151;
-these frames close variant and unpaired surface gaps, and a
-capture alone never checks an item.
+Checked parity stands at 94/110 after batch 152, whose
+three lanes checked items 28, 44, 45, 87, 88, 89, 93,
+94, 98, 99, 103, 105 and 106 on their core anatomy and
+backing; these
+frames close variant and unpaired surface gaps, the
+notifications, appearance, chat theme, storage and
+help frames now closing the light and paired halves
+of checked items, and a capture alone never checks
+an item.
 
 ## Setup, once
 

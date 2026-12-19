@@ -1091,6 +1091,7 @@ fn local_settings_changed(a: &Settings, b: &Settings) -> bool {
         || a.advanced_render_scale != b.advanced_render_scale
         || a.advanced_frame_cap != b.advanced_frame_cap
         || a.advanced_animations != b.advanced_animations
+        || a.advanced_high_contrast != b.advanced_high_contrast
         || a.advanced_debug != b.advanced_debug
         || a.advanced_media_cap != b.advanced_media_cap
         || a.advanced_cache_scale != b.advanced_cache_scale
@@ -1220,6 +1221,7 @@ fn apply_local_settings(settings: &mut Settings, doc: &serde_json::Value) {
         _ => 0,
     };
     settings.advanced_animations = doc["advanced_animations"].as_bool().unwrap_or(true);
+    settings.advanced_high_contrast = doc["advanced_high_contrast"].as_bool().unwrap_or(false);
     settings.advanced_debug = doc["advanced_debug"].as_bool().unwrap_or(false);
     settings.advanced_media_cap = match doc["advanced_media_cap"].as_u64() {
         Some(512) => 512,
@@ -1294,6 +1296,7 @@ fn write_local_settings(doc: &mut serde_json::Value, settings: &Settings) {
     doc["advanced_render_scale"] = serde_json::json!(settings.advanced_render_scale);
     doc["advanced_frame_cap"] = serde_json::json!(settings.advanced_frame_cap);
     doc["advanced_animations"] = serde_json::json!(settings.advanced_animations);
+    doc["advanced_high_contrast"] = serde_json::json!(settings.advanced_high_contrast);
     doc["advanced_debug"] = serde_json::json!(settings.advanced_debug);
     doc["advanced_media_cap"] = serde_json::json!(settings.advanced_media_cap);
     doc["advanced_cache_scale"] = serde_json::json!(settings.advanced_cache_scale);
@@ -34962,6 +34965,7 @@ mod tests {
         flipped.advanced_render_scale = 125;
         flipped.advanced_frame_cap = 60;
         flipped.advanced_animations = false;
+        flipped.advanced_high_contrast = true;
         flipped.advanced_debug = true;
         flipped.advanced_media_cap = 2048;
         flipped.advanced_cache_scale = 200;
