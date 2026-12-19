@@ -8033,6 +8033,44 @@ impl Shell {
                 }
             }
         }
+        // Open View votes expansions stamp their voter
+        // seats from the sender-avatar funnel by wire
+        // address, the group sender seat's rule: a voter
+        // this account never messaged still loads, and a
+        // landing answer restamps through the same
+        // SenderAvatarChanged remeasure. Closed
+        // expansions ask nothing.
+        {
+            let mut addresses: Vec<String> = Vec::new();
+            for row in rows.iter().flat_map(|row| row.message_rows()) {
+                if !row.poll_votes_open {
+                    continue;
+                }
+                if let Some(poll) = &row.message.poll {
+                    for voter in &poll.voters {
+                        if let Some(address) =
+                            voter.address.as_deref().filter(|a| crate::backend::valid_user_jid(a))
+                        {
+                            if !addresses.iter().any(|seen| seen == address) {
+                                addresses.push(address.to_owned());
+                            }
+                        }
+                    }
+                }
+            }
+            if !addresses.is_empty() {
+                let states: HashMap<String, crate::avatar::AvatarPhotoBytes> = addresses
+                    .iter()
+                    .map(|address| (address.clone(), self.backend.ensure_sender_avatar(address)))
+                    .collect();
+                conversation::attach_poll_voter_photos(&mut rows, |address| {
+                    states
+                        .get(address)
+                        .cloned()
+                        .unwrap_or(crate::avatar::AvatarPhotoBytes::Absent)
+                });
+            }
+        }
         let new_len = rows.len();
         // A prepend reckoning: the standing first
         // message's row moved down by exactly the rows

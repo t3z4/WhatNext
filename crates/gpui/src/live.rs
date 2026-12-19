@@ -1042,7 +1042,7 @@ use crate::model::{
     DemoModel, EventMessage, EventRsvp, Label, LinkPreview, MediaAutoDownload, Message, MessageId,
     ButtonAction, ButtonsFlavor, InteractiveButton, InteractiveCard, InteractiveListRow,
     InteractiveListSection, InteractiveMessage, MessageKind, MessageReceipt, MessageStatus,
-    NoticeKind, PhotoBytes, PinDuration, PollMessage,
+    NoticeKind, PhotoBytes, PinDuration, PollMessage, PollVoter,
     Privacy, ReceiptKind as ModelReceiptKind, Sender, Settings, StatusAudience, StatusAudienceMode,
     StatusId, StatusKind, StatusMediaFetch, StatusUpdate, StatusVideoSource, StatusViewer,
     MAX_PINNED_CHATS,
@@ -12650,7 +12650,7 @@ impl LiveBackend {
                 }
                 standing.voters = ballots
                     .iter()
-                    .map(|(voter, picks)| (self.voter_label(voter), picks.clone()))
+                    .map(|(voter, picks)| self.poll_voter(voter, picks))
                     .collect();
                 (Some(standing), ballots)
             }
@@ -13303,6 +13303,23 @@ impl LiveBackend {
     /// address: a saved contact or roster name wins,
     /// else the formatted number or masked identifier,
     /// never a raw JID, the egui voter resolution.
+    /// One voter row whole: the display label, the picks,
+    /// and the wire identity beside them, so the seat
+    /// seeds its tint from the address and the shell can
+    /// fetch the picture through the sender-avatar
+    /// funnel. The photo facts stamp at paint; the
+    /// standing poll carries none of its own.
+    fn poll_voter(&self, jid: &str, picks: &[usize]) -> PollVoter {
+        PollVoter {
+            label: self.voter_label(jid),
+            picks: picks.to_vec(),
+            address: Some(jid.to_owned()),
+            avatar_seed: crate::avatar::seed_for_identity(jid),
+            photo: None,
+            photo_loading: false,
+        }
+    }
+
     fn voter_label(&self, jid: &str) -> String {
         let roster = self.saved_contacts.get(jid).map(String::as_str).or_else(|| {
             self.chats.get(jid).map(|entry| entry.chat.name.as_str()).filter(|name| *name != jid)
@@ -13589,10 +13606,10 @@ impl LiveBackend {
         }
         poll.options = tally.options;
         poll.my_votes = tally.my_votes;
-        let voters: Vec<(String, Vec<usize>)> = tally
+        let voters: Vec<PollVoter> = tally
             .ballots
             .iter()
-            .map(|(voter, picks)| (self.voter_label(voter), picks.clone()))
+            .map(|(voter, picks)| self.poll_voter(voter, picks))
             .collect();
         if let Some(message) = self.messages.get_mut(&key) {
             if let Some(poll) = &mut message.poll {
@@ -45694,6 +45711,16 @@ mod tests {
         let standing = poll.poll.clone().unwrap();
         assert_eq!(standing.options, vec![("Yes".to_owned(), 1), ("No".to_owned(), 0)]);
         assert_eq!(standing.voters.len(), 1);
+        // The voter row carries the ballot's wire
+        // identity beside the label: the tint seeds from
+        // the address, the chat list tint for that
+        // identity, and no photo fact stands until the
+        // shell stamps the funnel's answer at paint.
+        let voter = &standing.voters[0];
+        assert_eq!(voter.address.as_deref(), Some(DM));
+        assert_eq!(voter.avatar_seed, crate::avatar::seed_for_identity(DM));
+        assert_eq!(voter.picks, vec![0]);
+        assert!(voter.photo.is_none() && !voter.photo_loading);
         let event = messages.iter().find(|m| m.kind == MessageKind::Event).unwrap();
         assert_eq!(event.body, "Review");
         assert_eq!(event.event.as_ref().unwrap().going, 1);

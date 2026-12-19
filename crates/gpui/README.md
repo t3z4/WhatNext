@@ -170,7 +170,11 @@ cargo test -p gpui-app --features archive
 Open proof items live in PARITY.md: screenshot pairs per surface
 and frame time on a real GPU window. OWNER-CAPTURE.md lists the
 native frames the owner still has to capture for the unpaired
-surfaces. The shell renders from a
+surfaces, and DEVICE-TEST.md is the owner device checklist
+(Windows first, then Fedora) for the proofs no worker box
+can stand: GPU cadence, IME, microphone, tray, live
+pairing and live profile photos, each row mapped to the
+parity item it opens. The shell renders from a
 boxed backend port (live by default, demo behind `--demo`) and
 exposes a public scheme setter for light shell shots. The
 PARITY.md verdict table summarises the ledger log and the

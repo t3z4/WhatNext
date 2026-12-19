@@ -542,15 +542,45 @@ pub enum EventRsvp {
     NotGoing,
 }
 
+/// One other voter's latest ballot, the row the View
+/// votes expansion paints. The label is resolved where
+/// the ballot lands (the adapter's person label, the
+/// demo fixture's name), never a raw address, and the
+/// wire identity rides beside it: the avatar tint seeds
+/// from the address, the chat list tint for that
+/// identity, and the shell fetches the picture through
+/// the sender-avatar funnel while the expansion stands
+/// open. A voter with no wire identity (the demo
+/// fixture) carries no address, seeds from the name and
+/// claims no fetch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PollVoter {
+    /// Display label, never a raw address.
+    pub label: String,
+    /// Option indices this voter picked.
+    pub picks: Vec<usize>,
+    /// The voter's wire address, when the ballot stated
+    /// one.
+    pub address: Option<String>,
+    /// Avatar tint seed: the identity seed behind
+    /// `address`, the name seed only without one.
+    pub avatar_seed: u8,
+    /// Landed profile photo bytes, stamped by the shell
+    /// from the sender-avatar funnel; the adapter files
+    /// none, so a standing poll never carries a stale
+    /// picture of its own.
+    pub photo: Option<PhotoBytes>,
+    /// The picture fetch stands in flight, stamped with
+    /// `photo` whole.
+    pub photo_loading: bool,
+}
+
 /// A poll message's standing, the wire
 /// `LiveMessageKind::Poll` whole plus the voter rows the
 /// View votes expansion paints. `voters` is every other
-/// voter's latest ballot as a display label with their
-/// picks, in first-seen order; my own ballot lives in
-/// `my_votes` alone, the egui split, and the surface
-/// builds my row from it. Labels are resolved where the
-/// ballot lands (the adapter's person label, the demo
-/// fixture's name), never a raw address.
+/// voter's latest ballot in first-seen order; my own
+/// ballot lives in `my_votes` alone, the egui split,
+/// and the surface builds my row from it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PollMessage {
     pub question: String,
@@ -562,10 +592,10 @@ pub struct PollMessage {
     pub my_votes: Vec<usize>,
     /// Quiz: the correct option index, when known.
     pub correct: Option<usize>,
-    /// Other voters' latest ballots, display label and
-    /// picks; empty when no ballot was exposed, in which
-    /// case the expanded View votes area invents no rows.
-    pub voters: Vec<(String, Vec<usize>)>,
+    /// Other voters' latest ballots; empty when no
+    /// ballot was exposed, in which case the expanded
+    /// View votes area invents no rows.
+    pub voters: Vec<PollVoter>,
 }
 
 impl PollMessage {
@@ -3203,7 +3233,24 @@ impl DemoModel {
             multiple: false,
             my_votes: vec![0],
             correct: None,
-            voters: vec![("Liam Carter".to_owned(), vec![0]), ("Sofia Reyes".to_owned(), vec![1])],
+            voters: vec![
+                PollVoter {
+                    label: "Liam Carter".to_owned(),
+                    picks: vec![0],
+                    address: None,
+                    avatar_seed: crate::avatar::seed_for("Liam Carter"),
+                    photo: None,
+                    photo_loading: false,
+                },
+                PollVoter {
+                    label: "Sofia Reyes".to_owned(),
+                    picks: vec![1],
+                    address: None,
+                    avatar_seed: crate::avatar::seed_for("Sofia Reyes"),
+                    photo: None,
+                    photo_loading: false,
+                },
+            ],
         });
         let mut event = Message::outgoing(15, 2, "Trailhead meetup", at(3, 17, 4));
         event.kind = MessageKind::Event;

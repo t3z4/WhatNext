@@ -5595,6 +5595,73 @@ mod driver {
         Ok(reports)
     }
 
+    /// Batch 153 lane C proof, items 96 and 97: the
+    /// shell at the mobile framing in both schemes,
+    /// where the bottom bar stands the updates and
+    /// communities glyphs at their measured seats, the
+    /// communities surface beside it, and the demo
+    /// group conversation with the poll's View votes
+    /// expansion open, where the voter seats paint
+    /// through the avatar facade whole. English dark
+    /// and light through the real shell. The frames
+    /// paint the demo fixture; the live voter identity
+    /// and photo fetch behind the seat stand on the
+    /// adapter and stamp tests, never on these pixels
+    /// alone, and no frame here claims the phone icon
+    /// forms item 96 still lacks an asset for.
+    pub fn capture_icons153_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (scheme, scheme_slug) in [(Scheme::Dark, "dark"), (Scheme::Light, "light")] {
+            reports.push(capture_one(
+                out_dir,
+                &format!("icons153-shell-{scheme_slug}-mobile"),
+                405.0,
+                720.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        shell
+                    })
+                },
+            )?);
+            reports.push(capture_one(
+                out_dir,
+                &format!("icons153-communities-{scheme_slug}-mobile"),
+                405.0,
+                720.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        shell.show_communities_for_shot(cx);
+                        shell
+                    })
+                },
+            )?);
+            reports.push(capture_one(
+                out_dir,
+                &format!("icons153-poll-voters-{scheme_slug}-mobile"),
+                405.0,
+                720.0,
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let mut shell = shell::Shell::new(window, cx);
+                        shell.set_scheme(scheme, cx);
+                        shell.show_conversation(
+                            crate::model::ChatId(2),
+                            Some(crate::model::MessageId(14)),
+                            cx,
+                        );
+                        shell
+                    })
+                },
+            )?);
+        }
+        Ok(reports)
+    }
+
     /// CPU headless frame proxy for the mobile home
     /// surface: one shell window at the 405x720
     /// framing, warmed up, then repainted and
@@ -5948,7 +6015,8 @@ pub use driver::{
     capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
     capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
     capture_status151_shots, capture_platform152_shots,
-    capture_community151_shots, capture_live152_shots, capture_mobile_frame_proxy,
+    capture_community151_shots, capture_icons153_shots, capture_live152_shots,
+    capture_mobile_frame_proxy,
     capture_near143_shots, capture_near146_shots, capture_notif145_shots,
     capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots, capture_settings152_shots,
     capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
@@ -5963,7 +6031,7 @@ mod capture_tests {
         capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
         capture_business151_shots, capture_lane148_shots, capture_lane149_shots,
         capture_status151_shots, capture_platform152_shots, capture_mobile_frame_proxy,
-        capture_community151_shots, capture_live152_shots,
+        capture_community151_shots, capture_icons153_shots, capture_live152_shots,
         capture_near143_shots, capture_near146_shots, capture_notif145_shots,
         capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots, capture_settings152_shots,
         capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
@@ -6800,6 +6868,38 @@ mod capture_tests {
             assert_eq!(
                 (report.pixels.width, report.pixels.height),
                 (width, height),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_icons153_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_icons153_shots(&out_dir).expect("icons153 capture");
+        assert_eq!(reports.len(), 6);
+        let want = [
+            "icons153-shell-dark-mobile",
+            "icons153-communities-dark-mobile",
+            "icons153-poll-voters-dark-mobile",
+            "icons153-shell-light-mobile",
+            "icons153-communities-light-mobile",
+            "icons153-poll-voters-light-mobile",
+        ];
+        for (report, name) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (810, 1440),
                 "framing drifted: {}",
                 report.summary()
             );
