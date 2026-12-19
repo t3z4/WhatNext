@@ -191,6 +191,16 @@ pub struct MentionCandidate {
     /// candidate with no address behind it, which inserts
     /// its name and mentions nobody.
     pub address: String,
+    /// The identity tint seed for the popup row's
+    /// silhouette: derived from the wire address when
+    /// one stands, so the row wears the chat list tint
+    /// for that member, and from the name only for a
+    /// candidate with no address behind it. No photo
+    /// rides the candidate: the popup paints the whole
+    /// roster filtered, and fetching every member's
+    /// picture for a popup that shows a filtered few
+    /// would ask far past the shown rows.
+    pub avatar_seed: u8,
 }
 
 impl MentionCandidate {
@@ -199,7 +209,14 @@ impl MentionCandidate {
         detail: impl Into<String>,
         address: impl Into<String>,
     ) -> Self {
-        Self { name: name.into(), detail: detail.into(), address: address.into() }
+        let name = name.into();
+        let address = address.into();
+        let avatar_seed = if crate::backend::valid_user_jid(&address) {
+            crate::avatar::seed_for_identity(&address)
+        } else {
+            crate::avatar::seed_for(&name)
+        };
+        Self { name, detail: detail.into(), address, avatar_seed }
     }
 
     /// The body span a pick inserts, the egui
@@ -2463,12 +2480,13 @@ impl ComposerView {
                     .rounded(px(theme.radius.micro))
                     .cursor_pointer()
                     .when(index == highlight, |row| row.bg(colors.menu_hover().gpui()))
-                    .child(crate::avatar::element(
+                    .child(crate::avatar::seeded(
                         theme,
                         &name,
                         crate::avatar::AvatarKind::Person,
                         None,
                         theme.layout.avatar_header,
+                        candidate.avatar_seed,
                     ))
                     .child(
                         div()
@@ -3093,7 +3111,15 @@ mod tests {
         let candidate =
             MentionCandidate::new("Ana Silva", "+62 811", "628111111111:4@s.whatsapp.net");
         assert_eq!(candidate.span(), "@628111111111");
+        // The popup silhouette seed reads the wire
+        // identity, the chat list tint for that member;
+        // only a candidate with no address seeds by name.
+        assert_eq!(
+            candidate.avatar_seed,
+            crate::avatar::seed_for_identity("628111111111:4@s.whatsapp.net")
+        );
         let demo = MentionCandidate::new("Ana Silva", "", "demo:Ana Silva");
+        assert_eq!(demo.avatar_seed, crate::avatar::seed_for("Ana Silva"));
         assert_eq!(demo.span(), "@Ana Silva");
         let picks = vec![
             MentionPick { address: "628122@s.whatsapp.net".into(), span: "@628122".into() },

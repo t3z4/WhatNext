@@ -9496,6 +9496,17 @@ impl LiveBackend {
                     .get_mut(&jid)
                     .is_some_and(|entry| entry.settle_avatar_answer(generation));
                 if roster_settled || sender_settled {
+                    // The own picture is known absent now:
+                    // the settings copy retires with the
+                    // roster row's, or the rail and profile
+                    // hero keep painting a removed photo
+                    // for the whole session (the egui
+                    // avatar cache drops the same identity
+                    // whole on this answer).
+                    if jid == self.own_jid && self.settings.own_photo.take().is_some() {
+                        let snapshot = self.settings.clone();
+                        self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
+                    }
                     let mut sender_restamp = false;
                     if let Some(entry) = self.chats.get_mut(&jid) {
                         entry.chat.photo = None;
@@ -9592,7 +9603,17 @@ impl LiveBackend {
                 // navigation. One never asked stays lazy.
                 // Both entries retire whole and one
                 // refetch serves them: the roster row and
-                // the sender seat are the same person.
+                // the sender seat are the same person. The
+                // own settings copy retires with them: it
+                // is the same stale picture, and the
+                // refetch (or its missing answer) files
+                // the standing truth back.
+                let own_photo_stood =
+                    jid == self.own_jid && self.settings.own_photo.take().is_some();
+                if own_photo_stood {
+                    let snapshot = self.settings.clone();
+                    self.pending.push(PortEvent::SettingsChanged(Box::new(snapshot)));
+                }
                 let mut refetch = None;
                 let mut sender_stands = false;
                 if let Some(entry) = self.chats.get_mut(&jid) {
@@ -9623,6 +9644,18 @@ impl LiveBackend {
                     entry.avatar_missing = false;
                     entry.avatar_retry_at = None;
                     entry.supersede_avatar_fetch();
+                }
+                if own_photo_stood && refetch.is_none() {
+                    // The own photo stood on screen (the
+                    // rail, the profile hero) even when no
+                    // entry was ever asked through the
+                    // funnel, the read-back having filed
+                    // it: the change refetches anyway, and
+                    // an entry stands behind the stamp so
+                    // the answer can settle and file the
+                    // new picture back.
+                    let _ = self.avatar_entry_mut(&jid);
+                    refetch = Some(false);
                 }
                 if let Some(community) = refetch {
                     // The refetch takes the next stamp
@@ -32617,7 +32650,7 @@ mod tests {
 
     #[test]
     fn own_profile_photo_lands_in_settings() {
-        let (mut live, _cmd_rx, _chat_id) = seeded();
+        let (mut live, cmd_rx, _chat_id) = seeded();
         live.apply_wire_event(WireEvent::OwnProfile(backend::OwnProfile {
             name: "Me".to_owned(),
             jid: "10000000000@s.whatsapp.net".to_owned(),
@@ -32627,6 +32660,46 @@ mod tests {
             photo: Some(vec![0xff, 0xd8, 0xff, 9]),
         }));
         assert_eq!(live.settings().own_photo.as_deref(), Some(&[0xff, 0xd8, 0xff, 9][..]));
+        // A picture change retires the settings copy
+        // with the roster facts and refetches even
+        // though no funnel ask ever stood behind the
+        // read-back photo, so the rail and hero never
+        // keep painting the stale picture; the landed
+        // bytes file the new one back.
+        live.drain_events();
+        live.apply_wire_event(WireEvent::AvatarChanged {
+            jid: "10000000000@s.whatsapp.net".to_owned(),
+        });
+        assert!(live.settings().own_photo.is_none(), "stale own photo retires");
+        assert!(live.drain_events().iter().any(|event| matches!(
+            event,
+            PortEvent::SettingsChanged(settings) if settings.own_photo.is_none()
+        )));
+        let sent: Vec<WireCommand> = cmd_rx.try_iter().collect();
+        assert_eq!(sent.len(), 1, "one refetch for the standing own photo: {sent:?}");
+        assert!(matches!(&sent[0], WireCommand::FetchAvatar { jid, .. }
+            if jid == "10000000000@s.whatsapp.net"));
+        live.apply_wire_event(WireEvent::AvatarBytes {
+            jid: "10000000000@s.whatsapp.net".to_owned(),
+            generation: pending_avatar_generation(&live, "10000000000@s.whatsapp.net"),
+            picture_id: Some("pic-own".to_owned()),
+            bytes: vec![0xff, 0xd8, 0xff, 7],
+        });
+        assert_eq!(live.settings().own_photo.as_deref(), Some(&[0xff, 0xd8, 0xff, 7][..]));
+        // Removal: the change refetches, the missing
+        // answer settles known-absent, and the settings
+        // copy stays retired instead of resurrecting
+        // the removed picture.
+        live.apply_wire_event(WireEvent::AvatarChanged {
+            jid: "10000000000@s.whatsapp.net".to_owned(),
+        });
+        assert!(live.settings().own_photo.is_none());
+        assert_eq!(cmd_rx.try_iter().count(), 1);
+        live.apply_wire_event(WireEvent::AvatarMissing {
+            jid: "10000000000@s.whatsapp.net".to_owned(),
+            generation: pending_avatar_generation(&live, "10000000000@s.whatsapp.net"),
+        });
+        assert!(live.settings().own_photo.is_none(), "removed own photo stays retired");
     }
 
     #[test]

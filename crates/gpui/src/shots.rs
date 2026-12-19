@@ -3031,6 +3031,8 @@ mod driver {
                         subtitle: "",
                         admin: name == "You",
                         is_self: name == "You",
+                        photo: crate::avatar::AvatarPhotoBytes::Absent,
+                        avatar_seed: crate::avatar::seed_for(name),
                     })
                     .collect()
             } else {
@@ -3049,9 +3051,15 @@ mod driver {
                     subtitle: "",
                     admin: false,
                     is_self: false,
+                    photo: crate::avatar::AvatarPhotoBytes::Absent,
+                    avatar_seed: crate::avatar::seed_for(name),
                 })
                 .collect();
-            let requests = [info_dock::JoinRequest { name: "Eka" }];
+            let requests = [info_dock::JoinRequest {
+                name: "Eka",
+                photo: crate::avatar::AvatarPhotoBytes::Absent,
+                avatar_seed: crate::avatar::seed_for("Eka"),
+            }];
             let reported = [info_dock::ReportedEntry {
                 snippet: Some(("Ben", "Shot fixture reported message.")),
                 reporters: "Emma",
@@ -4117,6 +4125,8 @@ mod driver {
                             name: chat.name.clone(),
                             subtitle: chat.subtitle.clone(),
                             avatar: None,
+                            avatar_loading: false,
+                            avatar_seed: chat.avatar_seed,
                         })
                         .collect();
                     let state = media::ContactState::default();
@@ -4147,6 +4157,8 @@ mod driver {
                             name: chat.name.clone(),
                             kind: crate::avatar::AvatarKind::for_chat(chat),
                             avatar: None,
+                            avatar_loading: false,
+                            avatar_seed: chat.avatar_seed,
                         })
                         .collect();
                     let state = media::ForwardState::default();

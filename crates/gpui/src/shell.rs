@@ -1318,16 +1318,17 @@ fn quote_excerpt_line(text: &str) -> String {
 /// member label and the self row's localized "You",
 /// and the painted list caps at the egui 200 until See
 /// all lifts it, each row keeping its full-list index
-/// for its actions. Only painted rows clone their
-/// names: a large roster filtered on every paint must
-/// not clone every member's label and member label
-/// only to drop all but the first 200.
+/// for its actions and the wire identity and roster
+/// chat behind its avatar seat. Only painted rows clone
+/// their names and addresses: a large roster filtered on
+/// every paint must not clone every member's label and
+/// member label only to drop all but the first 200.
 fn capped_group_member_rows(
     members: &[crate::backend::GroupMember],
     query: &str,
     expanded: bool,
     locale: Locale,
-) -> (Vec<(usize, String, String, bool, bool)>, Option<usize>) {
+) -> (Vec<(usize, String, String, bool, bool, String, Option<ChatId>)>, Option<usize>) {
     let limit = if expanded { usize::MAX } else { 200 };
     let mut rows = Vec::new();
     let mut filtered_total = 0usize;
@@ -1361,6 +1362,8 @@ fn capped_group_member_rows(
             member.member_label.clone().unwrap_or_default(),
             member.admin,
             member.is_self,
+            member.address.clone(),
+            member.chat_id,
         ));
     }
     let see_all_more = (filtered_total > rows.len()).then(|| filtered_total - rows.len());
@@ -32489,7 +32492,105 @@ impl Shell {
         // Portrait paints the phone ground through the
         // drawer page, like the panel and conversation.
         let theme = portrait_ground_theme(theme, self.platform.mode);
-        let chat = self.open_chat.and_then(|id| self.model().chat(id))?;
+        // The chat record clones once (its photo is a
+        // shared refcount): the member avatar resolution
+        // below asks the backend mutably through the
+        // sender funnel, which a standing model borrow
+        // would forbid, and the root chrome clones the
+        // same record for its thunks regardless.
+        let chat_owned = self.open_chat.and_then(|id| self.model().chat(id)).cloned()?;
+        let chat = &chat_owned;
+        // Member and requester avatars resolve before
+        // the message borrow below: the funnel ask is
+        // mutable backend access, which a standing model
+        // borrow would forbid.
+        // Group members paint from the port record,
+        // never the subtitle: admin badges, labels and
+        // the self row are the backend's facts.
+        let group_info = if chat.is_group() { self.backend.group_info(chat.id) } else { None };
+        let query = self.group_member_search.trim().to_lowercase();
+        let (member_owned, see_all_more) = group_info.as_ref().map_or_else(
+            || (Vec::new(), None),
+            |info| {
+                capped_group_member_rows(
+                    &info.members,
+                    &query,
+                    self.group_members_expanded,
+                    self.locale,
+                )
+            },
+        );
+        // Each painted member row resolves its picture
+        // through the identity behind it, the group
+        // sender seat's funnel whole: a stated person
+        // address fetches fetch-once through
+        // `ensure_sender_avatar` (roster chat or none, so
+        // a member never messaged still loads and the
+        // tint is the chat list tint for that identity),
+        // the self row paints the own photo in the
+        // neutral form, and a row with no wire identity
+        // (the demo roster) reads its roster chat's
+        // standing facts, else the name seed alone with
+        // no fetch claimed.
+        let own_photo = self.model().settings.own_photo.clone();
+        let member_fallbacks: Vec<Option<(crate::avatar::AvatarPhotoBytes, u8)>> = member_owned
+            .iter()
+            .map(|(_, _, _, _, _, _, chat_id)| {
+                chat_id.and_then(|id| self.model().chat(id)).map(|chat| {
+                    (
+                        crate::avatar::avatar_photo_state(
+                            chat.photo.as_ref(),
+                            chat.photo_loading,
+                        ),
+                        chat.avatar_seed,
+                    )
+                })
+            })
+            .collect();
+        let mut member_avatars: Vec<(crate::avatar::AvatarPhotoBytes, u8)> =
+            Vec::with_capacity(member_owned.len());
+        for ((_, name, _, _, is_self, address, _), fallback) in
+            member_owned.iter().zip(member_fallbacks)
+        {
+            member_avatars.push(if *is_self {
+                (crate::avatar::avatar_photo_state(own_photo.as_ref(), false), 0)
+            } else if crate::backend::valid_user_jid(address) {
+                (
+                    self.backend.ensure_sender_avatar(address),
+                    crate::avatar::seed_for_identity(address),
+                )
+            } else if let Some(fallback) = fallback {
+                fallback
+            } else {
+                (crate::avatar::AvatarPhotoBytes::Absent, crate::avatar::seed_for(name))
+            });
+        }
+        let request_owned: Vec<(String, String)> = group_info
+            .as_ref()
+            .and_then(|info| info.join_requests.as_ref())
+            .map(|requests| {
+                requests
+                    .iter()
+                    .map(|request| (request.label.clone(), request.address.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        // A join requester stands behind a wire address
+        // exactly as a member does: the same funnel
+        // fetches their picture and the tint is the
+        // identity seed, never the name seed.
+        let mut request_avatars: Vec<(crate::avatar::AvatarPhotoBytes, u8)> =
+            Vec::with_capacity(request_owned.len());
+        for (name, address) in &request_owned {
+            request_avatars.push(if crate::backend::valid_user_jid(address) {
+                (
+                    self.backend.ensure_sender_avatar(address),
+                    crate::avatar::seed_for_identity(address),
+                )
+            } else {
+                (crate::avatar::AvatarPhotoBytes::Absent, crate::avatar::seed_for(name))
+            });
+        }
         let messages = self.model().messages_for(chat.id);
         let counts = MediaCounts::from_messages(messages.iter().copied());
         let tab = match self.drawer_subpage {
@@ -32581,39 +32682,30 @@ impl Shell {
             .iter()
             .map(|(sender, meta, snippet)| StarredEntry { sender, meta, snippet })
             .collect();
-        // Group members paint from the port record,
-        // never the subtitle: admin badges, labels and
-        // the self row are the backend's facts.
-        let group_info = if chat.is_group() { self.backend.group_info(chat.id) } else { None };
-        let query = self.group_member_search.trim().to_lowercase();
-        let (member_owned, see_all_more) = group_info.as_ref().map_or_else(
-            || (Vec::new(), None),
-            |info| {
-                capped_group_member_rows(
-                    &info.members,
-                    &query,
-                    self.group_members_expanded,
-                    self.locale,
-                )
-            },
-        );
         let members: Vec<Member<'_>> = member_owned
             .iter()
-            .map(|(index, name, subtitle, admin, is_self)| Member {
-                index: *index,
-                name,
-                subtitle,
-                admin: *admin,
-                is_self: *is_self,
+            .zip(&member_avatars)
+            .map(|((index, name, subtitle, admin, is_self, _, _), (photo, avatar_seed))| {
+                Member {
+                    index: *index,
+                    name,
+                    subtitle,
+                    admin: *admin,
+                    is_self: *is_self,
+                    photo: photo.clone(),
+                    avatar_seed: *avatar_seed,
+                }
             })
             .collect();
-        let request_owned: Vec<String> = group_info
-            .as_ref()
-            .and_then(|info| info.join_requests.as_ref())
-            .map(|requests| requests.iter().map(|request| request.label.clone()).collect())
-            .unwrap_or_default();
-        let requests: Vec<JoinRequest<'_>> =
-            request_owned.iter().map(|name| JoinRequest { name }).collect();
+        let requests: Vec<JoinRequest<'_>> = request_owned
+            .iter()
+            .zip(&request_avatars)
+            .map(|((name, _), (photo, avatar_seed))| JoinRequest {
+                name,
+                photo: photo.clone(),
+                avatar_seed: *avatar_seed,
+            })
+            .collect();
         let reported_owned: Vec<(Option<(String, String)>, String)> = group_info
             .as_ref()
             .and_then(|info| info.reported.as_ref())
@@ -32628,10 +32720,33 @@ impl Shell {
                 reporters,
             })
             .collect();
-        let candidate_owned: Vec<String> = if chat.is_group() {
+        // Add candidates are roster direct chats: the
+        // row carries that chat's standing picture state
+        // and tint seed whole, so a candidate paints the
+        // photo and tint their chat row paints. No fetch
+        // leaves from here: the candidates paint only on
+        // the add page, and their rows' fetch rides the
+        // chat list and new-chat funnels that already
+        // asked for every direct identity.
+        let candidate_owned: Vec<(
+            String,
+            crate::avatar::AvatarPhotoBytes,
+            u8,
+        )> = if chat.is_group() {
             self.group_add_candidates(chat.id)
                 .iter()
-                .filter_map(|id| self.model().chat(*id).map(|chat| chat.name.clone()))
+                .filter_map(|id| {
+                    self.model().chat(*id).map(|chat| {
+                        (
+                            chat.name.clone(),
+                            crate::avatar::avatar_photo_state(
+                                chat.photo.as_ref(),
+                                chat.photo_loading,
+                            ),
+                            chat.avatar_seed,
+                        )
+                    })
+                })
                 .collect()
         } else {
             Vec::new()
@@ -32639,7 +32754,15 @@ impl Shell {
         let candidates: Vec<Member<'_>> = candidate_owned
             .iter()
             .enumerate()
-            .map(|(index, name)| Member { index, name, subtitle: "", admin: false, is_self: false })
+            .map(|(index, (name, photo, avatar_seed))| Member {
+                index,
+                name,
+                subtitle: "",
+                admin: false,
+                is_self: false,
+                photo: photo.clone(),
+                avatar_seed: *avatar_seed,
+            })
             .collect();
         // The groups in common come from the port,
         // which reads only the member lists it already
@@ -34484,11 +34607,21 @@ impl Shell {
                         .backend
                         .contacts()
                         .iter()
-                        .map(|contact| media::ContactEntry {
-                            id: u64::from(contact.chat_id.0),
-                            name: contact.name.clone(),
-                            subtitle: contact.phone.clone(),
-                            avatar: self.model().chat(contact.chat_id).and_then(chat_photo_source),
+                        .map(|contact| {
+                            let chat = self.model().chat(contact.chat_id);
+                            media::ContactEntry {
+                                id: u64::from(contact.chat_id.0),
+                                name: contact.name.clone(),
+                                subtitle: contact.phone.clone(),
+                                avatar: chat.and_then(chat_photo_source),
+                                avatar_loading: chat.is_some_and(|chat| {
+                                    chat.photo.is_none() && chat.photo_loading
+                                }),
+                                avatar_seed: chat.map_or_else(
+                                    || crate::avatar::seed_for(&contact.name),
+                                    |chat| chat.avatar_seed,
+                                ),
+                            }
                         })
                         .collect();
                     let props = media::ContactProps {
@@ -34545,6 +34678,8 @@ impl Shell {
                             name: chat.name.clone(),
                             kind: crate::avatar::AvatarKind::for_chat(chat),
                             avatar: chat_photo_source(chat),
+                            avatar_loading: chat.photo.is_none() && chat.photo_loading,
+                            avatar_seed: chat.avatar_seed,
                         })
                         .collect();
                     let props = media::ForwardProps {
@@ -41305,6 +41440,12 @@ mod tests {
         assert_eq!(more, Some(50));
         assert_eq!(rows[0].0, 0);
         assert_eq!(rows[199].1, "Member 199");
+        // The painted row keeps the wire identity and
+        // roster chat behind its avatar seat, so the
+        // drawer resolves the picture and tint by
+        // identity, never by the painted name.
+        assert_eq!(rows[199].5, "199@s.whatsapp.net");
+        assert_eq!(rows[199].6, None);
         let (rows, more) = capped_group_member_rows(&members, "", true, Locale::En);
         assert_eq!(rows.len(), 250);
         assert_eq!(more, None);
