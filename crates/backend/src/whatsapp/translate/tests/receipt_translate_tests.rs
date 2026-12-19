@@ -77,3 +77,75 @@ fn played_self_receipt_keeps_its_kind_across_the_boundary() {
         Ok(BackendEvent::Receipt { kind: ReceiptKind::PlayedSelf, .. })
     ));
 }
+
+/// An `inactive` receipt is a delivery by a passive device:
+/// it folds into the delivered rung instead of dropping, or
+/// the message sits at one tick though the device holds it.
+#[test]
+fn inactive_receipt_folds_into_delivered() {
+    let (sink, rx) = sink();
+    translate_event(
+        &receipt(ReceiptType::Inactive, false),
+        &sink,
+        &[],
+        &mut super::IdentityBook::default(),
+    );
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(BackendEvent::Receipt { kind: ReceiptKind::Delivered, .. })
+    ));
+}
+
+/// A `sender` receipt proves only that a copy of an own send
+/// reached another own device: the sent rung, never a
+/// delivery the recipient has not made.
+#[test]
+fn sender_receipt_folds_into_sent() {
+    let (sink, rx) = sink();
+    translate_event(
+        &receipt(ReceiptType::Sender, true),
+        &sink,
+        &[],
+        &mut super::IdentityBook::default(),
+    );
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(BackendEvent::Receipt { kind: ReceiptKind::Sent, .. })
+    ));
+}
+
+/// A `server-error` receipt is the server reporting it could
+/// not deliver an accepted message: the named send fails by
+/// name instead of sitting at one tick forever.
+#[test]
+fn server_error_receipt_fails_the_named_send() {
+    let (sink, rx) = sink();
+    translate_event(
+        &receipt(ReceiptType::ServerError, false),
+        &sink,
+        &[],
+        &mut super::IdentityBook::default(),
+    );
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(BackendEvent::MessageSendFailed { ref chat_jid, ref message_id, .. })
+            if chat_jid == "6281234567890@s.whatsapp.net" && message_id == "m1"
+    ));
+}
+
+/// Internal sync kinds carry no chat meaning and surface
+/// nothing (they are logged in the funnel, not emitted).
+#[test]
+fn internal_receipt_kinds_surface_nothing() {
+    for kind in [
+        ReceiptType::Retry,
+        ReceiptType::EncRekeyRetry,
+        ReceiptType::PeerMsg,
+        ReceiptType::HistorySync,
+        ReceiptType::Other("future-kind".to_owned()),
+    ] {
+        let (sink, rx) = sink();
+        translate_event(&receipt(kind, false), &sink, &[], &mut super::IdentityBook::default());
+        assert!(rx.try_recv().is_err(), "internal kind surfaced an event");
+    }
+}

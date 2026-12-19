@@ -199,7 +199,7 @@ pub enum BackendEvent {
         /// preview.
         link_preview: Option<LivePreview>,
     },
-    /// A message this client tried to send to a chat never reached the server: a text, media, location, contact, interactive, or interactive-response send failed. The event names the send's protocol ID (`message_id`: the
+    /// A message this client tried to send to a chat never reached the server, or the server accepted it and later reported through a `server-error` receipt that it could not deliver it: a text, media, location, contact, interactive, or interactive-response send failed. The event names the send's protocol ID (`message_id`: the
     /// caller-minted [`BackendCommand`] `send_id` when one was supplied, otherwise the ID the backend minted at dispatch), so the app binds the failure to that exact echo rather than guessing by order. The failure means
     /// UNCONFIRMED, not never sent: a failure after the stanza was written (a timeout at the write stage) can still have landed, which is why the app keeps the echo's ID bound and lets a later upsert or receipt for the same
     /// ID reconcile it. The app renders its own localized sentence from `failure`. Deliberately not the generic [`BackendEvent::Error`]: that path carries every backend failure, so the app had to guess from the message text
@@ -213,7 +213,11 @@ pub enum BackendEvent {
         failure: SendFailure,
     },
     /// A delivery/read receipt. Most kinds report on outgoing messages; the self kinds instead report the
-    /// account holder reading incoming messages on another device.
+    /// account holder reading incoming messages on another device. Only the kinds in [`ReceiptKind`] cross
+    /// this boundary: the wire's `sender` kind folds into [`ReceiptKind::Sent`] and its `inactive` kind into
+    /// [`ReceiptKind::Delivered`], a `server-error` receipt instead fails each named send through
+    /// [`BackendEvent::MessageSendFailed`], and the internal sync kinds (retry, rekey, peer, history-sync,
+    /// unknown) never surface here.
     Receipt {
         /// Chat JID.
         chat_jid: String,
@@ -1432,17 +1436,26 @@ pub enum BackendEvent {
         /// True while typing/recording, false when idle.
         typing: bool,
     },
-    /// A watched contact's presence changed (or was first
-    /// reported after subscribing). Only ever sent for a chat the app subscribed to with
-    /// [`BackendCommand::SetPresenceSubscription`].
+    /// A watched contact's presence changed. Reports follow a
+    /// [`BackendCommand::SetPresenceSubscription`] subscription
+    /// (including the backend's own resubscribe after a
+    /// reconnect), but a report already in flight can land
+    /// after the app unsubscribed or moved its watch to
+    /// another contact, so this event does not promise the
+    /// contact is the one currently watched: a consumer that
+    /// paints presence for one chat gates on its own watch.
     PresenceReceived {
         /// Chat JID (the contact).
         chat_jid: String,
         /// True when the contact is online now.
         online: bool,
         /// When the contact was last seen, unix seconds, when
-        /// the report carries it. `None` when the contact is
-        /// online, and also when their privacy settings hide their last seen from this account.
+        /// the report carries it. Always `None` when the
+        /// contact is online (a stamp the wire carries beside
+        /// an available report is dropped at the boundary),
+        /// and also `None` when their privacy settings hide
+        /// their last seen from this account, so `None` alone
+        /// never proves the contact was never seen.
         last_seen: Option<i64>,
     },
     /// A group's member list, answering `FetchGroupMembers`.
@@ -2218,9 +2231,18 @@ pub enum BackendEvent {
         /// Unix timestamp (seconds).
         timestamp: i64,
     },
-    /// The connection dropped (the backend will try to reconnect).
+    /// The connection dropped, or the server refused it. The
+    /// `reason` states the reconnect truth: a plain transport
+    /// drop and the transient server refusals reconnect on
+    /// their own, while a terminal refusal (a connect failure
+    /// the library does not retry, a session replaced by
+    /// another, a client version the server no longer
+    /// accepts) does not, and the reason names the action
+    /// that reconnects. The session is not logged out by
+    /// this event; the roster stands either way.
     ConnectionLost {
-        /// Short human-readable reason.
+        /// Short human-readable reason, including whether a
+        /// reconnect follows.
         reason: String,
     },
     /// Catch-up sync (history sync after pairing, offline sync on
