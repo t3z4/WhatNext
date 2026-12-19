@@ -46713,6 +46713,9 @@ paint: the album grid tile at an unbounded cap is
 the 320 point poll card stands narrower than the
 324 point narrow-pane room, so it keeps its fixed
 measure there and caps only in a narrower pane.
-Checked parity in this lane stands at 35 of 110
+The keyboard highlight step also wraps a stray
+huge seat inside the menu instead of saturating
+at the i64 ceiling. Checked parity in this lane
+stands at 35 of 110
 items, 31.8 percent, up from 26 of 110 through
 items 19 to 27.

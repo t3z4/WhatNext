@@ -380,8 +380,11 @@ pub fn stepped_highlight(current: Option<usize>, delta: i32, len: usize) -> Opti
     }
     Some(match current {
         Some(index) => {
+            // Reduce the seat into the list first, so
+            // a stray huge index wraps inside instead
+            // of saturating at the i64 ceiling.
+            let index = i64::try_from(index % len).unwrap_or(0);
             let len = i64::try_from(len).unwrap_or(i64::MAX);
-            let index = i64::try_from(index).unwrap_or(i64::MAX);
             usize::try_from(index.saturating_add(i64::from(delta)).rem_euclid(len)).unwrap_or(0)
         }
         None if delta < 0 => len - 1,
