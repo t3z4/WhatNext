@@ -45121,7 +45121,7 @@ lane's change, and both stand to be re-proven at
 integration on an uncontended target. A PDF sent
 to the paired account and previewed by the
 recipient stays UNVERIFIED. No parity item rises
-on this lane; checked parity stays 6 of 110.
+on this lane; checked parity stands at 14 of 110 after the batch 142 recount above.
 
 ## Owned channel stream follows its post (batch 142)
 
@@ -45175,7 +45175,7 @@ in the stream as its caption or label rather than a
 media tile, and a live owned channel posted to,
 edited, deleted or renamed on the paired account
 stays UNVERIFIED. No parity item rises on this lane;
-checked parity stays 6 of 110.
+checked parity stands at 14 of 110 after the batch 142 recount above.
 
 ## Meta AI offered detached slot (batch 142)
 
@@ -45230,4 +45230,4 @@ and the slot's About and avatar fetch funnels
 still read the roster entry alone, so they ask
 only once the first messages land the row. No
 parity item rises on this lane; checked parity
-stays 6 of 110.
+stands at 14 of 110 after the batch 142 recount above.
