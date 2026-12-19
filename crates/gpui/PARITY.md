@@ -44459,3 +44459,47 @@ seen across every table, 1483 egui keys plus 786
 GPUI-only, the snapshot hash folds all six new rows,
 and the lookup and dotted inventories read 3474 and
 8517 on the merged tree.
+
+## Typed summary own words (batch 139)
+
+The surface audit after batch 138 read the typed
+summary identity whole. The backend recovers a
+summary's own words as its body under the typed
+label, a poll result snapshot's name and vote
+counts, a sticker pack's name and publisher, a
+music share's title and author, a scheduled call's
+title, an added poll option, a picked reply's
+words, and the egui conversion keeps that body
+whole. This shell filed the label alone, so a poll
+result painted "Poll results" on its chip and in
+the chat preview and the results themselves stood
+nowhere. A typed summary now files its recovered
+words as the body, the label only when no words
+stood, so the fixed labels (pin, unpin, album,
+channel comment) keep their localized chip and
+preview from batch 138 and a summary carrying its
+own words paints them as stated. An unsupported
+payload keeps its recovered words for preview and
+search the same way, a wordless one standing on
+its label as before. System rows stay unsearchable
+content, as they stood.
+
+Proof on the worker box at this lane's head (patch
+sha256 verified identical before applying): the
+typed summary test (the fixed labels, the poll
+result words on the chip body and preview with no
+localized label over them, the unsupported
+recovered words in preview and search) and the
+live location and system chip label tests pass,
+and the i18n and model filters pass 74 of 74 with
+1 ignored. The five settings mobile surfaces
+capture at 810 by 1440 dark English byte identical
+to the batch 138 final set, so no adopted anatomy
+moved. Stated
+remainders: the other fixed typed labels (poll
+results, sticker pack, channel invite and update,
+the encrypted labels) still paint the backend's
+English when no words stand, and a live poll
+result snapshot watched on the paired account
+stays UNVERIFIED. No parity item rises on this
+lane; checked parity stays 6 of 110.
