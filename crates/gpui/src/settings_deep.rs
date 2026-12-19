@@ -4763,6 +4763,17 @@ impl ProfileField {
 pub struct SettingsDeepState {
     /// The page standing open.
     pub page: SettingsPage,
+    /// The door a shared page was opened from, when it
+    /// is not the page's parent: the wallpaper picker
+    /// drills from the WhatsApp Appearance page and
+    /// from the WhatNext Custom theme page, and Storage
+    /// drills from Chats on the desktop panel and from
+    /// the mobile root. Back returns through the door
+    /// that opened the page, so a WhatNext page never
+    /// lands the reader on a WhatsApp page (or the
+    /// reverse) they never visited. `None` on every
+    /// other page, whose parent is its only door.
+    pub page_origin: Option<SettingsPage>,
     /// Privacy: last seen audience, `None` until the
     /// account record lands. The egui rows paint the
     /// unknown mark for a category the session has not
@@ -4902,6 +4913,7 @@ impl Default for SettingsDeepState {
     fn default() -> Self {
         Self {
             page: SettingsPage::Root,
+            page_origin: None,
             last_seen: None,
             online: None,
             profile_photo: None,
@@ -4993,6 +5005,7 @@ impl SettingsDeepState {
     #[must_use]
     pub const fn at_page(mut self, page: SettingsPage) -> Self {
         self.page = page;
+        self.page_origin = None;
         self
     }
 
@@ -5097,6 +5110,15 @@ impl SettingsDeepState {
         }
         match action {
             SettingsAction::OpenPage(page) => {
+                // A shared page remembers its door; every
+                // other page clears it, so a stale origin
+                // never reroutes a later Back.
+                self.page_origin = match page {
+                    SettingsPage::Wallpaper | SettingsPage::Storage if self.page != page => {
+                        Some(self.page)
+                    }
+                    _ => None,
+                };
                 self.page = page;
                 if page != SettingsPage::AppLockSetup {
                     self.app_lock_stage = AppLockStage::Idle;
@@ -5105,8 +5127,15 @@ impl SettingsDeepState {
                 true
             }
             SettingsAction::Back => {
-                if let Some(parent) = self.page.parent() {
+                let door = match self.page {
+                    SettingsPage::Wallpaper | SettingsPage::Storage => {
+                        self.page_origin.or_else(|| self.page.parent())
+                    }
+                    _ => self.page.parent(),
+                };
+                if let Some(parent) = door {
                     self.page = parent;
+                    self.page_origin = None;
                     self.app_lock_stage = AppLockStage::Idle;
                     self.pin_len = 0;
                     true
@@ -14622,6 +14651,128 @@ mod tests {
         let mut state = SettingsDeepState::default();
         assert!(!state.apply(SettingsAction::OpenShortcutsDialog));
         assert_eq!(state.page, SettingsPage::Root);
+    }
+
+    #[test]
+    fn shared_pages_back_through_the_door_that_opened_them() {
+        // The wallpaper picker is the one page both
+        // families drill into: Appearance on the
+        // WhatsApp side, Custom theme on the WhatNext
+        // side. Back through the wrong door would land
+        // a Custom theme reader on the WhatsApp
+        // Appearance page they never visited, mixing
+        // the two families the module keeps apart.
+        let mut state =
+            SettingsDeepState { page: SettingsPage::CustomTheme, ..Default::default() };
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Wallpaper)));
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::CustomTheme);
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Advanced);
+        let mut state =
+            SettingsDeepState { page: SettingsPage::Appearance, ..Default::default() };
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Wallpaper)));
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Appearance);
+        // Storage drills from Chats on the desktop panel
+        // and from the mobile root; each door gets its
+        // own Back, and a direct landing with no door
+        // recorded keeps the parent rule.
+        let mut state = SettingsDeepState::default();
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Storage)));
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Root);
+        let mut state = SettingsDeepState { page: SettingsPage::Chats, ..Default::default() };
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Storage)));
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Chats);
+        let mut state = SettingsDeepState { page: SettingsPage::Wallpaper, ..Default::default() };
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Appearance);
+        // A stale door never reroutes a later page: the
+        // origin clears on the next open and on Back.
+        let mut state = SettingsDeepState { page: SettingsPage::CustomTheme, ..Default::default() };
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Wallpaper)));
+        assert!(state.apply(SettingsAction::OpenPage(SettingsPage::Chats)));
+        assert_eq!(state.page_origin, None);
+        assert!(state.apply(SettingsAction::Back));
+        assert_eq!(state.page, SettingsPage::Root);
+    }
+
+    #[test]
+    fn whatnext_rows_stay_off_whatsapp_pages_and_version_has_one_source() {
+        // The WhatNext controls (renderer statement,
+        // render scale, frame cap, animations, debug
+        // logging, media quality, cache size, language)
+        // paint on Advanced alone; no WhatsApp page
+        // body names one, and Advanced names no
+        // WhatsApp account control in return.
+        let whole = include_str!(concat!("settings_deep", ".rs"));
+        let src =
+            whole.split(concat!("#[cfg(test)]", "\nmod tests")).next().expect("production source");
+        let body_of = |start: &str, end: &str| {
+            let from = src.find(start).expect("body start");
+            let to = from + src[from..].find(end).expect("body end");
+            &src[from..to]
+        };
+        let advanced = body_of("fn advanced_body", "fn gradient_stop_editor");
+        for row in [
+            "settings-advanced-render-scale",
+            "settings-advanced-frame-cap",
+            "settings-advanced-animations",
+            "settings-advanced-debug",
+            "settings-advanced-media-quality",
+            "settings-advanced-cache",
+            "\"advanced_page.renderer\"",
+            "\"advanced_page.debug\"",
+            "\"advanced_page.media_quality\"",
+        ] {
+            assert!(advanced.contains(row), "{row} stands on Advanced");
+            assert_eq!(src.matches(row).count(), 1, "{row} paints nowhere else");
+        }
+        for gone in [
+            "SettingToggle::EnterToSend",
+            "SettingToggle::ReadReceipts",
+            "SettingToggle::ChatDoodle",
+            "SettingsPage::Privacy",
+            "SettingsPage::Chats",
+            "SettingsPage::Notifications",
+        ] {
+            assert!(!advanced.contains(gone), "{gone} stays off Advanced");
+        }
+        // The About version has one source: the caller
+        // feeds the crate version, the Help index and
+        // the About sub-page both read that prop, and
+        // no version literal stands in this module to
+        // drift from the Cargo version on a bump.
+        let help = body_of("fn help_body", "fn advanced_body");
+        assert_eq!(help.matches(concat!("props.", "version")).count(), 2, "index and About read the prop");
+        let shell = include_str!(concat!("shell", ".rs"));
+        assert!(
+            shell.contains(concat!("props.version = Some(env!(\"CARGO_PKG_", "VERSION\"))")),
+            "the shell feeds the crate version"
+        );
+        assert!(
+            shell.contains(concat!("current_version: env!(\"CARGO_PKG_", "VERSION\")")),
+            "the update dialog reads the same crate version"
+        );
+        assert!(
+            !src.contains(concat!("\"0.", "2.0\"")),
+            "no hardcoded version literal in production"
+        );
+        // The About facts stay honest: MIT, the public
+        // author name, GPUI named as the interface, and
+        // the unofficial note keeping the two owners
+        // apart on the WhatsApp help page.
+        for fact in [
+            "\"MIT\"",
+            "\"t3z4\"",
+            concat!("GPUI for the ", "interface"),
+            concat!("not affiliated with, endorsed by, or ", "sponsored by"),
+            concat!("not this ", "app."),
+        ] {
+            assert!(help.contains(fact), "{fact} stands on the Help pages");
+        }
     }
 
     #[test]

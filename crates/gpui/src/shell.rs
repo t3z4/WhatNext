@@ -38526,6 +38526,7 @@ fn spell_sync_settlement(assigned: bool, failed: bool, error_shown: bool) -> (bo
 fn reseeded_settings_state(current: SettingsDeepState, standing: &DemoModel) -> SettingsDeepState {
     let mut seeded = settings_seed(standing);
     seeded.page = current.page;
+    seeded.page_origin = current.page_origin;
     // The audiences have no model counterpart: the
     // fetched records and picks stand as they are,
     // unknown included, like the rows below.

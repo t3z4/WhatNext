@@ -46508,3 +46508,63 @@ pipeline statistics stand 110/110 touched, 6
 VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED, 0
 BELUM. Desktop, light, GPU, and touch variants stay
 the recorded separate gaps.
+
+## Batch 148 lane C: draft and enter to send, WhatNext settings, about
+
+Items 36, 48 and 49 audited on base 8a821a189. Item 36:
+the composer parks every change per chat through the
+backend port, the live adapter persists parked drafts
+under the egui `drafts` key of the slot settings
+document on each change and restores them across a
+restart before the chat is opened, sending or deleting
+the chat clears its draft, and the chat list previews
+the parked text. Enter follows the enter to send
+setting (send, newline, or popup completion first),
+the setting persists under the egui `enter_sends` key,
+and the shell feeds it into the composer on every
+sync. Item 48: the WhatNext family (Advanced with
+language, the GPUI renderer statement, render scale,
+frame rate cap, animations, debug logging, media
+quality and cache size, plus Custom theme and App
+lock inside it) paints on its own pages alone, and no
+WhatsApp account control paints on Advanced. The
+audit found one leak: the wallpaper picker drills
+from the WhatsApp Appearance page and from the
+WhatNext Custom theme page, but Back always landed on
+Appearance, and Storage opened from the mobile root
+backed into Chats. Shared pages now remember the door
+that opened them and Back returns through it, so the
+two families never land the reader on a page of the
+other family they never visited. Item 49: the Help
+index About row and the About sub-page read one
+version prop, the shell feeds it and the update
+dialog from the crate version, no version literal
+stands in the settings module to drift from the Cargo
+version, and the About facts read MIT, t3z4, GPUI for
+the interface, and the unofficial note, with the
+WhatsApp help doors kept under their own note.
+
+Proof on the worker box adequate-dodo-14135 only, no
+VM build: the lane patch applied onto the box tree at
+8a821a189 with patch sha256 and both changed file
+hashes verified identical to the lane head, target
+repo-b138-integrate. The targeted draft, enter, help,
+advanced, about and version filters pass 32 of 32,
+including the restart persistence round trip, the
+enter to send rule, the shared page door rule, and
+the WhatNext rows and single version source test. The
+i18n suite passes 18 of 18 at the standing pins, the
+dotted key guard included after the version scan
+literals were kept out of its inventory.
+
+Verdict: items 36, 48 and 49 rise. Their cores, draft
+persistence and enter behaviour, the WhatNext and
+WhatsApp settings separation with the door leak
+closed, and the about and version wording on one
+Cargo source, stand proven whole; the desktop and
+light pairs, GPU paint, a live restart run and touch
+variants stay the recorded separate gaps beside the
+checked cores. Checked parity stands at 20 of 110
+items, 18.2 percent; the pipeline statistics stand
+110/110 touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED,
+0 UNVERIFIED, 0 BELUM.
