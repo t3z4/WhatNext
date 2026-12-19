@@ -5026,6 +5026,95 @@ impl Shell {
         self.go(Destination::Surface(Surface::Communities), cx);
     }
 
+    /// Stand one status surface from outside the shell
+    /// for the batch 151 capture set: the feed, the
+    /// viewer on the first feed author, the text
+    /// composer with a draft standing, or the privacy
+    /// page, painted through the real shell so the
+    /// portrait Updates anatomy and the overlays read
+    /// as the account paints them.
+    pub fn show_status_for_shot(&mut self, surface: &str, cx: &mut Context<Self>) {
+        self.go(Destination::Surface(Surface::Status), cx);
+        match surface {
+            "viewer" => {
+                if let Some(first) = self.backend.statuses().first() {
+                    let author = first.author_address.clone();
+                    self.status_state.viewer = Some(status::ViewerState {
+                        mine: false,
+                        author_id: Some(author),
+                        index: 0,
+                        elapsed_secs: 2.0,
+                        ..status::ViewerState::default()
+                    });
+                }
+            }
+            "composer" => {
+                self.status_state.open_text_composer();
+                if let Some(composer) = &mut self.status_state.composer {
+                    composer.draft = "Weekend plans".to_owned();
+                }
+            }
+            "privacy" => {
+                self.status_state.page = status::Page::Privacy;
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// Stand one channels page from outside the shell
+    /// for the batch 151 capture set: the followed
+    /// list, the directory, one followed channel, the
+    /// create page, the admin page of a channel this
+    /// account creates through the backend port, or
+    /// the report page with its honest notice, all
+    /// painted through the real shell.
+    pub fn show_channels_for_shot(&mut self, surface: &str, cx: &mut Context<Self>) {
+        self.go(Destination::Surface(Surface::Channels), cx);
+        match surface {
+            "directory" => {
+                self.channels_state.page = channels::ChannelsPage::Directory;
+                self.request_directory(false, cx);
+            }
+            "view" | "report" => {
+                if let Some(first) = self.backend.channels().first() {
+                    self.channels_state.open_id = Some(first.id.0.to_string());
+                    self.channels_state.page = if surface == "report" {
+                        channels::ChannelsPage::Report
+                    } else {
+                        channels::ChannelsPage::Channel
+                    };
+                }
+            }
+            "create" => {
+                self.channels_state.page = channels::ChannelsPage::Create;
+            }
+            "admin" => {
+                let _ = self
+                    .backend
+                    .create_channel("Trail Notes", "Weekend trail reports.");
+                self.drain_backend_events();
+                if let Some(owned) = self
+                    .backend
+                    .channels()
+                    .iter()
+                    .find(|channel| channel.role == ChannelRole::Owner)
+                {
+                    self.channels_state.open_id = Some(owned.id.0.to_string());
+                    self.channels_state.page = channels::ChannelsPage::AdminSettings;
+                    let entries = self.channel_entries();
+                    if let Some(entry) =
+                        entries.iter().find(|entry| entry.id == owned.id.0.to_string())
+                    {
+                        self.channels_state.seed_edit(entry);
+                    }
+                }
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
     /// Stand one search family page from outside the
     /// shell: the parity shot of the wired page painted
     /// through the real shell, its rows read from the
