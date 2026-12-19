@@ -6049,8 +6049,12 @@ mod tests {
         // the wired settings doors, the account rows and
         // the mobile notifications rows name their
         // standing keys (+51), no catalog row added or
-        // removed, and the enumeration reads 3546.
-        assert_eq!(checked, 3546, "statically named lookup keys scanned");
+        // removed, and the enumeration reads 3546. 3549
+        // at the batch 146 audit lane: the mobile
+        // Appearance rows name their three standing row
+        // keys (+3), no catalog row added or removed,
+        // and the enumeration reads 3549.
+        assert_eq!(checked, 3549, "statically named lookup keys scanned");
     }
 
     #[test]
@@ -18723,8 +18727,11 @@ mod tests {
         // fields it reads, three non-catalog sites in
         // the allowance above (+45 net), no catalog row
         // added or removed, and the combined scan reads
-        // 8773.
-        assert_eq!(checked, 8773, "key-shaped literal sites scanned");
+        // 8773. 8776 at the batch 146 audit lane: the
+        // mobile Appearance rows name their three
+        // standing row keys (+3), no catalog row added
+        // or removed, and the combined scan reads 8776.
+        assert_eq!(checked, 8776, "key-shaped literal sites scanned");
     }
 
     #[test]
