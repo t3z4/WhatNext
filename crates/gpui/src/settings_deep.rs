@@ -14746,7 +14746,7 @@ mod tests {
         // no version literal stands in this module to
         // drift from the Cargo version on a bump.
         let help = body_of("fn help_body", "fn advanced_body");
-        assert_eq!(help.matches("props.version").count(), 2, "index and About read the prop");
+        assert_eq!(help.matches(concat!("props.", "version")).count(), 2, "index and About read the prop");
         let shell = include_str!("shell.rs");
         assert!(
             shell.contains(concat!("props.version = Some(env!(\"CARGO_PKG_", "VERSION\"))")),
