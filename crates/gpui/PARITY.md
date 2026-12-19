@@ -46474,7 +46474,10 @@ repo-b138-integrate. The targeted draft, enter, help,
 advanced, about and version filters pass 32 of 32,
 including the restart persistence round trip, the
 enter to send rule, the shared page door rule, and
-the WhatNext rows and single version source test.
+the WhatNext rows and single version source test. The
+i18n suite passes 18 of 18 at the standing pins, the
+dotted key guard included after the version scan
+literals were kept out of its inventory.
 
 Verdict: items 36, 48 and 49 rise. Their cores, draft
 persistence and enter behaviour, the WhatNext and
