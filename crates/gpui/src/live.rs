@@ -15344,7 +15344,16 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
             // `document_name` beside its caption.
             (kind, caption.clone())
         }
-        LiveMessageKind::Location { name, .. } => (MessageKind::Location, name.clone()),
+        // The body the backend recovered states the
+        // pin whole (name, address, the sender's
+        // comment); the kind's name alone dropped the
+        // address beside it and the comment. A row
+        // stating no recovered words (the demo and
+        // fake fixtures) stands on its name.
+        LiveMessageKind::Location { name, .. } => (
+            MessageKind::Location,
+            if live.body.trim().is_empty() { name.clone() } else { live.body.clone() },
+        ),
         LiveMessageKind::Poll { question, .. } => (MessageKind::Poll, question.clone()),
         LiveMessageKind::Event { name, .. } => (MessageKind::Event, name.clone()),
         LiveMessageKind::Contact { name, .. } => (MessageKind::Contact, name.clone()),
@@ -15367,13 +15376,19 @@ fn message_kind_and_body(live: &LiveMessage) -> (MessageKind, String) {
             // read as a system notice naming a group.
             // Every other summary keeps its own words
             // bare, the typed summary rule.
-            backend::invite_summary_body(label, &live.body).unwrap_or_else(|| {
+            backend::labelled_summary_body(label, &live.body).unwrap_or_else(|| {
                 if live.body.trim().is_empty() { label.clone() } else { live.body.clone() }
             }),
         ),
+        // A live location caption stands beside its
+        // placeholder label, the labelled summary
+        // composition whole; every other unsupported
+        // payload keeps its recovered words bare.
         LiveMessageKind::Unsupported(label) => (
             MessageKind::Unsupported,
-            if live.body.trim().is_empty() { label.clone() } else { live.body.clone() },
+            backend::labelled_summary_body(label, &live.body).unwrap_or_else(|| {
+                if live.body.trim().is_empty() { label.clone() } else { live.body.clone() }
+            }),
         ),
         LiveMessageKind::Notice(_) => (MessageKind::Notice, live.body.clone()),
         LiveMessageKind::Order { .. } => (MessageKind::Order, live.body.clone()),
@@ -35424,6 +35439,40 @@ mod tests {
         let row =
             messages.iter().find(|m| m.body.contains("City News")).expect("the invite stands");
         assert_eq!(row.preview_in(crate::i18n::Locale::Id), "Undangan saluran: City News");
+        // A static pin's recovered words stand whole on
+        // the card and the preview: the kind's name alone
+        // dropped the address beside it and the sender's
+        // comment. A live location caption stands beside
+        // its placeholder label, localized in the
+        // preview, instead of dropping whole.
+        let mut pin = LiveMessage::text(
+            "l1",
+            DM,
+            None,
+            "Harbor steps\nJalan Pelabuhan 4\nMeet by the gate",
+            1_700_000_900,
+            false,
+        );
+        pin.kind = LiveMessageKind::Location {
+            name: "Harbor steps".to_owned(),
+            latitude: -0.5,
+            longitude: 117.1,
+        };
+        live.apply_wire_event(WireEvent::MessageUpsert(pin));
+        let mut live_pin =
+            LiveMessage::text("l2", DM, None, "On my way", 1_700_001_000, false);
+        live_pin.kind = LiveMessageKind::Unsupported("Live location".to_owned());
+        live.apply_wire_event(WireEvent::MessageUpsert(live_pin));
+        let messages = live.messages(chat_id).unwrap();
+        let row = messages.iter().find(|m| m.body.contains("Harbor")).expect("the pin stands");
+        assert_eq!(row.kind, MessageKind::Location);
+        assert_eq!(row.body, "Harbor steps\nJalan Pelabuhan 4\nMeet by the gate");
+        let row =
+            messages.iter().find(|m| m.body.contains("On my way")).expect("the share stands");
+        assert_eq!(row.kind, MessageKind::Unsupported);
+        assert_eq!(row.body, "Live location: On my way");
+        assert_eq!(row.preview(), "Live location: On my way");
+        assert_eq!(row.preview_in(crate::i18n::Locale::Id), "Lokasi langsung: On my way");
     }
 
     #[test]
