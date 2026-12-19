@@ -7,7 +7,11 @@ in this repository.
 ## Architecture
 
 WhatNext is a native Rust desktop client. The interface is
-drawn with egui; the WhatsApp protocol is handled by the
+drawn with GPUI (the `gpui-ce` 0.2 and `gpui_ce_platform` 0.1
+crates pinned in `crates/gpui/Cargo.toml`); the interface
+migrated from egui to GPUI in 0.3.0, and the retired egui
+shell in `crates/app` is kept for reference and not shipped.
+The WhatsApp protocol is handled by the
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust)
 library, pinned to a reviewed revision. Data flows one way
 in each direction: protocol events become app events, app
@@ -24,7 +28,8 @@ contrast, hit targets and the remaining gaps are in
 
 | Crate | Responsibility |
 | --- | --- |
-| `crates/app` | The desktop binary: screens, settings, live session wiring, demo data |
+| `crates/gpui` | The shipped desktop binary (`gpui-app`, binary `whatnext`): screens, settings, live session wiring, demo data |
+| `crates/app` | The retired egui shell (binary `whatnext-egui`), kept for reference; not a default member and not shipped |
 | `crates/backend` | The backend trait and event/command protocol, the whatsapp-rust implementation, and a deterministic fake backend for tests and demos |
 | `crates/core` | Pure logic with no GUI: model, theme tokens, credentials, crash reports, update logic |
 | `crates/store` | The local chat archive: SQLite with versioned migrations |
@@ -80,7 +85,7 @@ corner radii come from central theme tokens in
 `crates/core/src/theme.rs`, with dark and light schemes.
 Font sizes, radii and fixed fills on migrated surfaces
 come from the token homes in `crates/ui-kit/src/tokens.rs`
-and `crates/app/src/tokens.rs`, never as literals at call
+and `crates/gpui/src/theme.rs`, never as literals at call
 sites; `scripts/check-tokens.py` fences the migrated set
 against regressions.
 Interface text is localized through the locale files
@@ -112,8 +117,8 @@ Clone the repo, install the per-OS system packages listed
 in [CONTRIBUTING.md](../CONTRIBUTING.md), then:
 
 ```sh
-cargo run -p app              # live mode, link with QR or pairing code
-cargo run -p app -- --demo    # offline demo with sample data
+cargo run -p gpui-app --features whatsapp   # live mode, link with QR or pairing code
+cargo run -p gpui-app -- --demo             # offline demo with sample data
 cargo test --workspace        # full test suite
 ```
 
