@@ -1384,6 +1384,7 @@ mod driver {
         SettingsCustomTheme,
         SettingsAppearance,
         SettingsAppIcon,
+        SettingsAccount,
         LockDial,
         StagedTray,
         PickerPoll,
@@ -2207,6 +2208,9 @@ mod driver {
                     ShotKind::SettingsCustomTheme => SettingsPage::CustomTheme,
                     ShotKind::SettingsAppearance => SettingsPage::Appearance,
                     ShotKind::SettingsAppIcon => SettingsPage::AppIcon,
+                    ShotKind::SettingsAccount => {
+                        SettingsPage::RootDoor(settings_deep::RootDoorKind::Account)
+                    }
                     _ => SettingsPage::Root,
                 },
                 // The chats shot stands the frozen
@@ -3456,7 +3460,8 @@ mod driver {
                 | ShotKind::SettingsWallpaper
                 | ShotKind::SettingsCustomTheme
                 | ShotKind::SettingsAppearance
-                | ShotKind::SettingsAppIcon => {
+                | ShotKind::SettingsAppIcon
+                | ShotKind::SettingsAccount => {
                     let mut props = SettingsDeepProps::new(theme, &self.settings_state);
                     props.locale = self.locale;
                     props.profile_name = &self.model.settings.profile_name;
@@ -5188,6 +5193,47 @@ mod driver {
         Ok(reports)
     }
 
+    /// The batch 150 settings set, items 43 to 45,
+    /// dark, English demo: the account door, privacy
+    /// and blocked pages, the chats, notifications
+    /// and appearance pages, and the storage and
+    /// help pages at the mobile 9:16 framing, plus
+    /// the shortcuts dialog at its desktop framing.
+    /// Paint proof beside the preference round-trip
+    /// test; none of these pages carries a paired
+    /// frozen surface, so no shot here ticks a parity
+    /// item by itself.
+    pub fn capture_settings150_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        for (kind, slug) in [
+            (ShotKind::SettingsAccount, "settings-account"),
+            (ShotKind::SettingsPrivacy, "settings-privacy"),
+            (ShotKind::Blocked, "settings-blocked"),
+            (ShotKind::SettingsChats, "settings-chats"),
+            (ShotKind::SettingsNotifications, "settings-notifications"),
+            (ShotKind::SettingsAppearance, "settings-appearance"),
+            (ShotKind::SettingsStorage, "settings-storage"),
+            (ShotKind::SettingsHelp, "settings-help"),
+        ] {
+            reports.push(capture_one(
+                out_dir,
+                &format!("{slug}-dark-mobile"),
+                405.0,
+                720.0,
+                move |_, cx| cx.new(|cx| ShotView::mobile(kind, Scheme::Dark, cx)),
+            )?);
+        }
+        reports.push(capture_one(
+            out_dir,
+            "settings-shortcuts-dark-desktop",
+            1000.0,
+            900.0,
+            |_, cx| cx.new(|cx| ShotView::new(ShotKind::ShortcutsDialog, Scheme::Dark, cx)),
+        )?);
+        Ok(reports)
+    }
+
     /// CPU headless frame proxy for the mobile home
     /// surface: one shell window at the 405x720
     /// framing, warmed up, then repainted and
@@ -5428,8 +5474,8 @@ pub use driver::{
     capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
     capture_lane148_shots, capture_lane149_shots, capture_mobile_frame_proxy,
     capture_near143_shots, capture_near146_shots, capture_notif145_shots,
-    capture_rowstate147_shots, capture_search150_shots, capture_settings_mobile_shots,
-    capture_shell146_shots, capture_shell_row144_shots,
+    capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots,
+    capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
 };
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
@@ -5441,9 +5487,9 @@ mod capture_tests {
         capture_doors145_shots, capture_drawer150_shots, capture_lane147_shots,
         capture_lane148_shots, capture_lane149_shots, capture_mobile_frame_proxy,
         capture_near143_shots, capture_near146_shots, capture_notif145_shots,
-        capture_rowstate147_shots, capture_search150_shots, capture_settings_mobile_shots,
-        capture_shell146_shots, capture_shell_row144_shots, editor_painted_focus_stops,
-        tray_painted_focus_stops,
+        capture_rowstate147_shots, capture_search150_shots, capture_settings150_shots,
+        capture_settings_mobile_shots, capture_shell146_shots, capture_shell_row144_shots,
+        editor_painted_focus_stops, tray_painted_focus_stops,
     };
 
     /// The editor's painted focus stops in painted
@@ -5974,6 +6020,49 @@ mod capture_tests {
             assert_eq!(
                 (report.pixels.width, report.pixels.height),
                 (810, 1440),
+                "framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    /// The batch 150 settings surfaces, items 43 to
+    /// 45, dark English: the account, privacy,
+    /// blocked, chats, notifications, appearance,
+    /// storage and help pages at the mobile framing
+    /// and the shortcuts dialog at its desktop
+    /// framing. Ignored by default for the same
+    /// reason as the core run; each shot must prove
+    /// it painted at its declared device pixels.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_settings150_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_settings150_shots(&out_dir).expect("settings150 capture");
+        assert_eq!(reports.len(), 9);
+        let want = [
+            ("settings-account-dark-mobile", 810, 1440),
+            ("settings-privacy-dark-mobile", 810, 1440),
+            ("settings-blocked-dark-mobile", 810, 1440),
+            ("settings-chats-dark-mobile", 810, 1440),
+            ("settings-notifications-dark-mobile", 810, 1440),
+            ("settings-appearance-dark-mobile", 810, 1440),
+            ("settings-storage-dark-mobile", 810, 1440),
+            ("settings-help-dark-mobile", 810, 1440),
+            ("settings-shortcuts-dark-desktop", 2000, 1800),
+        ];
+        for (report, (name, width, height)) in reports.iter().zip(want) {
+            println!("{}", report.summary());
+            assert_eq!(report.name, name);
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                (width, height),
                 "framing drifted: {}",
                 report.summary()
             );

@@ -47098,6 +47098,80 @@ with all seven frames painted in English dark, no
 missing tiles. Checked parity stands at 55 of 110
 items, 50.0 percent, up from 49 of 110 after batch
 149 on items 68 to 73. The pipeline statistics
+## Batch 150: settings items 43 to 45, preference round trip
+
+Items 43, 44 and 45 audited on base b82409d95. The
+preference backing behind the three items now stands
+proven whole in one restart round trip: every lever
+the account, privacy, chats, notifications,
+appearance and storage pages paint, flipped away
+from its default in one settings copy, persisted
+through the real slot settings document, and read
+back whole by a fresh adapter, the lock verifier,
+the custom theme and the wallpaper photo beside the
+document included. The wire-owned standings riding
+the same copy dispatch in order, the default timer,
+the last seen audience and the read receipts, link
+previews persist their standing behind the first
+completed sync, and last seen alone rests at the
+default on the fresh adapter until the account
+answers, never at a stale document value. The
+system theme choice round-trips as the egui Auto
+spelling. No preference defect stood in the audit:
+apply, write and the change gate agree field by
+field, so no persistence code moved. The capture
+set did stand one paint defect: the Help page
+tagline clipped at the mobile panel edge mid-word,
+its text column never yielding beside the brand
+mark. The column now flexes and shrinks to zero
+minimum, so the tagline wraps inside the padding
+at the phone framing and stands whole at the
+desktop panel.
+
+One real gap stood in the capture checklist.
+OWNER-CAPTURE asked for the notifications,
+appearance and chat theme frames item 44 waits on,
+but no frame for the account, privacy or blocked
+pages item 43 names, and none for the storage,
+shortcuts or help pages item 45 names, so those
+pages could never pair. The checklist now asks for
+the five phone pages in dark and light and the
+shortcuts dialog on desktop in both schemes, with
+the pass counts corrected beside them.
+
+Proof on the worker box adequate-dodo-14135 only,
+no VM build: a fresh clone at b82409d95, the lane
+patch sha256 verified identical before applying,
+target repo-b138-integrate. The round-trip test
+passes beside the blocked and sticker relaunch,
+device seed, logged-out document and draft restart
+tests, 6 of 6, and beside the settings deep suite
+and the dotted key guard at its recounted pins,
+53 of 53. The batch 150 capture set passes
+1 of 1 ignored: the account, privacy, blocked,
+chats, notifications, appearance, storage and help
+pages at 810x1440 and the shortcuts dialog at
+2000x1800, dark English, every shot painted with
+no missing tiles, no black and no translucent
+pixels.
+
+Verdicts per item. Item 43 stays unchecked: privacy
+and blocked stand wired and the preference round
+trip stands proven, but the account doors (security
+notifications, two-step, change number, account
+info, delete account) still end at their specific
+unavailable lines, and no paired account, privacy
+or blocked frame reads the pages yet. Item 44 stays
+unchecked: chat settings stands PASS and
+notifications, Appearance and chat theme stand the
+mobile anatomy with persisted backing now proven
+end to end, but none of the three carries a paired
+frozen surface. Item 45 stays unchecked: storage
+measures and clears real bytes, its auto-download
+choices round-trip with the rest, and shortcuts
+and help paint whole, but no paired surface reads
+the three pages. Checked parity stands at 49 of
+110 items, 44.5 percent; the pipeline statistics
 stand 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27
 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop, light, GPU
 and touch variants stay the recorded separate gaps.

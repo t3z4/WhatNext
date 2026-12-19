@@ -11753,6 +11753,8 @@ fn help_body<T: 'static>(
                 div()
                     .flex()
                     .flex_col()
+                    .flex_1()
+                    .min_w(px(0.0))
                     .gap(px(theme.spacing.half))
                     .child(
                         div()
@@ -11764,6 +11766,7 @@ fn help_body<T: 'static>(
                         div()
                             .text_color(theme.colors.text_secondary.gpui())
                             .text_size(px(theme.type_scale.body2))
+                            .line_height(px(theme.type_scale.leading_body2))
                             .child(label(
                                 "help_page.tagline",
                                 "An unofficial WhatsApp client for desktop, written in Rust.",

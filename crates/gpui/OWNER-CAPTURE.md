@@ -40,6 +40,11 @@ capture alone never checks an item.
 | `settings-notifications-dark-mobile.png` | Settings, Notifications page at top: category rows and switches settled | 44 |
 | `settings-appearance-dark-mobile.png` | Settings, Appearance page at top: chat theme, app icon, app theme rows | 44 |
 | `settings-chat-theme-dark-mobile.png` | Appearance, Chat theme page at top: preview, swatches and rows settled | 44 |
+| `settings-account-dark-mobile.png` | Settings, Account page at top: security notifications, two-step, change number, account info and delete rows | 43 |
+| `settings-privacy-dark-mobile.png` | Settings, Privacy page at top: audience rows and switches settled | 43 |
+| `settings-blocked-dark-mobile.png` | Privacy, Blocked contacts page: the blocked list or its empty state | 43 |
+| `settings-storage-dark-mobile.png` | Settings, Storage and data page at top: usage and auto-download rows settled | 45 |
+| `settings-help-dark-mobile.png` | Settings, Help page at top: the help index rows settled | 45 |
 
 Note for the profile editor: state whether the disc shows a photo
 or the camera placeholder. Do not delete a photo to force the
@@ -52,15 +57,16 @@ scroll positions, with `light` in place of `dark`:
 `status-list`, `calls-list`, `channels-list`, `search-empty`,
 `search-results`, `new-chat`, `profile-editor`,
 `settings-notifications`, `settings-appearance`,
-`settings-chat-theme` (plus `profile-editor-scrolled` only if it
-was needed in pass 1).
-That is 10 or 11 frames. Opens the light half of items 42, 44,
-50, 54, 63, 68, and 70.
+`settings-chat-theme`, `settings-account`, `settings-privacy`,
+`settings-blocked`, `settings-storage`, `settings-help` (plus
+`profile-editor-scrolled` only if it was needed in pass 1).
+That is 15 or 16 frames. Opens the light half of items 42, 43,
+44, 45, 50, 54, 63, 68, and 70.
 
 ## Pass 3: desktop, dark then light
 
 1440x900, chat list visible in every frame. Take each row in dark,
-then switch theme and repeat in light. 10 frames total.
+then switch theme and repeat in light. 12 frames total.
 
 | file pattern | surface and state | opens item |
 |---|---|---|
@@ -69,6 +75,7 @@ then switch theme and repeat in light. 10 frames total.
 | `desktop-profile-editor-{dark,light}.png` | Profile editor panel, all rows visible | 42 |
 | `desktop-status-{dark,light}.png` | Status panel with My status and recent rows | 50 |
 | `desktop-channels-{dark,light}.png` | Channels panel with followed channels | 54 |
+| `desktop-shortcuts-{dark,light}.png` | Keyboard shortcuts dialog open over the shell, all rows visible | 45 |
 
 ## After capture
 
