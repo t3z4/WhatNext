@@ -14,12 +14,14 @@ protocol for the open ones.
 
 - Binary name: `whatnext`, declared in
   `crates/gpui/Cargo.toml` (package `gpui-app`). The product
-  display name is WhatNext; release asset names stay
-  lowercase `whatnext` based, byte-identical to the egui
-  era, including the legacy `whatNext-*` aliases that
-  clients on the previous release and older look up. The
-  updater asset contract in `crates/core/src/update.rs` and
-  `scripts/ci/release-assets.txt` did not change names.
+  display name is WhatNext; release asset names are
+  lowercase `whatnext` based. No legacy `whatNext-*`
+  aliases are published: GitHub release asset names are
+  unique case-insensitively, so an alias differing only
+  in case from its asset is refused at upload. The
+  updater asset contract in `crates/core/src/update.rs`
+  and `scripts/ci/release-assets.txt` names the
+  lowercase set.
 - `crates/gpui` is a default workspace member. The retired
   egui crate (`crates/app`, binary `whatnext-egui`) stays a
   workspace member for reference, outside the default

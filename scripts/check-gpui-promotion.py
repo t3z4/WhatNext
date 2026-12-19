@@ -16,10 +16,11 @@ contract so the swap cannot drift or silently revert:
      and the Arch build compiles gpui-app with whatsapp.
   3. Updater asset contract. The asset names the updater
      resolves in crates/core/src/update.rs are published
-     names in scripts/ci/release-assets.txt, and every
-     canonical `whatnext-*` asset except the .deb keeps its
-     legacy `whatNext-*` alias for clients on the previous
-     release and older. That includes `whatnext-linux-arm64`,
+     names in scripts/ci/release-assets.txt, and no two
+     published names differ only in case: GitHub release
+     asset names are unique case-insensitively, so a legacy
+     `whatNext-*` alias beside its `whatnext-*` asset fails
+     the publish. That includes `whatnext-linux-arm64`,
      the asset the updater resolves for (linux, aarch64).
   4. One release lane. build.yml builds gpui-app with the
      whatsapp feature on Linux arm64, Windows, and macOS,
@@ -143,11 +144,11 @@ for name in sorted(updater_assets):
     check(name in assets,
           f"updater asset {name} is not in release-assets.txt")
 
+lowered = [name.lower() for name in assets]
+check(len(lowered) == len(set(lowered)),
+      "release-assets.txt lists two names differing only in "
+      "case, which GitHub refuses to publish together")
 for name in assets:
-    if name.startswith("whatnext-"):
-        alias = "whatNext-" + name[len("whatnext-"):]
-        check(alias in assets,
-              f"canonical asset {name} lost its legacy alias {alias}")
     check(not name.startswith(("whatnext-gpui", "whatnext-egui")),
           f"release asset {name} uses a non-shipping name")
 

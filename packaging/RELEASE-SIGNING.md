@@ -7,12 +7,11 @@ Every release carries three assets besides the binaries:
   bytes of `SHA256SUMS`.
 - The binaries themselves.
 
-`SHA256SUMS` also covers the legacy `whatNext-*` aliases,
-byte-identical duplicates of the `whatnext-*` assets that
-the release job publishes so clients on the previous
-release and older, whose updater looks up the legacy
-names, keep updating
-(the canonical list is `scripts/ci/release-assets.txt`).
+`SHA256SUMS` covers the lowercase `whatnext-*` assets
+only: GitHub release asset names are unique
+case-insensitively, so legacy `whatNext-*` aliases cannot
+be published beside them (the canonical list is
+`scripts/ci/release-assets.txt`).
 
 The app's updater refuses any release whose `SHA256SUMS.sig` is
 missing or does not verify against the public key embedded in the
