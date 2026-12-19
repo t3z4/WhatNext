@@ -39,9 +39,14 @@
 //! table says the same): the model now carries
 //! `avatar_seed` (derived from the JID by the live adapter,
 //! the egui derivation, since the wire carries no seed), and
-//! callers whose row has it pass it to [`seeded`].
+//! callers whose row has it pass it to [`seeded`]. A row
+//! that carries the wire identity instead of a chat record
+//! (a status author, a community member, a call participant)
+//! derives the same seed through [`seed_for_identity`], so
+//! one identity wears one tint on every seat instead of the
+//! chat list tint beside a name-derived tint elsewhere.
 //! [`seed_for`] stays only for surfaces whose row type has
-//! no seed yet.
+//! neither a seed nor a wire identity yet.
 //!
 //! Photo states follow the egui three-state rule
 //! (`AvatarPhoto` in ui-kit): a photo source paints the
@@ -153,6 +158,22 @@ pub fn seed_for(name: &str) -> u8 {
                 hash = hash.wrapping_mul(0x0100_0193);
             }
         }
+    }
+    (hash % 251) as u8
+}
+
+/// The tint seed for one wire identity: FNV-1a 64 over the
+/// JID, modulo 251, the egui `jid_id(jid) % 251` derivation
+/// the live adapter stamps on every chat row. Seats that
+/// know the identity but no chat record derive through here
+/// so their tint is the chat list tint for that identity,
+/// never a second name-derived hue. Whether native assigns
+/// the same slot stays UNVERIFIED (see the module note).
+#[must_use]
+pub fn seed_for_identity(identity: &str) -> u8 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in identity.bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
     }
     (hash % 251) as u8
 }
@@ -1063,6 +1084,13 @@ mod tests {
 
     #[test]
     fn seed_is_stable_per_identity() {
+        // The wire identity derivation is the egui
+        // `jid_id(jid) % 251` whole, pinned on fixture
+        // addresses so a seat deriving from the JID lands
+        // on the chat row tint for that identity.
+        assert_eq!(seed_for_identity("10000000001@s.whatsapp.net"), 121);
+        assert_eq!(seed_for_identity("10000000002@s.whatsapp.net"), 234);
+        assert_eq!(seed_for_identity("120363000000000000@g.us"), 128);
         assert_eq!(seed_for("Emma Wilson"), seed_for(" emma wilson "));
         assert_ne!(seed_for("Emma"), seed_for("Ben"));
         // The push-name marker is not part of the identity:

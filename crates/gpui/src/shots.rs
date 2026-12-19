@@ -2252,6 +2252,7 @@ mod driver {
                 .map(|chat| status::StatusContact {
                     id: chat.id.0.to_string(),
                     name: chat.name.clone(),
+                    avatar_seed: chat.avatar_seed,
                     photo: chat_photo_source(chat),
                 })
                 .collect();
@@ -2307,6 +2308,7 @@ mod driver {
                     pinned: chat.pinned,
                     archived: chat.archived,
                     member_count: None,
+                    avatar_seed: chat.avatar_seed,
                     photo: chat_photo_source(chat),
                 })
                 .collect();
@@ -2317,6 +2319,7 @@ mod driver {
                     id: community.id.0.to_string(),
                     name: community.name.clone(),
                     description: community.description.clone(),
+                    avatar_seed: crate::avatar::seed_for(&community.name),
                     photo: None,
                     announcement: (!community.announcement.is_empty()).then(|| {
                         communities::GroupRow {
@@ -2330,6 +2333,7 @@ mod driver {
                             pinned: false,
                             archived: false,
                             member_count: Some(u64::from(community.member_count)),
+                            avatar_seed: crate::avatar::seed_for(&community.name),
                             photo: None,
                         }
                     }),
@@ -2356,6 +2360,7 @@ mod driver {
                             pinned: false,
                             archived: false,
                             member_count: group.member_count.map(u64::from),
+                            avatar_seed: crate::avatar::seed_for(&group.name),
                             photo: None,
                         })
                         .collect(),
@@ -2400,6 +2405,7 @@ mod driver {
                     locked: false,
                     group: chat.is_group(),
                     channel: false,
+                    avatar_seed: chat.avatar_seed,
                     avatar: chat_photo_source(chat),
                 })
                 .collect();
@@ -2415,6 +2421,10 @@ mod driver {
                             .map(|chat| chat.id.0.to_string())
                             .unwrap_or_else(|| call.peer.clone()),
                         peer_name: Some(call.peer.clone()),
+                        peer_avatar_seed: peer_chat.map_or_else(
+                            || crate::avatar::seed_for(&call.peer),
+                            |chat| chat.avatar_seed,
+                        ),
                         address: None,
                         kind: match call.kind {
                             crate::model::CallKind::Audio => calls::CallKind::Voice,
@@ -2476,6 +2486,10 @@ mod driver {
                 archived: chat.archived,
                 favorite: chat.favorite,
                 group: chat.is_group(),
+                avatar_seed: chat.avatar_seed,
+                photo: chat.photo.clone(),
+                photo_loading: chat.photo_loading,
+                avatar_kind: crate::avatar::AvatarKind::for_chat(chat),
             };
             let search_props = search::SearchProps {
                 chat_hits: model
@@ -2511,6 +2525,10 @@ mod driver {
                             chat_unread_count: chat.unread_count,
                             chat_favorite: chat.favorite,
                             chat_group: chat.is_group(),
+                            avatar_seed: chat.avatar_seed,
+                            photo: chat.photo.clone(),
+                            photo_loading: chat.photo_loading,
+                            avatar_kind: crate::avatar::AvatarKind::for_chat(chat),
                         })
                     })
                     .collect(),
@@ -2549,6 +2567,7 @@ mod driver {
                         id: chat.id.0.to_string(),
                         name: chat.name.clone(),
                         detail: None,
+                        avatar_seed: chat.avatar_seed,
                     })
                     .collect(),
                 archived: model
@@ -2565,6 +2584,10 @@ mod driver {
                         muted: chat.muted,
                         pinned: chat.pinned,
                         group: chat.is_group(),
+                        avatar_seed: chat.avatar_seed,
+                        photo: chat.photo.clone(),
+                        photo_loading: chat.photo_loading,
+                        avatar_kind: crate::avatar::AvatarKind::for_chat(chat),
                     })
                     .collect(),
                 keep_chats_archived: model.settings.keep_chats_archived,

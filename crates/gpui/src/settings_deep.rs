@@ -447,6 +447,21 @@ pub const MOBILE_CHAT_ROW_MIN_H: f32 = 65.0;
 pub const MOBILE_CHAT_ROW_PAD_Y: f32 = 17.0;
 pub const MOBILE_CHAT_TITLE_LH: f32 = 19.0;
 pub const MOBILE_CHAT_SUBTITLE_LH: f32 = 15.5;
+/// Mobile chat subtitle letter spacing: the frozen
+/// frame's caption ink stands about a fifth narrower
+/// than the bundled Roboto advances at the same 14 pt
+/// size and ink height (the enter caption ink ends at
+/// 286 pt from the 78 pt seat, where Roboto advances
+/// run 257 pt wide into the 237.5 pt text column), so
+/// the Indonesian caption wrapped to two lines and
+/// pushed every later row about 15 pt under its frame
+/// seat while the frame holds one line. Tightening
+/// the advances by 0.7 pt per character keeps the
+/// glyph height whole and lands every standing
+/// caption on its frame line count in both locales:
+/// enter one line, media, sticker and keep-archived
+/// two. The desktop panel keeps the untracked measure.
+pub const MOBILE_CHAT_SUBTITLE_TRACKING: f32 = -0.7;
 pub const MOBILE_CHAT_TRAILING_PAD: f32 = 17.5;
 pub const MOBILE_CHAT_GROUP_GAP: f32 = 11.5;
 pub const MOBILE_CHAT_ICON_GROUP_GAP: f32 = 13.5;
@@ -12972,18 +12987,24 @@ fn row_inner<T: 'static>(
                     .child(title),
             )
             .when(!subtitle.is_empty(), |block| {
-                block.child(
-                    div()
-                        .when(value_one_line, |line| line.overflow_hidden().truncate())
-                        .text_color(theme.colors.text_secondary.gpui())
-                        .text_size(px(theme.type_scale.body2))
-                        .line_height(px(if mobile {
-                            MOBILE_CHAT_SUBTITLE_LH
-                        } else {
-                            theme.type_scale.leading_body2
-                        }))
-                        .child(subtitle),
-                )
+                let mut line = div()
+                    .when(value_one_line, |line| line.overflow_hidden().truncate())
+                    .text_color(theme.colors.text_secondary.gpui())
+                    .text_size(px(theme.type_scale.body2))
+                    .line_height(px(if mobile {
+                        MOBILE_CHAT_SUBTITLE_LH
+                    } else {
+                        theme.type_scale.leading_body2
+                    }))
+                    .child(subtitle);
+                if mobile {
+                    // The frame caption measure whole:
+                    // tracked advances, glyph height
+                    // unmoved (see the constant).
+                    line.text_style().letter_spacing =
+                        Some(px(MOBILE_CHAT_SUBTITLE_TRACKING));
+                }
+                block.child(line)
             }),
     );
     el = match trailing {
@@ -13826,6 +13847,10 @@ mod tests {
             84.0
         );
         assert_eq!(MOBILE_CHAT_TRAILING_PAD, 17.5);
+        // The caption tracking that holds the
+        // Indonesian enter caption on its one frame
+        // line at the standing size and line height.
+        assert_eq!(MOBILE_CHAT_SUBTITLE_TRACKING, -0.7);
         assert_eq!(MOBILE_CHAT_GROUP_GAP, 11.5);
         assert_eq!(MOBILE_CHAT_ICON_GROUP_GAP, 13.5);
         assert_eq!(MOBILE_CHAT_DIVIDER_GAP, 9.0);

@@ -6455,10 +6455,15 @@ impl Shell {
                         .map(|chat| chat.name.clone())
                         .filter(|name| !name.trim().is_empty() && !name.contains('@'))
                         .unwrap_or_else(|| calls::s("call.unknown_caller", self.locale).to_owned());
+                    let peer_avatar_seed = self
+                        .model()
+                        .chat(chat_id)
+                        .map_or_else(|| crate::avatar::seed_for(&title), |chat| chat.avatar_seed);
                     let adopted = self.calls_state.note_incoming(calls::PendingIncoming {
                         call_id: call_id.clone(),
                         peer_id: chat_id.0.to_string(),
                         title: title.clone(),
+                        peer_avatar_seed,
                         kind: calls::CallKind::from_video(video),
                         group,
                         started_at: self.snapshot_now_unix(),
@@ -16618,6 +16623,10 @@ impl Shell {
             .blocked_contacts()
             .into_iter()
             .map(|contact| search::BlockedItem {
+                avatar_seed: self
+                    .model()
+                    .chat(contact.chat_id)
+                    .map_or_else(|| crate::avatar::seed_for(&contact.name), |chat| chat.avatar_seed),
                 id: contact.chat_id.0.to_string(),
                 name: contact.name,
                 detail: (!contact.detail.is_empty()).then_some(contact.detail),
@@ -16799,6 +16808,13 @@ impl Shell {
                     .chat_id
                     .and_then(|id| self.model().chat(id))
                     .and_then(chat_photo_source),
+                avatar_seed: contact
+                    .chat_id
+                    .and_then(|id| self.model().chat(id))
+                    .map_or_else(
+                        || crate::avatar::seed_for_identity(&contact.id),
+                        |chat| chat.avatar_seed,
+                    ),
                 id: contact.id,
                 name: contact.name,
             })
@@ -18634,6 +18650,7 @@ impl Shell {
             pinned: chat.pinned,
             archived: chat.archived,
             member_count: None,
+            avatar_seed: chat.avatar_seed,
             photo: chat_photo_source(chat),
         })
     }
@@ -18679,12 +18696,20 @@ impl Shell {
                     pinned: announcement_chat.is_some_and(|chat| chat.pinned),
                     archived: announcement_chat.is_some_and(|chat| chat.archived),
                     member_count: Some(u64::from(community.member_count)),
+                    avatar_seed: announcement_chat.map_or_else(
+                        || crate::avatar::seed_for(&community.name),
+                        |chat| chat.avatar_seed,
+                    ),
                     photo: announcement_chat.and_then(chat_photo_source),
                 });
                 communities::Community {
                     id: community.id.0.to_string(),
                     name: community.name.clone(),
                     description: community.description.clone(),
+                    avatar_seed: announcement_chat.map_or_else(
+                        || crate::avatar::seed_for(&community.name),
+                        |chat| chat.avatar_seed,
+                    ),
                     photo: linked_chat_photo(self.model().chats(), community.announcement_chat),
                     announcement,
                     groups: community
@@ -18706,6 +18731,7 @@ impl Shell {
                             pinned: false,
                             archived: false,
                             member_count: group.member_count.map(u64::from),
+                            avatar_seed: crate::avatar::seed_for(&group.name),
                             photo: None,
                         })
                         .collect(),
@@ -19161,6 +19187,10 @@ impl Shell {
                 muted: chat.muted,
                 pinned: chat.pinned,
                 group: chat.is_group(),
+                avatar_seed: chat.avatar_seed,
+                photo: chat.photo.clone(),
+                photo_loading: chat.photo_loading,
+                avatar_kind: crate::avatar::AvatarKind::for_chat(chat),
             })
             .collect()
     }
@@ -19659,6 +19689,10 @@ impl Shell {
             archived: chat.archived,
             favorite: chat.favorite,
             group: chat.is_group(),
+            avatar_seed: chat.avatar_seed,
+            photo: chat.photo.clone(),
+            photo_loading: chat.photo_loading,
+            avatar_kind: crate::avatar::AvatarKind::for_chat(chat),
         }
     }
 
@@ -19726,6 +19760,15 @@ impl Shell {
                     chat_unread_count: chat.map_or(0, |chat| chat.unread_count),
                     chat_favorite: chat.is_some_and(|chat| chat.favorite),
                     chat_group: chat.is_some_and(|chat| chat.is_group()),
+                    avatar_seed: chat.map_or_else(
+                        || crate::avatar::seed_for(&hit.chat_name),
+                        |chat| chat.avatar_seed,
+                    ),
+                    photo: chat.and_then(|chat| chat.photo.clone()),
+                    photo_loading: chat.is_some_and(|chat| chat.photo_loading),
+                    avatar_kind: chat.map_or(crate::avatar::AvatarKind::Person, |chat| {
+                        crate::avatar::AvatarKind::for_chat(chat)
+                    }),
                 }
             })
             .collect();
@@ -19771,6 +19814,10 @@ impl Shell {
                     muted: chat.muted,
                     pinned: chat.pinned,
                     group: chat.is_group(),
+                    avatar_seed: chat.avatar_seed,
+                    photo: chat.photo.clone(),
+                    photo_loading: chat.photo_loading,
+                    avatar_kind: crate::avatar::AvatarKind::for_chat(chat),
                 })
                 .collect(),
             // An archive read failure paints the failed
@@ -20038,6 +20085,7 @@ impl Shell {
                 // exclude them by this flag, the egui
                 // picker target rule.
                 channel: matches!(chat.kind, ChatKind::Channel | ChatKind::Broadcast),
+                avatar_seed: chat.avatar_seed,
                 avatar: chat_photo_source(chat),
             })
             .collect();
@@ -20077,6 +20125,10 @@ impl Shell {
                     group: peer_chat.is_some_and(|chat| chat.is_group()),
                     peer_id,
                     peer_name: Some(call.peer.clone()),
+                    peer_avatar_seed: peer_chat.map_or_else(
+                        || crate::avatar::seed_for(&call.peer),
+                        |chat| chat.avatar_seed,
+                    ),
                     address: None,
                     kind: match call.kind {
                         crate::model::CallKind::Audio => calls::CallKind::Voice,
@@ -20429,14 +20481,18 @@ impl Shell {
                         .unwrap_or_else(|| calls::s("call.unknown", self.locale).to_owned())
                 };
                 let peer_id = pending.chat_id.map(|id| id.0.to_string()).unwrap_or_default();
-                self.calls_state.note_outgoing(calls::ActiveCall::fresh(
+                let mut call = calls::ActiveCall::fresh(
                     call_id,
                     peer_id,
                     title,
                     calls::CallKind::from_video(pending.video),
                     calls::CallShape { outgoing: true, group: pending.group, link: pending.link },
                     self.snapshot_now_unix(),
-                ));
+                );
+                if let Some(chat) = pending.chat_id.and_then(|id| self.model().chat(id)) {
+                    call.peer_avatar_seed = chat.avatar_seed;
+                }
+                self.calls_state.note_outgoing(call);
                 // The approval choice armed for this
                 // link applies once the call is live;
                 // park it back until Active.

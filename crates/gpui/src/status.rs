@@ -769,6 +769,9 @@ pub struct StatusContact {
     pub id: String,
     /// Display name.
     pub name: String,
+    /// The chat's avatar tint seed, so the picker disc
+    /// wears the chat list tint for that contact.
+    pub avatar_seed: u8,
     /// Photo, once fetched.
     pub photo: Option<ImageSource>,
 }
@@ -3451,18 +3454,25 @@ fn stage_button<T: 'static>(
 /// when fetched, else the native default form. Never a
 /// fake photo, and the mark is decorative to assistive
 /// tech (the row names the person).
-fn avatar(theme: Theme, name: &str, photo: Option<&ImageSource>, size: f32) -> AnyElement {
-    crate::avatar::element(theme, name, crate::avatar::AvatarKind::Person, photo, size)
+fn avatar(
+    theme: Theme,
+    name: &str,
+    seed: u8,
+    photo: Option<&ImageSource>,
+    size: f32,
+) -> AnyElement {
+    crate::avatar::seeded(theme, name, crate::avatar::AvatarKind::Person, photo, size, seed)
 }
 
 fn avatar_kind(
     theme: Theme,
     name: &str,
     kind: crate::avatar::AvatarKind,
+    seed: u8,
     photo: Option<&ImageSource>,
     size: f32,
 ) -> AnyElement {
-    crate::avatar::element(theme, name, kind, photo, size)
+    crate::avatar::seeded(theme, name, kind, photo, size, seed)
 }
 
 /// The status ring around an avatar: accent while anything
@@ -3473,18 +3483,29 @@ fn avatar_kind(
 fn ringed_avatar(
     theme: Theme,
     name: &str,
+    seed: u8,
     photo: Option<&ImageSource>,
     size: f32,
     segments: &[bool],
     muted: bool,
 ) -> Div {
-    ringed_avatar_kind(theme, name, crate::avatar::AvatarKind::Person, photo, size, segments, muted)
+    ringed_avatar_kind(
+        theme,
+        name,
+        crate::avatar::AvatarKind::Person,
+        seed,
+        photo,
+        size,
+        segments,
+        muted,
+    )
 }
 
 fn ringed_avatar_kind(
     theme: Theme,
     name: &str,
     kind: crate::avatar::AvatarKind,
+    seed: u8,
     photo: Option<&ImageSource>,
     size: f32,
     segments: &[bool],
@@ -3505,7 +3526,7 @@ fn ringed_avatar_kind(
         .flex()
         .items_center()
         .justify_center()
-        .child(avatar_kind(theme, name, kind, photo, size))
+        .child(avatar_kind(theme, name, kind, seed, photo, size))
 }
 
 /// The add badge riding the My Status avatar's lower right:
@@ -4106,6 +4127,7 @@ fn my_status_row<T: 'static>(
                 theme,
                 props.my_name,
                 crate::avatar::AvatarKind::Own,
+                crate::avatar::seed_for(props.my_name),
                 props.my_photo,
                 AVATAR,
                 &segments,
@@ -4117,6 +4139,7 @@ fn my_status_row<T: 'static>(
                 theme,
                 props.my_name,
                 crate::avatar::AvatarKind::Own,
+                crate::avatar::seed_for(props.my_name),
                 props.my_photo,
                 AVATAR + 6.0,
             )
@@ -4542,7 +4565,7 @@ fn feed_row_parts<T: 'static>(
         .cursor_pointer()
         .hover(|style| style.bg(colors.bg_search.gpui()))
         .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
-        .child(ringed_avatar(theme, &row.name, photo, AVATAR, &row.segments, row.muted))
+        .child(ringed_avatar(theme, &row.name, crate::avatar::seed_for_identity(&row.author_id), photo, AVATAR, &row.segments, row.muted))
         .child(
             div()
                 .flex_1()
@@ -5191,11 +5214,12 @@ fn picker_chips<T: 'static>(
     let chips: Vec<AnyElement> = picker_chip_entries(&picker.draft, props.contacts)
         .into_iter()
         .map(|(id, name)| {
-            let photo = props
-                .contacts
-                .iter()
-                .find(|contact| contact.id == id)
-                .and_then(|contact| contact.photo.as_ref());
+            let contact = props.contacts.iter().find(|contact| contact.id == id);
+            let photo = contact.and_then(|contact| contact.photo.as_ref());
+            let seed = contact.map_or_else(
+                || crate::avatar::seed_for_identity(&id),
+                |contact| contact.avatar_seed,
+            );
             let label = i18n::tf("common.remove_named", props.locale, &[("name", name.as_str())]);
             let focused = register_focus_stop(
                 &format!("status-picker-chip-{id}"),
@@ -5215,7 +5239,7 @@ fn picker_chips<T: 'static>(
                 .gap(px(theme.spacing.s2))
                 .cursor_pointer()
                 .when(focused, |chip| chip.border_2().border_color(colors.focus_ring.gpui()))
-                .child(avatar(theme, &name, photo, 24.0))
+                .child(avatar(theme, &name, seed, photo, 24.0))
                 .child(div().text_size(px(theme.type_scale.body2)).child(name))
                 .child(icons::element(Icon::X, icons::SIZE_ROW, colors.text_secondary, false))
                 .on_click(cx.listener(move |this, _event, _window, cx| {
@@ -5315,7 +5339,7 @@ fn picker_rows<T: 'static>(
                 .cursor_pointer()
                 .hover(|style| style.bg(colors.bg_search.gpui()))
                 .when(focused, |row| row.border_2().border_color(colors.focus_ring.gpui()))
-                .child(avatar(theme, &contact.name, contact.photo.as_ref(), 40.0))
+                .child(avatar(theme, &contact.name, contact.avatar_seed, contact.photo.as_ref(), 40.0))
                 .child(
                     div()
                         .flex_1()
@@ -5717,6 +5741,7 @@ fn author_card<T: 'static>(
                 .child(ringed_avatar(
                     theme,
                     &row.name,
+                    crate::avatar::seed_for_identity(&row.author_id),
                     photo,
                     CARD_AVATAR,
                     &row.segments,
@@ -5803,6 +5828,7 @@ fn my_status_card<T: 'static>(
                     theme,
                     props.my_name,
                     crate::avatar::AvatarKind::Own,
+                    crate::avatar::seed_for(props.my_name),
                     props.my_photo,
                     CARD_AVATAR,
                     &segments,
@@ -5872,6 +5898,7 @@ fn add_status_card<T: 'static>(
                             theme,
                             props.my_name,
                             crate::avatar::AvatarKind::Own,
+                            crate::avatar::seed_for(props.my_name),
                             props.my_photo,
                             CARD_AVATAR + 6.0,
                         ))
@@ -6082,7 +6109,22 @@ fn viewer_header<T: 'static>(
         .flex()
         .items_center()
         .gap(px(theme.spacing.s3))
-        .child(avatar(theme, &name, photo, 36.0))
+        .child(avatar_kind(
+            theme,
+            &name,
+            if mine {
+                crate::avatar::AvatarKind::Own
+            } else {
+                crate::avatar::AvatarKind::Person
+            },
+            if mine {
+                crate::avatar::seed_for(&name)
+            } else {
+                crate::avatar::seed_for_identity(&item.author_id)
+            },
+            photo,
+            36.0,
+        ))
         .child(
             div()
                 .flex_1()
@@ -9040,6 +9082,7 @@ mod tests {
         let contacts = vec![StatusContact {
             id: "628111222333@s.whatsapp.net".to_owned(),
             name: "Emma".to_owned(),
+            avatar_seed: crate::avatar::seed_for_identity("628111222333@s.whatsapp.net"),
             photo: None,
         }];
         let draft = vec![

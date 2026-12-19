@@ -19,8 +19,8 @@ proof covers only the code at that entry. Later hardening
 entries marked UNVERIFIED, and the hardening commits after
 the last ledger entry (recorded at the end of the log), have
 no gate or capture proof in this ledger. "Coded" is not a
-1:1 verdict. Checked parity stands at 15 of 110 items after
-the batch 143 near-item lane: a core surface passing the adopted
+1:1 verdict. Checked parity stands at 16 of 110 items after
+the batch 144 avatar and caption lane: a core surface passing the adopted
 anatomy gate plus existing test or live proof of its
 behaviour. That recount does not claim a real GPU window, a
 desktop or light pair, or a linked account path where the
@@ -45450,3 +45450,104 @@ regression: the poll and event card narrow pane
 test fails identically at the batch 142 head
 and at the merged tree, 320 against 324, and
 no batch 143 lane touched that file.
+
+## Batch 144: avatar tint seats and the Indonesian caption wrap
+
+Item 100 first. The Indonesian chat settings
+surface failed its seat gate in batch 143 because
+the enter to send caption wrapped to two lines
+where the frozen frame holds one, pushing every
+later row about 15 pt under its seat. The wording
+already matched the frame; the measure did not.
+The frozen caption ink ends at 286 pt from the
+78 pt text seat at the standing 14 pt size and ink
+height, while the bundled Roboto advances for the
+same string run 257 pt wide into the 237.5 pt
+text column, about a fifth wider than the frame
+face at the same height. The mobile chat subtitle
+now carries letter spacing of -0.7 pt, which keeps
+the glyph height and the 15.5 pt line height whole
+and lands every standing caption on its frame line
+count in both locales: enter one line, media,
+sticker and keep archived two. No catalog row
+moved and the desktop panel keeps the untracked
+measure.
+
+Item 97 next. One identity could wear two tints:
+the chat list and header seed the avatar disc from
+the chat record, while calls, communities, status
+and search seeded the same person or group from
+the display name. The seed derivation now stands
+once in the avatar facade as seed_for_identity,
+the live adapter delegates to it, and those four
+surfaces carry the chat seed through their row
+models: call contacts, history, incoming and
+outgoing stage, participants and waiting room by
+wire identity; community groups, announcement and
+home header; status contacts, feed, author card,
+picker and viewer, where the own status also
+paints the neutral own form instead of a person
+tint; and search chat, message, label, archived
+and blocked rows. The next surface audit landed
+on search, whose rows also painted every chat
+photo-less in the person form: search rows now
+carry the delivered photo, the plain loading disc
+while a fetch stands, and the chat list kind
+dispatch whole, so Meta AI paints its flower and
+the own chat its neutral form there too. Name
+seeding remains only where no chat record or wire
+identity stands, among them the call link preview
+creator, community empty and create seats, and
+other name-only seats outside these four surfaces.
+
+Proof on the worker box adequate-dodo-14135 only,
+at the lane tree on base 8d7c20001 (patch sha256
+verified identical before applying onto a fresh
+clone, no VM build, test or capture): the avatar
+filter passes 34 of 34, including the identity
+seed vectors pinned against the egui derivation;
+mobile chat geometry passes 2 of 2 with the
+tracking constant pinned; the i18n suite passes
+18 of 18 at the standing pins; search passes 42
+of 42, communities 42 of 42 and status 42 of 42;
+calls passes 49 of 51, where the disc gap test
+fails identically at the unpatched base, 18.67
+against the 12.0 floor its narrow stage case
+names, and no lane file touches that measure.
+The near143 capture set and the five English
+settings mobile surfaces capture clean. Read
+with the batch 143 zones and segments unchanged,
+the Indonesian surfaces now pass anatomy whole:
+home 1.33 with worst band 2.05 and seats 7 of 7,
+settings root 1.64, band 1.30, seats 7 of 7,
+archived 0.55, band 0.68, seats 5 of 5, and chat
+settings 1.05, band 2.84, seats 10 of 10, mask
+43.91, up from the batch 143 FAIL at 4.31, band
+9.83 and seats 3 of 10. The English chat settings
+surface passes the same zones at 0.80, band 1.73,
+seats 10 of 10, and the English settings root,
+profile and scrolled surfaces capture byte
+identical to the shots121-final set; the English
+and Indonesian archived surfaces changed bytes on
+the avatar tint seat alone and still pass. The
+box rustfmt diverges from the tree style on
+untouched files, so no format verdict is claimed
+from this box.
+
+Verdicts per item. Item 100, EN and ID i18n,
+rises: both catalogs stand locked by the i18n
+pins, the English surfaces pass, and all four
+Indonesian surfaces with a frozen pair now pass
+the anatomy gate whole, chat settings included.
+Checked parity stands at 16 of 110 items, 14.5
+percent. Item 97 stays unchecked on its core
+gap: tint seats now agree across the chat list,
+calls, communities, status and search, and search
+paints the delivered photo state, but the tint
+slot assignment against native and a live profile
+photo end to end stay UNVERIFIED, with no paired
+account run in this lane. Desktop, light, GPU
+and touch variants stay the recorded gaps.
+Statistics stay 110/110 touched, 6 VERIFIED, 77
+REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM in the
+pipeline count; only the checked count moved.
