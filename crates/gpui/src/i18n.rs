@@ -18261,7 +18261,7 @@ mod tests {
             ("conversation.rs", "example.com", 3),
             ("conversation.rs", "report.pdf", 2),
             ("desktop.rs", "instance.lock", 2),
-            ("desktop.rs", "org.freedesktop.appearance", 1),
+            ("desktop.rs", "org.freedesktop.appearance", 2),
             ("desktop.rs", "whatnext.tmp", 1),
             ("diagnostics.rs", "dump.json", 1),
             ("diagnostics.rs", "timeline.json", 1),
@@ -19396,6 +19396,6 @@ mod tests {
                 fold(id_value.as_bytes());
             }
         }
-        assert_eq!(hash, 0x6835_5af0_041d_782d, "a table value changed; see the test note");
+        assert_eq!(hash, 0x4a8d_a3c7_0a3e_e371, "a table value changed; see the test note");
     }
 }
