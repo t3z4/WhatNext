@@ -422,10 +422,16 @@ const CHEVRON_DISC: f32 = 28.0;
 /// resting hard cut, and the strip's trailing pad
 /// lets it scroll whole clear of the fade.
 const CHIP_STRIP_FADE_W: f32 = 24.0;
-/// The fade's four stepped alpha bands, left to
+/// The fade's eight stepped alpha bands, left to
 /// right: no gradient paint stands in this shell, so
 /// the panel ground steps in over the clipped chip.
-const CHIP_STRIP_FADE_ALPHAS: [u8; 4] = [48, 96, 160, 224];
+/// Eight bands at 3 pt each step finer than the four
+/// 6 pt bands that read as stripes over the cut chip,
+/// and the last band stands opaque so the chip
+/// dissolves into the ground at the strip edge
+/// instead of resting hard cut under a translucent
+/// band, the `c25b18ec` mobile frame.
+const CHIP_STRIP_FADE_ALPHAS: [u8; 8] = [32, 64, 96, 128, 160, 192, 224, 255];
 /// Width of the chip strip's trailing pad: at least
 /// the fade's width, so the last chip scrolls whole
 /// clear of the fade instead of resting under its
@@ -9641,7 +9647,11 @@ mod tests {
             "the edge fade stands only below the native width"
         );
         assert_eq!(CHIP_STRIP_FADE_W, 24.0, "the mobile edge fade width");
-        assert_eq!(CHIP_STRIP_FADE_ALPHAS, [48, 96, 160, 224], "the fade steps in");
+        assert_eq!(
+            CHIP_STRIP_FADE_ALPHAS,
+            [32, 64, 96, 128, 160, 192, 224, 255],
+            "the fade steps in and lands opaque at the edge"
+        );
         // The chip measures its label plus twice the
         // native side padding with the ring inside that
         // seat: padding beside the ring is the seat less

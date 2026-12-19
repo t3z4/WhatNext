@@ -45963,3 +45963,59 @@ Checked parity stands at 16 of 110 items, 14.5
 percent; the pipeline statistics stand 110/110
 touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED, 0
 UNVERIFIED, 0 BELUM.
+
+## Batch 146: reaction pill tofu, rail badge ring, mobile chip fade
+
+The `c25b18ec` shell capture painted the desktop
+reaction pill as a monochrome heart beside a tofu box,
+the rail count badge cut across a green focus ring at
+rest, and the mobile chip resting cut at the strip edge
+under four translucent fade bands. Three repairs, one
+per surface. The pill tofu was a fontless device: on a
+box carrying Noto Color Emoji the same head painted
+the heart red and the thumbs up yellow, so the device
+search now also reads the Fedora COLRv1, Arch noto and
+openSUSE truetype seats by file, and where no usable
+device color face stands a bundled 20 KB subset of
+Noto Color Emoji 2.051 carrying only the six quick
+reactions registers as the last resort, its anchor
+glyph remapped onto `m` so the Linux backend keeps
+the face and its reaction glyphs kept off the low
+glyph ids the headless color atlas painted blank.
+The device font always registers ahead of the subset;
+emoji past the six keep the platform fallback on a
+fontless device. The rail stop and profile rings now
+gate on keyboard focus visible, the bottom tab rule
+whole, so the seeded Chats stop at rest paints the
+selected disc and its whole badge with no ring arc
+for the badge to cut across; Tab or an arrow still
+rings the stop. The mobile chip strip fade steps in
+eight bands landing opaque at the edge instead of
+four translucent bands, so the cut chip dissolves
+into the panel ground; the strip geometry, chip
+seats and scroll stand whole.
+
+Proof on the worker box adequate-dodo-14135 only, at
+the lane tree on base c1c53e694 (patch sha256 verified
+identical before applying onto a fresh clone, no VM
+build): the emoji font, bottom bar ring and chip
+strip filters pass 22 of 22, and the batch 146 shell
+capture pair passes 1 of 1 at 2880x1800 desktop and
+810x1440 mobile. The same capture with an empty home
+directory, so no device emoji font stands, registers
+the bundled subset and paints both frames byte
+identical to the fonted capture; the pill reads 400
+red and 262 yellow pixels in both, against 0 and 0 in
+the `c25b18ec` frame. The rail crop reads 1099 green
+pixels after against 1837 before, the ring arc gone
+and the badge whole; the mobile fade edge mean reads
+19.4 after against 20.06 before.
+
+No parity item rises on this lane: the pill, rail and
+chip surfaces already stood coded and headless-proven,
+and a fontless device past the six quick reactions,
+the desktop and light pairs, and GPU paint stay the
+recorded gaps. Checked parity stands at 16 of 110
+items, 14.5 percent; the pipeline statistics stand
+110/110 touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED,
+0 UNVERIFIED, 0 BELUM.

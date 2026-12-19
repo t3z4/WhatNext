@@ -2294,13 +2294,17 @@ fn focus_visible_key(key: &str) -> bool {
     matches!(key, "tab" | "up" | "down" | "left" | "right")
 }
 
-/// Whether a bottom tab paints its focus ring: only the
-/// stop holding the ring, and only while keyboard
+/// Whether a navigation stop paints its focus ring: only
+/// the stop holding the ring, and only while keyboard
 /// navigation made focus visible. The seeded stop and a
-/// clicked tab paint no ring, so the active pill at rest
-/// is the filled indicator alone; Tab or an arrow onto
-/// the active tab rings it, distinct from the fill.
-fn bottom_tab_focus_ring(focused: bool, focus_visible: bool) -> bool {
+/// clicked stop paint no ring, so the active bottom pill
+/// and the selected rail disc at rest are the filled
+/// indicator alone; Tab or an arrow onto the active stop
+/// rings it, distinct from the fill. The rail read the
+/// seeded stop alone before, so the resting capture
+/// painted a green ring around Chats and the count badge
+/// cut across its arc, the `c25b18ec` shell frame.
+fn focus_ring_visible(focused: bool, focus_visible: bool) -> bool {
     focused && focus_visible
 }
 
@@ -31038,7 +31042,12 @@ impl Shell {
                     // the ring lands under the avatar and the
                     // tooltip keeps its named seat, focused
                     // or not.
-                    .when(self.focus_stop.as_deref() == Some("nav-profile"), |disc| {
+                    .when(
+                        focus_ring_visible(
+                            self.focus_stop.as_deref() == Some("nav-profile"),
+                            self.focus_visible,
+                        ),
+                        |disc| {
                         disc.child(
                             div()
                                 .absolute()
@@ -31094,7 +31103,13 @@ impl Shell {
         let colors = theme.colors;
         let active = self.nav_active(item.target);
         let marker = self.marker(item.target, false);
-        let focused = self.focus_stop.as_deref() == Some(item.id);
+        // The ring answers keyboard focus alone, the
+        // bottom tab rule: the seeded stop at rest paints
+        // no ring for the count badge to cut across.
+        let focused = focus_ring_visible(
+            self.focus_stop.as_deref() == Some(item.id),
+            self.focus_visible,
+        );
         let mut node = a11y::button(item.label(self.locale)).with_accessibility_id(item.id);
         if item.target != NavTarget::Update {
             node = node.with_selected(active);
@@ -31210,7 +31225,7 @@ impl Shell {
                 let active = self.nav_active(item.target);
                 let marker = self.marker(item.target, true);
                 let focused = self.focus_stop.as_deref() == Some(item.id);
-                let ring = bottom_tab_focus_ring(focused, focus_visible);
+                let ring = focus_ring_visible(focused, focus_visible);
                 let mut node = a11y::tab(item.label(self.locale), active, index + 1, size)
                     .with_accessibility_id(item.id);
                 node = match marker {
@@ -55624,10 +55639,10 @@ mod tests {
         // is the filled indicator alone, and keyboard
         // focus rings its tab active or not, distinct
         // from the fill.
-        assert!(!bottom_tab_focus_ring(true, false), "seeded stop at rest");
-        assert!(!bottom_tab_focus_ring(false, true), "unfocused tab");
-        assert!(!bottom_tab_focus_ring(false, false), "resting tab");
-        assert!(bottom_tab_focus_ring(true, true), "keyboard focus rings");
+        assert!(!focus_ring_visible(true, false), "seeded stop at rest");
+        assert!(!focus_ring_visible(false, true), "unfocused tab");
+        assert!(!focus_ring_visible(false, false), "resting tab");
+        assert!(focus_ring_visible(true, true), "keyboard focus rings");
         // Tab and the arrows make focus visible; typing
         // and activation do not.
         for key in ["tab", "up", "down", "left", "right"] {
@@ -55661,7 +55676,7 @@ mod tests {
         assert!(bar.contains("colors.nav_badge_bg.gpui()"), "{bar}");
         assert!(!bar.contains("colors.text_secondary"), "{bar}");
         assert!(
-            bar.contains("bottom_tab_focus_ring(focused, focus_visible)"),
+            bar.contains("focus_ring_visible(focused, focus_visible)"),
             "{bar}"
         );
         assert!(
@@ -55690,6 +55705,25 @@ mod tests {
         assert!(bar.contains(".top(px(0.0))"), "{bar}");
         assert!(bar.contains(".right(px(12.0))"), "{bar}");
         assert!(bar.contains(".size(px(12.5))"), "{bar}");
+        // The desktop rail answers the same rule: its
+        // stop and profile rings gate on the flag, so the
+        // seeded Chats stop at rest paints no ring for
+        // the count badge to cut across.
+        let rail_start = source.find("fn rail(").expect("rail paints");
+        let rail_end = source[rail_start..]
+            .find("fn bottom_bar")
+            .map(|offset| rail_start + offset)
+            .expect("bottom bar follows the rail");
+        let rail = &source[rail_start..rail_end];
+        assert_eq!(
+            rail.matches("focus_ring_visible(").count(),
+            2,
+            "rail stop and profile rings gate on focus visible: {rail}"
+        );
+        assert!(
+            rail.contains("badge_disc(theme, count).absolute().top(px(-6.0)).right(px(-6.0))"),
+            "the badge anchor keeps its named seat: {rail}"
+        );
     }
 
     #[test]

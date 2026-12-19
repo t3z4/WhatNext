@@ -4,16 +4,23 @@
 //! Emoji are content, and every platform already ships a
 //! color emoji typeface the user expects to see: Noto Color
 //! Emoji on Linux, Segoe UI Emoji on Windows, Apple Color
-//! Emoji on macOS. Nothing is bundled. This module looks
-//! that font up on THIS device (the same candidate locations
-//! and fontconfig lookup the egui shell uses in
+//! Emoji on macOS. This module looks that font up on THIS
+//! device (the same candidate locations and fontconfig
+//! lookup the egui shell uses in
 //! `crates/ui-kit/src/emoji_font.rs`, rewritten here so the
 //! GPUI crate does not depend on the egui ui-kit) and
-//! registers it with GPUI's text system. When no usable
-//! color emoji font exists, startup continues exactly as
-//! before and emoji keep whatever fallback the platform
-//! text backend supplies; that outcome is logged, never
-//! fatal and never dressed up as color support.
+//! registers it with GPUI's text system. A Linux device
+//! with no color emoji font installed at all painted the
+//! reaction pill as a monochrome heart beside a tofu box
+//! (the `c25b18ec` shell capture), so the last resort is a
+//! bundled 20 KB subset of Noto Color Emoji carrying only
+//! the six quick reactions: the pill and the quick strip
+//! paint in color on a fontless device, and every other
+//! emoji keeps whatever fallback the platform text backend
+//! supplies. The device font always wins where one stands,
+//! because it carries the whole repertoire the subset
+//! deliberately does not. A registration failure is logged,
+//! never fatal and never dressed up as color support.
 //!
 //! How fallback resolves in the pinned gpui-ce 0.2.2, read
 //! in its docs.rs documentation before writing this:
@@ -257,7 +264,31 @@ pub enum EmojiFontStatus {
     /// No usable color emoji font was found on this
     /// device. Emoji keep the platform fallback.
     NotFound,
+    /// No device color emoji font stood, so the bundled
+    /// six-reaction subset registered instead: the quick
+    /// reactions paint in color, the rest keep the
+    /// platform fallback.
+    BundledReactions,
 }
+
+/// The bundled last resort: a subset of Noto Color Emoji
+/// 2.051 carrying the six quick reactions (U+2764,
+/// U+1F44D, U+1F602, U+1F62E, U+1F622, U+1F64F), subsetted
+/// with fontTools and documented in the fonts NOTICE
+/// beside it. Its U+0023 anchor glyph stands remapped
+/// onto `m` in the subset cmap itself: no group below
+/// `m` can stretch to it inside a face this small, and
+/// the Linux backend drops a face whose charmap carries
+/// no `m`, so the subset arrives already mapped. Two
+/// further anchor glyphs (U+002A, U+0030) keep every
+/// reaction glyph off the low glyph ids: at id 3 the
+/// headless color atlas painted the reaction blank
+/// while its neighbours painted, measured on the
+/// worker box capture. Registered only when the device search
+/// found no usable color face, so a device with its own
+/// emoji font never shapes against the subset.
+const BUNDLED_REACTION_EMOJI: &[u8] =
+    include_bytes!("../../ui-kit/assets/fonts/noto-color-emoji-reactions.ttf");
 
 /// Well-known Linux install locations of Noto Color Emoji,
 /// in the order they should be tried. Packaging varies the
@@ -270,6 +301,16 @@ fn linux_candidate_paths(home: Option<&Path>) -> Vec<PathBuf> {
         "/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf",
         "/usr/share/fonts/google-noto-color-emoji/NotoColorEmoji.ttf",
         "/usr/share/fonts/noto-emoji/NotoColorEmoji.ttf",
+        // Fedora ships the COLRv1 build under its own
+        // package directory and file name, Arch under
+        // noto/, openSUSE under truetype/ directly: a
+        // candidate list without them left those devices
+        // to the fontconfig answer alone, and a device
+        // without fontconfig painted tofu beside a font
+        // sitting installed.
+        "/usr/share/fonts/google-noto-emoji-color-fonts/Noto-COLRv1.ttf",
+        "/usr/share/fonts/noto/NotoColorEmoji.ttf",
+        "/usr/share/fonts/truetype/NotoColorEmoji.ttf",
         "/usr/share/fonts/NotoColorEmoji.ttf",
         "/usr/local/share/fonts/NotoColorEmoji.ttf",
     ]
@@ -893,6 +934,44 @@ fn register_linux(cx: &App, before: &[String]) -> Option<EmojiFontStatus> {
     None
 }
 
+/// Registers the bundled six-reaction subset, the last
+/// resort when the device search found no usable color
+/// face. The Linux cmap extension applies here exactly
+/// as it does to a device file: the subset carries no
+/// `m` either, and the backend would drop the face it
+/// names. The family is remembered under the name the
+/// subset's own name table carries, so the fallback list
+/// and the emoji run family name the face that stands.
+fn register_bundled_reactions(cx: &App) -> EmojiFontStatus {
+    let mut bytes = BUNDLED_REACTION_EMOJI.to_vec();
+    #[cfg(target_os = "linux")]
+    if ensure_m_mapped(&mut bytes) == CmapM::Unpatchable {
+        eprintln!(
+            "whatnext-gpui: the bundled reaction emoji subset carries no m glyph \
+             and its cmap cannot be extended in place; the Linux text backend \
+             would drop the face, so it is not registered"
+        );
+        return EmojiFontStatus::NotFound;
+    }
+    match cx.text_system().add_fonts(vec![Cow::Owned(bytes)]) {
+        Ok(()) => {
+            remember_device_family("Noto Color Emoji");
+            eprintln!(
+                "whatnext-gpui: no device color emoji font stood; registered the \
+                 bundled six-reaction subset as Noto Color Emoji"
+            );
+            EmojiFontStatus::BundledReactions
+        }
+        Err(error) => {
+            eprintln!(
+                "whatnext-gpui: the bundled reaction emoji subset did not parse \
+                 as a usable font ({error}); emoji keep the platform fallback"
+            );
+            EmojiFontStatus::NotFound
+        }
+    }
+}
+
 /// Registers the device's color emoji font with GPUI's
 /// text system, or reports why there was nothing to
 /// register. Call once at startup, before the first window
@@ -900,11 +979,22 @@ fn register_linux(cx: &App, before: &[String]) -> Option<EmojiFontStatus> {
 /// cache). Synchronous by design and never fatal: every
 /// failure is logged and startup continues with the
 /// platform fallback.
+#[allow(unreachable_code)]
 pub fn register(cx: &App) -> EmojiFontStatus {
     let before = cx.text_system().all_font_names();
     #[cfg(target_os = "linux")]
-    if let Some(status) = register_linux(cx, &before) {
-        return status;
+    {
+        if let Some(status) = register_linux(cx, &before) {
+            return status;
+        }
+        // The Linux device search already read every
+        // candidate file and the fontconfig answer. What
+        // stands past it is a family the backend resolves
+        // but whose face the `m` rule drops on load, or
+        // no face at all: claiming the resolvable family
+        // here is the tofu pill, so the bundled subset
+        // registers instead of the shared flow below.
+        return register_bundled_reactions(cx);
     }
     if let Some(family) = already_available(&before) {
         remember_device_family(family);
@@ -1023,11 +1113,7 @@ pub fn register(cx: &App) -> EmojiFontStatus {
         }
     }
 
-    eprintln!(
-        "whatnext-gpui: no color emoji font found on this device; emoji keep the \
-         platform text fallback"
-    );
-    EmojiFontStatus::NotFound
+    register_bundled_reactions(cx)
 }
 
 #[cfg(test)]
@@ -1037,7 +1123,7 @@ mod tests {
         font_fallbacks, format12_glyph, has_color_glyph_tables, is_color_emoji_family,
         linux_candidate_paths, looks_like_font, macos_candidate_paths, newly_registered_family,
         parse_fc_match, parse_fc_match_family, primary_family_from, table_checksum,
-        windows_candidate_paths, CmapM, FcMatchAction, EMOJI_FAMILIES,
+        windows_candidate_paths, CmapM, FcMatchAction, BUNDLED_REACTION_EMOJI, EMOJI_FAMILIES,
     };
     use std::path::{Path, PathBuf};
 
@@ -1051,6 +1137,17 @@ mod tests {
         assert!(
             paths.contains(&PathBuf::from("/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf"))
         );
+        // The Fedora COLRv1 package seat, the Arch noto
+        // seat and the openSUSE truetype seat stand in
+        // the list, so those devices are found by file
+        // even where fontconfig does not answer.
+        for seat in [
+            "/usr/share/fonts/google-noto-emoji-color-fonts/Noto-COLRv1.ttf",
+            "/usr/share/fonts/noto/NotoColorEmoji.ttf",
+            "/usr/share/fonts/truetype/NotoColorEmoji.ttf",
+        ] {
+            assert!(paths.contains(&PathBuf::from(seat)), "{seat}");
+        }
         assert_eq!(
             paths.last(),
             Some(&PathBuf::from("/home/example/.local/share/fonts/NotoColorEmoji.ttf"))
@@ -1060,6 +1157,25 @@ mod tests {
         let system_only = linux_candidate_paths(None);
         assert_eq!(system_only.len(), paths.len() - 1);
         assert!(system_only.iter().all(|path| path.is_absolute()));
+    }
+
+    #[test]
+    fn bundled_reaction_subset_is_a_small_color_face_the_backend_keeps() {
+        // The last resort behind a fontless device: a
+        // real color face (CBDT/CBLC tables, not a
+        // monochrome outline), small enough to bundle
+        // for six glyphs, and its cmap already maps `m`
+        // so the Linux backend keeps the face it names
+        // instead of dropping it into tofu.
+        assert!(looks_like_font(BUNDLED_REACTION_EMOJI));
+        assert!(has_color_glyph_tables(BUNDLED_REACTION_EMOJI));
+        assert!(
+            BUNDLED_REACTION_EMOJI.len() < 64 * 1024,
+            "the subset stays a six-glyph seat, {} bytes",
+            BUNDLED_REACTION_EMOJI.len()
+        );
+        let mut bytes = BUNDLED_REACTION_EMOJI.to_vec();
+        assert_eq!(ensure_m_mapped(&mut bytes), CmapM::AlreadyMapped);
     }
 
     #[test]
