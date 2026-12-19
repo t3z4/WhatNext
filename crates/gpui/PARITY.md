@@ -45398,3 +45398,55 @@ seat gate on the caption wrap above. Statistics
 stay 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27
 FIXED, 0 UNVERIFIED, 0 BELUM in the pipeline
 count; only the checked count moved.
+
+
+## Batch 143 integration and parity recount
+
+The three batch 143 lanes stand merged on gpui:
+the staged caption cache tests, the location
+words audit, and the near items proof. Their
+PARITY sections stand unioned above in lane
+order. The near items verdict is the one that
+moves the checked count: item 95, switch,
+checkbox, radio and text field, rises on the
+primitives sheet measures and both states, the
+mobile switch inside the chat settings anatomy
+PASS, and the search pill text field inside the
+home anatomy PASS, with focus and disabled
+states the recorded variant gap. Checked parity
+stands reconciled at 15 of 110 items, 13.6
+percent, up from 14 of 110 after batch 142.
+Items 6, 14, 44, 96, 97 and 100 stay unchecked
+on the core gaps their section names. The
+pipeline statistics stand 110/110 touched, 6
+VERIFIED, 77 REVIEWED, 27 FIXED, 0 UNVERIFIED,
+0 BELUM; only the checked count moved.
+
+The combined i18n pins stand recounted at the
+merged tree: the lookup guard reads 3480 and
+the dotted-key guard 8715 for the one standing
+live location key the audit lane names, and the
+table values snapshot pin moves to the hash the
+near lane's three deliberate Indonesian wording
+fixes fold to, checked value by value against
+the frozen frames in that lane. No catalog row
+was added or removed by any lane.
+
+Proof on the worker box adequate-dodo-14135
+only, at the merged tree (patch sha256 verified
+identical before applying onto the batch 142
+head, all fifteen changed file hashes matching
+the merged tree, no VM build): the staged
+filter passes 31 of 31, the backend location
+tests pass 3 of 3 across their binaries, the
+typed summary filter passes 5 of 5, the
+primitive filter passes 18 of 18, the i18n
+suite passes 18 of 18 at the recounted pins,
+and the five settings mobile surfaces capture
+byte identical to the shots121-final set, so no
+adopted anatomy moved. One failure outside
+these filters stands pre-existing, not a merge
+regression: the poll and event card narrow pane
+test fails identically at the batch 142 head
+and at the merged tree, 320 against 324, and
+no batch 143 lane touched that file.
