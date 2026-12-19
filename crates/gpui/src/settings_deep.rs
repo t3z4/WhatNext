@@ -13412,10 +13412,13 @@ fn section_label(theme: Theme, label: &'static str) -> Div {
 /// Body prose at the page inset, secondary ink.
 /// The native checkbox: a 20 pt rounded square, accent
 /// filled with the check glyph while standing.
-fn checkbox(theme: Theme, checked: bool) -> Div {
+pub(crate) const CHECKBOX_SIZE: f32 = 20.0;
+pub(crate) const CHECKBOX_RADIUS: f32 = 4.0;
+
+pub(crate) fn checkbox(theme: Theme, checked: bool) -> Div {
     let colors = theme.colors;
     let mut cell =
-        div().flex_none().size(px(20.0)).rounded(px(4.0)).flex().items_center().justify_center();
+        div().flex_none().size(px(CHECKBOX_SIZE)).rounded(px(CHECKBOX_RADIUS)).flex().items_center().justify_center();
     if checked {
         cell = cell.bg(colors.accent.gpui()).child(icons::element(
             Icon::Check,
@@ -13634,7 +13637,7 @@ fn link_action(theme: Theme, address: String) -> Div {
 /// when on and the tone-step track when off, the 20 pt
 /// thumb inset 3 pt riding the active end (ui-kit
 /// `switch_paint`).
-fn switch(theme: Theme, on: bool) -> Div {
+pub(crate) fn switch(theme: Theme, on: bool) -> Div {
     div()
         .flex_none()
         .w(px(theme.layout.switch_w))
@@ -13757,7 +13760,7 @@ fn mobile_switch(theme: Theme, on: bool) -> Div {
 /// The native radio: a 20 pt ring with a 2 pt stroke and
 /// a 10 pt accent centre when standing, never a filled
 /// disc with a pale dot.
-fn radio(theme: Theme, selected: bool) -> Div {
+pub(crate) fn radio(theme: Theme, selected: bool) -> Div {
     div()
         .flex_none()
         .size(px(theme.layout.radio))
@@ -13781,6 +13784,27 @@ fn radio(theme: Theme, selected: bool) -> Div {
 mod tests {
     use super::*;
     use crate::theme::Scheme;
+
+    #[test]
+    fn primitive_geometry_stands_the_native_measures() {
+        // The switch, checkbox and radio measures whole:
+        // the 46 by 26 switch capsule with its 20 pt
+        // thumb inset 3 pt at either end, the 20 pt
+        // checkbox square at a 4 pt corner, and the
+        // 20 pt radio ring around its 10 pt centre.
+        // The mobile switch keeps its own frozen-frame
+        // 56 by 34 measure beside them, never blended.
+        let theme = Theme::dark();
+        assert_eq!(theme.layout.switch_w, 46.0);
+        assert_eq!(theme.layout.switch_h, 26.0);
+        assert_eq!(theme.layout.switch_thumb, 20.0);
+        assert_eq!((theme.layout.switch_h - theme.layout.switch_thumb) / 2.0, 3.0);
+        assert_eq!(CHECKBOX_SIZE, 20.0);
+        assert_eq!(CHECKBOX_RADIUS, 4.0);
+        assert_eq!(theme.layout.radio, 20.0);
+        assert_eq!(theme.layout.radio_dot, 10.0);
+        assert_eq!(CHECKBOX_SIZE, theme.layout.radio);
+    }
 
     #[test]
     fn mobile_chat_rows_stand_the_frame_seats() {
