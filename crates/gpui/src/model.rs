@@ -4293,6 +4293,22 @@ impl DemoModel {
         self.archived_total
     }
 
+    /// The chats the Archived destination lists, in
+    /// roster order, decided by that destination's own
+    /// filter whole: a chat both archived and locked
+    /// belongs to the locked folder and never stands
+    /// here, while an archived channel lands in its
+    /// state folder. The entry row's count is the size
+    /// of this list, so the count and the rows it opens
+    /// cannot disagree.
+    #[must_use]
+    pub fn archived_chats(&self) -> Vec<&Chat> {
+        self.chats
+            .iter()
+            .filter(|chat| ChatFilter::Archived.matches(chat))
+            .collect()
+    }
+
     // -- selection and per-chat transitions --------------------------------
 
     #[must_use]
@@ -6455,11 +6471,22 @@ mod tests {
         let mut model = DemoModel::demo();
         model.set_filter(ChatFilter::Archived);
         assert_eq!(model.archived_count(), model.visible_chats().len());
+        // The destination list the Archived page paints
+        // stands the same rows the count names.
+        assert_eq!(
+            model.archived_chats().iter().map(|chat| chat.id).collect::<Vec<_>>(),
+            vec![ChatId(6)]
+        );
         assert!(model.set_locked(ChatId(6), true));
         assert_eq!(model.archived_count(), 0);
         assert!(model.visible_chats().is_empty());
+        // Locked and archived at once, the chat leaves
+        // the destination list whole: the page is no
+        // door around the locked folder gate.
+        assert!(model.archived_chats().is_empty());
         assert!(model.set_locked(ChatId(6), false));
         assert_eq!(model.archived_count(), 1);
+        assert_eq!(model.archived_chats().len(), model.archived_count());
     }
 
     #[test]

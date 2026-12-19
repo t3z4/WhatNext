@@ -44849,3 +44849,48 @@ a conversation-side edit or delete, and a channel
 rename do not yet move the one standing stream post
 or the roster title. No parity item rises on this
 lane; checked parity stays 6 of 110.
+
+## Near items, archived destination gate (batch 141)
+
+Near items 10, 11, 12, 13, 15, 42, 60 and 67 were
+re-audited for evidence needing no owner frame,
+desktop, light or live account. No item rises:
+10 still waits on touch and GPU, 11 on desktop,
+light and live photos, 12 on desktop, light and
+live search, 13 on desktop and light, 15 and 67
+on a live window archive restart, 42 on a paired
+profile frame, and 60 on a real community.
+
+One real defect stood behind items 15 and 67.
+The Archived page assembled its rows from every
+chat carrying the archived flag, while the entry
+row's count and the chat list's Archived filter
+decide by the destination's own gate: a chat both
+archived and locked belongs to the locked folder.
+A locked archived chat therefore leaked its name
+and preview onto the Archived page, a door around
+the folder gate, and the page listed more rows
+than the count that opened it. The model now
+answers the destination list whole beside its
+count, decided by the Archived filter, and the
+page paints that list: the locked chat leaves,
+an archived channel still lands in its state
+folder, and the rows stand the entry count. The
+archived count test locks the destination rows
+beside the count across the lock and unlock
+moves. No wording, catalog row or demo fixture
+moved, and no adopted anatomy surface changed.
+
+Proof on the worker box adequate-dodo-14135 only
+(patch sha256 verified identical before applying
+onto the merged batch 140 tree): the near filters
+model, search, chat list, communities, settings
+deep and bottom bar pass 255 of 255 with 1
+ignored, the extended archived count test inside
+them, and the five settings mobile surfaces
+capture at 810 by 1440 dark English byte
+identical to the shots121-final set, archived,
+settings, settings scrolled, chat settings and
+the profile editor, so no adopted anatomy moved.
+No parity item rises on this lane; checked parity
+stays 6 of 110.
