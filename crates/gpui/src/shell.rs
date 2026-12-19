@@ -4982,6 +4982,19 @@ impl Shell {
         cx.notify();
     }
 
+    /// Stand one locale from outside the shell: the
+    /// parity shot of the Indonesian mobile surface,
+    /// painted through the real shell at the phone
+    /// framing the frozen reference carries. The
+    /// composer follows; the stored language choice is
+    /// left alone, because this is a paint choice for
+    /// the shot, not a settings edit.
+    pub fn set_locale_for_shot(&mut self, locale: Locale, cx: &mut Context<Self>) {
+        self.locale = locale;
+        self.composer.update(cx, |composer, cx| composer.set_locale(locale, cx));
+        cx.notify();
+    }
+
     /// Stand the Communities destination from outside
     /// the shell: the parity shot of the mobile
     /// communities overview, painted through the real

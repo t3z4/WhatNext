@@ -1850,6 +1850,23 @@ mod driver {
             view
         }
 
+        /// The mobile portrait framing in one locale:
+        /// the Indonesian settings family stands at the
+        /// phone framing the frozen reference frames
+        /// carry, so its anatomy diffs against the same
+        /// frames the English set pairs with.
+        fn mobile_locale(
+            kind: ShotKind,
+            scheme: Scheme,
+            locale: Locale,
+            cx: &mut Context<Self>,
+        ) -> Self {
+            let mut view = Self::with_locale(kind, scheme, locale, cx);
+            view.theme = view.theme.portrait_ground();
+            view.theme.layout.chat_list = 405.0;
+            view
+        }
+
         /// The mobile settings root scrolled to the
         /// frozen scrolled frame: the collapsed name
         /// header over the mid-list rows.
@@ -3112,7 +3129,8 @@ mod driver {
 
     impl ShotView {
         /// The shared primitives on one sheet: context menu,
-        /// open combobox, slider, tooltip and toast, stacked
+        /// open combobox, slider, the switch, checkbox and
+        /// radio in both states, tooltip and toast, stacked
         /// in flow over the panel fill. The labels are the
         /// fixture wording the primitive tests already carry
         /// (the chat context menu rows); this shot proves the
@@ -3181,6 +3199,18 @@ mod driver {
                     cx,
                     |_this, _fraction, _cx| {},
                 ))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(theme.spacing.s5))
+                        .child(crate::settings_deep::switch(theme, true))
+                        .child(crate::settings_deep::switch(theme, false))
+                        .child(crate::settings_deep::checkbox(theme, true))
+                        .child(crate::settings_deep::checkbox(theme, false))
+                        .child(crate::settings_deep::radio(theme, true))
+                        .child(crate::settings_deep::radio(theme, false)),
+                )
                 .child(primitives::tooltip(theme, "Archive chat"))
                 .child(primitives::toast(
                     theme,
@@ -4542,6 +4572,58 @@ mod driver {
         Ok(reports)
     }
 
+    /// The batch 143 near-item set at the mobile 9:16
+    /// framing, dark: the Indonesian home and settings
+    /// family for the anatomy diff against the frozen
+    /// Indonesian reference frames, plus the English
+    /// notifications page, the appearance door page and
+    /// the primitives sheet, which carry no frozen pair
+    /// and stand as paint proof only. Demo wording stays
+    /// English; the Indonesian set paints the catalog
+    /// chrome in Indonesian over the same demo rows.
+    pub fn capture_near143_shots(out_dir: &Path) -> gpui::Result<Vec<ShotReport>> {
+        std::fs::create_dir_all(out_dir)?;
+        let mut reports = Vec::new();
+        reports.push(capture_one(out_dir, "shell-id-dark-mobile", 405.0, 720.0, |window, cx| {
+            cx.new(|cx| {
+                let mut shell = shell::Shell::new(window, cx);
+                shell.set_locale_for_shot(Locale::Id, cx);
+                shell
+            })
+        })?);
+        for (kind, slug) in [
+            (ShotKind::Settings, "settings-id"),
+            (ShotKind::SettingsChats, "settings-chats-id"),
+            (ShotKind::Archived, "archived-id"),
+        ] {
+            reports.push(capture_one(
+                out_dir,
+                &format!("{slug}-dark-mobile"),
+                405.0,
+                720.0,
+                move |_, cx| {
+                    cx.new(|cx| ShotView::mobile_locale(kind, Scheme::Dark, Locale::Id, cx))
+                },
+            )?);
+        }
+        for (kind, slug) in [
+            (ShotKind::SettingsNotifications, "settings-notifications"),
+            (ShotKind::SettingsCustomTheme, "settings-custom-theme"),
+        ] {
+            reports.push(capture_one(
+                out_dir,
+                &format!("{slug}-dark-mobile"),
+                405.0,
+                720.0,
+                move |_, cx| cx.new(|cx| ShotView::mobile(kind, Scheme::Dark, cx)),
+            )?);
+        }
+        reports.push(capture_one(out_dir, "primitives-dark-desktop", 440.0, 900.0, |_, cx| {
+            cx.new(|cx| ShotView::new(ShotKind::Primitives, Scheme::Dark, cx))
+        })?);
+        Ok(reports)
+    }
+
     /// CPU headless frame proxy for the mobile home
     /// surface: one shell window at the 405x720
     /// framing, warmed up, then repainted and
@@ -4779,7 +4861,7 @@ mod driver {
 #[cfg(all(feature = "headless-shots", target_os = "linux"))]
 pub use driver::{
     capture_business_home_shots, capture_core_shots, capture_mobile_frame_proxy,
-    capture_settings_mobile_shots,
+    capture_near143_shots, capture_settings_mobile_shots,
 };
 #[cfg(all(test, feature = "headless-shots", target_os = "linux"))]
 use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
@@ -4788,7 +4870,8 @@ use driver::{editor_painted_focus_stops, tray_painted_focus_stops};
 mod capture_tests {
     use super::{
         capture_business_home_shots, capture_core_shots, capture_mobile_frame_proxy,
-        capture_settings_mobile_shots, editor_painted_focus_stops, tray_painted_focus_stops,
+        capture_near143_shots, capture_settings_mobile_shots, editor_painted_focus_stops,
+        tray_painted_focus_stops,
     };
 
     /// The editor's painted focus stops in painted
@@ -4929,6 +5012,39 @@ mod capture_tests {
                 (report.pixels.width, report.pixels.height),
                 (810, 1440),
                 "mobile framing drifted: {}",
+                report.summary()
+            );
+            assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());
+            assert!(report.scene.quads > 0, "no quads: {}", report.summary());
+            assert!(report.scene.monochrome_sprites > 0, "no glyphs: {}", report.summary());
+            assert_eq!(report.scene.missing_tiles, 0, "missing tiles: {}", report.summary());
+        }
+    }
+
+    /// The batch 143 near-item set. Ignored by default
+    /// for the same reason as the core run; the mobile
+    /// shots prove 810x1440 and the primitives sheet
+    /// its 880x1800 panel framing, every shot painted
+    /// with no missing tiles.
+    #[test]
+    #[ignore = "writes parity PNGs; run on the worker box with WHATNEXT_SHOTS_DIR set"]
+    fn capture_near143_surface_shots() {
+        let out_dir = std::env::var_os("WHATNEXT_SHOTS_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("evidence/gpui"));
+        let reports = capture_near143_shots(&out_dir).expect("near143 capture");
+        assert_eq!(reports.len(), 7);
+        for report in &reports {
+            println!("{}", report.summary());
+            let want = if report.name == "primitives-dark-desktop" {
+                (880, 1800)
+            } else {
+                (810, 1440)
+            };
+            assert_eq!(
+                (report.pixels.width, report.pixels.height),
+                want,
+                "framing drifted: {}",
                 report.summary()
             );
             assert!(report.pixels.looks_painted(), "blank shot: {}", report.summary());

@@ -19,8 +19,8 @@ proof covers only the code at that entry. Later hardening
 entries marked UNVERIFIED, and the hardening commits after
 the last ledger entry (recorded at the end of the log), have
 no gate or capture proof in this ledger. "Coded" is not a
-1:1 verdict. Checked parity stands at 14 of 110 items after
-the batch 142 recount: a core surface passing the adopted
+1:1 verdict. Checked parity stands at 15 of 110 items after
+the batch 143 near-item lane: a core surface passing the adopted
 anatomy gate plus existing test or live proof of its
 behaviour. That recount does not claim a real GPU window, a
 desktop or light pair, or a linked account path where the
@@ -45314,3 +45314,87 @@ the paired account stay UNVERIFIED, and rows archived
 before this lane keep the name alone until a re-sync
 rewrites them. No parity item rises on this lane;
 checked parity stands at 14 of 110.
+
+## Near items 6, 14, 44, 95, 96, 97, 100 (batch 143)
+
+Base gpui 622099bb9, checked parity 14 of 110. This
+lane re-audited the seven near items under the batch
+142 logical rule and added one capture set,
+capture_near143_shots: the Indonesian home and
+settings family at the mobile 9:16 framing through
+the real shell and panel constructions, the English
+notifications page, the appearance door page and
+the primitives sheet. The primitives sheet now
+paints the switch, checkbox and radio in both
+states beside the menu, combobox, slider, tooltip
+and toast it already carried, and the checkbox
+measure stands as named constants beside the
+switch and radio layout tokens. Three Indonesian
+wording defects against the frozen frames stand
+fixed in the catalog and the egui locale file
+together: the mobile search hint, the chat
+settings section label, and the keep chats archived
+title and caption now read the frozen native words.
+Demo wording stays English.
+
+Proof on the worker box adequate-dodo-14135 only
+(patch sha256 verified identical before applying
+onto a fresh gpui clone at 622099bb9, target reused,
+no VM build): the near filters pass 11 of 11
+(primitive geometry, row state and row meta tokens,
+icon path and WDS sets, avatar seed, notifications
+anatomy, and the i18n catalog locks), the demo
+opt-in bin test passes 1 of 1, capture_near143
+passes 1 of 1 with seven surfaces painted and no
+missing tiles, and the five English settings mobile
+surfaces capture byte identical to shots121-final,
+so no adopted anatomy moved. The Indonesian
+captures read against the frozen Indonesian frames
+with the batch 121 zones unchanged: home PASS
+(anatomy 1.33, worst band 2.05, seat 7/7, mask
+40.99), settings root PASS (1.64, band 1.29, seat
+7/7, mask 47.77), archived PASS (0.55, band 0.68,
+seat 5/5, mask 49.95), and chat settings FAIL
+(anatomy 4.31, worst band 9.83, seat 3/10, mask
+43.91): the Indonesian enter-to-send caption wraps
+to two lines in the wider text face where the
+frozen frame holds one, pushing every later row
+about 15 pt under its frozen seat. That is a font
+metric gap, recorded, not masked away.
+
+Verdicts per item. Item 95, switch, checkbox,
+radio and text field, rises: the mobile switch
+stands inside the chat settings anatomy PASS, the
+checkbox and radio measures and both states paint
+on the primitives sheet with their roles proven by
+the settings row tests, and the text field stands
+as the search pill inside the home anatomy PASS
+and the combobox field on the sheet; focus and
+disabled states stay the recorded variant gap.
+Checked parity stands at 15 of 110 items, 13.6
+percent. The other six stay unchecked on core
+gaps, not variants: item 6, the default launch is
+live and demo is exact opt-in only, but shell
+actions still end at the unavailable toast and
+narrow-window reflow is unproven; item 14, badge,
+pin, mute and tick stand proven in rows and tokens,
+but draft and reaction row states have no frozen
+row diff; item 44, chats stands PASS while
+notifications has no frozen pair and the mobile
+appearance door still opens the WhatNext custom
+theme page, not a native appearance page; item 96,
+every one of the 140 icons maps to parsed vector
+paths on the shared grid in both states with the
+WDS eleven verbatim, but the settings subset glyph
+choice is masked in every PASS seat and stays
+unproven against native; item 97, the avatar seed
+is stable and wired from the live adapter, but the
+tint slot assignment against native and a live
+profile photo end to end stay UNVERIFIED; item
+100, English and Indonesian catalogs stand locked
+and three Indonesian surfaces PASS anatomy, but
+the Indonesian chat settings surface FAILs its
+seat gate on the caption wrap above. Statistics
+stay 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27
+FIXED, 0 UNVERIFIED, 0 BELUM in the pipeline
+count; only the checked count moved.
