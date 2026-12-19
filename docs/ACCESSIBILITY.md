@@ -1,5 +1,13 @@
 # Accessibility
 
+> Scope note (0.3.0): the shipped interface is GPUI
+> (`crates/gpui`); the egui shell in `crates/app` is retired.
+> The keyboard, focus and assistive-technology wiring described below
+> is the egui-era record and are being re-verified surface
+> by surface against the GPUI shell (see
+> `crates/gpui/PARITY.md` and `crates/gpui/src/a11y.rs`);
+> do not read egui mechanism names here as the shipped stack.
+
 What WhatNext does today for keyboard, contrast, motion and
 text scaling, with the measured numbers behind each claim
 and the gaps that remain. Ratios below were measured from

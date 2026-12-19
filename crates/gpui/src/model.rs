@@ -2607,7 +2607,7 @@ pub struct Settings {
     /// The own account's encoded profile photo bytes, when
     /// the backend read one back (`OwnProfile.photo`).
     pub own_photo: Option<PhotoBytes>,
-    /// The account's reserved @username without the `@`,
+    /// The account's own @username without the `@`,
     /// as the backend read it back (`OwnProfile.username`).
     /// Read-only in this client: the backend contract
     /// carries no username edit command, so the profile
@@ -2623,6 +2623,13 @@ pub struct Settings {
     pub notify_groups: bool,
     pub notify_status: bool,
     pub notify_calls: bool,
+    /// Report a contact's security code change in
+    /// WhatNext (Settings > Account). A local preference
+    /// only: the phone's own switch never syncs to a
+    /// linked device, so this rests off until the user
+    /// asks here, and flipping it changes nothing on
+    /// the phone.
+    pub security_notifications: bool,
     pub notification_sound: bool,
     pub message_preview_in_notifications: bool,
     pub enter_to_send: bool,
@@ -2841,6 +2848,7 @@ impl Default for Settings {
             notify_groups: true,
             notify_status: false,
             notify_calls: true,
+            security_notifications: false,
             notification_sound: true,
             // The egui defaults: message text in OS
             // notifications is the privacy-sensitive

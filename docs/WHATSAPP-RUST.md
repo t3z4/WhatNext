@@ -111,7 +111,7 @@ decision, not a bug fix.
 
 ## Doors with no wire behind them
 
-Six surfaces paint in the shell with no command the
+Seven surfaces paint in the shell with no command the
 pinned library can carry. Each was audited against the
 typed facades, the 212 generated and retained MEX
 operations, the app-state verbs, and the spam-report
@@ -153,10 +153,32 @@ write.
   report, and the spam-report flows cover group,
   message, contact, and status reports only.
   `fetch_newsletter_reports` reads reports and appeals
-  against channels the account owns, and
-  `create_report_appeal` appeals one; neither submits
-  a report against another channel. The report page
-  paints its reason and offers Close.
+  against channels the account owns,
+  `fetch_newsletter_enforcements` reads the
+  enforcement standing of one owned channel, and
+  `create_report_appeal` and
+  `create_enforcement_appeal` appeal what already
+  stands; none submits a report against another
+  channel. The report page paints its reason and
+  offers block, unfollow, and Close.
+- **Account doors.** Two-step verification, change
+  number, request account info, and delete account
+  have no facade, MEX operation, IQ namespace, or
+  app-state schema at the pin; the mobile
+  registration code is the primary device's own and
+  a linked device must not drive it. Each row states
+  its phone recourse. Security notifications are
+  the exception that could be wired honestly: the
+  library raises an identity-change event when a
+  contact's key rotates, but the phone's switch
+  never syncs to a linked device (its initial-sync
+  protocol message has no library parser and no
+  app-state schema carries it), so WhatNext owns a
+  local switch, off at rest, and says the two stand
+  apart. The own username reads through the MEX
+  get-username facade; setting a username or its
+  key stays unwired, following the library's own
+  line that the server does not undo them.
 - **Chat backup.** The retained MEX operations name a
   labyrinth backup (`create_labyrinth_backup` and its
   upload and epoch siblings), an encrypted-backup

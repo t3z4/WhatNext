@@ -41,7 +41,15 @@ notices.
   the WhatsApp protocol implementation WhatNext's live mode is
   built on (see its repository for its license).
 - SQLite, public domain; via `rusqlite` (bundled).
-- egui / eframe, MIT OR Apache-2.0.
+- [GPUI](https://www.gpui.rs/), the GPU accelerated UI
+  framework from the Zed editor, through the community
+  `gpui-ce` 0.2 and `gpui_ce_platform` 0.1 crates the shipped
+  app pins in `crates/gpui/Cargo.toml` (see their repositories
+  for their licenses). The interface migrated from egui to
+  GPUI in 0.3.0.
+- egui / eframe, MIT OR Apache-2.0, for the retired egui shell
+  kept in `crates/app` for reference; it is not built into
+  releases.
 - Tokio, MIT.
 - reqwest / rustls, MIT OR Apache-2.0.
 - The `keyring`, `directories`, `open`, `tracing`, `zip`,

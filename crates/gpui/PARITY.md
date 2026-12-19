@@ -48134,3 +48134,268 @@ UNVERIFIED, 0 BELUM. Desktop light, GPU, touch, the
 paired frozen report and business frames, and the
 missing filing, placement, status and payments
 contracts stay the recorded separate gaps.
+
+## Batch 154: phone glyph slots for the updates and communities forms
+
+Item 96 again, this time searched by shape instead of by
+name, because batch 153 inventoried the stems and the
+question left standing was whether a phone form hides
+under another name. The frozen phone glyphs were read as
+ink masks off the two bottom bar frames (Updates resting
+from the communities frame, Communities resting from the
+home frame, Communities active from its own surface) and
+every candidate was rasterized on its own viewBox and
+scored by best ink overlap against those masks, seated
+and scaled to the same box. The candidate set stood
+whole: all 501 SVG files across the frozen WDS corpus
+(481 files) and this repo's packaging tree (20 files),
+the 129 Material outlines in the generated table in both
+states, and the plausible official Material Symbols
+names outside the subset read from the upstream
+google/material-design-icons repository at its standing
+head (communities and its filled form, groups_2,
+groups_3, diversity_3, donut_large, forum,
+motion_photos_on, bubble, comic_bubble, toll,
+trip_origin, adjust, circles and family_group; the
+upstream codepoints index carries no status name and no
+community name, and people, people_alt, people_outline
+and chat_bubble_outline stand no symbols directory
+upstream). Twenty-two frozen files rasterized empty:
+twenty-one are mask and clip reconstructions with no
+path left in them, named for bookmarks, play, repeat,
+visibility and the like, and the slack logo, scored on
+its own grid, overlapped neither glyph. The repo fonts
+add nothing past the same sources: the WDS fonts compile
+the packaging stems and the Material subsets are the
+129 scored outlines.
+
+No phone form stands anywhere in that set. The standing
+WDS files won both marks outright. Updates: the WDS
+status resting file overlapped the phone glyph at 0.645,
+ahead of the channels mark at 0.626, its own filled file
+at 0.541 and the best Material outline, the smile mark,
+at 0.570; official communities, a ring with three dots,
+read 0.471 and donut_large 0.360. Communities resting:
+the WDS communities resting file overlapped at 0.830,
+ahead of its filled file at 0.731, official groups_2 at
+0.685, the Material groups outline already in the table
+at 0.654 and official communities at 0.347. Communities
+active needs no search: the filled WDS file overlapped
+the active phone glyph at 0.925. So the fallback the
+bottom bar already paints is the measured best lawful
+asset for both marks, and substituting a Material outline
+would move the ink away from the frame, not toward it.
+Tracing either phone form off the frozen frames is not
+slicing and stands refused again.
+
+What this lane adds is the slot the asset lands in.
+PHONE_GLYPH_SLOTS names the four states (Updates and
+Communities, resting and selected), the file each real
+phone form SVG lands in under packaging/phone/, and the
+WDS stem painting meanwhile; phone_glyph_bytes stands
+empty, phone_paths resolves the slot first and the
+standing asset whole behind it, and the portrait bottom
+bar paints every tab through element_phone_seated, so a
+landed asset paints with no shell change and the other
+tabs keep their standing ink at the batch 145 seats and
+sizes. A test pins the slots empty, the fallback stems
+against the source table and the painted paths identical
+to the standing asset, so the asset drop moves the pin
+deliberately. DEVICE-TEST.md names the slots beside the
+item it cannot close.
+
+Proof on the worker box adequate-dodo-14135 only, no VM
+build: the lane patch, sha256 verified identical before
+applying, onto a clean clone at ccd769859, shared target
+repo-b138-integrate. The icons and bottom bar filters
+pass 20 of 20, the new slot test among them, and the
+batch 154 capture set passes 1 of 1 ignored with all
+four frames painted in English dark and light at
+810x1440, no missing tiles: the shell and communities
+surfaces, Communities resting on one and filled on the
+other, Updates resting on both, through the slot
+construction. The box rustfmt stands a different
+toolchain than the crate formatting and diffs the whole
+crate at the base, so fmt stands UNVERIFIED in this lane
+and no formatting claim rides on it.
+
+Verdicts per item. Item 96 stays unchecked: every icon
+path stands proven on the grid, the navbar glyphs stand
+unmasked and seat measured per path, and the phone
+forms now stand proven absent from the repo, the frozen
+WDS corpus and official Material Symbols by shape, with
+the asset slot and measured best fallback wired into the
+bottom bar; but the updates tail and resting communities
+outline phone forms still paint the WDS fallback, not
+the phone form, and the full set has no per icon native
+diff. Checked parity stands at 94 of 110 items, 85.5
+percent, unchanged in this lane; the pipeline statistics
+stand 110/110 touched, 6 VERIFIED, 77 REVIEWED, 27
+FIXED, 0 UNVERIFIED, 0 BELUM. Desktop light, GPU, touch
+and the paired frozen frames stay the recorded separate
+gaps.
+
+## Batch 154 lane: account doors item 43, report channel item 58, orders and payments item 83
+
+Items 43, 58 and 83 re-audited one level deeper
+than batch 153, against the pinned library source
+itself (whatsapp-rust f326af66, the Cargo.lock pin),
+not only its facades: every typed facade method, the
+212 generated and retained MEX operations with their
+variable shapes, the IQ namespaces the library
+builds, the 70 app-state sync schemas, the spam
+report node builder, the protocol message types,
+and the mobile registration code. Two real wires
+stood in that read and both now run. The rest is
+recorded below as exhaustive absence, not as a
+missing paint pass.
+
+Item 43 first. The library raises an identity
+change event when a contact's identity key rotates,
+from the server identity notification or from saving
+a peer's new identity during decrypt, and the
+backend dropped it on the floor while the Account
+door claimed WhatNext could not watch security code
+changes. That claim was false at the library level.
+The event now crosses the contract as
+SecurityCodeChanged, naming the LID address when the
+library reports one and staying silent for the
+account's own rotation. The phone's security
+notifications switch itself never reaches a linked
+device: it stands only as an initial-sync protocol
+message the library does not parse and as a field
+inside the history-sync global settings, with no
+app-state schema among the 70 and no privacy IQ
+category carrying it. Forwarding the rotation
+unconditionally would therefore speak against a
+phone setting this client cannot read, so the
+Account door paints a real local switch instead,
+off at rest, persisted in the slot settings
+document, with prose stating the switch is only for
+WhatNext and does not change the phone setting.
+Behind the switch the shell raises a localized
+notice naming the contact; behind the log-out latch
+it speaks never. The egui shell carries no local
+switch and stays silent by the same rule, rather
+than speaking against an unread setting. The own
+username read also moved to the authoritative
+source: the MEX get-username facade the library
+already wraps, with the user-info query as fallback
+when the job cannot answer, and a definitive no
+username answer standing as none. The profile row
+now labels it Username rather than Reserved
+username, because the read no longer proves the
+reserved state, and its dead chevron became a copy
+action that copies the handle. Setting a username
+or its key stays unwired on purpose: the generated
+mutations carry ambiguous string variables and the
+library leaves both unwrapped because the server
+does not undo them, so this client follows that
+line instead of guessing an identity change. The
+remaining four doors have no backing anywhere in
+the audit: no facade method, no MEX operation, no
+IQ namespace (the library builds abt, blocklist,
+bot, fb:thrift_iq, md, passive, presence, privacy,
+dirty, usync, group, profile picture and app-state
+namespaces, none of them an account namespace), and
+no app-state schema names two-step verification,
+change number, account info request or account
+deletion. The mobile registration code is the
+primary device's own PIN flow and a linked device
+must not drive it. Each of the four rows keeps its
+specific phone recourse wording.
+
+Item 58 next. The deeper read confirms batch 153
+and closes its remaining doors. The newsletter
+facade lists, reads, creates, joins, leaves,
+updates, pictures, deletes, transfers, demotes,
+reads admins and followers, mutes, subscribes,
+reacts, polls, votes, edits, revokes and reads
+messages, with no report method. The spam report
+request builds one message node under five flows
+(group banner, group info, message menu, contact
+info, status) with message, sender, participant and
+group fields; no field or flow names a newsletter,
+so a channel post cannot be named truthfully
+either. Of the 212 MEX operations the
+report-adjacent ones are the owned-channel reads
+(fetch newsletter reports, fetch newsletter
+enforcements), the two appeals against what
+already stands (create report appeal, create
+enforcement appeal), report product for one catalog
+item, and the support bug report pair. None creates
+a newsletter report. The enforcements read is
+admin-side standing for a channel the account runs;
+no native surface or frozen frame in this repo
+paints it, so inventing an admin page for it would
+break the slicing rule rather than close the item.
+The report page keeps the batch 153 anatomy whole:
+notice first, resting reason list, disabled Report
+pill, and the real block and unfollow recourse
+below.
+
+Item 83 last. The order-adjacent MEX operations
+are the order details query already wired, the
+create order mutation whose products variable is
+one opaque string, and the refresh cart query whose
+request is likewise one string. No facade wraps
+either, and no test, example or doc in the pinned
+tree states the string encoding; a web search for
+the operation name and its response root found no
+public encoding either, so dispatching a guessed
+purchase encoding stays refused. No MEX operation
+updates an order status, and the order and payment
+message protos stand receive and classify only,
+with no send path in the library. The
+payments-adjacent operations remain the Brazil
+payment link resolver and the payments passkey
+credential check; neither lists methods or history,
+sends, or requests a payment. The notice wording
+tightened where it overclaimed: the payments body
+no longer says no payment can be received (payment
+messages do arrive in chats) or assumes the orders
+are from your catalog, and the cart placement and
+order update lines now name the phone recourse the
+account doors already name, in both locales.
+
+Proof on the worker box adequate-dodo-14135 only,
+no VM build: a depth one clone of this lane branch,
+shared target repo-b138-integrate. The backend
+identity change translate tests pass 2 of 2, the
+GPUI security code gate, settings round trip, wired
+root doors, payments anatomy and the i18n guard
+tests pass with their pins recounted for the two
+new catalog rows and one renamed row (the central
+catalog pin also recounts one row the base pin had
+missed), the egui link previews tests pass 4 of 4,
+the wired settings doors shell test passes with the
+security switch flip settling into the backend
+settings, and the doors145 capture set passes 1 of
+1 ignored with all five frames painted in English
+dark, no missing tiles: the account door frame
+paints the security switch off over its local-only
+prose and the four phone-managed rows whole at the
+405 pt portrait framing. The box disk filled during
+the run; only the regenerable incremental cache was
+removed to finish it.
+
+Verdicts per item. Item 43 stays unchecked: one of
+its five doors now truly works as a local switch
+over a real wire event and the username read is
+authoritative, but two-step verification, change
+number, account info and account deletion still
+end at their phone recourse lines, and that missing
+backing is the item itself. Item 58 stays
+unchecked: no channel report can be filed through
+the contract, the facade, the spam node or any
+pinned MEX operation. Item 83 stays unchecked:
+orders list and detail read live, but placement
+stands behind an undocumented products string,
+and status updates and payments have no operation
+at all. Checked parity stands at 94 of 110 items,
+85.5 percent, unchanged by this lane. The pipeline
+statistics stand 110/110 touched, 6 VERIFIED, 77
+REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM. Desktop
+light, GPU, touch, the paired frozen account,
+report and business frames, and the missing
+contracts above stay the recorded separate gaps.

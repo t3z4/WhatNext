@@ -75,6 +75,9 @@ impl App {
             BackendEvent::AccountRestricted { restriction } => {
                 ("backend", format!("AccountRestricted {restriction:?}"), None)
             }
+            BackendEvent::SecurityCodeChanged { chat_jid } => {
+                ("backend", format!("SecurityCodeChanged {chat_jid}"), None)
+            }
             BackendEvent::ConnectionLost { reason } => {
                 ("backend", format!("ConnectionLost: {reason}"), None)
             }

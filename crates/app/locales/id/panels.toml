@@ -415,7 +415,7 @@
 "community.unlink_failed" = "Server menolak {count} pemutusan tautan grup."
 "communities.title" = "Komunitas"
 "communities.see_examples" = "Lihat contoh komunitas"
-"profile.my_username" = "Nama pengguna yang dicadangkan"
+"profile.my_username" = "Nama pengguna"
 "profile.my_about" = "Info"
 "profile.my_phone" = "Telepon"
 "profile.my_default_name" = "Anda"
