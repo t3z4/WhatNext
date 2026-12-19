@@ -18083,6 +18083,22 @@ impl Shell {
         self.channels_state.open_id.as_deref()?.parse::<u32>().ok().map(ChannelId)
     }
 
+    /// The roster chat behind the open channel, when the
+    /// backend has filed one: the conversation column
+    /// standing on that chat is where an admin posts, so
+    /// the channel foot's composer door opens it. The
+    /// channel and chat id spaces are separate, so the
+    /// link is the record's own `chat_id`, never an id
+    /// equality guess.
+    fn open_channel_chat(&self) -> Option<ChatId> {
+        let id = self.open_channel_id()?;
+        self.backend
+            .channels()
+            .iter()
+            .find(|channel| channel.id == id)
+            .and_then(|channel| channel.chat_id)
+    }
+
     fn on_channels_action(&mut self, action: ChannelsAction, cx: &mut Context<Self>) {
         // Arms answer only beside the painted channels panel or sheet; the
         // closing arms dismiss standing state
@@ -18104,6 +18120,22 @@ impl Shell {
             self.focus_stop = Some(stop.id.clone());
         }
         if let ChannelsAction::FocusField(field) = action {
+            // The foot's composer door is not a painted
+            // field: an admin posts from the conversation
+            // column on the channel's roster chat, so the
+            // door opens that chat and lands on its
+            // composer. No roster chat filed yet (a demo
+            // create, a live create whose row has not
+            // landed) answers the unavailable line
+            // instead of parking a typing target that
+            // edits nothing.
+            if field == channels::Field::Composer {
+                match self.open_channel_chat() {
+                    Some(chat_id) => self.activate_chat(chat_id, cx),
+                    None => self.unavailable("shell.action_channel", cx),
+                }
+                return;
+            }
             // The create draft rests while its create is
             // in flight, the communities create rule: no
             // typing target stands over the dispatched
@@ -30158,8 +30190,10 @@ impl Shell {
                     edit(&mut self.channels_state.report.details)
                 }
                 channels::Field::ReportDetails => {}
-                // The channel composer is the caller's own
-                // surface, not a painted field to type into.
+                // The composer door routes to the roster
+                // chat's conversation composer, so no
+                // painted field stands behind this target;
+                // a stale one edits nothing.
                 channels::Field::Composer => {}
             },
             TextTarget::Communities(field) => match field {
@@ -42475,6 +42509,57 @@ mod tests {
             assert_eq!(shell.media_overlay, Some(MediaOverlay::Contacts));
             assert!(shell.contact_state.selected.contains(&424242), "the pick stays picked");
             assert_eq!(shell.model().messages_for(chat).len(), before + 1, "nothing sends");
+        });
+    }
+
+    /// The channel foot's composer door answers: a
+    /// channel with no roster chat filed yet (the demo
+    /// create) names the unavailable line and parks no
+    /// typing target that edits nothing, instead of the
+    /// silent dead tap the door used to be. The linked
+    /// half opens that roster chat through
+    /// `activate_chat`, whose composer landing stands
+    /// covered beside it.
+    #[cfg(all(feature = "headless-shots", target_os = "linux"))]
+    #[test]
+    fn channel_composer_door_without_a_roster_chat_is_named() {
+        with_headless_shell(|shell, cx| {
+            shell
+                .backend
+                .create_channel("Studio Notes", "")
+                .expect("the demo create lands");
+            shell.drain_backend_events();
+            let created = shell
+                .backend
+                .channels()
+                .into_iter()
+                .find(|channel| channel.name == "Studio Notes")
+                .expect("the created channel stands");
+            assert!(created.role.can_post(), "the creator admins the channel");
+            assert_eq!(created.chat_id, None, "no roster chat filed yet");
+            shell.destination = Destination::Surface(Surface::Channels);
+            shell.channels_state.page = channels::ChannelsPage::Channel;
+            shell.channels_state.open_id = Some(created.id.0.to_string());
+            shell.text_target = TextTarget::None;
+            shell.on_channels_action(
+                ChannelsAction::FocusField(channels::Field::Composer),
+                cx,
+            );
+            assert_eq!(
+                shell.toasts.current().map(|toast| toast.text.as_str()),
+                Some("Channel action is not available in this build yet"),
+                "the door names itself, never silent"
+            );
+            assert_eq!(
+                shell.text_target,
+                TextTarget::None,
+                "no dead typing target parks"
+            );
+            assert_eq!(
+                shell.destination,
+                Destination::Surface(Surface::Channels),
+                "the panel stands where it was"
+            );
         });
     }
 
