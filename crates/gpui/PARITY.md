@@ -44634,3 +44634,39 @@ live window archive and unarchive restart, 42 on
 a paired profile frame with desktop and light, and
 60 on a real community. Checked parity stays 6 of
 110.
+
+## Channel composer door (batch 140)
+
+The status, calls, channels, search, new-chat,
+conversation, composer and drawer surfaces were
+re-audited for TODO markers, off-ladder hardcodes,
+unavailable toasts that could be wired, missing
+empty, error and loading states, and dead taps. The
+real defect stood in the channel stream's foot: an
+admin or owner painted the "Post an update" composer
+door, but its tap only parked a channels typing
+target that edits nothing, so posting from the
+channel view was a silent dead tap even though the
+conversation column on the channel's roster chat
+already carries the whole posting route (send, poll
+builder, attach and the message edit that routes to
+`EditChannelUpdate`). The door now opens that roster
+chat through `activate_chat` and lands on its
+composer, the link read from the channel record's
+own `chat_id`, never an id equality guess. A channel
+with no roster chat filed yet (a demo create, a live
+create whose row has not landed) answers the
+unavailable line and parks no dead typing target.
+No paint moved and no new UI wording stands, so the
+i18n pins stand and the demo copy stays English.
+
+Proof on the worker box at this lane's head (patch
+sha256 verified identical before applying): the new
+channel composer door test and the channels filter
+pass 52 of 52, and the five settings mobile
+surfaces capture at 810 by 1440 dark English byte
+identical to the shots121-final set, so no adopted
+anatomy moved. Stated remainder: a live owned
+channel posted to from the channel view on the
+paired account stays UNVERIFIED. No parity item
+rises on this lane; checked parity stays 6 of 110.
