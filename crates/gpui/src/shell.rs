@@ -518,8 +518,10 @@ fn backend_data_dir() -> PathBuf {
 
 /// A staged file's mime from its extension, the egui
 /// staging classification: photos and audio name their
-/// format, a GIF is `image/gif`, everything else rides
-/// as a generic document stream.
+/// format, a GIF is `image/gif`, a PDF document names
+/// `application/pdf` so the wire carries the document
+/// kind the recipient previews, and every other
+/// document rides as a generic stream.
 fn attach_mime(path: &std::path::Path, kind: media::StagedKind) -> String {
     let ext = path.extension().map(|ext| ext.to_string_lossy().to_lowercase()).unwrap_or_default();
     match kind {
@@ -529,6 +531,7 @@ fn attach_mime(path: &std::path::Path, kind: media::StagedKind) -> String {
         media::StagedKind::Gif => "image/gif".to_owned(),
         media::StagedKind::Video => format!("video/{ext}"),
         media::StagedKind::Audio => format!("audio/{ext}"),
+        media::StagedKind::Document if ext == "pdf" => "application/pdf".to_owned(),
         media::StagedKind::Document => "application/octet-stream".to_owned(),
     }
 }
@@ -41588,6 +41591,20 @@ mod tests {
             staged_size_problem(MAX_SEND_BYTES + 1, Locale::Id).as_deref(),
             Some("file lebih besar dari batas pengiriman 512 MB")
         );
+    }
+
+    /// A staged PDF names its document mime, the egui
+    /// staging rule, in either case; every other
+    /// document keeps the generic stream, and the photo
+    /// and GIF names stand beside them.
+    #[test]
+    fn staged_pdf_names_its_document_mime() {
+        let mime = |name: &str, kind| attach_mime(std::path::Path::new(name), kind);
+        assert_eq!(mime("report.pdf", media::StagedKind::Document), "application/pdf");
+        assert_eq!(mime("Report.PDF", media::StagedKind::Document), "application/pdf");
+        assert_eq!(mime("notes.xyz", media::StagedKind::Document), "application/octet-stream");
+        assert_eq!(mime("shot.jpg", media::StagedKind::Photo), "image/jpeg");
+        assert_eq!(mime("loop.gif", media::StagedKind::Gif), "image/gif");
     }
 
     /// The finished-send summary names every failed
