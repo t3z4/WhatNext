@@ -18,9 +18,16 @@ Linux builds from the
 `PKGBUILD` in this repository. Each release also carries
 legacy `whatNext-*` aliases, byte-identical duplicates of
 the `whatnext-*` assets covered by the same `SHA256SUMS`,
-so clients at 0.2.0 and older, whose updater looks up the
-legacy names, keep updating; new installs use the
-lowercase names above.
+so clients on the previous release and older, whose updater
+looks up the legacy names, keep updating; new installs use
+the lowercase names above.
+
+Since 0.3.0 the shipped app is the GPUI build: the interface
+migrated from egui to GPUI under the same `whatnext` name.
+Upgrading from an egui release needs a fresh pairing. The
+GPUI app keeps its own account slots and does not adopt the
+egui session or read the egui archive, so link the account
+again with the QR code or pairing code on first launch.
 
 ## Verify a download
 

@@ -2,10 +2,10 @@
 # Assembles WhatNext.app from the release binary, the
 # Info.plist in this folder, and the generated icon. Called by
 # the macos-arm64 job in build.yml after
-# cargo build --release -p app.
+# cargo build --locked --release -p gpui-app --features whatsapp.
 #
 # Usage: assemble-app.sh <binary> <version> <app-dir>
-# Example: assemble-app.sh target/release/whatnext 0.2.0 build/WhatNext.app
+# Example: assemble-app.sh target/release/whatnext 0.3.0 build/WhatNext.app
 #
 # The bundle layout is the standard one:
 #   WhatNext.app/Contents/MacOS/whatnext   (the binary)

@@ -4,6 +4,36 @@ All notable changes to WhatNext are recorded here. The format
 follows Keep a Changelog, and the project uses semantic
 versioning.
 
+## [0.3.0] - 2026-12-19
+
+### Changed
+
+- The interface has migrated from egui to GPUI. The GPUI app
+  is now the shipped WhatNext on Linux, Windows, and macOS,
+  under the same lowercase `whatnext` binary and asset names,
+  rebuilt surface by surface against the native WhatsApp
+  reference behind the same backend and archive contracts
+- The egui shell is retired: it stays in the tree as
+  `whatnext-egui` for reference, outside the default build
+  and outside every release package
+- One release lane: the tag workflow builds the GPUI app
+  with the real WhatsApp session on all four platforms, and
+  the manual rehearsal workflow and side-by-side rehearsal
+  packages are removed
+
+### Known limits
+
+- Upgrading needs a fresh pairing: the GPUI app keeps its
+  own account slots and does not adopt an egui session or
+  read the egui archive, so link the account again on first
+  launch
+- The migration ships before it is finished; remaining
+  surface and platform work continues after this release,
+  with the open items named in crates/gpui/RELEASE.md
+- Packages are unsigned where no signing secrets are
+  configured: Windows shows the SmartScreen prompt and
+  macOS needs the Gatekeeper bypass on first launch
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

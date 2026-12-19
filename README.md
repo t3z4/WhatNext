@@ -23,6 +23,35 @@ interface is rebuilt surface by surface to match WhatsApp
 native, so chats, status, calls,
 settings, and menus feel like the app you already know.
 
+## WhatNext has migrated from egui to GPUI
+
+Version 0.3.0 is the migration release: the interface has
+moved from egui to [GPUI](https://www.gpui.rs/), the GPU
+accelerated UI framework from the Zed editor, and the GPUI
+app is now the WhatNext that ships. Every installer and
+release asset contains the GPUI build under the same
+lowercase `whatnext` name, on Linux, Windows, and macOS.
+
+The migration was a rewrite, not a reskin. The interface was
+rebuilt surface by surface against the native WhatsApp
+reference, behind the same backend, archive, and protocol
+contracts the egui app used, so chats, groups, communities,
+channels, status, calls, settings, and menus carry over
+while the rendering stack underneath them is new. The egui
+shell is retired: it stays in the source tree for reference,
+but it is no longer built into releases.
+
+Two things to know when upgrading. First, the GPUI app keeps
+its own account slots, so it does not adopt an egui session:
+link your account again with the QR code or pairing code on
+first launch, and the old egui archive is not read. Second,
+the migration is shipped before it is finished. Work
+continues after this release on the remaining surfaces and
+platform proof, and known limits are listed in
+[crates/gpui/RELEASE.md](crates/gpui/RELEASE.md) rather than
+hidden. Bug reports against the GPUI app are welcome and
+directly shape that work.
+
 ![WhatNext chats](docs/assets/showcase-home.webp)
 
 ## Screenshots
@@ -210,11 +239,11 @@ surface flags open any screen for screenshots, and a local dev
 protocol can navigate, search, and assert state in debug
 builds. Real-device live testing is explicit opt-in,
 supervised, and restricted to approved test numbers. The
-packages above ship the current desktop app (binary
-`whatnext`); the GPUI rewrite (binary `whatnext-gpui`, in
-`crates/gpui`) is not shipped yet and is not what the
-installers contain. Its release path and the checklist for
-replacing the current app are in
+packages above ship the GPUI desktop app (binary
+`whatnext`, crate `gpui-app` in `crates/gpui`, built with
+the `whatsapp` feature). The retired egui shell in
+`crates/app` builds as `whatnext-egui` and is not in the
+installers. The release contract and known limits are in
 [crates/gpui/RELEASE.md](crates/gpui/RELEASE.md). The full
 guide is in
 [FOR_YOUR_AGENT.md](FOR_YOUR_AGENT.md), and building from

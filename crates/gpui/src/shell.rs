@@ -4434,7 +4434,7 @@ impl Shell {
     ) -> Self {
         let connect_error = backend.connect().err();
         if let Some(error) = &connect_error {
-            eprintln!("whatnext-gpui: backend connect failed: {error}");
+            eprintln!("whatnext: backend connect failed: {error}");
         }
         let view = backend.snapshot();
         let scheme = resolved_scheme(&view.settings);
@@ -4852,7 +4852,7 @@ impl Shell {
             // here. Tests never write a real entry.
             if !cfg!(test) {
                 if let Err(error) = desktop::sync_autostart(shell.backend.settings().autostart) {
-                    eprintln!("whatnext-gpui: autostart reconcile failed: {error}");
+                    eprintln!("whatnext: autostart reconcile failed: {error}");
                 }
             }
             shell.tray_step(cx, false);
@@ -5795,7 +5795,7 @@ impl Shell {
                 self.connection = ConnectionState::Offline;
             }
             Err(error) => {
-                eprintln!("whatnext-gpui: respawn connect failed: {error}");
+                eprintln!("whatnext: respawn connect failed: {error}");
                 self.connection = ConnectionState::Lost(error.localized(self.locale));
                 self.start_error = Some(error.localized(self.locale));
                 self.platform.connect.phase =
@@ -6176,7 +6176,7 @@ impl Shell {
                     self.return_account = None;
                     self.platform.connect.linked();
                     if let Err(error) = self.backend.request_lists() {
-                        eprintln!("whatnext-gpui: list fetch failed: {error}");
+                        eprintln!("whatnext: list fetch failed: {error}");
                     }
                     // The kebab's business rows key off the
                     // own profile; ask at link time (the
@@ -25533,7 +25533,7 @@ impl Shell {
     /// slot store stands.
     fn park_current_session(&mut self) {
         if let Err(error) = self.backend.park_session() {
-            eprintln!("whatnext-gpui: parking the session failed: {error}");
+            eprintln!("whatnext: parking the session failed: {error}");
         }
     }
 

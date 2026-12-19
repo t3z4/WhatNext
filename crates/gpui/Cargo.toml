@@ -2,7 +2,7 @@
 name = "gpui-app"
 version.workspace = true
 publish = false
-description = "WhatNext GPUI application: the native WhatsApp interface rewritten on GPUI, surface by surface, behind the same backend and store contracts as the egui app."
+description = "WhatNext application: the native WhatsApp interface on GPUI, behind the shared backend and store contracts. Ships the whatnext binary."
 edition.workspace = true
 # The GPUI crate floor is 1.89, above the workspace 1.85: the
 # surface code uses integer `is_multiple_of` (stable 1.87) and the
@@ -12,8 +12,8 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 
-# The GPUI binary keeps its own name until parity is proven and it
-# takes over the product binary name from the egui app crate.
+# The GPUI app ships under the product binary name. Release
+# builds must enable the whatsapp feature (see RELEASE.md).
 # Target discovery stays off: the one binary below is the
 # whole target set, so a stray file under src/bin, examples,
 # tests or benches never compiles unscanned by the i18n
@@ -24,7 +24,7 @@ autotests = false
 autobenches = false
 
 [[bin]]
-name = "whatnext-gpui"
+name = "whatnext"
 path = "src/main.rs"
 
 # The workspace lint table denies oversize functions at the ratchet

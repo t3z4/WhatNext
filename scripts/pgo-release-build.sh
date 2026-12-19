@@ -3,7 +3,7 @@
 #
 # Regenerates the profile-guided optimization (PGO) profile from the
 # in-tree benchmark harnesses on every release build, then builds the
-# app against it. No profile blob is checked in: the profile is
+# GPUI app against it. No profile blob is checked in: the profile is
 # retrained here, on the release runner, so it always matches the
 # toolchain and the tree being released.
 #
@@ -92,11 +92,13 @@ fi
 "$llvm_profdata" merge -sparse "$profile_dir"/*.profraw -o "$merged"
 echo "merged $profraw_count profraw files into $merged ($(stat -c %s "$merged") bytes)"
 
-# Profile-use build of the app. The RUSTFLAGS change rebuilds the
+# Profile-use build of the GPUI app. The training benches
+# cover the shared store and core crates; the profile has
+# not been re-measured end to end on the GPUI binary yet. The RUSTFLAGS change rebuilds the
 # workspace against the merged profile; -j1 keeps the fat-LTO
 # link inside the runner memory (the instrumented app build
 # OOM-kills even at 16 GiB, and this link is the same shape).
 export RUSTFLAGS="-Cprofile-use=$merged"
-cargo build --locked --release -p app --jobs 1
+cargo build --locked --release -p gpui-app --features whatsapp --jobs 1
 
 echo "PGO release binary: target/release/whatnext ($(stat -c %s target/release/whatnext) bytes)"

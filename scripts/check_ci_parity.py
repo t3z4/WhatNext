@@ -13,15 +13,12 @@ Checks, all derived from the files themselves:
      build.yml triggers are exactly push of v* tags and
      workflow_dispatch with a required tag input, so the
      release app builds only from a version tag. There is no
-     nightly workflow. gpui-release.yml, the GPUI rehearsal
-     lane, is manual dispatch only, builds gpui-app in the
-     release profile with the whatsapp feature on the four
-     release platforms, and publishes nothing. Its one
-     dispatch input is the platform choice (all four by
-     default, one leg for triage), its token is exactly
-     contents: read with no persisted checkout credential,
-     and an empty upload fails instead of warning. Any
-     widening fails here before it can ship quietly.
+     nightly workflow. There is one release lane: build.yml
+     builds gpui-app in the release profile with the
+     whatsapp feature on every release platform (the Linux
+     x86_64 leg through the PGO script). The manual GPUI
+     rehearsal workflow retired at promotion and must stay
+     absent, so two lanes cannot drift apart.
   2. Wiring. The ci.yml fmt job runs the gate script's format
      leg verbatim; clippy (with the check leg inside it) and
      tests run the same legs scoped to the affected packages
@@ -60,7 +57,7 @@ Checks, all derived from the files themselves:
      real signing secret. The GPUI promotion contract dry run
      (scripts/check-gpui-promotion.py) passes on this tree, so
      binary names, packaging surfaces, updater asset names, and
-     the two release lanes cannot drift before promotion.
+     the single release lane cannot drift after promotion.
   6. Docs. CONTRIBUTING.md section 4 names the shared scripts.
 
 Known intentional gaps are printed as warnings, not failures:
@@ -178,108 +175,22 @@ for bad in ("branches:", "pull_request", "schedule:",
         fail(f"build.yml: unexpected trigger content {bad!r} "
              "(must stay v* tags + workflow_dispatch naming a tag)")
 
-# The GPUI rehearsal lane (crates/gpui/RELEASE.md): manual
-# dispatch only, release profile with the whatsapp feature,
-# artifacts only. It must never gain a tag or push trigger,
-# a write permission, or a publish step before promotion.
-gpui_release_path = ROOT / ".github/workflows/gpui-release.yml"
-if not gpui_release_path.is_file():
-    fail("gpui-release.yml is missing (the GPUI release "
-         "rehearsal lane lives there; see "
-         "crates/gpui/RELEASE.md)")
-else:
-    gpui_release = gpui_release_path.read_text()
-    trig = trigger_block(gpui_release)
-    if "workflow_dispatch:" not in trig:
-        fail("gpui-release.yml: expected trigger content "
-             "missing: 'workflow_dispatch:'")
-    for bad in ("push:", "pull_request", "schedule:",
-                "tags:", "branches:"):
-        if bad in trig:
-            fail(f"gpui-release.yml: unexpected trigger "
-                 f"content {bad!r} (must stay manual "
-                 f"dispatch only, never a tag or push)")
-    if gpui_release.count(
-            "cargo build --locked --release -p gpui-app "
-            "--features whatsapp") != 4:
-        fail("gpui-release.yml: each of the four platform "
-             "jobs must build gpui-app in the release "
-             "profile with --features whatsapp")
-    for needle in ("scripts/ci/package-gpui-linux.sh",
-                   "packaging/windows/whatnext-gpui.iss",
-                   "packaging/macos/assemble-gpui-app.sh",
-                   "whatnext-gpui-macos-arm64.dmg"):
-        if needle not in gpui_release:
-            fail(f"gpui-release.yml: packaging rehearsal leg "
-                 f"missing: {needle!r} (the manual lane "
-                 f"packages whatnext-gpui side by side; see "
-                 f"crates/gpui/RELEASE.md)")
-    for bad in ("contents: write", "gh release",
-                "softprops/action-gh-release"):
-        if bad in gpui_release:
-            fail(f"gpui-release.yml: unexpected publish "
-                 f"content {bad!r} (rehearsal artifacts "
-                 f"only; publishing stays in build.yml)")
-    # Dispatch contract (batch 127): the one input is the
-    # platform choice, defaulting to all four legs, and
-    # nothing about a dispatch may widen quietly. A
-    # permissions block that is not exactly contents: read
-    # (write-all included), a checkout that keeps its
-    # credential, a runner label drifting off the release
-    # matrix, a job that runs for the wrong input, or an
-    # upload that warns instead of failing on an empty
-    # dist all fail here, before a manual dispatch can
-    # produce evidence that does not mean what it claims.
-    for needle in ("inputs:", "platform:",
-                   "type: choice", "required: true",
-                   "default: all"):
-        if needle not in trig:
-            fail(f"gpui-release.yml: dispatch input content "
-                 f"missing: {needle!r} (the one input is the "
-                 f"platform choice, default all)")
-    for option in ("all", "linux-x86_64", "linux-arm64",
-                   "windows-x86_64", "macos-arm64"):
-        if f"          - {option}" not in trig:
-            fail(f"gpui-release.yml: platform option "
-                 f"missing: {option!r}")
-    if trig.count("inputs:") != 1 or trig.count(
-            "type: choice") != 1:
-        fail("gpui-release.yml: exactly one dispatch input "
-             "(the platform choice) may stand")
-    if "permissions:\n  contents: read\n" not in gpui_release:
-        fail("gpui-release.yml: permissions must be exactly "
-             "contents: read")
-    for bad in ("write-all", "read-all", "contents: write",
-                "actions: write", "id-token:"):
-        if bad in gpui_release:
-            fail(f"gpui-release.yml: unexpected permission "
-                 f"{bad!r} (rehearsal holds no write token)")
-    if gpui_release.count("persist-credentials: false") != 4:
-        fail("gpui-release.yml: each of the four checkouts "
-             "must set persist-credentials: false")
-    for runner in ("ubuntu-latest", "ubuntu-24.04-arm",
-                   "windows-latest", "macos-latest"):
-        if gpui_release.count(f"runs-on: {runner}") != 1:
-            fail(f"gpui-release.yml: runner {runner!r} must "
-                 f"stand exactly once (the release matrix)")
-    for job in ("linux-x86_64", "linux-arm64",
-                "windows-x86_64", "macos-arm64"):
-        block = job_block(gpui_release, job)
-        if f"inputs.platform == '{job}'" not in block:
-            fail(f"gpui-release.yml: job {job} must run "
-                 f"only for all or its own platform input")
-    if gpui_release.count("inputs.platform == 'all'") != 4:
-        fail("gpui-release.yml: each job must run on the "
-             "default all-platform dispatch")
-    if gpui_release.count("if-no-files-found: error") != 4:
-        fail("gpui-release.yml: each upload must fail on an "
-             "empty dist, never warn and pass")
-    if gpui_release.count("retention-days: 14") != 4:
-        fail("gpui-release.yml: rehearsal artifacts keep "
-             "the 14 day retention, not distribution storage")
-    if "SHA256SUMS mismatch" not in gpui_release:
-        fail("gpui-release.yml: the Windows leg must verify "
-             "its SHA256SUMS like the other three legs")
+# One release lane after promotion: build.yml builds the
+# GPUI app with the whatsapp feature on every platform, and
+# the retired rehearsal workflow stays absent.
+if (ROOT / ".github/workflows/gpui-release.yml").exists():
+    fail("gpui-release.yml retired at promotion; the single "
+         "release lane is build.yml (crates/gpui/RELEASE.md)")
+if build.count("cargo build --locked --release -p gpui-app "
+               "--features whatsapp") != 3:
+    fail("build.yml: the Linux arm64, Windows, and macOS jobs "
+         "must build gpui-app with --features whatsapp")
+if "-p app" in build:
+    fail("build.yml: a leg builds the retired egui crate")
+pgo = read("scripts/pgo-release-build.sh")
+if "cargo build --locked --release -p gpui-app --features whatsapp" not in pgo:
+    fail("pgo-release-build.sh: the Linux x86_64 leg must "
+         "build gpui-app with --features whatsapp")
 
 if "continue-on-error" in ci:
     fail("ci.yml: a leg is informational (continue-on-error); "
@@ -395,7 +306,7 @@ for cmd in ("cargo fmt --all -- --check",
             "cargo check --locked --workspace --all-targets",
             "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
             "cargo test --locked --workspace",
-            "cargo build --locked --release -p app"):
+            "cargo build --locked --release -p gpui-app --features whatsapp"):
     if cmd not in gate:
         fail(f"gate.sh: missing the ci.yml leg command: {cmd}")
 
