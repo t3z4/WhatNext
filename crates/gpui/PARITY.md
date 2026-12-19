@@ -45963,3 +45963,79 @@ Checked parity stands at 16 of 110 items, 14.5
 percent; the pipeline statistics stand 110/110
 touched, 6 VERIFIED, 77 REVIEWED, 27 FIXED, 0
 UNVERIFIED, 0 BELUM.
+
+## Batch 146: mobile Appearance anatomy and the phone glyph forms
+
+Item 44 first. Chat settings stands PASS and the
+notifications page stands the mobile row anatomy
+since batch 145, but the Appearance page still
+painted the desktop nav row at the mobile framing:
+the 52 pt text seat, the desktop glyph seat and a
+chevron on every drill row, the one item 44 page
+still in the desktop anatomy. The mobile panel now
+paints the same three rows in the same order with
+the same standing words (chat theme with the
+wallpaper word, app icon, app theme with the theme
+choice word) in the mobile row anatomy the frozen
+chat settings frame stands, the 46 pt glyph seat,
+the 78 pt text seat and no chevron, the
+construction the mobile notifications page already
+stands. The desktop panel keeps its nav rows whole,
+and no row, action or catalog word moved: the
+mobile rows name the three standing row keys, so
+the i18n pins stand recounted (lookup guard 3558,
+dotted-key guard 8776, central catalog 2094 keys
+unchanged).
+
+Item 96 next, audited per path. Every one of the
+140 icons maps to parsed vector paths on the shared
+grid in both states, the eleven WDS marks reading
+their verbatim SVG files and the rest the extracted
+Material outlines, with the filled state differing
+only where a filled asset ships. The four bottom
+navigation glyphs stand seat-measured against both
+frozen phone frames and paint their asset whole in
+both states. The form gaps the batch 145 unmasked
+diff named stand re-read against the frames: the
+active communities mark is the filled people the
+frame stands, but the resting phone mark is the
+outline people and the updates mark carries a
+bubble tail under its concentric rings, and no
+asset in the repo carries either phone form. The
+egui portrait bar paints the same WDS marks, so
+the phone forms are not a GPUI porting slip, and
+tracing them is not slicing. No glyph changed in
+this lane.
+
+Proof on the worker box adequate-dodo-14135 only
+(patch sha256 verified identical before applying
+onto a fresh clone at c1c53e694, target reused, no
+VM build): the appearance, notifications, icons
+and bottom bar filters pass 23 of 23, the i18n
+suite passes at the recounted pins, and the
+appearance144, notif145 and settings mobile
+capture sets pass 3 of 3 at 810x1440 in English
+dark with no missing tiles. The settings root,
+profile and scrolled captures stand byte identical
+to the shots121-final set, the notifications,
+shell and communities captures byte identical to
+the batch 145 set, and the app icon capture byte
+identical to the batch 144 set, so no adopted
+anatomy moved; the appearance capture alone
+changed, its text ink landing on the 78 pt seat
+with no chevron at the right edge.
+
+Verdicts per item. Item 44 stays unchecked: chat
+settings stands PASS, and notifications and
+appearance now both stand the mobile anatomy with
+real backing, but neither page carries a paired
+frozen surface, so no anatomy gate reads them.
+Item 96 stays unchecked: every icon path stands
+proven on the grid and the navbar glyphs stand
+unmasked and seat-measured per path, but the
+updates tail and resting communities outline phone
+forms have no repo asset and the full icon set has
+no per icon native diff. Checked parity stands at
+16 of 110 items, 14.5 percent; the pipeline
+statistics stand 110/110 touched, 6 VERIFIED, 77
+REVIEWED, 27 FIXED, 0 UNVERIFIED, 0 BELUM.

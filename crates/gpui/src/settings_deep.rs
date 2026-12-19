@@ -11081,6 +11081,9 @@ fn appearance_body<T: 'static>(
     cx: &mut Context<T>,
     on_action: SettingsHandler<T>,
 ) -> Div {
+    if mobile_panel(props.theme) {
+        return mobile_appearance_body(props, cx, on_action);
+    }
     let state = props.state;
     div().flex().flex_col().children(vec![
         nav_row(
@@ -11111,6 +11114,60 @@ fn appearance_body<T: 'static>(
             label("appearance.app_theme", "App theme", props.locale),
             label(state.theme_choice.label_key(), state.theme_choice.label(), props.locale)
                 .to_string(),
+            SettingsAction::OpenThemeDialog,
+            cx,
+            on_action,
+        ),
+    ])
+}
+
+/// The mobile Appearance body: the same three rows
+/// and the same standing words as the desktop page
+/// above, painted in the mobile row anatomy the
+/// frozen chat settings frame stands (the 46 pt
+/// glyph seat, the 78 pt text seat, no chevron on
+/// a drill row), the construction the mobile
+/// notifications page already stands. The desktop
+/// nav row painted this page at the mobile framing
+/// with its 52 pt text seat and chevrons, the one
+/// item 44 page still in the desktop anatomy.
+fn mobile_appearance_body<T: 'static>(
+    props: &SettingsDeepProps<'_>,
+    cx: &mut Context<T>,
+    on_action: SettingsHandler<T>,
+) -> Div {
+    let state = props.state;
+    let locale = props.locale;
+    div().flex().flex_col().children(vec![
+        mobile_chat_row(
+            props,
+            "settings-appearance-chat-theme",
+            Some(Icon::Palette.into()),
+            label("appearance.chat_theme", "Chat theme", locale),
+            label(state.wallpaper.label_key(), state.wallpaper.label(), locale),
+            Trailing::None,
+            SettingsAction::OpenPage(SettingsPage::Wallpaper),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-appearance-app-icon",
+            Some(Icon::GridView.into()),
+            label("appearance.app_icon", "App icon", locale),
+            "",
+            Trailing::None,
+            SettingsAction::OpenPage(SettingsPage::AppIcon),
+            cx,
+            on_action,
+        ),
+        mobile_chat_row(
+            props,
+            "settings-appearance-app-theme",
+            Some(Icon::Contrast.into()),
+            label("appearance.app_theme", "App theme", locale),
+            label(state.theme_choice.label_key(), state.theme_choice.label(), locale),
+            Trailing::None,
             SettingsAction::OpenThemeDialog,
             cx,
             on_action,
@@ -14654,6 +14711,18 @@ mod tests {
         for gone in ["CustomTheme", "Gradient", "AccentChoice", "RadiusPreset"] {
             assert!(!body.contains(gone), "{gone} stays off the native page");
         }
+        // The mobile panel paints the mobile row
+        // anatomy, not the desktop nav row: the gate
+        // stands in the body, and the mobile rows
+        // carry no chevron, the notifications page
+        // construction beside it.
+        assert!(body.contains("mobile_panel(props.theme)"), "mobile gate stands");
+        let mobile_start = body.find("fn mobile_appearance_body").expect("mobile body");
+        let mobile = &body[mobile_start..];
+        assert_eq!(mobile.matches("mobile_chat_row(").count(), 3, "three mobile rows");
+        assert_eq!(mobile.matches("Trailing::None").count(), 3, "no chevron rows");
+        assert!(!mobile.contains("nav_row("), "no desktop nav row on mobile");
+        assert!(!mobile.contains("Chevron"), "no chevron on mobile");
         // Back walks Wallpaper to Appearance to Root,
         // and the theme dialog ask settles nothing here.
         let mut state =
