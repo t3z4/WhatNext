@@ -1456,13 +1456,14 @@ fn portal_a11y_hints() -> crate::a11y::OsHints {
             let Ok(connection) = zbus::blocking::Connection::session() else {
                 return hints;
             };
-            let Ok(proxy) = zbus::blocking::ProxyBuilder::new(&connection)
+            let proxy: zbus::blocking::Proxy = match zbus::blocking::ProxyBuilder::new(&connection)
                 .destination("org.freedesktop.portal.Desktop")
                 .and_then(|builder| builder.path("/org/freedesktop/portal/desktop"))
                 .and_then(|builder| builder.interface("org.freedesktop.portal.Settings"))
                 .and_then(|builder| builder.build())
-            else {
-                return hints;
+            {
+                Ok(proxy) => proxy,
+                Err(_) => return hints,
             };
             let read = |key: &str| -> Option<bool> {
                 let reply: zbus::zvariant::OwnedValue =
