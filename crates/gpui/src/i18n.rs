@@ -18294,12 +18294,15 @@ mod tests {
             ("shell.rs", "gone.png", 2),
             ("shell.rs", "holiday.png", 2),
             ("shell.rs", "later.png", 3),
-            ("shell.rs", "loop.gif", 2),
+            ("shell.rs", "loop.gif", 3),
             ("shell.rs", "missing.gif", 1),
             ("shell.rs", "name.txt", 1),
+            ("shell.rs", "notes.xyz", 1),
             ("shell.rs", "ok.png", 2),
             ("shell.rs", "photo.png", 6),
+            ("shell.rs", "report.pdf", 1),
             ("shell.rs", "shell.rs", 4),
+            ("shell.rs", "shot.jpg", 1),
             ("shell.rs", "still.png", 1),
             ("shell.rs", "two.gif", 1),
             ("shots.rs", "icon.svg", 1),
@@ -18679,8 +18682,12 @@ mod tests {
         // 140 integrator: the channel composer door and
         // the invite summary name three standing keys
         // (+3), no catalog row added or removed, and
-        // the combined scan reads 8710.
-        assert_eq!(checked, 8710, "key-shaped literal sites scanned");
+        // the combined scan reads 8710. 8714 at the
+        // batch 142 integrator: the staged document
+        // audit test names its four fixture files
+        // (+4), no catalog row added or removed, and
+        // the combined scan reads 8714.
+        assert_eq!(checked, 8714, "key-shaped literal sites scanned");
     }
 
     #[test]

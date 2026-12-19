@@ -45116,9 +45116,15 @@ pass beside it in the staged filter run. Four
 media staged-cache pointer-identity tests failed
 in that same parallel run and the i18n scan was
 cut short, both under three lanes sharing one
-cargo target on the box; neither touches this
-lane's change, and both stand to be re-proven at
-integration on an uncontended target. A PDF sent
+cargo target on the box. At integration on an
+uncontended target the same four media tests fail
+serial and parallel alike, and fail identically at
+the batch 141 base head, so they stand pre-existing
+in the staged filter context, not a batch 142
+regression; the i18n scan instead named this lane's
+four fixture files, and the integrator named them
+in the non-catalog allowance with the pin at 8714,
+the dotted scan green after. A PDF sent
 to the paired account and previewed by the
 recipient stays UNVERIFIED. No parity item rises
 on this lane; checked parity stands at 14 of 110 after the batch 142 recount above.
